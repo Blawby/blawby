@@ -42,6 +42,7 @@
       <p v-if="eyebrow" data-field="hero.eyebrow" class="tenant-eyebrow mb-6 text-white/70">
         {{ eyebrow }}
       </p>
+      <TenantHeroStars v-if="stars" :class="{ 'justify-center': centered }" />
       <h1 data-field="hero.title" :class="[longTitle ? 'tenant-display-md' : 'tenant-display-lg', { 'mx-auto': centered }]" class="max-w-4xl whitespace-pre-line text-white">
         {{ splitTitle.before }}<span v-if="splitTitle.accent" class="text-[var(--tenant-accent)]">{{ splitTitle.accent }}</span>{{ splitTitle.after }}
       </h1>
@@ -59,28 +60,6 @@
     </div>
   </section>
 
-  <!-- A page with pictures: the pictures beside its name, words and action -->
-  <section
-    v-else-if="gallery.length"
-    class="mx-auto mb-8 max-w-7xl border-b border-default pt-8 sm:px-6 md:flex lg:px-8"
-    data-parity-section="service-overview"
-  >
-    <TenantMediaGallery v-model="activeMedia" :media="gallery" :fallback-alt="page.title" />
-    <div class="flex-1">
-      <div class="tenant-container pb-8 pt-8">
-        <h1 v-if="title" class="tenant-display mx-auto max-w-4xl text-3xl font-bold text-highlighted sm:text-4xl md:mt-2">
-          {{ title }}
-        </h1>
-        <TenantRichText v-if="overviewProse" :content="overviewProse" unstyled class="prose mx-auto mt-6 max-w-2xl text-left text-lg text-default" />
-        <div v-if="overviewActions.length" class="mt-10 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-          <TenantButton v-for="action in overviewActions" :key="action.url" :to="action.url" class="gap-2" @click="trackAction(action.url)">
-            {{ action.label }}
-          </TenantButton>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- Every other page opens on the site's action color; a divider closing the hero section cuts the shield from the band beneath -->
   <template v-else>
     <!-- It takes the brand's own action color in both color modes (dark mode lightens
@@ -91,6 +70,7 @@
           <p v-if="eyebrow" class="mb-4 text-sm font-semibold uppercase tracking-wide text-[var(--tenant-accent)]">
             {{ eyebrow }}
           </p>
+          <TenantHeroStars v-if="stars" class="justify-center" />
           <h1 v-if="title" class="tenant-display-md">
             {{ splitTitle.before }}<span v-if="splitTitle.accent" class="text-[var(--tenant-accent)]">{{ splitTitle.accent }}</span>{{ splitTitle.after }}
           </h1>
@@ -101,9 +81,9 @@
             unstyled
             class="mx-auto mt-6 max-w-2xl text-lg leading-8 opacity-90"
           />
-          <div v-if="pageAction" class="mt-10">
-            <TenantButton :to="pageAction.url" size="lg" @click="trackAction(pageAction.url)">
-              {{ pageAction.label }}
+          <div v-if="bandActions.length" class="mt-10 flex flex-wrap justify-center gap-4">
+            <TenantButton v-for="(action, index) in bandActions" :key="action.url" :to="action.url" size="lg" :variant="index > 0 ? 'outline' : undefined" :class="index > 0 ? '[--tenant-primary:var(--site-on-action-light)] [--site-button-ring:var(--site-on-action-light)]' : undefined" @click="trackAction(action.url)">
+              {{ action.label }}
             </TenantButton>
           </div>
         </div>
@@ -117,7 +97,7 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockMedia, overviewProseBlockId, splitAccent } from '~/utils/tenant-page-block-data'
+import { blockText, blockMedia, splitAccent } from '~/utils/tenant-page-block-data'
 import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { cfImageSrcset } from '~/utils/cf-image'
 import OnlineConsultationBooking from '~/components/booking/OnlineConsultationBooking.vue'
@@ -162,33 +142,17 @@ const background = computed(() => mediaList.value[0] ?? null)
 const backgroundSrc = computed(() => background.value?.public_url || null)
 const backgroundSrcset = computed(() => backgroundSrc.value ? cfImageSrcset(backgroundSrc.value) : null)
 
-// The hero's own pictures beside its words: its gallery, as the editor and the tools set it.
-const gallery = computed(() => blockMedia(props.block, 'gallery')
-  .map(media => ({
-    asset_id: media.asset_id || media.public_url || '',
-    public_url: media.public_url || '',
-    alt_text: media.alt_text ?? null,
-    width: media.width ?? null,
-    height: media.height ?? null,
-  })))
-const activeMedia = ref(0)
-const overviewProse = computed(() => {
-  const absorbedId = overviewProseBlockId(props.page)
-  const absorbed = absorbedId ? props.page.blocks.find(item => item.id === absorbedId) : null
-  return (absorbed ? (blockText(absorbed.data.markdown) || blockText(absorbed.data.body)) : '') || description.value
-})
-// An offering's own page asks for one thing: its primary action.
-const overviewActions = computed(() => (props.page.product_id ? actions.value.slice(0, 1) : actions.value))
+const stars = computed(() => props.block?.data.stars === 'visible')
 
-// The schedule page lists the consultations natively, sends visitors to the
-// practice's external scheduler, or — with nothing bookable — to contact.
+// A page shows both its buttons. The schedule page lists the consultations natively,
+// sends visitors to the practice's external scheduler, or — with nothing bookable — to contact.
 const nativeSchedule = computed(() => Boolean(can_schedule.value && consultation.value?.mode === 'native'))
-const pageAction = computed(() => {
-  if (!isSchedule.value || !consultation.value) return actions.value[0] ?? null
-  if (nativeSchedule.value) return null
+const bandActions = computed(() => {
+  if (!isSchedule.value || !consultation.value) return actions.value
+  if (nativeSchedule.value) return []
   if (can_schedule.value && consultation.value.mode === 'external_url' && consultation.value.external_url) {
-    return { label: primary.value.label || consultation.value.cta_label || t('site_pages.schedule'), url: consultation.value.external_url }
+    return [{ label: primary.value.label || consultation.value.cta_label || t('site_pages.schedule'), url: consultation.value.external_url }]
   }
-  return { label: t('site_pages.contact'), url: localePath('/contact') }
+  return [{ label: t('site_pages.contact'), url: localePath('/contact') }]
 })
 </script>

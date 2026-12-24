@@ -24,7 +24,7 @@
           :updated-at="post.updated_at"
           :author-name="authorName"
           :author-image="post.author?.image ?? null"
-          :blocks="post.content_blocks"
+          :blocks="post.blocks"
           :site="site.slug"
         >
           <template #before-content>
@@ -142,7 +142,7 @@ const relatedArticles = computed(() => {
 })
 
 // The h2 and h3 headings, with the ids the body renders them with: read from the blocks, not by rendering the article a second time.
-const tocHeadings = computed<MarkdownHeading[]>(() => post.value.content_blocks.flatMap((block, index): MarkdownHeading[] => {
+const tocHeadings = computed<MarkdownHeading[]>(() => post.value.blocks.flatMap((block, index): MarkdownHeading[] => {
   if (block.type === 'markdown') return markdownHeadings(String(block.data.markdown || ''), index)
   if (block.type !== 'heading') return []
   const level = Math.max(2, Math.min(6, block.level || 2))
@@ -152,7 +152,7 @@ const tocHeadings = computed<MarkdownHeading[]>(() => post.value.content_blocks.
 // The column is there only when the article has headings to list; an empty one left a blank strip beside the text.
 const hasToc = computed(() => tocHeadings.value.length > 0)
 const articleBodyRef = shallowRef<Element | null>(null)
-useCopyableCodeBlocks(articleBodyRef, computed(() => post.value.content_blocks))
+useCopyableCodeBlocks(articleBodyRef, computed(() => post.value.blocks))
 
 useSocialMetadata(() => {
   return {
@@ -165,7 +165,7 @@ useSocialMetadata(() => {
     discoverability: post.value.visibility,
     socialImage: post.value.social_image,
     breadcrumbs: breadcrumbs.value,
-    contentBlocks: post.value.content_blocks,
+    contentBlocks: post.value.blocks,
     article: {
       type: props.collection === 'docs' ? 'TechArticle' : 'BlogPosting',
       imageUrl: resolveSocialImageUrl(post.value.cover ?? null),

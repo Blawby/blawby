@@ -631,6 +631,13 @@ export function objectArray(value: unknown, key: string) {
   return value as Record<string, unknown>[];
 }
 
+/** One item moved to a place (0 first) in an order named whole, the others keeping theirs around it: what sort_order means on every update tool. */
+export function placedAt(ids: string[], id: string, place: unknown): string[] {
+  if (!Number.isSafeInteger(place) || (place as number) < 0) throw mcpProtocolError(MCP_ERROR.invalidParams, 'sort_order must be a whole number from 0.')
+  const rest = ids.filter(other => other !== id)
+  return [...rest.slice(0, place as number), id, ...rest.slice(place as number)]
+}
+
 export function omit(source: Record<string, unknown>, keys: string[]) {
   return Object.fromEntries(
     Object.entries(source).filter(([key]) => !keys.includes(key)),

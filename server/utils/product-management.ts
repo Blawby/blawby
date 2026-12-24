@@ -13,9 +13,9 @@ import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, pr
 import { d1JsonStringSet, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia, preparePublicSocialMedia } from '~/server/utils/public-social-image'
-import { buildDeleteOwnerPlacementsQuery, buildMediaPlacementReplacementQueries, deleteProductMediaPlacementsQuery, hydrateMediaAssetRefs, groupMediaPlacements, mediaPlacementsQuery, readMediaPlacements, stayAccessibilityEvidenceGuardQueries, stayAccessibilityEvidenceWriteError } from '~/server/utils/media-asset-manager'
+import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, buildMediaPlacementReplacementQueries, deleteProductMediaPlacementsQuery, hydrateMediaAssetRefs, groupMediaPlacements, mediaPlacementsQuery, readMediaPlacements, stayAccessibilityEvidenceGuardQueries, stayAccessibilityEvidenceWriteError } from '~/server/utils/media-asset-manager'
 import { isStayBedAllocationConflict, prepareArrangeProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, readProductPhotos, stayBedAllocationGuardQuery } from '~/server/utils/media-placement'
-import { parseStaySleepingArrangements, type StayPhotoRoom } from '~/shared/stay-photos'
+import { parseStaySleepingArrangements, type StayPhotoRoom, type StayPhotoRoomType } from '~/shared/stay-photos'
 import { isStayHomeAccessibility, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
@@ -623,6 +623,8 @@ interface ProductListInput {
 
 interface OrganizationProductListInput extends ProductListInput {
   locationId?: string
+  /** False: published offerings whether or not they can be booked yet, as an offering's own page shows them. */
+  ready?: false
 }
 
 export interface ProductListResult {
@@ -809,7 +811,7 @@ export function listOrganizationProducts(db: DbClient, input: OrganizationProduc
 export function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: false }): Promise<Product[]>
 export async function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: boolean }): Promise<Product[] | ProductListResult> {
   if (input.productIds?.length === 0) return input.withCounts ? { products: [], counts: productListCounts([]) } : []
-  const requireReadiness = input.publishedOnly === true && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
+  const requireReadiness = input.publishedOnly === true && input.ready !== false && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
   const window = requireReadiness ? undefined : input.window
   const { selection, params } = organizationProductSelection(input)
   return readProductList(db, input, selection, params, requireReadiness, window)
@@ -1913,11 +1915,9 @@ async function prepareProductPageCreate(db: DbClient, input: {
 /**
  * Plan the writes that create these products, without running them.
  *
- * The only reason this is separate from `createProductsBatch` is callers that
- * must commit product creation together with other statements in one D1 batch
- * — onboarding commit replaces a site's whole catalogue and its content in a
- * single atomic batch. They get the same planning, validation and SQL as every
- * other create; there is no second product writer.
+ * Onboarding commits product creation together with a site's whole catalogue
+ * and content in one D1 batch, with the same planning, validation and SQL as
+ * every other create; there is no second product writer.
  */
 export async function planProductCreateWrites(db: DbClient, input: {
   organizationId: string
@@ -2007,44 +2007,6 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   const sections = ['booking', 'cancellation', 'availability', 'discounts', 'listing', 'non_refundable'] as const
   if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
   return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing: settings.listing === true, non_refundable: settings.non_refundable === true } }
-}
-
-async function replayCatalogWrite(db: DbClient, organizationId: string, dedupeKey: string | null, requestHash: string | null): Promise<{ products: Product[]; metadata: Record<string, unknown> } | null> {
-  if (!dedupeKey) return null
-  const record = await readCreationRecord(db, dedupeKey)
-  if (!record) return null
-  if (record.requestHash !== requestHash || record.entityId !== organizationId) conflict('This idempotency key belongs to a different catalog update')
-  const ids = record.metadata.product_ids
-  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) throw new Error('Catalog audit record has invalid product IDs')
-  return { products: await readProductBatch(db, organizationId, ids as string[]), metadata: record.metadata }
-}
-
-export async function createProductsBatch(db: DbClient, input: {
-  organizationId: string; products: CreateProductInput[]; actor: Actor; env: CloudflareEnv; publication?: { published: boolean }; idempotencyKey?: string
-}): Promise<Product[]> {
-  const complete = async (products: Product[], replay = false): Promise<Product[]> => {
-    if (replay && products.some(product => product.kind === 'stay')) await reportBillingUsage(input.env, db, input.organizationId, { committed: true })
-    for (const product of products) if (product.page) {
-      await refreshTenantPageCard(db, input.env, { variantId: product.page.id, path: product.page.path }, input.actor.actorId)
-    }
-    await publishStayProducts(input.env, products)
-    return products
-  }
-  const dedupeKey = input.idempotencyKey ? `catalog-create:${input.organizationId}:${input.idempotencyKey}` : null
-  const requestHash = dedupeKey ? await creationRequestHash({ products: input.products, publication: input.publication ?? null }) : null
-  const replay = await replayCatalogWrite(db, input.organizationId, dedupeKey, requestHash)
-  if (replay) return complete(replay.products, true)
-  const { ids, queries } = await planProductCreateWrites(db, { ...input, now: new Date().toISOString() })
-  queries.push(organizationEventQuery({ organizationId: input.organizationId, actorId: input.actor.actorId, eventType: 'product.created', entityType: 'catalog', entityId: input.organizationId, ...(dedupeKey ? { dedupeKey } : {}), metadata: { request_hash: requestHash, product_ids: ids, product_count: ids.length } }))
-  if (queries.length > MAX_D1_BATCH_STATEMENTS) invalid('This catalog exceeds one atomic write; submit smaller batches')
-  try { await executeProductWrites(db, input.env, input.organizationId, queries, { operation: 'Create products', action: 'create them', stay: input.products.some(product => product.kind === 'stay') }) } catch (error) {
-    if (isUniqueDedupeConflict(error)) {
-      const concurrent = await replayCatalogWrite(db, input.organizationId, dedupeKey, requestHash)
-      if (concurrent) return complete(concurrent.products, true)
-    }
-    throw error
-  }
-  return complete(await readProductBatch(db, input.organizationId, ids))
 }
 
 /**
@@ -2441,6 +2403,16 @@ async function bookedRemovals(db: DbClient, organizationId: string, products: Ar
   return booked.map(row => row.name)
 }
 
+type StayRoomDetail = { roomId: string; expectedDetailsVersion: number | null; accessibility?: StayRoomAccessibility } & Partial<Pick<StayPhotoRoom, 'sleeping_arrangements' | 'private_attached_bathroom' | 'amenities'>>
+/** A home's photo rooms written in one Product transaction. A new room's details carry no version; its id is made before the batch. */
+export type StayRoomsWrite = {
+  removed: string[]
+  created: Array<{ id: string; type: StayPhotoRoomType }>
+  details: StayRoomDetail[]
+  /** Each photo leaves the room it is in (from) for another, or for Additional photos (to null). */
+  photos: Array<{ photo_id: string; from: string | null; to: string | null }>
+}
+
 export async function updateProduct(db: DbClient, input: {
   organizationId: string
   productId: string
@@ -2454,16 +2426,20 @@ export async function updateProduct(db: DbClient, input: {
   deferStayNightPush?: true
   /** Only fields committed by this Product patch advance the import's edit guard. */
   stayImport?: StayImportWrite
-  /** A room's authored details share this Product transaction when assigning listing amenities. */
-  stayRoomUpdate?: { roomId: string; expectedDetailsVersion: number; accessibility?: StayRoomAccessibility } & Partial<Pick<StayPhotoRoom, 'sleeping_arrangements' | 'private_attached_bathroom' | 'amenities'>>
-  /** Listing accessibility uses the Product version and the same photo transaction as room evidence. */
-  stayAccessibilityUpdate?: { expectedUpdatedAt: string; accessibility: StayHomeAccessibility }
+  /** A home's photo rooms: added, removed, their details and their photos, all in this Product transaction. */
+  stayRooms?: StayRoomsWrite
+  /** Listing accessibility answers use the Product version and the same photo transaction as room evidence. */
+  stayAccessibilityUpdate?: { expectedUpdatedAt: string; answers: StayHomeAccessibility[] }
+  /** A saved booking's settings changed field by field and its weekly times, written in this batch. */
+  bookingChange?: { patch: Parameters<typeof import('~/server/utils/availability').planBookingChange>[1]['patch']; weekly?: { locationId: string; slots: unknown } }
+  /** Writes another part of this record planned for the same operation, such as a home's arrival guide, with the request they came from for the retry key. */
+  additionalWrites?: { writes: BatchQuery[]; request: unknown }
   /** The language a refusal of the write is told in: the dashboard reader's; the assistant and an import read English. */
   locale?: string
 }): Promise<ProductUpdate> {
   const env = input.env
   if (input.patch.stay && Object.hasOwn(input.patch.stay, 'unit_with_product_id')) {
-    if (Object.keys(input.patch).some(key => key !== 'stay' && key !== 'updated_at') || Object.keys(input.patch.stay).some(key => key !== 'unit_with_product_id') || input.booking || input.stayRoomUpdate || input.stayAccessibilityUpdate) invalid('Change the shared availability on its own: send stay.unit_with_product_id without other changes.')
+    if (Object.keys(input.patch).some(key => key !== 'stay' && key !== 'updated_at') || Object.keys(input.patch.stay).some(key => key !== 'unit_with_product_id') || input.booking || input.stayRooms || input.stayAccessibilityUpdate) invalid('Change the shared availability on its own: send stay.unit_with_product_id without other changes.')
     const { setStayUnit, stayAccessFor } = await import('~/server/domain/stays')
     const { resolveMembership, memberAccessPrincipal } = await import('~/server/utils/member-access')
     const membership = await resolveMembership(env, { organizationId: input.organizationId, userId: input.actor.actorId })
@@ -2472,12 +2448,13 @@ export async function updateProduct(db: DbClient, input: {
     const result = await setStayUnit(db, env, access, input.productId, input.patch.stay.unit_with_product_id, input.locale)
     return { ...await getProduct(db, input.organizationId, input.productId), airbnb_unsynced: result.airbnb_unsynced, channel_push: result.channel_push }
   }
-  const roomUpdate = input.stayRoomUpdate
+  const rooms = input.stayRooms
+  const roomDetails = rooms?.details ?? []
   const homeUpdate = input.stayAccessibilityUpdate
   let photoPlan: Awaited<ReturnType<typeof prepareArrangeProductPhotos>> | undefined
-  if (roomUpdate && (Object.keys(input.patch).length || input.booking)) invalid('Room details cannot be combined with unrelated product edits')
-  if (homeUpdate && (roomUpdate || Object.keys(input.patch).length || input.booking)) invalid('Home accessibility cannot be combined with unrelated product edits')
-  if (homeUpdate && (!isStayHomeAccessibility(homeUpdate.accessibility) || typeof homeUpdate.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(homeUpdate.expectedUpdatedAt)))) invalid('Home accessibility needs a valid answer and the Product updated_at value')
+  if (rooms && (Object.keys(input.patch).length || input.booking || input.bookingChange || input.additionalWrites)) invalid('Rooms cannot be combined with unrelated product edits')
+  if (homeUpdate && (rooms || Object.keys(input.patch).length || input.booking || input.bookingChange || input.additionalWrites)) invalid('Home accessibility cannot be combined with unrelated product edits')
+  if (homeUpdate && (!homeUpdate.answers.length || !homeUpdate.answers.every(isStayHomeAccessibility) || new Set(homeUpdate.answers.map(answer => answer.feature)).size !== homeUpdate.answers.length || typeof homeUpdate.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(homeUpdate.expectedUpdatedAt)))) invalid('Home accessibility needs a valid answer and the Product updated_at value')
   const { pushStayHomeChannel, airbnbUnsyncedProductSave } = await import('~/server/domain/stays')
   let reprice = false
   let settings: AirbnbSettingSections | null = null
@@ -2501,7 +2478,7 @@ export async function updateProduct(db: DbClient, input: {
     })
   }
   const dedupeKey = input.idempotencyKey ? `product-update:${input.organizationId}:${input.productId}:${input.idempotencyKey}` : null
-  const requestHash = dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(roomUpdate ? { stayRoomUpdate: roomUpdate } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
+  const requestHash = dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(rooms ? { stayRooms: rooms } : {}), ...(input.bookingChange ? { bookingChange: input.bookingChange } : {}), ...(input.additionalWrites ? { additional: input.additionalWrites.request } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
   const replay = async () => {
     if (!dedupeKey) return null
     const record = await readCreationRecord(db, dedupeKey)
@@ -2533,13 +2510,18 @@ export async function updateProduct(db: DbClient, input: {
     throw new HTTPError({ statusCode: 409, statusMessage: 'The listing changed while you were editing. Nothing was changed; reload the accessibility information and try again.', data: { code: 'STAY_ACCESSIBILITY_CHANGED', field: 'updated_at', product_id: input.productId } })
   }
   if (homeUpdate && (!current.stay || current.updated_at !== homeUpdate.expectedUpdatedAt)) homeChanged()
-  if (roomUpdate && !current.stay?.photo_rooms.some(room => room.id === roomUpdate.roomId && room.details_version === roomUpdate.expectedDetailsVersion)) roomChanged()
-  const accessibilityAnswer = homeUpdate?.accessibility ?? roomUpdate?.accessibility
-  if (accessibilityAnswer?.available === true) {
-    const images = await hydrateMediaAssetRefs(db, { organizationId: input.organizationId, refs: accessibilityAnswer.photo_ids.map(asset_id => ({ asset_id })), allowedKinds: ['image'], fieldName: 'accessibility.photo_ids' })
+  const roomsNow = current.stay?.photo_rooms ?? []
+  if (rooms && (rooms.removed.some(id => !roomsNow.some(room => room.id === id))
+    || roomDetails.some(detail => detail.expectedDetailsVersion !== null && !roomsNow.some(room => room.id === detail.roomId && room.details_version === detail.expectedDetailsVersion))
+    || rooms.photos.some(photo => (roomsNow.find(room => room.photo_ids.includes(photo.photo_id))?.id ?? null) !== photo.from))) roomChanged()
+  // Evidence for every true answer this write makes, the listing's and its rooms'.
+  const evidence = [...new Set([...(homeUpdate?.answers ?? []), ...roomDetails.flatMap(detail => detail.accessibility ? [detail.accessibility] : [])]
+    .filter(answer => answer.available === true).flatMap(answer => answer.photo_ids))]
+  if (evidence.length) {
+    const images = await hydrateMediaAssetRefs(db, { organizationId: input.organizationId, refs: evidence.map(asset_id => ({ asset_id })), allowedKinds: ['image'], fieldName: 'accessibility.photo_ids' })
     if (images.some(image => !image.public_url.trim())) throw new HTTPError({ statusCode: 400, statusMessage: 'accessibility.photo_ids must reference images with a public URL', data: { field: 'accessibility.photo_ids' } })
     const photos = ((await readProductPhotos(db, { organizationId: input.organizationId, productIds: [input.productId] })).get(input.productId) ?? []).map(photo => photo.asset_id)
-    const additions = accessibilityAnswer.photo_ids.filter(id => !photos.includes(id))
+    const additions = evidence.filter(id => !photos.includes(id))
     if (additions.length) {
       const membership = await resolveMembership(env, { organizationId: input.organizationId, userId: input.actor.actorId })
       if (!membership) throw new HTTPError({ statusCode: 403, statusMessage: 'Organization membership is required to attach accessibility photos' })
@@ -2548,23 +2530,24 @@ export async function updateProduct(db: DbClient, input: {
   }
   // Only the current Product read supplies global facts. A room contributes
   // additions, never a stale replacement of the listing's amenity set.
-  const patch = roomUpdate?.amenities === undefined ? input.patch : {
-    stay: { amenities: [...new Set([...current.stay!.amenities, ...roomUpdate.amenities])] },
+  const roomAmenities = roomDetails.filter(detail => detail.amenities !== undefined)
+  const patch = !roomAmenities.length ? input.patch : {
+    stay: { amenities: [...new Set([...current.stay!.amenities, ...roomAmenities.flatMap(detail => detail.amenities!)])] },
   }
   const additionalChangedFields = input.booking ? ['booking'] : []
-  if (homeUpdate) {
-    const existing = current.stay!.accessibility.find(answer => answer.feature === homeUpdate.accessibility.feature)
+  for (const answer of homeUpdate?.answers ?? []) {
+    const existing = current.stay!.accessibility.find(stored => stored.feature === answer.feature)
     const before = existing?.available === null ? null : existing ?? null
-    const after = homeUpdate.accessibility.available === null ? null : homeUpdate.accessibility
-    if (await creationRequestHash(before) !== await creationRequestHash(after)) additionalChangedFields.push('stay.accessibility')
+    const after = answer.available === null ? null : answer
+    if (await creationRequestHash(before) !== await creationRequestHash(after) && !additionalChangedFields.includes('stay.accessibility')) additionalChangedFields.push('stay.accessibility')
   }
   const now = new Date().toISOString()
   // Sleeping/privacy facts have their own room version and live inventory
   // guard. Only room amenity assignments also author the Product's global set.
-  const plan = roomUpdate && roomUpdate.amenities === undefined ? null : await planProductUpdate(db, {
+  const plan = rooms && !roomAmenities.length ? null : await planProductUpdate(db, {
     organizationId: input.organizationId, current, patch, actor: input.actor, now,
     env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency, locale: input.locale,
-    cacheInvalidations: roomUpdate ? [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')] : [publicResourceCacheInvalidationQuery(input.organizationId, 'product_updated')],
+    cacheInvalidations: rooms ? [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')] : [publicResourceCacheInvalidationQuery(input.organizationId, 'product_updated')],
   })
   settings = plan?.airbnbSettings ?? null
   reprice = input.patch.variants !== undefined || settings?.availability === true
@@ -2574,8 +2557,7 @@ export async function updateProduct(db: DbClient, input: {
   const writes = plan ? plan.writes : [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')]
   const keptVariants = plan ? plan.keptVariants : d1JsonArray(current.variants.map(variant => variant.id))
   if (photoPlan) writes.push(...photoPlan.queries)
-  if (homeUpdate) {
-    const answer = homeUpdate.accessibility
+  for (const answer of homeUpdate?.answers ?? []) {
     writes.push({ query: 'DELETE FROM product_stay_accessibility WHERE organization_id = ? AND product_id = ? AND feature_code = ?', params: [input.organizationId, input.productId, answer.feature] })
     if (answer.available !== null) writes.push({
       query: 'INSERT INTO product_stay_accessibility (organization_id, product_id, feature_code, available) VALUES (?, ?, ?, ?)', params: [input.organizationId, input.productId, answer.feature, answer.available ? 1 : 0],
@@ -2585,38 +2567,78 @@ export async function updateProduct(db: DbClient, input: {
       media: answer.photo_ids.map(asset_id => ({ asset_id })), now,
     }))
   }
-  if (roomUpdate) {
-    writes.unshift({ query: `UPDATE products SET updated_at = NULL WHERE organization_id = ? AND id = ? AND NOT EXISTS (
-      SELECT 1 FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ? AND details_version = ?)`,
-    params: [input.organizationId, input.productId, input.organizationId, input.productId, roomUpdate.roomId, roomUpdate.expectedDetailsVersion] })
-    const assignments = ['details_version = details_version + 1']
-    const params: unknown[] = []
-    if (Object.hasOwn(roomUpdate, 'sleeping_arrangements')) {
-      const arrangements = parseStaySleepingArrangements(roomUpdate.sleeping_arrangements)
-      assignments.push('sleeping_arrangements = ?')
-      params.push(arrangements === null ? null : JSON.stringify(arrangements))
-    }
-    if (Object.hasOwn(roomUpdate, 'private_attached_bathroom')) {
-      assignments.push('private_attached_bathroom = ?')
-      params.push(roomUpdate.private_attached_bathroom === null ? null : roomUpdate.private_attached_bathroom ? 1 : 0)
-    }
-    writes.push({ query: `UPDATE product_stay_photo_rooms SET ${assignments.join(', ')} WHERE organization_id = ? AND product_id = ? AND id = ?`, params: [...params, input.organizationId, input.productId, roomUpdate.roomId] })
-    if (roomUpdate.amenities !== undefined) writes.push({
-      query: 'DELETE FROM product_stay_photo_room_amenities WHERE organization_id = ? AND product_id = ? AND room_id = ?', params: [input.organizationId, input.productId, roomUpdate.roomId],
-    }, {
-      query: `INSERT INTO product_stay_photo_room_amenities (organization_id, product_id, room_id, amenity_code)
-        SELECT ?, ?, ?, value FROM json_each(?)`, params: [input.organizationId, input.productId, roomUpdate.roomId, d1JsonArray(roomUpdate.amenities)],
+  if (rooms) {
+    const { organizationId, productId } = input
+    // A room named by id must still be as read, at the version its details were read at: a changed one refuses the whole batch.
+    writes.unshift(...[...rooms.removed.map(id => ({ id, version: null as number | null })),
+      ...roomDetails.filter(detail => detail.expectedDetailsVersion !== null).map(detail => ({ id: detail.roomId, version: detail.expectedDetailsVersion }))].map(({ id, version }): BatchQuery => ({
+      query: `UPDATE products SET updated_at = NULL WHERE organization_id = ? AND id = ? AND NOT EXISTS (
+        SELECT 1 FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ?${version === null ? '' : ' AND details_version = ?'})`,
+      params: [organizationId, productId, organizationId, productId, id, ...(version === null ? [] : [version])],
+    })))
+    // Each photo moved is still in the room it was read in when the batch commits.
+    if (rooms.photos.length) writes.unshift({
+      query: `UPDATE products SET updated_at = NULL WHERE organization_id = ? AND id = ? AND EXISTS (SELECT 1 FROM json_each(?) selected WHERE
+        (SELECT r.id FROM product_stay_photo_rooms r JOIN media_placements m ON m.organization_id = r.organization_id AND m.owner_type = 'stay_photo_room' AND m.owner_id = r.id AND m.status = 'active'
+          WHERE r.organization_id = ? AND r.product_id = ? AND m.asset_id = json_extract(selected.value, '$.photo_id')) IS NOT json_extract(selected.value, '$.from'))`,
+      params: [organizationId, productId, JSON.stringify(rooms.photos.map(photo => ({ photo_id: photo.photo_id, from: photo.from }))), organizationId, productId],
     })
-    if (roomUpdate.accessibility) {
-      const answer = roomUpdate.accessibility
-      writes.push({ query: 'DELETE FROM product_stay_room_accessibility WHERE organization_id = ? AND product_id = ? AND room_id = ? AND feature_code = ?', params: [input.organizationId, input.productId, roomUpdate.roomId, answer.feature] })
-      if (answer.available !== null) writes.push({
-        query: 'INSERT INTO product_stay_room_accessibility (organization_id, product_id, room_id, feature_code, available) VALUES (?, ?, ?, ?, ?)', params: [input.organizationId, input.productId, roomUpdate.roomId, answer.feature, answer.available ? 1 : 0],
+    for (const id of rooms.removed) writes.push(
+      { query: 'DELETE FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ?', params: [organizationId, productId, id] },
+      buildDeleteOwnerPlacementsQuery({ organizationId, ownerType: 'stay_photo_room', ownerId: id }),
+      buildDeleteOwnerPlacementsQuery({ organizationId, ownerType: 'stay_room_accessibility', ownerId: id }))
+    for (const room of rooms.created) writes.push({
+      query: `INSERT INTO product_stay_photo_rooms (id, organization_id, product_id, type, sort_order, created_at, created_by)
+        VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ?), ?, ?)`,
+      params: [room.id, organizationId, productId, room.type, organizationId, productId, now, input.actor.actorId],
+    })
+    for (const detail of roomDetails) {
+      const assignments = ['details_version = details_version + 1']
+      const params: unknown[] = []
+      if (Object.hasOwn(detail, 'sleeping_arrangements')) {
+        const arrangements = parseStaySleepingArrangements(detail.sleeping_arrangements)
+        assignments.push('sleeping_arrangements = ?')
+        params.push(arrangements === null ? null : JSON.stringify(arrangements))
+      }
+      if (Object.hasOwn(detail, 'private_attached_bathroom')) {
+        assignments.push('private_attached_bathroom = ?')
+        params.push(detail.private_attached_bathroom === null ? null : detail.private_attached_bathroom ? 1 : 0)
+      }
+      writes.push({ query: `UPDATE product_stay_photo_rooms SET ${assignments.join(', ')} WHERE organization_id = ? AND product_id = ? AND id = ?`, params: [...params, input.organizationId, input.productId, detail.roomId] })
+      if (detail.amenities !== undefined) writes.push({
+        query: 'DELETE FROM product_stay_photo_room_amenities WHERE organization_id = ? AND product_id = ? AND room_id = ?', params: [input.organizationId, input.productId, detail.roomId],
+      }, {
+        query: `INSERT INTO product_stay_photo_room_amenities (organization_id, product_id, room_id, amenity_code)
+          SELECT ?, ?, ?, value FROM json_each(?)`, params: [input.organizationId, input.productId, detail.roomId, d1JsonArray(detail.amenities)],
       })
-      writes.push(...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId,
-        placement: { owner_type: 'stay_room_accessibility', owner_id: roomUpdate.roomId, slot: answer.feature },
-        media: answer.photo_ids.map(asset_id => ({ asset_id })), now,
-      }))
+      if (detail.accessibility) {
+        const answer = detail.accessibility
+        writes.push({ query: 'DELETE FROM product_stay_room_accessibility WHERE organization_id = ? AND product_id = ? AND room_id = ? AND feature_code = ?', params: [input.organizationId, input.productId, detail.roomId, answer.feature] })
+        if (answer.available !== null) writes.push({
+          query: 'INSERT INTO product_stay_room_accessibility (organization_id, product_id, room_id, feature_code, available) VALUES (?, ?, ?, ?, ?)', params: [input.organizationId, input.productId, detail.roomId, answer.feature, answer.available ? 1 : 0],
+        })
+        writes.push(...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId,
+          placement: { owner_type: 'stay_room_accessibility', owner_id: detail.roomId, slot: answer.feature },
+          media: answer.photo_ids.map(asset_id => ({ asset_id })), now,
+        }))
+      }
+    }
+    if (rooms.photos.length) {
+      const moved = d1JsonArray(rooms.photos.map(photo => photo.photo_id))
+      writes.push({
+        // Every photo moved is one of the home's live photos.
+        query: `UPDATE products SET updated_at = NULL WHERE organization_id = ? AND id = ? AND EXISTS (SELECT 1 FROM json_each(?) selected WHERE NOT EXISTS (
+          SELECT 1 FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
+          WHERE mp.organization_id = ? AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.slot IN ('image', 'gallery') AND mp.status = 'active' AND mp.asset_id = selected.value))`,
+        params: [organizationId, productId, moved, organizationId, productId],
+      }, {
+        query: `DELETE FROM media_placements WHERE organization_id = ? AND owner_type = 'stay_photo_room'
+          AND owner_id IN (SELECT id FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ?) AND asset_id IN (SELECT value FROM json_each(?))`,
+        params: [organizationId, organizationId, productId, moved],
+      })
+      for (const roomId of new Set(rooms.photos.flatMap(photo => photo.to === null ? [] : [photo.to]))) {
+        writes.push(addStayPhotoRoomPlacementsQuery(organizationId, productId, roomId, rooms.photos.filter(photo => photo.to === roomId).map(photo => photo.photo_id)))
+      }
     }
     writes.push(stayBedAllocationGuardQuery(input.organizationId, input.productId), {
       // All room references must still have their canonical listing fact.
@@ -2626,12 +2648,20 @@ export async function updateProduct(db: DbClient, input: {
       params: [input.organizationId, input.productId, input.organizationId, input.productId],
     })
   }
-  if (roomUpdate || homeUpdate) writes.push(...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.productId }))
+  if (rooms || homeUpdate) writes.push(...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.productId }))
   if (current.kind === 'stay' && reprice) {
     if (!env) throw new HTTPError({ statusCode: 503, message: 'The home change requires the organization environment', data: { code: 'ORGANIZATION_ENVIRONMENT_REQUIRED', field: 'env', product_id: current.id } })
     await requireChannelPush(db, env, input.organizationId, current.id)
   }
 
+  let bookingChange: Awaited<ReturnType<typeof import('~/server/utils/availability').planBookingChange>> | null = null
+  if (input.bookingChange) {
+    if (input.booking) invalid('Set up a booking or change a saved one, not both')
+    const { planBookingChange } = await import('~/server/utils/availability')
+    bookingChange = await planBookingChange(db, { organizationId: input.organizationId, productId: input.productId, actorId: input.actor.actorId, env, patch: input.bookingChange.patch, weekly: input.bookingChange.weekly })
+    writes.push(...bookingChange.queries)
+  }
+  if (input.additionalWrites) writes.push(...input.additionalWrites.writes)
   if (input.booking) {
     if (!plan) throw new Error('Booking configuration requires its Product update plan')
     await assertBookableOffering(db, input.organizationId, plan.product, input.booking.data.location_id)
@@ -2640,19 +2670,23 @@ export async function updateProduct(db: DbClient, input: {
     writes.push({ query: `INSERT INTO product_publications(organization_id,product_id,published,created_at,updated_at,created_by,updated_by) VALUES(?,?,1,?,?,?,?) ON CONFLICT(product_id,organization_id) DO UPDATE SET published=1,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, params: [input.organizationId, input.productId, now, now, input.actor.actorId, input.actor.actorId] })
   }
   const changedFields = [...(plan?.changedFields ?? [])]
-  if (roomUpdate) {
-    const currentRoom = current.stay!.photo_rooms.find(room => room.id === roomUpdate.roomId)!
-    let detailsChanged = false
-    for (const field of ['sleeping_arrangements', 'private_attached_bathroom', 'amenities'] as const) {
-      if (Object.hasOwn(roomUpdate, field) && await creationRequestHash(roomUpdate[field]) !== await creationRequestHash(currentRoom[field])) detailsChanged = true
+  if (bookingChange) changedFields.push('booking')
+  if (rooms) {
+    let roomsChanged = rooms.removed.length > 0 || rooms.created.length > 0 || rooms.photos.length > 0
+    for (const detail of roomDetails) {
+      const currentRoom = roomsNow.find(room => room.id === detail.roomId)
+      if (!currentRoom) { roomsChanged = true; continue }
+      for (const field of ['sleeping_arrangements', 'private_attached_bathroom', 'amenities'] as const) {
+        if (Object.hasOwn(detail, field) && await creationRequestHash(detail[field]) !== await creationRequestHash(currentRoom[field])) roomsChanged = true
+      }
+      if (detail.accessibility) {
+        const existing = currentRoom.accessibility.find(answer => answer.feature === detail.accessibility!.feature)
+        const before = existing?.available === null ? null : existing ?? null
+        const after = detail.accessibility.available === null ? null : detail.accessibility
+        if (await creationRequestHash(before) !== await creationRequestHash(after)) roomsChanged = true
+      }
     }
-    if (roomUpdate.accessibility) {
-      const existing = currentRoom.accessibility.find(answer => answer.feature === roomUpdate.accessibility!.feature)
-      const before = existing?.available === null ? null : existing ?? null
-      const after = roomUpdate.accessibility.available === null ? null : roomUpdate.accessibility
-      if (await creationRequestHash(before) !== await creationRequestHash(after)) detailsChanged = true
-    }
-    if (detailsChanged) changedFields.push('stay.photo_rooms')
+    if (roomsChanged) changedFields.push('stay.photo_rooms')
   }
   if (dedupeKey || changedFields.length) writes.push(organizationEventQuery({ organizationId: input.organizationId, actorId: input.actor.actorId,
     eventType: 'product.updated', entityType: 'product', entityId: input.productId, ...(dedupeKey ? { dedupeKey } : {}),
@@ -2682,15 +2716,15 @@ export async function updateProduct(db: DbClient, input: {
     if (photoPlan && photoError !== error) throw photoError
     if (isStayBedAllocationConflict(error)) {
       const message = 'The listing bed total must cover its assigned room beds. Reduce room quantities or update the listing total.'
-      throw new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: roomUpdate ? 'sleeping_arrangements' : 'stay.beds', product_id: input.productId }, cause: error })
+      throw new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: rooms ? 'sleeping_arrangements' : 'stay.beds', product_id: input.productId }, cause: error })
     }
     if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) {
       if (await replay()) return
-      if (roomUpdate) roomChanged()
+      if (rooms) roomChanged()
       if (homeUpdate) homeChanged()
       throw new HTTPError({ statusCode: 409, statusMessage: 'The offering or its availability changed while you were editing. Nothing was changed; read its current state and retry.', data: { code: 'PRODUCT_UPDATE_CONFLICT', ...(input.patch.updated_at !== undefined ? { field: 'updated_at' } : {}), product_id: input.productId }, cause: error })
     }
-    if (input.booking) {
+    if (input.booking || input.bookingChange) {
       const { bookingConfigurationWriteError } = await import('~/server/utils/availability')
       const configurationError = bookingConfigurationWriteError(error)
       if (configurationError !== error) throw configurationError
@@ -2702,6 +2736,7 @@ export async function updateProduct(db: DbClient, input: {
   })
   if (input.stayImport && (!results || !results[importWrittenIndex] || results[importWrittenIndex].meta.changes !== 1)) throw new HTTPError({ statusCode: 409, statusMessage: 'The import changed. Refresh and try again.', data: { code: 'IMPORT_CHANGED', committed: true, product_id: input.productId } })
   if (results) await publishChangedJobs(env, input.organizationId, changedTaskIds(results))
+  if (results && bookingChange) await bookingChange.after(results)
   return complete(await getProduct(db, input.organizationId, input.productId), Boolean(results))
 }
 
@@ -2929,8 +2964,10 @@ export async function productBookingReadiness(db: DbClient, organizationId: stri
 
 export async function prepareProductPublication(db: DbClient, input: {
   organizationId: string; productId: string; published: boolean; actor: Actor & { actorType?: 'system' }; env: CloudflareEnv; allowHomeActivation?: boolean; locale?: string
+  /** The product as the same batch leaves it, when earlier writes in it change its locations. */
+  product?: Product
 }) {
-  const product = await requireOrganizationProduct(db, input)
+  const product = input.product ?? await requireOrganizationProduct(db, input)
   if (input.published) await assertStayBookable(db, input.organizationId, product)
   const alreadyPublished = product.publications.some(publication => publication.organization_id === input.organizationId && publication.published)
   if (input.published && !alreadyPublished) {
@@ -2960,17 +2997,39 @@ export async function prepareProductPublication(db: DbClient, input: {
   return { product, writes }
 }
 
-export async function setProductPublication(db: DbClient, input: Parameters<typeof prepareProductPublication>[1]): Promise<void> {
-  const { product, writes } = await prepareProductPublication(db, input)
+/**
+ * Where a product is published: on the site, and whether each location offers and shows it.
+ * Every part is planned against the product as stored and written in one batch, so all of it
+ * saves or none of it.
+ */
+export async function setProductPublication(db: DbClient, input: Omit<Parameters<typeof prepareProductPublication>[1], 'published'> & {
+  published?: boolean
+  locations?: Array<{ locationId: string; active?: boolean; published?: boolean }>
+}): Promise<void> {
+  if (input.published === undefined && !input.locations?.length) invalid('Send published, locations or both')
+  if (input.locations && new Set(input.locations.map(location => location.locationId)).size !== input.locations.length) invalid('List each location once')
+  // Each part is planned against the product as the writes before it in this batch leave it, so every check matches what commits.
+  let product = await requireOrganizationProduct(db, input)
+  const placements: BatchQuery[] = []
+  for (const location of input.locations ?? []) {
+    placements.push(...await prepareProductLocation(db, { organizationId: input.organizationId, productId: input.productId, locationId: location.locationId,
+      active: location.active, published: location.published, actor: input.actor, env: input.env, product }))
+    const current = product.locations.find(entry => entry.location_id === location.locationId)
+    product = { ...product, locations: [...product.locations.filter(entry => entry.location_id !== location.locationId),
+      { location_id: location.locationId, active: location.active ?? current?.active ?? true, published: location.published ?? current?.published ?? true }] }
+  }
+  const publication = input.published === undefined ? null : await prepareProductPublication(db, { ...input, published: input.published, product })
+  const writes = [...placements, ...publication?.writes ?? []]
   if (!writes.length) {
     if (product.kind === 'stay') await reportBillingUsage(input.env, db, input.organizationId, { committed: true })
     return
   }
   const operation = 'Set product publication'
-  await (product.kind === 'stay'
+  await (product.kind === 'stay' && publication?.writes.length
     ? executeWithinCapacity(input.env, db, input.organizationId, writes, { operation, action: 'publish it', allowHomeActivation: input.allowHomeActivation })
     : executeBatch(db, writes, { operation })).catch(error => {
-    throw productPublicationWriteError(error)
+    const located = productLocationWriteError(error, { productId: input.productId, locationId: null })
+    throw located !== error ? located : productPublicationWriteError(error)
   })
 }
 
@@ -2985,9 +3044,11 @@ export async function prepareProductLocation(db: DbClient, input: {
   organizationId: string; productId: string; locationId: string | null; active?: boolean; published?: boolean; actor: Actor; env: CloudflareEnv
   /** The onboarding guide sets at most one active venue for its draft offering. */
   replaceDraftLocations?: { updatedAt: string; activeLocationIds: string[] }
+  /** The product as the same batch leaves it, when earlier writes in it change its locations. */
+  product?: Product
 }): Promise<BatchQuery[]> {
   if (input.locationId !== null && !await queryFirst(db, 'SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ?', [input.organizationId, input.locationId])) notFound('Location not found')
-  const product = await requireOrganizationProduct(db, input)
+  const product = input.product ?? await requireOrganizationProduct(db, input)
   const move = input.replaceDraftLocations
   const experience = product.kind === 'experience'
   if (move && ((!experience && product.kind !== 'service') || input.active !== true || input.published !== false)) invalid('Only a draft offering can replace its location in setup')
@@ -3197,8 +3258,16 @@ export async function listCollections(db: DbClient, input: CollectionReadScope):
 
 export async function createCollection(db: DbClient, input: {
   organizationId: string; collection: CreateCollectionInput; actor: Actor; firstAtLocation?: true
+  /** Its products in order, written with it. */
+  productIds?: string[]
 }): Promise<Collection> {
   const name = requireTrimmedProductString(input.collection.name, 'name', PRODUCT_LIMITS.collectionName)
+  const productIds = input.productIds === undefined ? null : collectionProductIds(input.productIds, 'product_ids', PRODUCT_LIMITS.collectionProducts)
+  if (productIds?.length) {
+    const found = new Set((await queryAll<{ id: string }>(db, 'SELECT id FROM products WHERE organization_id = ? AND id IN (SELECT value FROM json_each(?))', [input.organizationId, JSON.stringify(productIds)])).map(product => product.id))
+    const missing = productIds.filter(id => !found.has(id))
+    if (missing.length) throw new HTTPError({ statusCode: 400, message: 'Collection contains products outside this organization or missing products', data: { missing_product_ids: missing } })
+  }
   if (input.collection.location_id && !await queryFirst(db, 'SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ?', [input.organizationId, input.collection.location_id])) {
     notFound('Location not found')
   }
@@ -3213,7 +3282,8 @@ export async function createCollection(db: DbClient, input: {
       normalizeOptionalProductString(input.collection.description, 'description', PRODUCT_LIMITS.collectionDescription),
       input.collection.sort_order ?? 0, now, now, input.actor.actorId, input.actor.actorId,
       ...(input.firstAtLocation ? [input.organizationId, input.collection.location_id ?? null] : [])],
-  }, publicResourceCacheInvalidationQuery(input.organizationId, 'collection_created')], { operation: 'Create collection' })
+  }, ...(productIds?.length ? [...collectionProductsWrites(input.organizationId, id, productIds, input.actor, now), collectionProductsGuard(input.organizationId, id, productIds, input.actor)] : []),
+  publicResourceCacheInvalidationQuery(input.organizationId, 'collection_created')], { operation: 'Create collection' })
   const row = await queryFirst<Row>(db, 'SELECT * FROM collections WHERE organization_id = ? AND id = ?', [input.organizationId, id])
   if (!row) conflict('A menu section already exists at this location. Reopen menu setup to continue.')
   return (await mapCollectionRows(db, input.organizationId, [row]))[0]!
@@ -3230,13 +3300,22 @@ async function uniqueCollectionSlug(db: DbClient, organizationId: string, locati
   conflict('Could not derive a unique collection slug')
 }
 
+/**
+ * A collection's name, description, place among its scope's collections and products, in one batch:
+ * all of it saves or none of it. sort_order in the patch is a raw value; sortOrder is a place.
+ */
 export async function updateCollection(db: DbClient, input: {
   organizationId: string; collectionId: string; patch: UpdateCollectionInput; actor: Actor; expectedUpdatedAt?: string
+  sortOrder?: number
+  products?: Omit<Parameters<typeof planCollectionProducts>[1], 'organizationId' | 'collectionId' | 'actor'>
 }): Promise<Collection> {
   const existing = await queryFirst<Row>(db, 'SELECT * FROM collections WHERE organization_id = ? AND id = ?', [input.organizationId, input.collectionId])
   if (!existing) notFound('Collection not found')
   const expected = input.expectedUpdatedAt
   const now = new Date(Math.max(Date.now(), Date.parse(String(existing.updated_at)) + 1)).toISOString()
+  const order = input.sortOrder === undefined ? null : await planCollectionPlace(db, {
+    organizationId: input.organizationId, collectionId: input.collectionId, locationId: existing.location_id === null ? null : String(existing.location_id), place: input.sortOrder, actor: input.actor })
+  const products = input.products === undefined ? null : await planCollectionProducts(db, { ...input.products, organizationId: input.organizationId, collectionId: input.collectionId, actor: input.actor })
   const [updated] = await executeBatch(db, [{
     query: `UPDATE collections SET name = ?, description = ?, sort_order = ?, updated_at = ?, updated_by = ?
             WHERE organization_id = ? AND id = ?${expected === undefined ? '' : ' AND updated_at = ?'}`,
@@ -3247,7 +3326,18 @@ export async function updateCollection(db: DbClient, input: {
       input.organizationId, input.collectionId,
       ...(expected === undefined ? [] : [expected]),
     ],
-  }, publicResourceCacheInvalidationQuery(input.organizationId, 'collection_updated', { query: 'changes() = 1', params: [] })], { operation: 'Update collection' })
+  }, publicResourceCacheInvalidationQuery(input.organizationId, 'collection_updated', { query: 'changes() = 1', params: [] }),
+  // A collection that changed since it was read refuses the whole batch, its place and products included.
+  ...(order || products ? [{ query: 'UPDATE collections SET updated_at = NULL WHERE organization_id = ? AND id = ? AND updated_at IS NOT ?', params: [input.organizationId, input.collectionId, now] }] : []),
+  ...order?.queries ?? [], ...products?.queries ?? []], { operation: 'Update collection' }).catch((error: unknown) => {
+    if (/NOT NULL constraint failed: collections\.updated_at/.test(error instanceof Error ? error.message : String(error))) {
+      if (expected !== undefined) conflict('This section changed while you were editing. Reopen setup to continue.')
+      notFound('Collection not found')
+    }
+    order?.failed(error)
+    products?.failed(error)
+    throw error
+  })
   if (updated?.meta.changes !== 1) {
     if (expected !== undefined) conflict('This section changed while you were editing. Reopen setup to continue.')
     notFound('Collection not found')
@@ -3315,7 +3405,17 @@ function collectionProductsWrites(organizationId: string, collectionId: string, 
   }]
 }
 
-export async function setCollectionProducts(db: DbClient, input: {
+export async function setCollectionProducts(db: DbClient, input: Parameters<typeof planCollectionProducts>[1]) {
+  const plan = await planCollectionProducts(db, input)
+  await executeBatch(db, plan.queries, { operation: 'Set collection products' }).catch((error: unknown) => {
+    plan.failed(error)
+    throw error
+  })
+  return plan.result
+}
+
+/** The writes that set a collection's products and their order, and move the ones left out, for the caller's batch. */
+async function planCollectionProducts(db: DbClient, input: {
   organizationId: string; collectionId: string; productIds: string[]; expectedProductIds?: string[]; moveTo?: SetCollectionProductsInput['move_to']; actor: Actor
 }) {
   const productIds = collectionProductIds(input.productIds, 'product_ids', PRODUCT_LIMITS.collectionProducts)
@@ -3346,7 +3446,7 @@ export async function setCollectionProducts(db: DbClient, input: {
   const missing = productIds.filter(id => !existing.has(id))
   if (missing.length) throw new HTTPError({ statusCode: 400, message: 'Collection contains products outside this organization or missing products', data: { missing_product_ids: missing } })
   const now = new Date().toISOString()
-  await executeBatch(db, [
+  const queries = [
     collectionProductsGuard(input.organizationId, input.collectionId, source, input.actor),
     ...(targetId && target ? [collectionProductsGuard(input.organizationId, targetId, target, input.actor)] : []),
     ...collectionProductsWrites(input.organizationId, input.collectionId, productIds, input.actor, now),
@@ -3354,19 +3454,40 @@ export async function setCollectionProducts(db: DbClient, input: {
     collectionProductsGuard(input.organizationId, input.collectionId, productIds, input.actor),
     ...(targetId && targetIds ? [collectionProductsGuard(input.organizationId, targetId, targetIds, input.actor)] : []),
     publicResourceCacheInvalidationQuery(input.organizationId, 'collection_membership_changed'),
-  ], { operation: 'Set collection products' }).catch((error: unknown) => {
-    if (/collection_products_sort_order_check|FOREIGN KEY constraint failed/.test(error instanceof Error ? error.message : String(error))) collectionProductsChanged(input.collectionId, error)
-    throw error
-  })
-  return [
-    { collection_id: input.collectionId, product_ids: productIds },
-    ...(targetId && targetIds ? [{ collection_id: targetId, product_ids: targetIds }] : []),
   ]
+  return {
+    queries,
+    failed: (error: unknown) => {
+      if (/collection_products_sort_order_check|FOREIGN KEY constraint failed/.test(error instanceof Error ? error.message : String(error))) collectionProductsChanged(input.collectionId, error)
+    },
+    result: [
+      { collection_id: input.collectionId, product_ids: productIds },
+      ...(targetId && targetIds ? [{ collection_id: targetId, product_ids: targetIds }] : []),
+    ],
+  }
 }
 
 export async function reorderCollections(db: DbClient, input: {
   organizationId: string; locationId?: string | null; collectionIds: string[]; expectedCollectionIds?: string[]; actor: Actor
 }): Promise<void> {
+  const plan = await planCollectionOrder(db, input)
+  await executeBatch(db, plan.queries, { operation: 'Reorder collections' }).catch((error: unknown) => {
+    plan.failed(error)
+    throw error
+  })
+}
+
+/** One collection moved to a place among its scope's collections, the others moving along. */
+async function planCollectionPlace(db: DbClient, input: { organizationId: string; collectionId: string; locationId: string | null; place: number; actor: Actor }) {
+  if (!Number.isSafeInteger(input.place) || input.place < 0) invalid('sort_order must be a whole number from 0')
+  const others = (await listCollections(db, { organizationId: input.organizationId, locationId: input.locationId })).map(collection => collection.id).filter(id => id !== input.collectionId)
+  return planCollectionOrder(db, { organizationId: input.organizationId, locationId: input.locationId, actor: input.actor,
+    collectionIds: [...others.slice(0, input.place), input.collectionId, ...others.slice(input.place)] })
+}
+
+async function planCollectionOrder(db: DbClient, input: {
+  organizationId: string; locationId?: string | null; collectionIds: string[]; expectedCollectionIds?: string[]; actor: Actor
+}) {
   const collectionIds = collectionProductIds(input.collectionIds, 'collection_ids')
   const expected = input.expectedCollectionIds === undefined ? undefined : collectionProductIds(input.expectedCollectionIds, 'expected_collection_ids')
   const existing = await listCollections(db, { organizationId: input.organizationId, locationId: input.locationId })
@@ -3381,23 +3502,25 @@ export async function reorderCollections(db: DbClient, input: {
   }
   const now = new Date().toISOString()
   const scope = input.locationId === undefined ? '' : 'AND location_id IS ?'
-  await executeBatch(db, [
-    {
-      query: `INSERT INTO collections (id, organization_id, name, slug, sort_order, created_by, updated_by)
-        SELECT ?, ?, 'Order changed', 'order-changed', -1, ?, ? WHERE
-          (SELECT json_group_array(id) FROM (SELECT id FROM collections WHERE organization_id = ? ${scope} ORDER BY sort_order, name, id)) <> ?`,
-      params: [crypto.randomUUID(), input.organizationId, input.actor.actorId, input.actor.actorId, input.organizationId, ...(input.locationId === undefined ? [] : [input.locationId]), JSON.stringify(current)],
+  return {
+    queries: [
+      {
+        query: `INSERT INTO collections (id, organization_id, name, slug, sort_order, created_by, updated_by)
+          SELECT ?, ?, 'Order changed', 'order-changed', -1, ?, ? WHERE
+            (SELECT json_group_array(id) FROM (SELECT id FROM collections WHERE organization_id = ? ${scope} ORDER BY sort_order, name, id)) <> ?`,
+        params: [crypto.randomUUID(), input.organizationId, input.actor.actorId, input.actor.actorId, input.organizationId, ...(input.locationId === undefined ? [] : [input.locationId]), JSON.stringify(current)],
+      },
+      {
+        query: `UPDATE collections SET sort_order = (SELECT CAST(key AS INTEGER) FROM json_each(?) WHERE value = collections.id), updated_at = ?, updated_by = ?
+          WHERE organization_id = ? AND id IN (SELECT value FROM json_each(?))`,
+        params: [JSON.stringify(collectionIds), now, input.actor.actorId, input.organizationId, JSON.stringify(collectionIds)],
+      },
+      publicResourceCacheInvalidationQuery(input.organizationId, 'collection_reordered'),
+    ] as BatchQuery[],
+    failed: (error: unknown) => {
+      if (/collections_sort_order_check/.test(error instanceof Error ? error.message : String(error))) changed(error)
     },
-    {
-      query: `UPDATE collections SET sort_order = (SELECT CAST(key AS INTEGER) FROM json_each(?) WHERE value = collections.id), updated_at = ?, updated_by = ?
-        WHERE organization_id = ? AND id IN (SELECT value FROM json_each(?))`,
-      params: [JSON.stringify(collectionIds), now, input.actor.actorId, input.organizationId, JSON.stringify(collectionIds)],
-    },
-    publicResourceCacheInvalidationQuery(input.organizationId, 'collection_reordered'),
-  ], { operation: 'Reorder collections' }).catch((error: unknown) => {
-    if (/collections_sort_order_check/.test(error instanceof Error ? error.message : String(error))) changed(error)
-    throw error
-  })
+  }
 }
 
 /** The products a menu update names, loaded and hydrated in one pass. */

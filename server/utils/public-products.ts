@@ -214,11 +214,13 @@ async function loadPublicProductCollection(
   }
   // Guests only see published, ready offerings. A signed site preview reads
   // the same saved catalog before publication and booking setup are complete.
-  const [catalogProducts, allCollections] = await Promise.all([
+  const [catalogProducts, allCollections, pageProduct] = await Promise.all([
     locationSlug
       ? listLocationProducts(db, { organizationId, locationId: locations[0]!.id, kind, productIds, publishedOnly: !previewAuthorized, env, paymentSetup })
       : listOrganizationProducts(db, { organizationId, kind, productIds, publishedOnly: !previewAuthorized, env, paymentSetup }),
     listCollections(db, { organizationId }),
+    // A published page shows its own offering whether or not it can be booked yet; booking appears only where it is offered.
+    target && 'id' in target ? listOrganizationProducts(db, { organizationId, kind, productIds: [target.id], publishedOnly: !previewAuthorized, ready: false }) : [],
   ])
   // Hydrated products already include their location publication flags. Reuse
   // that one catalog rather than hydrating and checking it again per branch.
@@ -227,12 +229,14 @@ async function loadPublicProductCollection(
   // Offered with no place: held online, booked elsewhere, or a membership joined from anywhere.
   const onlineProducts = locationSlug ? [] : catalogProducts.filter(product => Boolean(product.booking?.held_online || product.order_url) || (isMembershipProduct(product) && !product.locations.length))
   const seen = new Set<string>()
+  const ready = new Set(catalogProducts.map(product => product.id))
   // Collections and detail routes use the same explicit product kind.
-  const products = (await hydrateProductMedia(db, organizationId, [...perLocation.flat(), ...onlineProducts].filter((product) => {
+  const products = (await hydrateProductMedia(db, organizationId, [...perLocation.flat(), ...onlineProducts, ...pageProduct].filter((product) => {
     if (seen.has(product.id)) return false
     seen.add(product.id)
     return productSurfaceOf(resolved.organization.vertical, product) === routeKind
-  }))).map(publicProduct)
+  // A page's own offering that is not ready to book is shown without its booking; the page's own buttons stand in.
+  }))).map(publicProduct).map(product => ready.has(product.id) ? product : { ...product, booking: null })
   const collections = [
     ...allCollections.filter(collection => collection.location_id === null),
     ...locations.flatMap(location => allCollections.filter(collection => collection.location_id === location.id)),

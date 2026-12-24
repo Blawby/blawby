@@ -537,7 +537,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
  * (the sheet's content is a new instance per opening), so a form opened again has no earlier error or edits.
  */
 export function FormSheet({ host, endpoint, colorScheme, close, refresh }: {
-  host: DashboardHost; endpoint: string | undefined; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void>
+  host: DashboardHost; endpoint: string | undefined; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean, onCancelled?: () => void): Promise<void>
   /** What a save changed is read again when the save lands after its form was replaced, which no longer closes anything. */
   refresh(): Promise<void>
 }) {
@@ -552,7 +552,7 @@ export function FormSheet({ host, endpoint, colorScheme, close, refresh }: {
 }
 
 function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, titled, dismiss: dismissal }: {
-  host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void>; refresh(): Promise<void>
+  host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean, onCancelled?: () => void): Promise<void>; refresh(): Promise<void>
   ink: ReturnType<typeof inkOf>; titled(head: CatalogHead | undefined): void; dismiss: React.RefObject<(() => void) | undefined>
 }) {
   const say = useMessage()
@@ -573,7 +573,8 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
     }
     if (closed.current) return Promise.resolve()
     closed.current = true
-    return close(to, saved).catch((cause: unknown) => { closed.current = false; onCancelled?.(); setFailure(say(cause)) })
+    const resume = () => { closed.current = false; onCancelled?.() }
+    return close(to, saved, resume).catch((cause: unknown) => { resume(); setFailure(say(cause)) })
   }, [close, refresh])
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   useLayoutEffect(() => { dismissal.current = dismiss }, [dismiss])

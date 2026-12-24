@@ -16,7 +16,7 @@ import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
 import { useAt, useBreakpoints, type At } from './shell/breakpoints'
 import { useColumns } from './shell/columns'
-import { ChipRow, chipStyle } from './Chips'
+import { ChipRow, chipStyle, useChosenChip } from './Chips'
 
 type Ink = DashboardPresentation['light'] & { error: string }
 type OpenMenu = (focus: () => void) => void
@@ -113,6 +113,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
   // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
   const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined
+  const chosenChip = useChosenChip(Boolean(chip && node.selected))
   const frame = chip ? chip.box : open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
   const label = chip ? chip.label : textStyle(s, ink, at)
   const current = device && deviceStates?.[device.status]
@@ -237,7 +238,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
         rowMenu.open.current?.(focusRow)
       } } : {}),
     } : undefined
-    const pressable = <Pressable ref={roving || rowMenu ? control : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} {...gestures} role={action.kind === 'route' && action.draft ? 'button' : nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    const pressable = <Pressable ref={roving || rowMenu ? control : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} {...gestures} onLayout={chip && chosenChip} role={action.kind === 'route' && action.draft ? 'button' : nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }

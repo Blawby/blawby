@@ -132,9 +132,9 @@ test('a member whose role reaches only their own work is refused the workspace-w
       if (asOwner.status === 200) shown[path] = asOwner.body
     }
     assert.deepEqual(answered, ANSWERED)
-    // Every refund of the payment is listed, the one still being asked of Stripe included; only money that is the buyer's again, or on its way, is negative.
+    // Every refund of the payment is listed, the one still being asked of Stripe included; only a refund Stripe has confirmed is negative.
     assert.deepEqual((shown[catalog('view=earnings&leaf=refunds')]!.rows as Array<{ id: string; group?: string; value?: string }>).filter(row => row.group === 'refunds').map(row => [row.id, row.value]).sort(),
-      [['refund-1', '-$30.00'], ['refund-2', '-$20.00'], ['refund-3', '$10.00'], ['refund-4', '$5.00'], ['refund-5', '$7.00']])
+      [['refund-1', '-$30.00'], ['refund-2', '$20.00'], ['refund-3', '$10.00'], ['refund-4', '$5.00'], ['refund-5', '$7.00']])
 
     // With nothing owed, Earnings has no Payments to collect group at all.
     assert.equal((shown[catalog('view=earnings&leaf=index')]!.groups as Array<{ id: string }>).some(group => group.id === 'to-collect'), false)

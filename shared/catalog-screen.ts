@@ -234,7 +234,7 @@ const catalogRowSchema = z.object({
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
   columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor), outlined: z.optional(z.literal(true)), total: z.optional(z.literal(true)) }))),
-  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link; on a row, the small grey button at its end. */
+  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link; on a row, the small grey button at its end, or an outlined one under a person's (`avatar`). */
   open_label: z.optional(z.string()),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
   /** A feature with a summary is a record's preview, as Vue's recent articles: its picture, or its icon (a Nuxt UI class) on a muted tile, beside its title over its summary. */

@@ -327,9 +327,6 @@ export default {
     "message_host": "Message host",
     "house_rules": "House rules",
     "safety_property": "Safety & property",
-    "guests_maximum": "1 guest maximum | {count} guests maximum",
-    "not_reported": "{item} not reported",
-    "not_installed": "{item} not installed",
     "where_youll_be": "Where you'll be",
     "neighborhood_description": "Neighborhood description",
     "getting_around": "Getting around",
@@ -2728,7 +2725,6 @@ export default {
     "paid": "Paid",
     "failed": "Failed",
     "arrival_from": "Arrival from",
-    "add_payout_method": "Add payout method",
     "show_more": "Show more",
     "export_csv": "Export CSV",
     "performance": "Performance",
@@ -4908,7 +4904,6 @@ export default {
     "the_airbnb_connection_could_not_be_read": "The Airbnb connection could not be read.",
     "the_sync_progress_could_not_be_read": "The sync progress could not be read.",
     "the_listing_details_could_not_be_read": "The listing details could not be read.",
-    "the_calendar_could_not_be_sent": "The calendar could not be sent.",
     "airbnb_could_not_be_disconnected": "Airbnb could not be disconnected.",
     "instagram_did_not_return_the_account_name": "Instagram did not return the account name.",
     "move_photo_earlier": "Move photo earlier",
@@ -6531,7 +6526,6 @@ export default {
     "no_agreement": "No agreement",
     "block_selected_dates": "Some selected dates are available and some are blocked. Block all {count} dates?",
     "open_selected_dates": "Some selected dates are available and some are blocked. Make all {count} dates available?",
-    "sync_full_calendar": "Sync full calendar",
     "connect_vrbo": "Connect Vrbo",
     "manage_in_channex": "Manage in Channex"
   }

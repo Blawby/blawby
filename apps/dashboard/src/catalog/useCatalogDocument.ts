@@ -21,14 +21,14 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   if (lastRead.current.endpoint !== endpoint) lastRead.current = { endpoint, value: initialDocument }
   const raw = active?.document
   const latest = useRef(0)
-  const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
+  const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void>; left: AbortController }>(undefined)
   const marks = useRef(0)
 
   // A change announced during a read queues one more read. A save can join the read its own announcement has already begun.
   const reload = useCallback((after = Number.POSITIVE_INFINITY): Promise<void> => {
     const now = reading.current
     if (now?.endpoint === endpoint) { if (now.mark < after) now.again = true; return now.done }
-    const entry = { endpoint, mark: marks.current, again: false, done: Promise.resolve() }
+    const entry = { endpoint, mark: marks.current, again: false, done: Promise.resolve(), left: new AbortController() }
     reading.current = entry
     entry.done = (async () => {
       do {
@@ -36,7 +36,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
         entry.mark = marks.current
         const read = ++latest.current
         try {
-          const value = await currentHost.current.request(endpoint)
+          const value = await currentHost.current.request(endpoint, undefined, undefined, entry.left.signal)
           if (latest.current === read) {
             if (lastRead.current.value !== value) {
               const document = catalogScreenDocumentSchema.parse(value)
@@ -59,6 +59,13 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     return entry.done
   }, [endpoint, say])
   const saved = useCallback(async (change?: DocumentChange) => { const after = ++marks.current; currentHost.current.changed?.(change); await reload(after) }, [reload])
+  /** A saved change this screen closes on: what it was reading may no longer exist, so it stops waiting for it. */
+  const left = (change?: DocumentChange) => {
+    latest.current++
+    reading.current?.left.abort()
+    reading.current = undefined
+    host.changed?.(change)
+  }
   const edit = (update: (document: CatalogScreenDocument) => CatalogScreenDocument) => {
     setCurrent(previous => previous.endpoint === endpoint && previous.document ? { ...previous, document: update(previous.document) } : previous)
   }
@@ -84,5 +91,5 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
 
-  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, edit }
+  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, left, edit }
 }

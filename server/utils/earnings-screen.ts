@@ -32,8 +32,8 @@ type Approval = { subject_type: string; subject_id: string | null; id: string; a
   fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
-/** The refunds whose money has left the balance for the buyer (Stripe deducts a pending refund at once), and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
-const RETURNED: Record<'refunds' | 'disputes', readonly string[]> = { refunds: ['succeeded', 'pending'], disputes: ['needs_response', 'under_review', 'lost'] }
+/** The refunds Stripe has confirmed, the only ones taken from a payment's total, and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
+const RETURNED: Record<'refunds' | 'disputes', readonly string[]> = { refunds: ['succeeded'], disputes: ['needs_response', 'under_review', 'lost'] }
 export const DISPUTE_STATUS: Record<string, string> = { needs_response: 'cms.needs_a_response', warning_needs_response: 'cms.needs_a_response', under_review: 'cms.under_review', warning_under_review: 'cms.under_review', won: 'cms.won', lost: 'cms.lost', warning_closed: 'cms.closed', charge_refunded: 'cms.refunded' }
 const APPROVAL: Record<Approval['action'], [string, string]> = {
   refund: ['cms.send_a_refund_of_value_1', 'cms.approve_and_send_refund'],

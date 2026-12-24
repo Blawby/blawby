@@ -1,6 +1,6 @@
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
-import { seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, setWorkingHours, toolFor } from './common.ts'
+import { editPage, seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, setWorkingHours, toolFor } from './common.ts'
 
 const ATTORNEY_ID = 'user-e2e-ncls-owner'
 

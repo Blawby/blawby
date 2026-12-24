@@ -1613,7 +1613,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   const withProduct = arrival !== null && !stayImport
   const saved = Object.keys(patch).length || withProduct ? await updateProduct(db, { organizationId: access.organizationId, productId,
     patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport, locale,
-    ...(withProduct ? { additionalWrites: arrival.writes } : {}) }) : null
+    ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) }) : null
   const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   // Airbnb's own non-refundable option read in by an import is not sent back either.

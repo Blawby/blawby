@@ -1,6 +1,6 @@
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
-import { seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, toolFor } from './common.ts'
+import { editPage, seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, toolFor } from './common.ts'
 
 // Ember & Slice is Blawby's fictional pizzeria: a Brooklyn dining room with
 // tables to book, a menu and a kitchen blog.

@@ -274,10 +274,10 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(sitePages.data!.built_in_pages.map(item => item.path)).toContain('/stays')
   expect(sitePages.data!.built_in_pages.map(item => item.path)).not.toContain('/locations')
   const homePage = sitePages.data!.pages.find(item => item.path === '/')!
-  const { data: home } = await call<{ page: { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number; blocks: unknown[] } }>('get_site_page', { variant_id: homePage.id })
+  const { data: homeRead } = await call<{ page: { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number; blocks: unknown[] } }>('get_site_page', { variant_id: homePage.id })
   const locationGrid = await call('update_site_page', {
-    variant_id: home!.page.id, updated_at: home!.page.updated_at, path: home!.page.path, title: home!.page.title, page_type: home!.page.page_type, recipe: home!.page.recipe, sort_order: home!.page.sort_order,
-    blocks: [...home!.page.blocks, { type: 'location_grid', data: { location_ids: [location.id] } }],
+    variant_id: homeRead!.page.id, updated_at: homeRead!.page.updated_at, path: homeRead!.page.path, title: homeRead!.page.title, page_type: homeRead!.page.page_type, recipe: homeRead!.page.recipe, sort_order: homeRead!.page.sort_order,
+    blocks: [...homeRead!.page.blocks, { type: 'location_grid', data: { location_ids: [location.id] } }],
   })
   expect(JSON.parse(locationGrid.error!)).toMatchObject({ status: 400, message: 'Lodging pages list homes with a product grid; location pages are not available' })
   const { previewLink, previewModal, previewIframe } = previewLocators(page)

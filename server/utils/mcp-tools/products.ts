@@ -646,7 +646,7 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
         ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false,
         ...(booking && !configured ? { booking: { data: booking, env: organization.env } } : {}),
         ...(booking && configured ? { bookingChange: { patch: configPatch, ...(weeklySlots === undefined ? {} : { weekly: { locationId: weeklyAt as string, slots: weeklySlots } }) } } : {}),
-        ...(arrival ? { additionalWrites: arrival.writes } : {}),
+        ...(arrival ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: arrivalGuide } } } : {}),
         ...(args.idempotency_key ? { idempotencyKey: requiredString(args, 'idempotency_key') } : {}),
       })
       const unsynced = [...updated.airbnb_unsynced, ...(arrival && home ? await airbnbUnsynced(organization.env, home, arrival.columns) : [])]

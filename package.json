@@ -71,7 +71,7 @@
     "canary:notifications": "node scripts/canary-notifications.mjs",
     "canary:status": "node scripts/canary-provider-status.mjs",
     "lint:migrations": "node scripts/lint-migrations.mjs && drizzle-kit check",
-    "lint:schema-drift": "drizzle-kit generate | awk '{ print } /No schema changes/ { same = 1 } END { exit !same }' && git diff --exit-code -- migrations && test -z \"$(git status --porcelain -- migrations)\"",
+    "lint:schema-drift": "bash -o pipefail -c \"yarn drizzle-kit generate | awk '{ print } /No schema changes/ { same = 1 } END { exit !same }'\" && git diff --exit-code -- migrations && test -z \"$(git status --porcelain -- migrations)\"",
     "lint:live-schema": "node scripts/check-schema-drift.mjs",
     "audit:media-placements": "node scripts/audit-orphaned-media-placements.mjs",
     "stripe:listen": "stripe listen --forward-to localhost:3000/api/auth/stripe/webhook",

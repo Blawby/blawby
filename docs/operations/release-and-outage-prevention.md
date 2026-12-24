@@ -193,16 +193,18 @@ stays live with `scripts/pull-production-snapshot.ts`: run the read-only
 preflight against the live source (`--source`, `--out`) and keep its report,
 bulk-load the unbound database with `--out` and repoint the binding. Keep the
 file `--out` names and its `.manifest.json`: `--delta-from` takes only that file,
-from the load that finished, and refuses a preflight's. A production load refuses to clear the database the
+from the last load that finished. It refuses a preflight's or another database's
+file, but cannot tell an earlier load of the same database from the last. A production load refuses to clear the database the
 production Worker is already serving. Then, in this order:
 
 1. Wait for old HTTP and cron invocations to finish.
-2. Wait for the `blawby-events` queue to empty.
+2. Wait for the `blawby-events` and `blawby-reservation-webhooks` queues to empty.
 3. Load the final delta with `--delta-from`.
 
-A reservation event delivered before the delta that carries it fails and the queue
-retries it. After five retries it is in `blawby-reservation-webhooks-dlq`: check
-that queue once the delta has loaded.
+A reservation event delivered before the delta that carries it fails, and the
+queue retries it five times. After that it is in
+`blawby-reservation-webhooks-dlq`, and nothing sends it again: the business's
+endpoint does not receive that event.
 
 The delta carries every row inserted, changed or deleted on the source since the
 initial copy and reports the counts per table. A row the replacement has itself

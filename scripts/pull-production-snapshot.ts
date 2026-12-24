@@ -117,12 +117,13 @@ if (target !== 'out') {
   if (!destinationId) throw new Error(`A ${target} load requires an explicit DB database_id in wrangler.toml.`)
   // A finished load records the database it loaded beside the file it was made from.
   if (deltaFrom && (JSON.parse(readFileSync(`${deltaFrom}.manifest.json`, 'utf8')) as { loaded_database_id?: string }).loaded_database_id !== destinationId) {
-    throw new Error(`${deltaFrom} is not the file ${target} was loaded from; pass the --out file of the load that finished. Nothing was read or written.`)
+    throw new Error(`${deltaFrom} is not the file of a finished load of the ${target} database; pass the --out file of the load that finished. Nothing was read or written.`)
   }
 }
-if (target === 'production' && !deltaFrom) {
-  if (destinationId === await productionDatabaseId()) throw new Error('The production Worker is already serving the database this load would clear; nothing was read or written.')
+const refuseServingDatabase = async (state: string) => {
+  if (target === 'production' && !deltaFrom && destinationId === await productionDatabaseId()) throw new Error(`The production Worker is already serving the database this load would clear; ${state}.`)
 }
+await refuseServingDatabase('nothing was read or written')
 
 /**
  * A failed `d1 execute` prints `✘ [ERROR]` with nothing after it and writes the
@@ -308,6 +309,8 @@ try {
       // the JSON even with `--json`, and an interrupted import exits zero with
       // no JSON at all — so success is the parsed result, not the exit code.
       const files = manifest.payload?.files ?? []
+      // Reading the source takes minutes; the Worker may have been repointed since the first check.
+      await refuseServingDatabase('nothing was written')
       for (const [index, file] of files.entries()) {
         try {
           const importOutput = run(['d1', 'execute', 'DB', ...destination, '--file', file, '--json'], true)

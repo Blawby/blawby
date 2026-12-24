@@ -150,6 +150,7 @@ jobs:
             test-results/**/stay-rate-choice-375.png
             .github/pr-evidence/booking-method-and-requests/*-375.png
             .github/pr-evidence/stay-host-parity/*.png
+            .github/pr-evidence/tasks-parity/*.png
             test-results/**/stay-host-parity-guest-review-timing.json
             test-results/**/stay-host-parity-reservation-*.json
             test-results/**/calendar-viewport-reads*.json

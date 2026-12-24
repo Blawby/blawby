@@ -7,7 +7,7 @@ import { isTenantOnlySeoPath } from '~/server/utils/seo-policy'
 import { platformHostname } from '~/server/utils/domains'
 import { hasPublicLocationPages, isPublicLocationPath } from '~/utils/site-routing'
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
-import { TENANT_TYPES } from '~/utils/tenant-routing'
+import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 
 export default defineHandler((event) => {
   const { tenantType, canonicalDomain, tenantHost } = event.context

@@ -8,7 +8,7 @@ import type { LocalizedResourceType } from '~/server/utils/localization-registry
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
 import { articleCollectionOf } from '~/server/utils/content/publishing'
-import { postPublicPath } from '~/utils/post-slugs'
+import { postPublicPath } from '~/server/utils/post-slugs'
 import type { PublicLocaleRepresentation } from '~/utils/public-resource-contracts'
 
 interface RepresentationInput {

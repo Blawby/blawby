@@ -1,5 +1,5 @@
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
-import { slugifyTitle } from '~/utils/post-slugs'
+import { slugifyTitle } from '~/server/utils/post-slugs'
 import type { SlugRenamePair } from '~/server/utils/content/redirects'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { coordinatesFailure, parseMapUrl } from '~/utils/location-map'

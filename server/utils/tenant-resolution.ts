@@ -3,7 +3,7 @@ import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from "~/server/db";
-import { TENANT_TYPES, normalizedPath } from "~/utils/tenant-routing";
+import { TENANT_TYPES, normalizedPath } from "~/server/utils/tenant-routing";
 import { cloudflareEnv, readRequiredBody } from "../utils/api-response";
 import { DASHBOARD_SEGMENTS, platformHostname } from "../utils/domains";
 import {

@@ -10,8 +10,8 @@ import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePre
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
 import { DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
-import { isUnreachable, message } from '@blawby/dashboard/host'
-import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
+import { isUnreachable, message, readRefused } from '@blawby/dashboard/host'
+import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost, createWriting, dashboardAddress, dismiss } from '../../src/host'
 import { platform } from '../../src/platform'
@@ -69,7 +69,33 @@ export function useDashboardPageUnavailable() {
   return address(page.unavailable.url) === address(href) ? page : null
 }
 
+// Keep the router mounted while its dashboard shows a refused read. Its next
+// address can then replace the refusal without resetting a healthy dashboard.
+class DashboardRouteBoundary extends React.Component<React.PropsWithChildren<{ address: string }>, { address: string; error?: Error }> {
+  state: { address: string; error?: Error } = { address: this.props.address }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  static getDerivedStateFromProps({ address }: { address: string }, state: { address: string; error?: Error }) {
+    return address === state.address ? null : { address, error: readRefused(state.error) ? undefined : state.error }
+  }
+  private retry = () => new Promise<void>(resolve => this.setState({ error: undefined }, resolve))
+  render() {
+    const { error } = this.state
+    return error ? <DashboardFailureScreen error={error} retry={this.retry} /> : this.props.children
+  }
+}
+
+function useNativeDashboardAddress() {
+  return dashboardAddress(useLocalSearchParams())
+}
+const useDashboardAddress = web ? useUnstableGlobalHref : useNativeDashboardAddress
+
 export function DashboardScreen() {
+  const url = new URL(useDashboardAddress() ?? '/', 'https://dashboard.local')
+  url.searchParams.sort()
+  return <DashboardRouteBoundary address={url.pathname + url.search}><DashboardContent /></DashboardRouteBoundary>
+}
+
+function DashboardContent() {
   const pathname = usePathname()
   const initial = useDashboardPageUnavailable()
   if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />

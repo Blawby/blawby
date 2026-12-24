@@ -659,7 +659,8 @@ export function refundScreen(locale: string, slug: string, back: string, payment
   if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
   const org = encodeURIComponent(slug)
   return { title: t('send_a_refund'), presentation: dashboardPresentation,
-    rows: guest?.name ? [{ id: 'guest', label: platformText(locale, guest.client ? 'cms_metadata.stay.client' : 'cms.guest'), value: guest.name }] : [],
+    rows: guest?.name ? [{ id: 'guest', group: 'guest', label: platformText(locale, guest.client ? 'cms_metadata.stay.client' : 'cms.guest'), value: guest.name }] : [],
+    ...(guest?.name ? { groups: [{ id: 'guest', label: '', before_fields: true }] } : {}),
     save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
     lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
     fields: [

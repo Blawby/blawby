@@ -957,7 +957,8 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
     assert.deepEqual((await call('POST', {}, `imports/${productId}/calendar`)).body, { product_id: productId, channel_push: { state: 'pending', detail: 'Waiting to sync' } })
     await runSyncs()
     assert.deepEqual([await job(), channex.restrictions[night]!.rate], [{ action: 'sync', state: 'done', product_id: null, last_error_code: null }, rate])
-    assert.equal((await call('POST', {}, 'imports/not-a-home/calendar')).status, 409)
+    const unknown = await call('POST', {}, 'imports/not-a-home/calendar')
+    assert.deepEqual([unknown.status, unknown.body.data], [409, { code: 'CHANNEL_PROPERTY_NOT_READY', product_id: 'not-a-home' }])
 
     assert.equal(await countActiveHomes(db, ORG), 3)
     assert.equal(channex.channel.ratePlans.length, 1)

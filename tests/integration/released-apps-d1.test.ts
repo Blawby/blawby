@@ -533,7 +533,8 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   // A save answers with the editor its app reads.
   const editor = `/api/editor/organizations/${ORG}/products/${tour.id}?editor=1`
   const renamed = await call('PATCH', editor, { name: 'Bay cruise', updated_at: product.product.updated_at })
-  assert.deepEqual([renamed.product.name, kept(renamed.offering.rows)], ['Bay cruise', kept(product.offering.rows)])
+  assert.deepEqual(kept(renamed.offering.rows), kept(product.offering.rows))
+  assert.equal((await call('GET', editor)).product.name, 'Bay cruise')
   assert.deepEqual(kept((await call('PATCH', editor, { name: 'Bay tour', updated_at: renamed.product.updated_at }, 200, 'dashboard')).offering.rows), kept(board.offering.rows))
   await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'found', guest_name: 'Dylan', check_in_date: addLocalDays(NOW.slice(0, 10), 400), check_out_date: addLocalDays(NOW.slice(0, 10), 402), adults: 1, total_minor: 30_000 })
   // The morning a stay checks out belongs to it, and the next day does not.
@@ -689,13 +690,13 @@ test('DocumentForm of the bundled dashboard (7ee209262): a typed due date is due
 })
 
 test('Swift ConnectionLeaves: a managed ads account is chosen where none was, with no revision named', { timeout: 120_000 }, async (t) => {
-  const { call } = await boot(t)
+  const { call, db } = await boot(t)
   const google = `/api/organizations/${ORG}/integrations/google-ads`
   const choice = { account_id: 'google-account', customer_id: '1234567890', customer_name: 'Inn ads', service: 'managed-ads' }
   assert.equal((await call('GET', `${google}/accounts?account_id=google-account&service=managed-ads`)).revision, null)
   assert.equal((await call('POST', `${google}/select`, choice)).success, true)
   const { revision } = await call('GET', `${google}/accounts?account_id=google-account&service=managed-ads`)
-  assert.ok(revision)
+  assert.deepEqual(await db.prepare("SELECT account_id, target_id, revision FROM organization_integrations WHERE organization_id = ? AND provider = 'google_ads'").bind(ORG).first(), { account_id: 'google-account', target_id: '1234567890', revision })
   // Naming none once an account is connected is still a choice made from an old read.
   await call('POST', `${google}/select`, choice, 409)
   assert.equal((await call('POST', `${google}/select`, { ...choice, revision })).success, true)
@@ -717,6 +718,7 @@ test('Swift InsightsPage: orders in two currencies read in the business’s own'
   // `Choice.Param` is `kind` or `location_id`, and any other value fails the whole page.
   assert.deepEqual([app.filters.offering, app.note], [null, `${dashboard.note} Currency: USD`])
   assert.deepEqual(app.metrics, dashboard.metrics)
+  assert.deepEqual(app.metrics.filter((metric: { key: string }) => ['orders', 'captured'].includes(metric.key)).map((metric: { display: string }) => metric.display), ['1', '$40.00'])
 })
 
 test('Swift DashboardDestination: Today’s rent and payments cards open their own screens on the web', { timeout: 120_000 }, async (t) => {

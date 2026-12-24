@@ -28,7 +28,7 @@ export default defineHandler(async (event) => {
   if (currency) {
     const choices = page.filters.offering!.choices.filter(choice => choice !== currency)
     page.filters.offering = choices.length ? { ...page.filters.offering!, choices } : null
-    page.note = [page.note, `${currency.legend}: ${currency.options.find(option => option.value === currency.selected)!.label}`].filter(Boolean).join(' ')
+    page.note = [page.note, `${currency.legend}: ${currency.selected}`].filter(Boolean).join(' ')
   }
   return jsonResponse(page, { headers: { 'cache-control': 'private, no-store' } })
 })

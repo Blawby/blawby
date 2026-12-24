@@ -362,7 +362,7 @@ test('MCP site-page saves and product publication link to the guest page or the 
     expect((await guest.get(path)).status()).toBe(404)
 
     type Published = { public_url: string | null; admin_edit_url: string; publications: Array<{ published: boolean }> }
-    const live = mcpData<{ product: Published }>(await call('update_product', { product_id: product.id, published: true })).product
+    const live = mcpData<{ product: Published }>(await call('set_product_publication', { product_id: product.id, published: true })).product
     expect(live.publications.map(entry => entry.published)).toEqual([true])
     expect(new URL(live.public_url!).pathname).toBe(path)
     const publicPage = await guest.get(new URL(live.public_url!).pathname)
@@ -380,7 +380,7 @@ test('MCP site-page saves and product publication link to the guest page or the 
     expect(updatedPublicPage.status()).toBe(200)
     expect(await updatedPublicPage.text()).toContain('>Bring the school notices and evaluations to your consultation.</')
 
-    const privateProduct = mcpData<{ product: Published }>(await call('update_product', { product_id: product.id, published: false })).product
+    const privateProduct = mcpData<{ product: Published }>(await call('set_product_publication', { product_id: product.id, published: false })).product
     expect(privateProduct).toMatchObject({ public_url: null, publications: [{ published: false }] })
     expect((await request.get(new URL(privateProduct.admin_edit_url, baseURL).href, { maxRedirects: 0 })).status()).toBe(200)
     expect((await guest.get(path)).status()).toBe(404)

@@ -41,7 +41,7 @@ async function main() {
 
   // Publication and location membership are separate states; neither implies
   // the other, and a read must show both.
-  expectSuccess('update_product publishes and offers it at a location', await mcp(headers, 'update_product', { organization_id: organizationId, product_id: productId, published: true, locations: [{ location_id: locationId, active: true, published: true }] }))
+  expectSuccess('set_product_publication publishes and offers it at a location', await mcp(headers, 'set_product_publication', { organization_id: organizationId, product_id: productId, published: true, locations: [{ location_id: locationId, active: true, published: true }] }))
   expectSuccess('update_collection sets its products', await mcp(headers, 'update_collection', { organization_id: organizationId, collection_id: collectionIds.get('Mains'), product_ids: [productId] }))
 
   const initialRead = await mcp(headers, 'get_product', { organization_id: organizationId, product_id: productId })

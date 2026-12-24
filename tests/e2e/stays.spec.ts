@@ -405,7 +405,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const unpublishedNativeRead = await request.get(`${baseURL}${productEndpoint}`)
   await expectStatus(unpublishedNativeRead, 200)
   const unpublishedNative = (await unpublishedNativeRead.json() as { product: Product }).product
-  const refusedPublication = await call('update_product', { product_id: productId, published: true })
+  const refusedPublication = await call('set_product_publication', { product_id: productId, published: true })
   expect(refusedPublication.data).toBeNull()
   expect(JSON.parse(refusedPublication.error!)).toMatchObject(activationHandoff)
   const unchangedPublication = await request.get(`${baseURL}${productEndpoint}`)

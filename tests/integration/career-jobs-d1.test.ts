@@ -7,7 +7,6 @@ import {
   getCareerJob,
   getPublishedCareerJob,
   listCareerJobs,
-  setCareerJobStatus,
   updateCareerJob,
 } from '../../server/domain/career-jobs.ts'
 import { applySchema } from './support/schema.ts'
@@ -69,28 +68,28 @@ test('career jobs are tenant-scoped and move through draft, published and closed
     const afterStaleEdit = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })
     assert.equal(afterStaleEdit?.title, edited.title)
     assert.equal(afterStaleEdit?.updated_at, edited.updated_at)
-    await assert.rejects(setCareerJobStatus(db, {
+    await assert.rejects(updateCareerJob(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: edited.updated_at, status: 'closed',
     }), (error: unknown) => error instanceof HTTPError && error.statusCode === 409)
     const afterInvalidClose = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })
     assert.equal(afterInvalidClose?.status, 'draft')
     assert.equal(afterInvalidClose?.updated_at, edited.updated_at)
 
-    const published = await setCareerJobStatus(db, {
+    const published = await updateCareerJob(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: edited.updated_at, status: 'published',
     })
     assert.ok(published.published_at)
     assert.equal((await getPublishedCareerJob(db, { organizationId: 'one', slug: jobInput.slug }))?.id, draft.id)
     assert.deepEqual((await listCareerJobs(db, 'one', { publicOnly: true })).map(job => job.id), [draft.id])
 
-    const closed = await setCareerJobStatus(db, {
+    const closed = await updateCareerJob(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: published.updated_at, status: 'closed',
     })
     assert.ok(closed.closed_at)
     assert.equal(await getPublishedCareerJob(db, { organizationId: 'one', slug: jobInput.slug }), null)
     assert.deepEqual(await listCareerJobs(db, 'one', { publicOnly: true }), [])
 
-    const reopened = await setCareerJobStatus(db, {
+    const reopened = await updateCareerJob(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: closed.updated_at, status: 'published',
     })
     assert.equal(reopened.closed_at, null)
@@ -104,7 +103,7 @@ test('career jobs are tenant-scoped and move through draft, published and closed
       organizationId: 'one',
       job: { ...jobInput, slug: 'remote-attorney', location: null, workplace_type: 'remote' },
     })
-    await assert.rejects(setCareerJobStatus(db, {
+    await assert.rejects(updateCareerJob(db, {
       organizationId: 'one', jobId: remoteDraft.id, updatedAt: remoteDraft.updated_at, status: 'published',
     }), (error: unknown) => error instanceof HTTPError && error.statusCode === 400)
     const remoteReady = await updateCareerJob(db, {
@@ -113,7 +112,7 @@ test('career jobs are tenant-scoped and move through draft, published and closed
       updatedAt: remoteDraft.updated_at,
       job: { ...jobInput, slug: 'remote-attorney', location: null, workplace_type: 'remote', applicant_country: 'United States' },
     })
-    const remotePublished = await setCareerJobStatus(db, {
+    const remotePublished = await updateCareerJob(db, {
       organizationId: 'one', jobId: remoteReady.id, updatedAt: remoteReady.updated_at, status: 'published',
     })
     assert.equal(remotePublished.applicant_country, 'United States')
@@ -129,10 +128,10 @@ test('career jobs are tenant-scoped and move through draft, published and closed
       job: { ...jobInput, title: 'Monotonic Staff Attorney' },
     })
     assert.equal(monotonicEdit.updated_at, '2100-01-01T00:00:00.000Z')
-    await assert.rejects(setCareerJobStatus(db, {
+    await assert.rejects(updateCareerJob(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: futureDated.updated_at, status: 'closed',
     }), (error: unknown) => error instanceof HTTPError && error.statusCode === 409)
-    const monotonicClose = await setCareerJobStatus(db, {
+    const monotonicClose = await updateCareerJob(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: monotonicEdit.updated_at, status: 'closed',
     })
     const persistedMonotonicClose = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })

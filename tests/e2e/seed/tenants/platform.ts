@@ -13,12 +13,13 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   }])
   const home = pages.find(page => page.path === '/')
   if (!home) throw new Error('The platform site has no home page')
-  await editPage(tool, home.id, (blocks) => {
+  const { page } = await editPage(tool, home.id, (blocks) => {
     if (!blocks.some(block => block.type === 'hero')) throw new Error('The platform home page has no hero')
     return blocks.map(block => block.type === 'hero'
       ? { ...block, data: { title: 'Your business, online in minutes', subtitle: 'Websites, bookings and messages for local businesses.', cta_label: 'Start free', cta_url: '/signup' } }
       : block)
   })
+  const hero = page.blocks.find(block => block.type === 'hero')!
 
   for (const [locale, title, heading] of [
     ['ja', 'Blawby 日本語', 'ウェブサイトを数分で公開'],

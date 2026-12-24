@@ -17,7 +17,7 @@ import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } fr
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
-import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension } from '~/server/domain/stays'
+import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
 import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
@@ -286,6 +286,12 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
     required: ['booking_id', 'idempotency_key'], outputSchema: { type: 'object', properties: { booking_id: text, money_requested: { type: 'boolean' }, amount_minor: { type: 'integer' }, currency: text, covers: { type: 'array', items: text }, autopay_requested: { type: 'boolean' } }, required: ['booking_id', 'money_requested', 'amount_minor', 'currency', 'covers', 'autopay_requested'], additionalProperties: false } }),
   organizationTool({ name: 'delete_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Remove an offline payment recorded by mistake; its ID is in get_product_booking. Refunds nothing.',
     inputSchema: { booking_id: stayId, payment_id: { ...text, description: 'From get_product_booking record.payments. Removes the offline record, not money.' } }, required: ['booking_id', 'payment_id'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, deleted_payment_id: text }, required: [...Object.keys(paymentBalanceProperties), 'deleted_payment_id'], additionalProperties: false } }),
+  organizationTool({ name: 'update_home_rooms', domain: 'stays', minimumRole: 'admin', description: 'Save a home’s photo rooms whole, in one save: each room listed is kept, changed, or created when it has no id; one left out must be in removed_room_ids. photo_ids, when sent, are all of that room’s photos; one left out goes to Additional photos. Beds can’t exceed the home’s total. Not sent to Airbnb.',
+    inputSchema: { product_id: productId, rooms: HOME_PARTS_SCHEMA.rooms, removed_room_ids: HOME_PARTS_SCHEMA.removed_room_ids, anyOf: [{ required: ['rooms'] }, { required: ['removed_room_ids'] }] }, required: ['product_id'],
+    outputSchema: { type: 'object', properties: { product_id: text, updated_at: text, photo_rooms: { type: 'array', items: STAY_PHOTO_ROOM_SCHEMA } }, required: ['product_id', 'updated_at', 'photo_rooms'] } }),
+  organizationTool({ name: 'update_home_accessibility', domain: 'stays', minimumRole: 'admin', description: 'Answer a home’s accessibility features in one save; get_product has the current answers. true needs photos as evidence, which join the home’s photos. Not sent to Airbnb.',
+    inputSchema: { product_id: productId, updated_at: { ...text, description: 'From get_product.' }, accessibility: HOME_PARTS_SCHEMA.accessibility }, required: ['product_id', 'updated_at', 'accessibility'],
+    outputSchema: { type: 'object', properties: { product_id: text, updated_at: text, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA }, required: ['product_id', 'updated_at', 'accessibility'], additionalProperties: false } }),
   organizationTool({ name: 'set_stay_nights', domain: 'stays', minimumRole: 'admin', description: 'Change a range of a home’s nights: open or close, price, stay rules; weekdays picks days, reset clears the changes. price_change_percent adds up if sent twice. Sent to a connected Airbnb listing; after CHANNEL_PUSH_FAILED read the calendar before retrying.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive; at most 500 days after from.' }, weekdays: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, minItems: 1, maxItems: 7, uniqueItems: true, description: '0 is Sunday; omit for every night.' },
       closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'], minimum: 0 },
@@ -314,6 +320,14 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
     case 'remove_connected_calendar': return removeConnectedCalendar(db, env, access, requiredString(args, 'product_id'), requiredString(args, 'id'))
     case 'replace_stay_calendar_address': return { calendar_export_url: await replaceStayCalendarExportAddress(db, env, access, requiredString(args, 'product_id')) }
     case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to })
+    case 'update_home_rooms': {
+      const home = await saveStayPhotoRooms(db, env, access, requiredString(args, 'product_id'), { rooms: args.rooms, removed_room_ids: args.removed_room_ids })
+      return { product_id: home.product_id, updated_at: home.updated_at, photo_rooms: home.photo_rooms }
+    }
+    case 'update_home_accessibility': {
+      const { home } = await updateStayHomeAccessibility(db, env, access, requiredString(args, 'product_id'), { updated_at: args.updated_at, accessibility: args.accessibility })
+      return { product_id: home.product_id, updated_at: home.updated_at, accessibility: home.accessibility }
+    }
     case 'record_stay_payment': {
       const bookingId = requiredString(args, 'booking_id')
       if (await isSessionBooking(db, access.organizationId, bookingId)) {

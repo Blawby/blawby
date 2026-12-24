@@ -1557,14 +1557,12 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   }
   await sheet.getByRole('textbox', { name: 'Bath towels' }).fill('6')
   await selectPhoto('Add photo', 'unreadable.jpg', Buffer.from('Not a JPEG'))
+  await expect(sheet.getByRole('alert')).toHaveText('unreadable.jpg: The photo could not be read')
   const advance = sheet.getByTestId('turnover-checklist-continue')
-  await advance.click()
-  await advance.click()
-  await expect(sheet.getByRole('alert')).toHaveText('unreadable.jpg is not a JPEG, PNG, WebP, GIF or AVIF photo.')
-  await sheet.getByRole('button', { name: 'Edit Bath towels' }).click()
   const photo = await sharp({ create: { width: 2700, height: 1800, channels: 3, background: '#dbeafe' } })
     .withMetadata({ orientation: 6 }).jpeg().toBuffer()
-  await selectPhoto('Replace photo', 'checklist.jpg', photo)
+  await selectPhoto('Add photo', 'checklist.jpg', photo)
+  await expect(sheet.getByText('Photo attached', { exact: true })).toBeVisible()
   await advance.click()
   await advance.click()
   await expect(sheet).toBeHidden()
@@ -1574,7 +1572,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect.poll(() => receiptPhoto.evaluate(image => {
     const photo = image as HTMLImageElement
     return [photo.naturalWidth, photo.naturalHeight]
-  })).toEqual([1800, 2700])
+  })).toEqual([1067, 1600])
   await page.screenshot({ path: info.outputPath('turnover-checklist-photo-submitted-375.png') })
 })
 

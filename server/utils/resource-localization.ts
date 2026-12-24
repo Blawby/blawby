@@ -541,7 +541,7 @@ export async function writeDocumentTranslation(db: D1Database, read: DocumentTra
   const blocks = input.contentBlocks
   if (blocks !== undefined && !(Array.isArray(blocks) && blocks.every(isRecord))) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'content_blocks must be an array of blocks')
   if ((root.kind === 'article' || root.kind === 'page') && !existing && !blocks) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translated content blocks are required')
-  const requested = blocks === undefined ? undefined : existing ? blocks as ContentBlockInput[] : remapNewLocalizedBlockIds(blocks as ContentBlockInput[])
+  const requested = blocks === undefined ? undefined : existing ? blocks as unknown as ContentBlockInput[] : remapNewLocalizedBlockIds(blocks as unknown as ContentBlockInput[])
   const { prepareTenantBlogContentBlocks } = await import('~/server/utils/content/publishing')
   const prepared = requested ? await prepareTenantBlogContentBlocks(db, requested, input.organizationId, new Date().toISOString(),
     new Map(existing?.content_blocks.map(block => [block.id, block.media]))) : null

@@ -275,17 +275,17 @@ const REFUND_IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000
 export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payment, amount: number | null, key: string, reason: Stripe.RefundCreateParams.Reason | null, actor: string | null, env: CloudflareEnv, note: string | null = null) {
   if (amount !== null) assertMinorAmount(amount)
   if (!payment.stripe_payment_intent_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment has no captured provider object' })
-  const existing = await queryFirst<{id:string;stripe_refund_id:string|null;amount:number|null;attempted_at:string|null;note:string|null}>(db,'SELECT id,stripe_refund_id,amount,attempted_at,note FROM payment_refunds WHERE payment_id=? AND idempotency_key=?',[payment.id,key])
+  const existing = await queryFirst<{id:string;stripe_refund_id:string|null;amount:number|null;status:string;attempted_at:string|null;note:string|null}>(db,'SELECT id,stripe_refund_id,amount,status,attempted_at,note FROM payment_refunds WHERE payment_id=? AND idempotency_key=?',[payment.id,key])
   if (existing?.stripe_refund_id) return await reconcileRefundState(db,stripe,payment,existing.stripe_refund_id,env)
   if (existing && existing.amount !== amount) throw new HTTPError({statusCode:409,statusMessage:'Refund retry amount differs from durable intent'})
   if (existing?.attempted_at && Date.now() - Date.parse(existing.attempted_at) > REFUND_IDEMPOTENCY_WINDOW_MS) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'An earlier refund request for this payment got no answer and is past Stripe’s idempotency window. Check the payment’s refunds in Stripe before refunding it again.' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'An earlier refund request for this payment was not completed and is past Stripe’s idempotency window. Check the payment’s refunds in Stripe before refunding it again.' })
   }
   const now = new Date().toISOString(), id = existing?.id ?? crypto.randomUUID()
   if (!existing) await execute(db, `INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,'creating',?,?,?)`, [id,payment.id,key,amount,reason ?? 'business',note,actor,now,now])
   let refund:Stripe.Refund
   try {
-    await execute(db,"UPDATE payment_refunds SET status='creating',attempted_at=COALESCE(attempted_at,?),updated_at=? WHERE id=?",[now,now,id])
+    await execute(db,"UPDATE payment_refunds SET status='creating',attempted_at=COALESCE(attempted_at,?),updated_at=? WHERE id=? AND stripe_refund_id IS NULL",[now,now,id])
     const message=existing?.note??note
     const snapshot = JSON.parse(payment.price_snapshot_json)
     const refundApplicationFee = !key.startsWith('unfulfillable:') && refundsPaymentFee(snapshot) && paymentFeeMode(snapshot) === 'standard'
@@ -293,9 +293,9 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
     const options = { stripeAccount: payment.stripe_account_id, idempotencyKey: `krabiclaw-refund:${payment.id}:${key}` }
     refund = await stripe.refunds.create({ ...params, metadata: { [STRIPE_METADATA_KEY.refund]: id, ...(message ? { note: message.slice(0, 500) } : {}) } }, options)
   }catch(error){
-    // Stripe refused it, so no refund was made: it failed, and it may be asked for again whenever. An account refusal after an unanswered attempt says nothing of that attempt.
-    const refused=error instanceof stripe.errors.StripeInvalidRequestError||(!existing?.attempted_at&&(error instanceof stripe.errors.StripeAuthenticationError||error instanceof stripe.errors.StripePermissionError))
-    await execute(db,`UPDATE payment_refunds SET ${refused?"status='failed',attempted_at=NULL,":''}error=?,updated_at=? WHERE id=? AND stripe_refund_id IS NULL`,[error instanceof Error?error.message:String(error),new Date().toISOString(),id])
+    // Stripe refused it, so no refund was made. An account refusal after an unanswered attempt says nothing of that attempt.
+    const refused=error instanceof stripe.errors.StripeInvalidRequestError||((!existing?.attempted_at||existing.status==='failed')&&(error instanceof stripe.errors.StripeAuthenticationError||error instanceof stripe.errors.StripePermissionError))
+    await execute(db,`UPDATE payment_refunds SET ${refused?"status='failed',":''}error=?,updated_at=? WHERE id=? AND stripe_refund_id IS NULL`,[error instanceof Error?error.message:String(error),new Date().toISOString(),id])
     throw error
   }
   if (refund.currency.toUpperCase() !== payment.currency || (amount !== null && refund.amount !== amount)) throw new Error('Stripe refund financial scope mismatch')

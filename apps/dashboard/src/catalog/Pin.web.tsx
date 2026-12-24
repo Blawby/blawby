@@ -2,6 +2,7 @@ import { Asset } from 'expo-asset'
 import type { StyleSpecification, VectorSourceSpecification } from 'maplibre-gl'
 import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
+import { networkFetch } from '../network'
 import { Text } from '../Typography'
 import { useMessage } from './ink'
 import { PinHeader, PinMarker, pinAddress, pinFrame, readPin, findTown, startingView, writePin, type PinProps } from './pinShared'
@@ -20,7 +21,7 @@ const streetTiles: VectorSourceSpecification = { type: 'vector', tiles: ['https:
   attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>' }
 /** The map's style with its tiles named in it, so no request is made to find them. A map nobody moves draws names and roads without the icons, whose sheet is then not downloaded. */
 async function readStyle(url: string, icons: boolean): Promise<StyleSpecification> {
-  const response = await fetch(url)
+  const response = await networkFetch(url)
   if (!response.ok) throw new Error('The map\'s style did not load.')
   const read = await response.json() as StyleSpecification
   if (!read.sources.openmaptiles) throw new Error('The map\'s style names no street tiles.')

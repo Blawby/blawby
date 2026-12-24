@@ -239,10 +239,18 @@ export const AUTHORIZATION_WINDOW_SECONDS = 600
 export async function requestRefundAuthorization(db: DbClient, principal: FinancialPrincipal, paymentId: string, amount: number | null, action: RefundAuthorizationAction = 'refund', note?: string) {
   await authorizePayments(principal, 'refund')
   if (amount !== null) assertMinorAmount(amount)
-  const payment = await requirePayment(db, principal.organizationId, paymentId)
-  if (!payment.stripe_payment_intent_id || payment.captured_amount === 0) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment has no captured provider object' })
   const id = crypto.randomUUID()
-  await execute(db, `INSERT INTO payment_authorizations(id,organization_id,user_id,payment_id,action,amount,note,expires_at) VALUES(?,?,?,?,?,?,?,?)`, [id, principal.organizationId, principal.userId, paymentId, action, amount, note?.trim() || null, new Date(Date.now()+AUTHORIZATION_WINDOW_SECONDS*1000).toISOString()])
+  const paymentKey = [principal.organizationId, paymentId]
+  const eligible = "stripe_payment_intent_id IS NOT NULL AND stripe_payment_intent_id <> '' AND captured_amount <> 0"
+  const [found] = await executeBatch(db, [
+    { query: `SELECT currency, ${eligible} AS refundable FROM payments WHERE organization_id = ? AND id = ?`, params: paymentKey },
+    { query: `INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, note, expires_at)
+      SELECT ?, organization_id, ?, id, ?, ?, ?, ? FROM payments WHERE organization_id = ? AND id = ? AND ${eligible}`,
+    params: [id, principal.userId, action, amount, note?.trim() || null, new Date(Date.now() + AUTHORIZATION_WINDOW_SECONDS * 1000).toISOString(), ...paymentKey] },
+  ], { operation: 'Prepare a refund authorization' })
+  const payment = found!.results[0] as { currency: string; refundable: number } | undefined
+  if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
+  if (!payment.refundable) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment has no captured provider object' })
   return { authorization_id: id, payment_id: paymentId, amount, currency: payment.currency, confirmation_required: true }
 }
 export async function approveRefundAuthorization(db: DbClient, principal: FinancialPrincipal, id: string) {

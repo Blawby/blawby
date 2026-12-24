@@ -394,9 +394,13 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
 
   if (leaf === 'refund') {
     const paymentId = query.get('payment')
-    const paid = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)
+    if (!timed) throw notFound(t('payment_not_found_on_this_booking'))
+    const paid = typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)
     if (!paid) throw notFound(t('payment_not_found_on_this_booking'))
-    return refundScreen(locale, slug, back, paid.payment, paid.payer_name)
+    return refundScreen(locale, slug, back, paid.payment, paid.payer_name, {
+      name: timed.guest_name,
+      client: timed.vertical === 'service',
+    })
   }
 
   // The agreement the booking carries now: its file, who signed and what the viewer can do with it. Preparing one is its own screen.
@@ -649,16 +653,18 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
   }
 }
 
-/** The form that prepares a refund of one payment; the owner approves it on the next screen. The reason goes to `payer`, who made the payment. */
-export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, payer: string | null): CatalogScreenDocument {
+/** The refund is for the booking guest. Stripe sends the money back to the payer shown at approval. */
+export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, payer: string | null, guest?: { name: string | null; client: boolean }): CatalogScreenDocument {
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
   const org = encodeURIComponent(slug)
-  return { title: t('send_a_refund'), presentation: dashboardPresentation, rows: [], save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
+  return { title: t('send_a_refund'), presentation: dashboardPresentation,
+    rows: guest?.name ? [{ id: 'guest', label: platformText(locale, guest.client ? 'cms_metadata.stay.client' : 'cms.guest'), value: guest.name }] : [],
+    save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
     lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
     fields: [
       { key: 'amount', label: t('amount'), kind: 'money', suffix: payment.currency, value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
-      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: payer?.trim() ? t('value_1_will_see_this', { value_1: payer.trim().split(/\s+/)[0]! }) : t('the_person_who_paid_will_see_this') },
+      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: !guest && payer?.trim() ? t('value_1_will_see_this', { value_1: payer.trim().split(/\s+/)[0]! }) : t('the_person_who_paid_will_see_this') },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
       return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }

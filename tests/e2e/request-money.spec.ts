@@ -57,7 +57,15 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const account = { stripeAccount: seller!.id }
     localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
       INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, fee_mode, status, card_payments_status, stripe_refreshed_at)
-      VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'ready', 'active', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+      VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'action_required', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(card).toContainText('Continue Stripe setup')
+    await captureWholePage(page, info.outputPath('today-payments-unfinished-375.png'))
+    await card.click()
+    await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?from=today`)
+    await expect(page.getByRole('link', { name: 'Continue Stripe setup', exact: true })).toBeVisible()
+    localSql(baseURL!, `UPDATE stripe_connected_accounts SET status = 'ready', card_payments_status = 'active' WHERE id = '${fixture}'`)
 
     // A guest the request could not reach: the card asks for their email, and saving it brings Request money.
     await page.goto(`/dashboard/${tenant.slug}`)

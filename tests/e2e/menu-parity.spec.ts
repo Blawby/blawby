@@ -933,6 +933,9 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await picture(page, info, 'row-07-transactions-local-day')
     // The search finds a payment by its reservation's confirmation code, and closing it lists the month again.
     const [{ subject_id: booking }] = readSql(baseURL!, `SELECT subject_id FROM payments WHERE id = '${fixture}-stay'`) as [{ subject_id: string }]
+    const [{ guest_name: guest }] = readSql(baseURL!, `SELECT json_extract(payload_json, '$.guest.name') AS guest_name FROM conversations
+      WHERE organization_id = '${tenant.organizationId}' AND booking_id = '${booking}' AND kind = 'booking'`) as [{ guest_name: string }]
+    expect(guest).toBeTruthy()
     const search = page.getByRole('searchbox', { name: 'Search by guest or confirmation code', exact: true })
     await page.getByRole('button', { name: 'Search by guest or confirmation code', exact: true }).click()
     await search.fill(booking.slice(0, 8).toUpperCase())
@@ -950,6 +953,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await wholePicture(page, info, 'payment')
     await refund.click()
     await expect(page.getByText(/can be refunded/)).toBeVisible()
+    await expect(visibleRow(page, 'guest')).toContainText(guest)
     await wholePicture(page, info, 'refund-form')
     // One refund sent, one on its way and one Stripe refused: each is a line of its own. Somebody other than the guest paid, so the page names them too.
     const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
@@ -960,12 +964,20 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     for (const label of ['Refund sent', 'Refund on its way', 'Refund failed', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
     await expect(page.getByText('Details', { exact: true }).filter({ visible: true })).toHaveCount(1)
     await wholePicture(page, info, 'payment-refunded')
-    const [{ guest_name: guest }] = readSql(baseURL!, `SELECT json_extract(payload_json, '$.guest.name') AS guest_name FROM conversations
-      WHERE organization_id = '${tenant.organizationId}' AND booking_id = '${booking}' AND kind = 'booking'`) as [{ guest_name: string }]
     await refund.click()
+    await expect(visibleRow(page, 'guest')).toContainText(guest)
     await page.getByRole('textbox', { name: /^Amount\b/ }).fill('1')
     await page.getByRole('textbox', { name: 'Reason', exact: true }).fill('Partial refund for the stay')
+    const preparing = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/payments/refund')
     await page.getByRole('button', { name: 'Review refund', exact: true }).click()
+    const prepared = await preparing
+    expect(prepared.status()).toBe(200)
+    const timing = await prepared.allHeaders()
+    console.log('[Refund preparation]', {
+      queries: timing['x-d1-query-count'],
+      roundTrips: timing['x-d1-round-trip-count'],
+      workerMs: timing['x-total-duration-ms'],
+    })
     await expect(page.getByRole('button', { name: 'Approve and send refund', exact: true })).toBeVisible()
     await expect(visibleRow(page, 'recipient')).toContainText(payer.name)
     await expect(visibleRow(page, 'guest')).toContainText(guest)

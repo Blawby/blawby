@@ -4,7 +4,7 @@ import { Text } from '../Typography'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { CountryCode } from '../../../../utils/phone'
 import type { DashboardHost } from '../host'
-import { useMessage, type CatalogInk } from './ink'
+import { useMessage, writeDone, type CatalogInk } from './ink'
 import { TextField } from '../FormControls'
 
 type Edit = NonNullable<CatalogField['edit']>
@@ -49,14 +49,14 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {open && edit.kind === 'upload_avatar' && <View style={{ gap: 12 }}>
       {host.upload ? button(edit.label, () => void run(async () => {
-        const response = await host.upload!(edit.path, edit.field, edit)
+        const response = await host.upload!(edit.path, edit.field, edit).catch(writeDone(host))
         if (response === undefined) return
         const warning = (response as { previous_image_cleanup_error?: unknown }).previous_image_cleanup_error
         if (typeof warning === 'string') setFailure(warning)
         await done()
       })) : null}
       {edit.remove && <Pressable accessibilityRole="button" disabled={pending} onPress={() => void run(async () => {
-        await host.request(edit.remove!.path, 'POST', { [edit.remove!.field]: null })
+        await host.request(edit.remove!.path, 'POST', { [edit.remove!.field]: null }).catch(writeDone(host))
         await done()
       })}><Text style={{ color: ink.accent }}>{edit.remove.label}</Text></Pressable>}
     </View>}
@@ -65,13 +65,13 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
         keyboardType={edit.kind === 'verify_phone_number' ? 'phone-pad' : 'default'} ink={ink} />
       {button(edit.save_label, () => void run(async () => {
         if (edit.kind === 'update_profile_name') {
-          await host.request(edit.path, 'POST', { name: draft.trim() })
+          await host.request(edit.path, 'POST', { name: draft.trim() }).catch(writeDone(host))
           await done()
         } else if (edit.kind === 'verify_phone_number') {
           // libphonenumber's metadata is read only by the reader who saves a phone number.
           const { formatPhone, parsePhoneOrThrow } = await import('../../../../utils/phone')
           const number = parsePhoneOrThrow(draft, { defaultCountry: region() })
-          await host.request(edit.path, 'POST', { phoneNumber: number })
+          await host.request(edit.path, 'POST', { phoneNumber: number }).catch(writeDone(host))
           setPhone({ number, display: formatPhone(number) })
           setCode('')
           setVerifying(true)
@@ -84,7 +84,7 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
       <TextField accessibilityLabel={verify.code_label} keyboardType="number-pad" autoComplete="one-time-code" maxLength={verify.code_length}
         editable={!pending} value={code} onChangeText={setCode} ink={ink} />
       {button(verify.label, () => void run(async () => {
-        await host.request(verify.path, 'POST', { phoneNumber: phone.number, code, updatePhoneNumber: true })
+        await host.request(verify.path, 'POST', { phoneNumber: phone.number, code, updatePhoneNumber: true }).catch(writeDone(host))
         await done()
         setVerifying(false)
       }), code.length === verify.code_length)}

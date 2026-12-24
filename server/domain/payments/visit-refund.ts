@@ -98,7 +98,7 @@ export function retryGuestVisitRefundQuery(organization: BatchQuery, booking: Ba
   JOIN conversations r ON r.booking_id = v.id AND r.organization_id = v.organization_id AND r.kind = 'booking'
   WHERE p.organization_id = ${organization.query} AND p.subject_type = 'booking' AND p.subject_id = ${booking.query} AND r.id = ?
     AND v.status = 'cancelled' AND json_extract(r.payload_json, '$.cancellation.used_at') IS NOT NULL
-    AND f.idempotency_key = '${guestVisitRefundPrefix}' || v.id AND f.status IN ('queued', 'creating')
+    AND f.idempotency_key = '${guestVisitRefundPrefix}' || v.id AND f.stripe_refund_id IS NULL
     AND EXISTS (SELECT 1 FROM messages WHERE conversation_id = r.id AND dedupe_key = 'booking:' || v.id || ':guest-cancel')
     ${buyerUserId ? 'AND r.user_id = ? AND v.user_id = ? AND p.buyer_user_id = ?' : ''}`,
  params: [...organization.params ?? [], ...booking.params ?? [], requestId, ...(buyerUserId ? [buyerUserId, buyerUserId, buyerUserId] : [])] }

@@ -1,6 +1,6 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useMessage, Said } from './catalog/ink'
+import { isWritten, useMessage, Said, writeDone } from './catalog/ink'
 import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
@@ -223,8 +223,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
           await host.openRoute(action)
         }
       } else if (action.kind === 'submit') {
-        const response = await host.request(action.endpoint, action.method, action.body)
-        if (!matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
+        const response = await host.request(action.endpoint, action.method, action.body).catch(writeDone(host))
+        if (!isWritten(response) && !matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
         const task = action.expect.task
         const workspace = route?.split('?')[0]?.split('/').slice(0, 3).join('/')
         const documents = workspace && task && typeof task === 'object' && typeof task.id === 'string'

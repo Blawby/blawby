@@ -5,7 +5,7 @@ import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean; read: number }
-interface Reading { navigation: number; promise: Promise<unknown>; controller: AbortController; discard(): void; foreground: number; waiting: number; replacement?: Reading }
+interface Reading { navigation: number; promise: Promise<unknown>; controller: AbortController; discard(): void; waiting: number }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
@@ -70,7 +70,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     let discard!: () => void
     const discardedRead = new Promise<typeof discarded>(resolve => { discard = () => resolve(discarded) })
     const flight: Reading = {
-      navigation, controller, foreground: 0, waiting: 0, discard: () => { discard(); controller.abort() },
+      navigation, controller, waiting: 0, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
         request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
@@ -94,9 +94,8 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   }
 
   /** A request on the wire is finished when its callers leave: its answer is held as if they were still there, so a screen that closes or
-   * re-subscribes does not cost the next reader a second request, and its failure is reported. Only an invalidation discards it. */
-  async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading) {
-    if (!low) flight.foreground++
+   * re-subscribes does not cost the next reader a second request, and its failure is reported. Only an invalidation discards it, and each screen still waiting then asks again. */
+  async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading): Promise<unknown> {
     flight.waiting++
     let abort: (() => void) | undefined
     const waiting = signal ? new Promise<unknown>((resolve, reject) => {
@@ -109,12 +108,13 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (value === discarded) {
         if (low) return undefined
         if (signal?.aborted) throw aborted(signal)
-        return join(path, signal, false, flight.replacement ?? flightFor(path, false))
+        // The change dropped what was held: an answer held now was read after it.
+        const newer = held.get(path)
+        return newer ? newer.value : join(path, signal, false, flightFor(path, false))
       }
       if (!low && !held.get(path)?.opened) remember(path, value, true, flight.navigation)
       return value
     } finally {
-      if (!low) flight.foreground--
       flight.waiting--
       if (abort) signal?.removeEventListener('abort', abort)
     }
@@ -172,7 +172,6 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         const outdated = reading.get(path)
         reading.delete(path)
         held.delete(path)
-        if (outdated?.foreground) outdated.replacement = flightFor(path, false)
         trimGeneration(path)
         outdated?.discard()
       }

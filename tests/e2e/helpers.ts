@@ -170,3 +170,15 @@ export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo,
   await mkdir(directory, { recursive: true })
   await copyFile(artifact, `${directory}/${name}`)
 }
+
+/** The next answer to this request keeps the status and headers the server sent and loses its body on the way, which a routed answer cannot do. */
+export const cutNextAnswer = (page: Page, method: string, path: string) => page.evaluate(({ method, path }) => {
+  const send = window.fetch
+  window.fetch = async (input, init) => {
+    const response = await send(input, init)
+    const url = input instanceof Request ? input.url : String(input)
+    if ((init?.method ?? 'GET') !== method || new URL(url, location.href).pathname !== path) return response
+    window.fetch = send
+    return new Response(new ReadableStream({ start: controller => controller.error(new TypeError('Failed to fetch')) }), response)
+  }
+}, { method, path })

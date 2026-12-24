@@ -5,7 +5,7 @@ import { subscribe } from './seed/seed'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import { captureWholePage } from './helpers'
+import { captureWholePage, cutNextAnswer } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
@@ -53,13 +53,15 @@ async function commitListingLeaf(page: Page, status = 200) {
 
 /** The photos a home needs before it is listed. */
 async function addFivePhotos(request: APIRequestContext, baseURL: string, organizationId: string, productId: string) {
+  const assetIds: string[] = []
   for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
     const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers: authRequestHeaders(baseURL),
       multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
     await expectStatus(uploaded, 200)
-    const attached = await tool(request, baseURL, organizationId, 'attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
-    expect(attached.error).toBeNull()
+    assetIds.push((await uploaded.json() as { asset_id: string }).asset_id)
   }
+  const placed = await tool(request, baseURL, organizationId, 'set_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_ids: assetIds })
+  expect(placed.error).toBeNull()
 }
 
 async function createStayHome(page: Page, baseURL: string, options: { selectDifferentLocation?: boolean; internalName?: string; createInForm?: boolean } = {}) {
@@ -272,7 +274,11 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(sitePages.data!.built_in_pages.map(item => item.path)).toContain('/stays')
   expect(sitePages.data!.built_in_pages.map(item => item.path)).not.toContain('/locations')
   const homePage = sitePages.data!.pages.find(item => item.path === '/')!
-  const locationGrid = await call('append_content_block', { document_id: homePage.id, type: 'location_grid', data: { location_ids: [location.id] } })
+  const { data: homeRead } = await call<{ page: { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number; blocks: unknown[] } }>('get_site_page', { variant_id: homePage.id })
+  const locationGrid = await call('update_site_page', {
+    variant_id: homeRead!.page.id, updated_at: homeRead!.page.updated_at, path: homeRead!.page.path, title: homeRead!.page.title, page_type: homeRead!.page.page_type, recipe: homeRead!.page.recipe, sort_order: homeRead!.page.sort_order,
+    blocks: [...homeRead!.page.blocks, { type: 'location_grid', data: { location_ids: [location.id] } }],
+  })
   expect(JSON.parse(locationGrid.error!)).toMatchObject({ status: 400, message: 'Lodging pages list homes with a product grid; location pages are not available' })
   const { previewLink, previewModal, previewIframe } = previewLocators(page)
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -1727,6 +1733,12 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.screenshot({ path: info.outputPath(`listing-editor-row-09-${vertical}-featured-375.png`) })
   const imageBytes = await readFile(`tests/e2e/seed/media/${vertical === 'restaurant' ? 'dish' : 'office'}.avif`)
   await page.goto(`${base}/photo`)
+  // An upload whose answer was cut short has no photo to show, so the form says to check.
+  await cutNextAnswer(page, 'POST', `/api/editor/organizations/${organizationId}/media/upload`)
+  const unanswered = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add photo', exact: true }).click()
+  await (await unanswered).setFiles({ name: 'listing-photo.avif', mimeType: 'image/avif', buffer: imageBytes })
+  await expect(page.getByText('That may not have saved. Check and try again.', { exact: true })).toBeVisible()
   const uploadFinished = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media/upload'))
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Add photo', exact: true }).click()

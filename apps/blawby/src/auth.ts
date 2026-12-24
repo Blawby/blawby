@@ -1,4 +1,4 @@
-import { networkFetch } from './network'
+import { networkFetch } from '@blawby/dashboard/host'
 import { createAuthClient } from 'better-auth/react'
 import { adminClient } from 'better-auth/client/plugins/admin'
 import { organizationClient } from 'better-auth/client/plugins/organization'

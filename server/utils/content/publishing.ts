@@ -35,7 +35,7 @@ import { normalizeBlogSlug } from '~/server/utils/blog-editor'
 import { creationDedupeKey, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
-import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs, insertInitialMediaPlacements } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries } from '~/server/utils/content/cover'
 import { attachPageQa } from '~/server/utils/location-qa'
 import { getMediaPlacements } from '~/server/utils/media-placement'
@@ -66,7 +66,7 @@ export const BLOG_UPDATE_MUTATION_FIELDS: Array<keyof PlatformBlogUpdateInput> =
   'seo_keywords',
   'visibility',
   'slug',
-  'content_blocks',
+  'blocks',
   'cover_asset_id',
 ]
 
@@ -77,7 +77,7 @@ export interface BlogScope {
 export interface PlatformBlogCreateInput {
   title: string
   slug?: string | null
-  content_blocks: Array<ContentBlockInput & { id?: string }>
+  blocks: Array<ContentBlockInput & { id?: string }>
   excerpt?: string | null
   /** Which of the site's collections the article belongs to. Defaults to the blog. */
   collection?: ArticleCollection | null
@@ -99,10 +99,17 @@ export interface PlatformBlogUpdateInput {
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
   slug?: string | null
-  content_blocks?: Array<ContentBlockInput & { id?: string }>
+  blocks?: Array<ContentBlockInput & { id?: string }>
   cover_asset_id?: string | null
+  /** Publishes a draft in the same write; a published article stays published. */
+  status?: 'published'
+  /** Its place in its collection, 0 first; the others move along. */
+  sort_order?: number
   updated_at?: string
 }
+
+/** What an update writes besides the article's own content: its publication and its place. */
+const BLOG_UPDATE_ONLY_FIELDS = ['status', 'sort_order'] as const
 
 export interface PlatformBlogLifecycleInput {
   updated_at: string
@@ -215,14 +222,14 @@ async function normalizeEditorContentBlocks(
     if (block.type === 'image' && media.length > 1) badRequest('Image blocks accept one media asset')
     const placementMedia = media.map((item, index) => {
       const assetId = typeof item?.asset_id === 'string' ? item.asset_id.trim() : ''
-      if (!assetId) badRequest(`content_blocks media[${index}].asset_id is required`)
+      if (!assetId) badRequest(`blocks media[${index}].asset_id is required`)
       return { asset_id: assetId, slot: typeof item.slot === 'string' && item.slot.trim() ? item.slot.trim() : block.type === 'gallery' ? 'gallery' : 'media' }
     })
     const previous = existing.get(id) ?? []
     if (placementMedia.length !== previous.length || placementMedia.some((item, index) =>
       item.asset_id !== previous[index]?.asset_id || item.slot !== previous[index]?.slot)) {
       await hydrateMediaPlacementRefs(db, {
-        ...scope, refs: placementMedia, allowedKinds: ['image', 'video'], fieldName: `content_blocks.${id}.media`,
+        ...scope, refs: placementMedia, allowedKinds: ['image', 'video'], fieldName: `blocks.${id}.media`,
       })
     }
     // An image block with no image is nothing: it used to be written anyway,
@@ -269,6 +276,7 @@ function contentBlockPlacementQueries(
         const current = currentBySlot.get(slot) ?? []
         const requested = (bySlot.get(slot) ?? []).map(item => item.asset_id)
         if (current.length === requested.length && current.every((assetId, index) => assetId === requested[index])) continue
+        // The block's pictures in each slot are the list it was saved with.
         queries.push(...buildMediaPlacementReplacementQueries({
           ...scope,
           placement: { owner_type: 'content_block', owner_id: block.id, slot },
@@ -278,7 +286,7 @@ function contentBlockPlacementQueries(
       }
       continue
     }
-    queries.push(...[...bySlot.keys()].flatMap(slot => insertInitialMediaPlacements({
+    queries.push(...[...bySlot.keys()].flatMap(slot => buildMediaPlacementReplacementQueries({
         ...scope,
         placement: { owner_type: 'content_block', owner_id: block.id, slot },
         media: bySlot.get(slot) ?? [],
@@ -378,7 +386,7 @@ async function resolveTenantContext(db: DbClient, organizationId: string, env?: 
 }
 
 function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 'create' | 'update') {
-  const writable = new Set<string>([...BLOG_UPDATE_MUTATION_FIELDS, ...(operation === 'create' ? [] : ['updated_at'])])
+  const writable = new Set<string>([...BLOG_UPDATE_MUTATION_FIELDS, ...(operation === 'create' ? [] : ['updated_at', ...BLOG_UPDATE_ONLY_FIELDS])])
   const unknown = Object.keys(input).find(field => !writable.has(field))
   if (unknown) badRequest(unknown + ' is not writable through article ' + operation)
   if ('visibility' in input && input.visibility !== undefined && !['listed', 'unlisted'].includes(String(input.visibility))) badRequest('visibility must be listed or unlisted')
@@ -468,6 +476,28 @@ export async function getArticleCollectionIndex(db: DbClient, organizationId: st
  * is not an edit to any article, so no article's updated_at — its published
  * "modified" date — moves.
  */
+/**
+ * The collection's whole order in one statement, applied only while its articles are
+ * exactly these: an article added, deleted or moved since fails the batch it is in.
+ * Positions come from the JSON array, which keeps the bind count constant however long
+ * the collection is.
+ */
+function articleOrderQueries(organizationId: string, collection: ArticleCollection, postIds: string[]): BatchQuery[] {
+  const order = JSON.stringify(postIds)
+  const inCollection = `organization_id = ? AND kind = 'article' AND row_role = 'root' AND (metadata_json ->> '$.collection') = ?`
+  return [
+    // A failed check clears a required timestamp, so the whole batch rolls back.
+    { query: `UPDATE content_documents SET updated_at = NULL WHERE id = (SELECT value FROM json_each(?) LIMIT 1) AND (
+        (SELECT COUNT(*) FROM content_documents WHERE ${inCollection}) <> json_array_length(?)
+        OR (SELECT COUNT(*) FROM content_documents d JOIN json_each(?) j ON j.value = d.id
+             WHERE d.organization_id = ? AND d.kind = 'article' AND d.row_role = 'root' AND (d.metadata_json ->> '$.collection') = ?) <> json_array_length(?))`,
+      params: [order, organizationId, collection, order, order, organizationId, collection, order] },
+    { query: `UPDATE content_documents SET sort_order = (SELECT j.key + 1 FROM json_each(?) j WHERE j.value = content_documents.id) WHERE ${inCollection}`,
+      params: [order, organizationId, collection] },
+    publicResourceCacheInvalidationQuery(organizationId, 'articles-reordered'),
+  ]
+}
+
 export async function reorderArticles(db: DbClient, organizationId: string, collection: ArticleCollection, postIds: string[]) {
   const existing = await queryAll<{ id: string }>(db, `SELECT id FROM content_documents
     WHERE kind = 'article' AND row_role = 'root' AND organization_id = ? AND (metadata_json ->> '$.collection') = ?`, [organizationId, collection])
@@ -475,26 +505,13 @@ export async function reorderArticles(db: DbClient, organizationId: string, coll
   if (intended.size !== postIds.length || intended.size !== existing.length || existing.some(row => !intended.has(row.id))) {
     badRequest(`post_ids must list every ${collection} article exactly once`)
   }
-  // One statement, so the order is applied whole or not at all: it changes no
-  // row unless the ids are still exactly the collection's articles. An article
-  // deleted or moved to the other collection since the check above leaves every
-  // position as it was. Positions come from the JSON array, which keeps the bind
-  // count constant however long the collection is.
-  const order = JSON.stringify(postIds)
-  const inCollection = `organization_id = ? AND kind = 'article' AND row_role = 'root' AND (metadata_json ->> '$.collection') = ?`
-  const [result] = await executeBatch(db, [
-    {
-      query: `UPDATE content_documents SET sort_order = (SELECT j.key + 1 FROM json_each(?) j WHERE j.value = content_documents.id)
-        WHERE ${inCollection}
-          AND (SELECT COUNT(*) FROM content_documents WHERE ${inCollection}) = json_array_length(?)
-          AND (SELECT COUNT(*) FROM content_documents d JOIN json_each(?) j ON j.value = d.id
-                WHERE d.organization_id = ? AND d.kind = 'article' AND d.row_role = 'root' AND (d.metadata_json ->> '$.collection') = ?) = json_array_length(?)`,
-      params: [order, organizationId, collection, organizationId, collection, order, order, organizationId, collection, order],
-    },
-    publicResourceCacheInvalidationQuery(organizationId, 'articles-reordered'),
-  ])
-  if (Number(result?.meta.changes ?? 0) !== postIds.length) {
-    throw new HTTPError({ statusCode: 409, statusMessage: `The ${collection} changed while it was being reordered; reload and try again` })
+  try {
+    await executeBatch(db, articleOrderQueries(organizationId, collection, postIds))
+  } catch (error) {
+    if (/NOT NULL constraint failed: content_documents\.updated_at/.test(String(error))) {
+      throw new HTTPError({ statusCode: 409, statusMessage: `The ${collection} changed while it was being reordered; reload and try again`, cause: error })
+    }
+    throw error
   }
 }
 
@@ -671,7 +688,7 @@ async function getPublicOrganizationBlogPost(db: DbClient, organizationId: strin
   const socialMedia = (await loadPublicSocialMedia(db, organizationId, 'content_document', [String(post.id)])).get(String(post.id))
   const { site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = post
   return {
-    ...attachArticleCategory(attachCoverMedia({ ...postRecord, content_blocks: contentBlocks,
+    ...attachArticleCategory(attachCoverMedia({ ...postRecord, blocks: contentBlocks,
       body: renderContentBlocksForLlm(contentBlocks) })),
     media: socialMedia?.media ?? [],
     social_image: socialMedia?.social_image ?? null,
@@ -697,7 +714,7 @@ export async function getPublishedBlogPost(
   if (locale === await getSourceLocale(db, organizationId)) {
     const post = await getPublicOrganizationBlogPost(db, organizationId, collection, slug, env, previewAuthorized)
     if (!post || typeof post.id !== 'string') return post
-    // The page renders content_blocks. The Markdown body is for the Markdown
+    // The page renders blocks. The Markdown body is for the Markdown
     // and LLM mirrors; in the page payload it doubled the MCP reference (824 KB).
     const { body: _body, ...article } = post
     return {
@@ -736,7 +753,7 @@ export async function getPublishedBlogPost(
     seo_keywords: row.seo_keywords,
     category: (await localizeArticleCategories(env, db, organizationId, locale, [canonical]))[0]!.category,
     updated_at: row.updated_at,
-    content_blocks: contentBlocks,
+    blocks: contentBlocks,
     media: projectLocalizedMediaAlt(social.get(row.id)?.media ?? [], localizations),
     social_image: social.get(row.id)?.social_image ?? null,
     locale_representations: await listPublicLocaleRepresentations(env, db, { organizationId,
@@ -789,8 +806,8 @@ export async function createBlogPost(
     await validateSiteAuthor(db, organizationId, article.site_author_id)
     collection = articleCollectionOf(article.collection)
     customSlug = typeof article.slug === 'string' && article.slug.trim() ? normalizeBlogSlug(article.slug) : null
-    if (!Array.isArray(article.content_blocks)) badRequest('content_blocks are required')
-    const prepared = await prepareTenantBlogContentBlocks(db, article.content_blocks, organizationId, now)
+    if (!Array.isArray(article.blocks)) badRequest('blocks are required')
+    const prepared = await prepareTenantBlogContentBlocks(db, article.blocks, organizationId, now)
     canonicalBlocks = prepared.blocks
     additionalQueriesAfter = [
       ...(article.category_id === undefined ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: id, collection, categoryId: article.category_id })]),
@@ -895,8 +912,10 @@ export async function updateBlogPost(
   organizationId: string, actorId: string | null, env?: CloudflareEnv, snapshot?: ReturnType<typeof readBlogSnapshot>,
 ) {
   if (actorId !== null && (typeof actorId !== 'string' || !actorId.trim())) badRequest('actorId must identify the authenticated actor or explicitly be null')
-  if (!BLOG_UPDATE_MUTATION_FIELDS.some(field => input[field] !== undefined)) badRequest('At least one blog mutation field is required')
+  if (![...BLOG_UPDATE_MUTATION_FIELDS, ...BLOG_UPDATE_ONLY_FIELDS].some(field => input[field] !== undefined)) badRequest('At least one blog mutation field is required')
   validateBlogCommon(input, 'update')
+  if (input.status !== undefined && input.status !== 'published') badRequest('status takes published: a published article stays published')
+  if (input.sort_order !== undefined && (!Number.isSafeInteger(input.sort_order) || input.sort_order < 0)) badRequest('sort_order must be a whole number from 0')
   if (!snapshot) {
     const plan = prepareBlogPost(postIdOrSlug, organizationId)
     snapshot = plan.snapshot(await executeBatch(db, plan.queries, { operation: 'Read the article being saved' }))
@@ -908,7 +927,8 @@ export async function updateBlogPost(
   if (input.slug === null) badRequest('slug cannot be blank')
   const nextSlug = input.slug !== undefined ? normalizeBlogSlug(input.slug, '') : current.slug
   if (!nextSlug) badRequest('slug cannot be blank')
-  if (input.content_blocks !== undefined && !input.updated_at) badRequest('updated_at is required with content_blocks')
+  if (input.blocks !== undefined && !input.updated_at) badRequest('updated_at is required with blocks')
+  if (input.status !== undefined && !input.updated_at) badRequest('updated_at is required with status')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   }
@@ -921,7 +941,7 @@ export async function updateBlogPost(
   const categoryMembership = input.category_id === undefined || input.category_id === current.category_id ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: postId, collection: effectiveCollection, categoryId: input.category_id })]
   const placementScope = { organizationId }
   const media = new Map(blocks.map(block => [block.id, block.media]))
-  const normalizedBlocks = input.content_blocks === undefined ? undefined : await normalizeEditorContentBlocks(db, input.content_blocks, placementScope, media)
+  const normalizedBlocks = input.blocks === undefined ? undefined : await normalizeEditorContentBlocks(db, input.blocks, placementScope, media)
   const now = new Date().toISOString()
   const placementQueries = normalizedBlocks === undefined ? [] : contentBlockPlacementQueries(normalizedBlocks, placementScope, now, media)
   const coverQueries = await documentCoverQueries(db, { organizationId, documentId: postId, assetId: input.cover_asset_id, now, current: typeof current.cover_asset_id === 'string' ? current.cover_asset_id : null })
@@ -953,8 +973,33 @@ export async function updateBlogPost(
     changes.site_author_id = input.site_author_id
     changedFields.push('site_author_id')
   }
-  if (blocksChanged) changedFields.push('content_blocks')
+  if (blocksChanged) changedFields.push('blocks')
   if (coverQueries.length) changedFields.push('cover_asset_id')
+  // Publishing and placing are written with the content, in its batch: the publication is of the revision this call writes.
+  const publishing = input.status === 'published' && current.status === 'draft'
+  // A published article is always in a category: its index, sidebar and breadcrumb are built from them.
+  if (publishing && !(input.category_id ?? current.category_id)) badRequest('Choose a category before publishing (category_id)')
+  const publicationQueries: BatchQuery[] = publishing ? [{
+    query: `UPDATE content_documents SET published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?), status = 'published'
+      WHERE id = ? AND kind = 'article' AND row_role = 'root' AND status = 'draft'`,
+    params: [now, now, postId],
+  }, organizationEventQuery({ organizationId, actorId, eventType: 'article.published', entityType: 'article', entityId: postId,
+    beforeState: { status: current.status, updated_at: current.updated_at }, afterState: { status: 'published', published_at: now, updated_at: now },
+    metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' } }),
+  publicResourceCacheInvalidationQuery(organizationId, 'article-publication')] : []
+  if (publishing) changedFields.push('status')
+  let orderQueries: BatchQuery[] = []
+  if (input.sort_order !== undefined) {
+    const others = (await queryAll<{ id: string }>(db, `SELECT p.id FROM content_documents p
+      WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
+      ORDER BY ${ARTICLE_ORDER_SQL('p')}`, [organizationId, effectiveCollection])).map(row => row.id)
+    const rest = others.filter(id => id !== postId)
+    const placed = [...rest.slice(0, input.sort_order), postId, ...rest.slice(input.sort_order)]
+    if (placed.some((id, index) => id !== others[index]) || placed.length !== others.length) {
+      orderQueries = articleOrderQueries(organizationId, effectiveCollection, placed)
+      changedFields.push('sort_order')
+    }
+  }
   const changed = changedFields.length > 0
   const pathChanged = nextSlug !== current.slug || effectiveCollection !== articleCollectionOf(current.collection)
   const routeQueries: BatchQuery[] = []
@@ -982,6 +1027,8 @@ export async function updateBlogPost(
         additionalQueriesAfter: [...placementQueries, ...coverQueries,
           ...(changedFields.includes('category_id') ? categoryMembership : []),
           ...routeQueries,
+          ...publicationQueries,
+          ...orderQueries,
           organizationEventQuery({ organizationId, actorId, eventType: 'article.updated', entityType: 'article', entityId: postId,
             beforeState: { updated_at: current.updated_at },
             metadata: { changed_fields: changedFields, evidence_basis: 'persisted_change', public_visibility: 'unverified' } })],
@@ -1004,6 +1051,9 @@ export async function updateBlogPost(
       public_path: post.public_path, public_url: post.public_url, preview_url: post.preview_url, post }
   } catch (error) {
     if (isUniqueConstraintError(error)) throw new HTTPError({ statusCode: 400, statusMessage: 'Slug already in use', data: { code: 'SLUG_IN_USE', field: 'slug' } })
+    if (orderQueries.length && /NOT NULL constraint failed: content_documents\.updated_at/.test(String(error))) {
+      throw new HTTPError({ statusCode: 409, statusMessage: `The ${effectiveCollection} changed while this article was being placed; reload and try again`, cause: error })
+    }
     throw error
   }
 }

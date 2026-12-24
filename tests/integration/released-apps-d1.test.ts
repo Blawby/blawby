@@ -735,7 +735,7 @@ test('Swift DashboardDestination: Today’s rent and payments cards open their o
   const cabin = await home('Garden studio')
   const today = localDateAt(new Date(), 'America/Denver')
   const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'lease', guest_name: 'Dylan', check_in_date: addLocalDays(today, -40), check_out_date: addLocalDays(today, 120), adults: 1, total_minor: 900_000 })
-  await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 180_000, rent_due_day: 1 }, 'en')
+  const lease = await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 180_000, rent_due_day: 1 }, 'en')
   const card = async (path: string) => {
     const { screen } = await call('GET', `/api/dashboard/today?org=${ORG}&range=today&document=true`)
     const link = [...JSON.stringify(screen).matchAll(/"to":"([^"]+)"/g)].map(match => match[1]!).find(to => to.startsWith(`/dashboard/${ORG}/${path}`))
@@ -743,13 +743,16 @@ test('Swift DashboardDestination: Today’s rent and payments cards open their o
     return new URL(resolveDashboardRoute(link)!.documentPath!, 'https://proof.example')
   }
   const open = async (url: URL) => await call('GET', url.pathname + url.search, undefined, 200, 'dashboard')
-  // The rent card asks a business that takes no payments to set them up, and one that does to request the money.
+  // The rent card asks a business that takes no payments to set them up, and one that does for the guest's email, then to request the money.
   const payments = await open(await card('billing/payments'))
   assert.equal(payments.redirect_to, undefined)
   assert.ok(payments.pinned_action.to)
   env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = 'pk_test_released_apps'
   await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, card_payments_status, fee_mode, stripe_refreshed_at, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'ready', 'active', 'standard', ?, ?, ?)", ORG, NOW, NOW, NOW)
+  const guest = await open(await card(`bookings/${stay.id}/guest`))
+  assert.ok(guest.fields.some((field: { key: string }) => field.key === 'guest_email'))
+  await updateStay(db, env, manager, stay.id, { version: lease.version, guest_email: 'dylan@proof.example' }, 'en')
   const request = await card(`bookings/${stay.id}/payment`)
   assert.equal(request.searchParams.get('rent_action'), 'request')
   await open(request)

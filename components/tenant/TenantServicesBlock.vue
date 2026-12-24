@@ -1,5 +1,5 @@
 <template>
-  <section class="relative pb-14 pt-14 sm:pb-20 sm:pt-14 lg:pb-14" :data-parity-section="paritySection">
+  <section class="relative isolate pb-14 pt-14 sm:pb-20 sm:pt-14 lg:pb-14" :data-parity-section="paritySection">
     <div class="tenant-container relative z-20">
       <TenantSectionHeading
         v-if="title || description"
@@ -10,25 +10,16 @@
       />
       <TenantPageGrid :items="items" :image-slot="imageSlot" class="mt-20" />
     </div>
-    <img
-      v-if="decorationUrl"
-      :src="decorationUrl"
-      alt=""
-      width="1920"
-      height="400"
-      loading="lazy"
-      class="absolute bottom-0 w-full object-contain object-center"
-    >
+    <TenantBlockBackground :block="block" />
   </section>
 </template>
 
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockRecords, blockMedia } from '~/utils/tenant-page-block-data'
+import { blockText, blockRecords } from '~/utils/tenant-page-block-data'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
-const decorationUrl = computed(() => blockMedia(props.block, 'decoration')[0]?.public_url ?? null)
 
 const items = computed(() => blockRecords(props.block.data.items).map(item => ({
   id: blockText(item.id),

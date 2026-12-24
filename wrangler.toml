@@ -440,12 +440,10 @@ routes = [
   { pattern = "*-staging2.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging's D1 primary moved from LAX to DEN on 2026-12-22, which took a round trip from
-# about 16 ms beyond its SQL to about 54 ms. No region measured is served from DEN:
-# azure:westcentralus (Wyoming) runs in SLC, where the same round trip cost about 60 ms.
+# staging2's own D1 primary is in SJC (2026-12-24), as production's is, so it runs in production's region.
 [env.staging2.placement]
 mode = "targeted"
-region = "gcp:us-west2"
+region = "aws:us-west-1"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production
@@ -499,8 +497,8 @@ E2E_ALLOW_DEV_ROUTES = "true"
 
 [[env.staging2.d1_databases]]
 binding = "DB"
-database_name = "blawby-staging-v32g"
-database_id = "03bda42f-f07b-4a03-bd73-7d2bfe9e02f0"
+database_name = "blawby-staging2-v32h-b"
+database_id = "f51233ef-54e5-4e68-8f46-13b1c2b37233"
 migrations_dir = "migrations"
 remote = false
 

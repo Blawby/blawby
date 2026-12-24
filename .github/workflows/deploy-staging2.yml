@@ -10,6 +10,10 @@ on:
       ref:
         description: Branch or commit to deploy
         required: true
+      load_database:
+        description: Load the database env.staging2 binds from staging's live database first
+        type: boolean
+        default: false
       measure_cold_paint:
         description: Interleave signed-in cold-paint measurements on this runner
         type: boolean
@@ -40,9 +44,67 @@ permissions:
   contents: read
 
 jobs:
+  # The repository's replacement load, on a runner: rows are read from staging a page at a time (no export lock), transferred into the current
+  # migration chain and written to staging2's own database, which must be empty. Staging's database is only read.
+  load:
+    name: Load staging2's database
+    if: ${{ inputs.load_database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SOURCE: blawby-staging-v32g
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.18.1"
+      - run: corepack enable
+      - run: corepack yarn install --immutable
+      - name: Name the destination, which is never the source
+        run: |
+          node --input-type=module -e '
+            import { unstable_readConfig as read } from "wrangler"
+            const { database_name: name, database_id: id } = read({ config: "wrangler.toml", env: "staging2" }).d1_databases.find(database => database.binding === "DB")
+            const staging = read({ config: "wrangler.toml", env: "staging" }).d1_databases.find(database => database.binding === "DB")
+            if (!name.startsWith("blawby-staging2-") || id === staging.database_id) throw new Error("staging2 does not bind a database of its own")
+            console.log(`TARGET=${name}\nTARGET_ID=${id}`)' >> "$GITHUB_ENV"
+      - name: Read staging into the current migration chain
+        run: node --experimental-strip-types scripts/pull-production-snapshot.ts --out "$RUNNER_TEMP/target.sqlite" --source "$SOURCE"
+      - name: Bring the destination to the current migration chain
+        run: CI=1 corepack yarn wrangler d1 migrations apply DB --remote --env staging2
+      - name: Load the rows
+        run: |
+          out="$(corepack yarn wrangler d1 execute DB --remote --env staging2 --file "$RUNNER_TEMP/target.sqlite.payload.sql" --json -y)"
+          printf '%s' "$out" | node -e 'const t = require("fs").readFileSync(0, "utf8"); const r = JSON.parse(t.slice(t.indexOf("["))); if (!Array.isArray(r) || !r.length || r.some(x => x.success !== true)) throw new Error("The import did not return a successful D1 result")'
+      - name: Every table holds the rows the transfer wrote
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs"
+            const { tables } = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/target.sqlite.manifest.json", "utf8"))
+            const url = `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${process.env.TARGET_ID}/query`
+            const counts = new Map()
+            for (let at = 0; at < tables.length; at += 20) {
+              const sql = tables.slice(at, at + 20).map(({ table }) => `SELECT \x27${table}\x27 AS t, count(*) AS n FROM "${table}"`).join(";")
+              const response = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "content-type": "application/json" }, body: JSON.stringify({ sql }) })
+              const body = await response.json()
+              if (!body.success) throw new Error(JSON.stringify(body.errors))
+              for (const result of body.result) counts.set(result.results[0].t, result.results[0].n)
+            }
+            const differ = tables.filter(({ table, target_rows }) => counts.get(table) !== target_rows)
+            console.log(`${tables.length} tables, ${tables.reduce((total, { target_rows }) => total + target_rows, 0)} rows; ${differ.length} tables differ`)
+            for (const { table, target_rows } of differ) console.log(`${table}: expected ${target_rows}, holds ${counts.get(table)}`)
+            if (differ.length) process.exit(1)'
+
   deploy:
     name: Deploy ${{ inputs.ref }} to staging2
-    if: ${{ !inputs.measure_cold_paint }}
+    needs: load
+    if: ${{ !cancelled() && !inputs.measure_cold_paint && needs.load.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging

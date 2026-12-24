@@ -255,7 +255,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
         VALUES ('source-day', 'organization_day', 'org', '2026-01-03', '', '{"page_views":5}');
       INSERT INTO rate_limits (key, count) VALUES ('hourly', 42);`)
-    live.exec(`UPDATE analytics_summaries SET payload_json = '{"page_views":17}' WHERE id = 'old-day';
+    const revisedBody = 'Updated\0follow-up'
+    source.prepare("UPDATE scheduled_guest_messages SET body = ? WHERE id = 'follow-up'").run(revisedBody)
+    live.exec(`UPDATE analytics_summaries SET payload_json = '{"page_views":17}', updated_at = '2100-01-01T00:00:00.000Z' WHERE id = 'old-day';
       INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
         VALUES ('live-day', 'organization_day', 'org', '2026-01-03', '', '{"page_views":6}');
       INSERT INTO rate_limits (key, count) VALUES ('hourly', 2);`)
@@ -266,19 +268,29 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       { id: 'old-day', views: 20 }, { id: 'live-day', views: 11 },
     ])
     assert.equal(live.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").pluck().get(), 2)
+    assert.equal(live.prepare("SELECT updated_at FROM analytics_summaries WHERE id = 'old-day'").pluck().get(), '2100-01-01T00:00:00.000Z')
     const taskUpdated = live.prepare("SELECT updated_at FROM tasks WHERE id = 'delivery-follow-up'").pluck()
     const initialUpdated = taskUpdated.get()
     assert.notEqual(initialUpdated, '2026-01-02T00:00:00.000Z')
     const reconciliation = delta.payload!.reconciliation!
-    const readBack = () => live.prepare(readFileSync(reconciliation.readback, 'utf8')).get()
-    assert.deepEqual(readBack(), { table_name: 'tasks', row_key: '["delivery-follow-up"]', confirmed: 0 })
-    const setTaskUpdated = live.prepare("UPDATE tasks SET updated_at = ? WHERE id = 'delivery-follow-up'")
-    setTaskUpdated.run('2026-01-03T00:00:00.000Z')
+    const readBack = () => readFileSync(reconciliation.readback, 'utf8').trim().split(/;\n/)
+      .map(query => live.prepare(query).get())
+    const expectedReadback = (confirmed: number) => [
+      { table_name: 'tasks', row_key: '["delivery-follow-up"]', confirmed },
+      { table_name: 'scheduled_guest_messages', row_key: '["follow-up"]', confirmed },
+    ]
+    assert.deepEqual(readBack(), expectedReadback(0))
+    const messageBody = live.prepare("SELECT body FROM scheduled_guest_messages WHERE id = 'follow-up'").pluck()
+    const initialBody = messageBody.get() as string
+    const setMessageBody = live.prepare("UPDATE scheduled_guest_messages SET body = ? WHERE id = 'follow-up'")
+    setMessageBody.run('New replacement copy')
+    assert.throws(() => load([reconciliation.updates]), /CHECK constraint failed: matched = 1/)
+    live.exec('ROLLBACK')
+    assert.equal(messageBody.get(), 'New replacement copy', 'reviewed SQL preserves a newer replacement write')
+    assert.equal(taskUpdated.get(), initialUpdated, 'a conflict rolls back the preceding task update')
+    setMessageBody.run(initialBody)
     load([reconciliation.updates])
-    assert.equal(taskUpdated.get(), '2026-01-03T00:00:00.000Z', 'reviewed SQL preserves a newer replacement write')
-    setTaskUpdated.run(initialUpdated as string)
-    load([reconciliation.updates])
-    assert.deepEqual(readBack(), { table_name: 'tasks', row_key: '["delivery-follow-up"]', confirmed: 1 })
+    assert.deepEqual(readBack(), expectedReadback(1))
     assert.deepEqual(invalidations(live), invalidations(source), 'the delta retains the source invalidation ID and timestamp')
     const booked = (database: InstanceType<typeof Database>) => database.prepare("SELECT * FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all()
     assert.equal(booked(source).length, 1)

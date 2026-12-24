@@ -340,7 +340,9 @@ function sqlLiteral(value) {
   if (value === null || value === undefined) return 'NULL'
   if (typeof value === 'number' || typeof value === 'bigint') return String(value)
   if (Buffer.isBuffer(value)) return `X'${value.toString('hex')}'`
-  return `'${String(value).replaceAll("'", "''")}'`
+  const text = String(value)
+  if (text.includes('\0')) return `CAST(X'${Buffer.from(text).toString('hex')}' AS TEXT)`
+  return `'${text.replaceAll("'", "''")}'`
 }
 
 /** Child-first order: a table appears before every table it references. */
@@ -527,6 +529,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
           const match = (sql, columns, prefix) => columns.map(name => `${qi(name)} IS ${sql[`${prefix}_${name}`]}`).join(' AND ')
           write(table, { ...fields, ...expected }, sql =>
             `UPDATE ${qi(table)} SET ${modified.map(name => `${qi(name)} = ${sql[`new_${name}`]}`).join(', ')} WHERE ${match(sql, key, 'new')} AND ${match(sql, modified, 'old')};`, {}, updates)
+          updates.push('INSERT INTO __transfer_reviewed_guard VALUES (changes());')
           write(table, fields, sql =>
             `SELECT ${sqlLiteral(table)} AS table_name, ${sqlLiteral(rowId)} AS row_key, EXISTS (SELECT 1 FROM ${qi(table)} WHERE ${match(sql, [...key, ...modified], 'new')}) AS confirmed;`, {}, readback)
         }
@@ -558,8 +561,12 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   if (changedRows) {
     const stem = payloadPath.replace(/\.sql$/u, '')
     reconciliation = { updates: `${stem}.changes.sql`, readback: `${stem}.changes-check.sql` }
-    writeFileSync(reconciliation.updates, [...triggers.map(({ name }) => `DROP TRIGGER ${qi(name)};`),
-      ...updates.queries(), ...triggers.map(({ sql }) => `${sql};`)].join('\n') + '\n', { mode: 0o600, flag: 'wx' })
+    writeFileSync(reconciliation.updates, [
+      'CREATE TABLE __transfer_reviewed_guard (matched INTEGER CHECK (matched = 1));',
+      ...triggers.map(({ name }) => `DROP TRIGGER ${qi(name)};`),
+      ...updates.queries(), ...triggers.map(({ sql }) => `${sql};`),
+      'DROP TABLE __transfer_reviewed_guard;',
+    ].join('\n') + '\n', { mode: 0o600, flag: 'wx' })
     writeFileSync(reconciliation.readback, readback.queries().join('\n') + '\n', { mode: 0o600, flag: 'wx' })
   }
 

@@ -264,8 +264,9 @@ period. [Pause and purge](https://developers.cloudflare.com/queues/configuration
 For remaining changes, the delta prints the affected primary keys and paths to
 `final.sqlite.payload.changes.sql` and `final.sqlite.payload.changes-check.sql`.
 Review the first file privately. It can contain credentials. It updates only
-columns changed on the source and only while those columns still match the
-initial copy on the replacement. Source deletions are listed separately.
+columns changed on the source. If any row is missing or those columns differ
+from the initial copy on the replacement, the entire reviewed batch fails.
+Source deletions are listed separately.
 After a successful delta, apply the approved updates and confirm them through
 a separate read against the replacement's verified database ID (`NEW_DB_ID`):
 

@@ -285,8 +285,13 @@ export async function readStripeCheckoutSetup(db: DbClient, organizationId: stri
 }
 
 /** The next step a booking that waits on payments names: a plan that has them first, then where Stripe's setup stands. */
-export function paymentsNextStep(setup: Pick<Awaited<ReturnType<typeof readStripeCheckoutSetup>>, 'connected' | 'missing'> | null, locale: string) {
-  return connectStatusPresentation(setup?.missing.includes('payments.entitlement') ? undefined : connectStatus(setup?.connected), locale).action
+export function paymentsNextStep(setup: Pick<Awaited<ReturnType<typeof readStripeCheckoutSetup>>, 'connected' | 'missing'> | null, locale: string, slug: string, from: string) {
+  const status = setup?.missing.includes('payments.entitlement') ? undefined : connectStatus(setup?.connected)
+  const words = connectStatusPresentation(status, locale)
+  const reviewing = status === 'pending_review'
+  const path = reviewing ? 'payments/payout-method' : 'billing/payments'
+  return { label: reviewing ? words.label : words.action,
+    to: `/dashboard/${encodeURIComponent(slug)}/${path}?${new URLSearchParams({ from })}` }
 }
 
 /** Why a business cannot set up payments on Stripe now, or null when it can: its kind is not offered them, or its plan has none and `upgrade` leads there. */

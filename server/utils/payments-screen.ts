@@ -119,7 +119,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const rows: CatalogRow[] = []
     if (paid) rows.push({ id: 'returned', status: 'success', label: t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription') })
     if (account) rows.push({ id: 'status', label: status.label, summary: status.description,
-      ...(ready ? { status: 'success' as const } : state === 'action_required' ? { status: 'error' as const } : {}) })
+      ...(ready ? { status: 'success' as const } : state === 'action_required' || state === 'restricted' ? { status: 'error' as const } : {}) })
     if (canManage && ready) rows.push({ ...stripeDashboardRow(locale, slug), summary: t('cms.manage_your_stripe_account_and_payouts') })
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
     const disclosures = canManage && entitled && !account

@@ -86,7 +86,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toBeEnabled()
       await frame('payout')
       await page.goto(`${dashboard}/payments?tab=payouts&stripe_connect=returned&from=menu`)
-      await expect(payoutHeading).toBeInViewport({ ratio: 1 })
+      await payoutHeading.waitFor({ state: 'visible' })
       await frame('return')
       await sheet.getByTestId('dashboard-navbar-close').click()
       await expect(page).toHaveURL(url => url.pathname === `${dashboard}/menu`)

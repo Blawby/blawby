@@ -35,7 +35,7 @@ import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { stayReadinessPhase, turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
 import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
-import { offerPath, offersPayments } from '~/shared/offers'
+import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
 
@@ -457,8 +457,9 @@ async function presentToday(
   const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
   const setup = paymentsEnv && seller ? await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller) : null
   const takesPayments = setup?.missing.length === 0
-  // Setting payments up starts at their introduction, for a kind of business that is offered them.
+  // The payments action is available to businesses whose kind can take payments.
   const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
+  const paymentStep = paymentsNextStep(setup, locale, viewer.slug, 'today')
   const owing = new Map((unpaidResult!.results as UnpaidRow[]).map(row => [row.id, row]))
   for (const [bookingId, tasks] of payments) {
     const work = tasks[0]!
@@ -493,7 +494,7 @@ async function presentToday(
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to })
     const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor) : amount) : ''
     // A deposit is not paid through a request, so a card about nothing else does not offer one.
-    const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentsNextStep(setup, locale), askFor, offerPath({ path: 'billing/payments' }, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
+    const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
       : !ask && refusal !== 'guest_email' ? null
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
           : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
@@ -523,9 +524,9 @@ async function presentToday(
     }
   }
   const quiet = cards.length === 0
-  const [factResult, unpricedResult, improvementResult, assigneeResult, listingResult] = input.document ? [] : supportingResults
+  const [factResult, unpricedResult, improvementResult, planResult, assigneeResult, listingResult] = input.document ? [] : supportingResults
   const suggestions = input.document ? [] : setupViews(
-    factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], { locale },
+    factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], planResult!, { now, locale },
   )?.opportunities ?? []
   const connectedHome = context.homes ? context.homes.some(home => home.live && home.channel?.status === 'connected') : context.connectedHome
   const published = input.document && range === 'today' &&

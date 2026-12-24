@@ -118,7 +118,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
 
   const introduced = INTRODUCTIONS[leaf]
   if (introduced) {
-    const shown = offers(vertical, locale, payments.status).find(item => item.id === introduced)
+    const shown = offers(vertical, locale, payments.entitled ? payments.status : null).find(item => item.id === introduced)
     if (!shown) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     const rows: CatalogRow[] = shown.benefits.map((benefit, index) => ({ id: `benefit:${index}`, group: 'about', label: benefit.title, summary: benefit.text }))
     const introduction: CatalogScreenDocument = { title: shown.name, lead: shown.detail, artwork: shown.artwork, artwork_style: 'panel', presentation: dashboardPresentation, fields: [], rows,

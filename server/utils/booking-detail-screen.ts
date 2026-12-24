@@ -2,7 +2,7 @@ import { moneyRequest, moneyRequested, paidAtCheckout, unpaidQuery, type UnpaidR
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
-import { offerPath, paymentsOffer } from '~/shared/offers'
+import { offersPayments } from '~/shared/offers'
 import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { STAY_PRESENTATION } from '~/utils/product-presentation'
@@ -112,11 +112,11 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const setup = await readStripeCheckoutSetup(db, organization.id, env, checkoutSellerFromRows(seller!.results))
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
   const asked = row ? moneyRequested(row, requestNow(event)) : null
-  const offer = refusal === 'payments' ? paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, null, locale) : null
+  const offer = refusal === 'payments' && offersPayments(normalizeVertical(organization.vertical) as OrganizationVertical)
   const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
-      : offer ? { id: 'set-up-payments', label: paymentsNextStep(setup, locale), icon: 'i-lucide-credit-card', to: offerPath(offer, `/dashboard/${encodeURIComponent(slug)}`, `bookings/${encodeURIComponent(bookingId)}`) } : null
+      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, `bookings/${encodeURIComponent(bookingId)}`) } : null
   return { row, ask, asked, refusal, action }
 }
 

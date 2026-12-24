@@ -117,7 +117,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const vertical = normalizeVertical(organization.vertical) as OrganizationVertical
   const account = stripeConnectedAccountFromRow(rows.at(-3)!.results[0])
   const offered = nextOffer({
-    vertical, payments_entitled: paymentsEntitled, payments_status: connectStatus(account) ?? null,
+    vertical, payments_entitled: paymentsEntitled, payments_status: paymentsEntitled ? connectStatus(account) ?? null : null,
     services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy') },
     can: { update_billing: await roleAllows({ ...principal, permissions: { billing: ['update'] } }), connect_payments: connectsPayments },
   }, locale)

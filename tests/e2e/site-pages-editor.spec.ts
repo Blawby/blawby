@@ -187,9 +187,11 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     }).toEqual([replacement!.id])
 
     await page.goto(`${sectionPath('team_grid')}/items/0`)
-    await expect(removePhoto).toBeVisible()
-    await expect(browse).toBeEnabled()
-    await browse.scrollIntoViewIfNeeded()
+    // The person's own photo, not the section's background picture.
+    const personPhoto = page.getByRole('group', { name: 'Photo', exact: true })
+    await expect(personPhoto.getByRole('button', { name: 'Remove photo', exact: true })).toBeVisible()
+    await expect(personPhoto.getByRole('button', { name: 'Browse your media library', exact: true })).toBeEnabled()
+    await personPhoto.scrollIntoViewIfNeeded()
     await shot('team-person')
 
     await page.goto(sectionPath('markdown'))
@@ -212,7 +214,8 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await editText().press('Control+Home')
     await editText().press('ArrowRight')
     await insertImage()
-    await browse.click()
+    // The new image's own picture, not the text section's background picture behind it.
+    await page.getByRole('group', { name: 'Image', exact: true }).getByRole('button', { name: 'Browse your media library', exact: true }).click()
     await page.getByRole('button', { name: replacement!.alt_text || replacement!.file_name || replacement!.id, exact: true }).click()
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect.poll(async () => (await readBlocks()).slice(-3).map(block => block.data.markdown ?? block.type)).toEqual([list, 'image', paragraph])

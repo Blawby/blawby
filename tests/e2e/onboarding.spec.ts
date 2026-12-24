@@ -50,14 +50,6 @@ test('Android lists the agency workspace from its first release', async ({ reque
   }))
 })
 
-/** Publishes the website from its status card, as an owner does, and reads the status back. */
-async function publishWebsite(page: Page, slug: string) {
-  await page.goto(`/dashboard/${slug}/website`)
-  await page.getByTestId('catalog-website-status-banner').click()
-  await page.getByTestId('catalog-confirm').click()
-  await expect(page.getByTestId('catalog-website-status-banner')).toContainText('Published')
-}
-
 /** A setup step as a person sees it once it has arrived: its buttons are off while it slides in and while its answers are checked. */
 async function captureStep(page: Page, path: string) {
   await expect(page.getByRole('button', { name: /^(Exit|Save & exit)$/ })).toBeEnabled()
@@ -338,7 +330,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const website = page.getByTestId('today-website')
   await expect(website).toBeVisible()
   await expect(website.getByRole('link', { name: 'Website preview', exact: true })).toBeVisible()
-  await expect(website.getByTestId('site-action')).toContainText(/publish/i)
+  await expect(website.getByTestId('site-action')).toHaveText('Publish website')
   await expect(page.getByTestId('today-schedule')).toHaveCount(0)
   const stillPrivate = await readLocalTenant(request, subdomain, '/')
   expect(stillPrivate.status()).toBe(404)
@@ -359,7 +351,31 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByTestId('catalog-included-address').getByText('Private', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'View plans' }).click()
   await expect(page.getByRole('radio', { name: /^Growth/ })).toBeChecked()
-  await publishWebsite(page, created!.slug)
+  const websitePath = `/dashboard/${created!.slug}/website`
+  const todayPath = `/dashboard/${created!.slug}`
+  const confirmation = page.getByRole('dialog', { name: 'Ready to publish your website?', exact: true })
+  const makePublic = confirmation.getByRole('button', { name: 'Make public', exact: true })
+  const cancel = confirmation.getByRole('button', { name: 'Cancel', exact: true })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(websitePath)
+  await page.getByTestId('catalog-website-status-banner').click()
+  await expect(makePublic).toBeVisible()
+  await cancel.click()
+  await expect(page).toHaveURL(websitePath)
+  await page.goto(todayPath)
+  await website.getByTestId('site-action').click()
+  await expect(confirmation.getByText('Anyone can visit your website once it’s public.', { exact: true })).toBeVisible()
+  await expect(makePublic).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('today-publish-website-375.png'), animations: 'disabled' })
+  await cancel.click()
+  await expect(page).toHaveURL(todayPath)
+  const cancelled = await readLocalTenant(request, subdomain, '/')
+  expect(cancelled.status()).toBe(404)
+  await website.getByTestId('site-action').click()
+  await makePublic.click()
+  await expect(page).toHaveURL(todayPath)
+  await page.goto(websitePath)
+  await expect(page.getByTestId('catalog-website-status-banner').getByText('Published', { exact: true })).toBeVisible()
   const publicAddress = new URL(baseURL!)
   publicAddress.hostname = subdomain + '.' + publicAddress.hostname
   const draftDishName = 'Preview-only tamarind prawns'

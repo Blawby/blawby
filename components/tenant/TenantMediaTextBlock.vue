@@ -50,9 +50,7 @@
           <component :is="opensPage ? 'h1' : 'h2'" v-if="title" class="tenant-display-md text-highlighted" :class="image ? '' : 'max-w-3xl'">
             {{ title }}
           </component>
-          <p v-if="body" class="mt-6 whitespace-pre-line text-base leading-relaxed text-muted" :class="image ? '' : 'max-w-2xl'">
-            {{ body }}
-          </p>
+          <TenantRichText v-if="body" :content="body" unstyled class="mt-6 whitespace-pre-line text-base leading-relaxed text-muted" :class="image ? '' : 'max-w-2xl'" />
           <div v-if="actions.length" class="mt-8 flex flex-wrap gap-4">
             <TenantButton v-for="(action, index) in actions" :key="action.url" :to="action.url" :variant="index ? 'outline' : undefined">{{ action.label }}</TenantButton>
           </div>

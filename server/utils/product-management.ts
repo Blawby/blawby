@@ -623,6 +623,8 @@ interface ProductListInput {
 
 interface OrganizationProductListInput extends ProductListInput {
   locationId?: string
+  /** False: published offerings whether or not they can be booked yet, as an offering's own page shows them. */
+  ready?: false
 }
 
 export interface ProductListResult {
@@ -809,7 +811,7 @@ export function listOrganizationProducts(db: DbClient, input: OrganizationProduc
 export function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: false }): Promise<Product[]>
 export async function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: boolean }): Promise<Product[] | ProductListResult> {
   if (input.productIds?.length === 0) return input.withCounts ? { products: [], counts: productListCounts([]) } : []
-  const requireReadiness = input.publishedOnly === true && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
+  const requireReadiness = input.publishedOnly === true && input.ready !== false && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
   const window = requireReadiness ? undefined : input.window
   const { selection, params } = organizationProductSelection(input)
   return readProductList(db, input, selection, params, requireReadiness, window)

@@ -7,6 +7,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import {
   hydrateMediaAssetRefs,
   MAX_ORDERED_MEDIA_ASSETS,
+  buildMediaPlacementInsertQuery,
   buildMediaPlacementReplacementQueries,
   mediaPlacementOwnerQuery,
   isSingleMediaPlacement,
@@ -155,8 +156,11 @@ export async function setMediaPlacements(db: DbClient, input: {
   imageOnly?: true
   /** A logo placement's shape and focal point. */
   presentation?: LogoPresentation | null
+  /** Adds the one asset after a gallery's last picture in the write itself, so uploads made at once each keep theirs. */
+  append?: true
 }) {
   const assetIds = [...new Set(input.assetIds)]
+  if (input.append && (assetIds.length !== 1 || isSingleMediaPlacement(input.placement))) throw new Error('Appending adds one asset to a gallery')
   if (assetIds.length > 1 && isSingleMediaPlacement(input.placement)) {
     throw new HTTPError({ statusCode: 400, statusMessage: `The ${input.placement.slot} slot holds one picture`, data: { code: 'SINGLE_MEDIA_SLOT', field: 'asset_ids' } })
   }
@@ -173,7 +177,11 @@ export async function setMediaPlacements(db: DbClient, input: {
   })
   const current = await canonicalPlacementState(db, input)
   const presentation = input.presentation ?? null
-  if (current.asset_ids.length === media.length
+  if (input.append && current.asset_ids.length >= MAX_ORDERED_MEDIA_ASSETS) {
+    throw new HTTPError({ statusCode: 422, statusMessage: `A placement holds at most ${MAX_ORDERED_MEDIA_ASSETS} assets`, data: { code: 'PHOTO_LIMIT', field: 'asset_ids' } })
+  }
+  const after = input.append ? [...current.asset_ids.filter(id => id !== assetIds[0]), assetIds[0]!] : media.map(item => item.asset_id)
+  if (input.append ? current.asset_ids.includes(assetIds[0]!) : current.asset_ids.length === media.length
     && current.asset_ids.every((id, index) => id === media[index]?.asset_id)
     && JSON.stringify(current.media[0]?.presentation ?? null) === JSON.stringify(presentation)) {
     await refreshSocialCardForPlacement(db, input)
@@ -181,11 +189,13 @@ export async function setMediaPlacements(db: DbClient, input: {
   }
   await executeBatch(db, [
     ...postQueries,
-    ...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: input.placement, media: media.map(item => ({ ...item, presentation: input.presentation })) }),
+    ...input.append
+      ? [buildMediaPlacementInsertQuery({ organizationId: input.organizationId, ownerType: input.placement.owner_type, ownerId: input.placement.owner_id, slot: input.placement.slot, assetId: assetIds[0]!, sortOrder: 'end' })]
+      : buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: input.placement, media: media.map(item => ({ ...item, presentation: input.presentation })) }),
     organizationEventQuery({ organizationId: input.organizationId, locationId, actorId: input.principal?.userId,
       eventType: 'media.placement_changed', entityType: input.placement.owner_type, entityId: input.placement.owner_id,
-      metadata: { operation: 'set', slot: input.placement.slot, changed_fields: [`media.${input.placement.slot}`] },
-      afterState: { asset_ids: media.map(item => item.asset_id), presentation } }),
+      metadata: { operation: input.append ? 'append' : 'set', slot: input.placement.slot, changed_fields: [`media.${input.placement.slot}`] },
+      afterState: { asset_ids: after, presentation } }),
     ...(input.placement.owner_type === 'product' && ['image', 'gallery'].includes(input.placement.slot) ? [pruneStayPhotoRoomMembershipsQuery(input.organizationId, input.placement.owner_id), ...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.placement.owner_id })] : []),
     publicResourceCacheInvalidationQuery(input.organizationId, 'media-placement'),
   ]).catch((error: unknown) => { throw stayAccessibilityEvidenceWriteError(error) })

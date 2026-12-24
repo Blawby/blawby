@@ -79,8 +79,9 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     // The cover and the gallery after it, each a placement written as its whole ordered list.
     const placements = `/api/editor/organizations/${org}/media/placements`
     const gallery = { owner_type: 'product', owner_id: productId, slot: 'gallery' }
+    // The grid shows the photos; each write sends the whole gallery, its videos included.
     const items = product.gallery.filter(photo => photo.kind === 'image')
-    const order = items.map(item => item.asset_id)
+    const order = product.gallery.map(item => item.asset_id)
     const moved = (photoId: string, placement: Placement) => {
       const rest = order.filter(id => id !== photoId)
       const at = rest.indexOf('before' in placement ? placement.before : placement.after) + ('before' in placement ? 0 : 1)
@@ -94,7 +95,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
         row_style: 'grid', rows: items.map((photo, at): CatalogRow => {
           const label = t('photo_value_1', { value_1: at + 1 })
           return { id: photo.asset_id, label, image: mediaStillUrl(photo), ...(manage ? { menu_label: t('options_for_value_1', { value_1: label.toLowerCase() }), menu: [
-            ...placeItems(order, photo.asset_id, placement => ({ path: placements, method: 'PUT', body: { placement: gallery, asset_ids: moved(photo.asset_id, placement) } }), false),
+            ...placeItems(items.map(item => item.asset_id), photo.asset_id, placement => ({ path: placements, method: 'PUT', body: { placement: gallery, asset_ids: moved(photo.asset_id, placement) } }), false),
             { id: 'remove', label: t('remove_photo'), icon: 'i-lucide-trash-2', action: { kind: 'request' as const, label: t('remove_photo'),
               requests: [{ path: placements, method: 'PUT' as const, body: { placement: gallery, asset_ids: order.filter(id => id !== photo.asset_id) } }],
               confirm: { title: t('remove_photo'), detail: t('remove_photo'), confirm_label: t('remove_photo'), cancel_label: t('cancel') } } }] } : {}) }

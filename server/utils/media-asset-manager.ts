@@ -98,7 +98,8 @@ export interface MediaPlacementInsertInput {
   ownerId: string
   slot: string
   assetId: string
-  sortOrder: number
+  /** A position, or 'end': after the slot's last picture, worked out in the write itself. */
+  sortOrder: number | 'end'
   status?: 'pending' | 'active' | 'rejected'
   /** A logo placement's shape and focal point; only logo slots carry one. */
   presentation?: LogoPresentation | null
@@ -160,15 +161,16 @@ export function buildMediaPlacementInsertQuery(input: MediaPlacementInsertInput)
   }
   const createdAt = input.createdAt ?? new Date().toISOString()
   const owner = mediaPlacementOwnerQuery(input)
+  const end = input.sortOrder === 'end'
   return {
     query: `INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order, status, presentation_json, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, CASE WHEN EXISTS (${owner.query})
         AND EXISTS (SELECT 1 FROM media_assets WHERE id = ? AND organization_id = ? AND (status = 'active' OR (status = 'pending' AND ? = 'review_request' AND ? = 'pending')))
-        THEN ? ELSE NULL END, ?, ?, ?, ?, ?)`,
+        THEN ? ELSE NULL END, ${end ? '(SELECT COALESCE(MAX(sort_order) + 1, 0) FROM media_placements WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ?)' : '?'}, ?, ?, ?, ?)`,
     params: [input.id ?? crypto.randomUUID(), input.organizationId, input.ownerType, input.ownerId, input.slot,
       ...owner.params!, input.assetId, input.organizationId, input.ownerType, input.status ?? 'active',
       input.assetId,
-      input.sortOrder, input.status ?? 'active', input.presentation ? JSON.stringify(input.presentation) : null, createdAt, input.updatedAt ?? createdAt],
+      ...end ? [input.organizationId, input.ownerType, input.ownerId, input.slot] : [input.sortOrder], input.status ?? 'active', input.presentation ? JSON.stringify(input.presentation) : null, createdAt, input.updatedAt ?? createdAt],
   }
 }
 

@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import type { McpToolDefinition } from './shared'
 import { fileInput, mediaAssetObject, mediaPlacementSlotInputSchema, pageInfoObject, paginationInputSchema, resolvedMediaAssetObject, organizationTool, workspaceContextObject } from './shared'
-import { EDITABLE_MEDIA_PLACEMENT_OWNERS, WRITABLE_MEDIA_CATEGORIES, getMediaPlacements, parseMediaPlacementKey, setMediaPlacements } from '~/server/utils/media-placement'
+import { EDITABLE_MEDIA_PLACEMENT_OWNERS, WRITABLE_MEDIA_CATEGORIES, parseMediaPlacementKey, setMediaPlacements } from '~/server/utils/media-placement'
 import { LOGO_SHAPES, parseLogoPresentation } from '~/shared/media-placement-contract'
 import { isSingleMediaPlacement, deleteMediaAsset, listMediaAssets, updateMediaAssetMetadata  } from '~/server/utils/media-asset-manager'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
@@ -268,8 +268,8 @@ export async function handleMediaTools(ctx: McpExecutorContext): Promise<unknown
         const placement = args.placement === undefined ? null : parseMediaPlacementKey(args.placement)
         if (placement) {
           // A new picture joins the end of a gallery and replaces a one-picture slot's picture.
-          const current = isSingleMediaPlacement(placement) ? [] : ((await getMediaPlacements(organization.db, { organizationId: organization.organizationId, ownerType: placement.owner_type, ownerIds: [placement.owner_id], slot: placement.slot })).get(placement.owner_id) ?? []).map(item => item.asset_id)
-          await setMediaPlacements(organization.db, { env: organization.env, organizationId: organization.organizationId, principal: memberAccessPrincipal(organization.membership, { env: organization.env }), placement, assetIds: [...current, uploaded.assetId] })
+          await setMediaPlacements(organization.db, { env: organization.env, organizationId: organization.organizationId, principal: memberAccessPrincipal(organization.membership, { env: organization.env }), placement, assetIds: [uploaded.assetId],
+            ...isSingleMediaPlacement(placement) ? {} : { append: true as const } })
         }
         if (!uploaded.publicUrl) throw new Error(`Library upload ${uploaded.assetId} has no public URL`)
         return { asset_id: uploaded.assetId, status: 'active', public_url: uploaded.publicUrl, url: uploaded.publicUrl, thumbnail_url: uploaded.thumbnailUrl, kind: uploaded.kind, placement, context: await mutationContextPayload(organization) }

@@ -79,17 +79,33 @@ export function jobNotice(job: JobFacts, titled: boolean, locale: string): strin
 }
 
 /**
- * What a stay's row and header say about when: its dates, or, where Airbnb's
- * row would, "In 3 days" before an arrival this week and "Check out tomorrow"
- * on the last night.
+ * Where a stay stands, as Airbnb's host inbox heads its row: "Check in today",
+ * "Check in tomorrow", "In 3 days" before an arrival this week, "Check out in
+ * 18 days" while the guest is there, "Check out tomorrow" on the last night,
+ * else its dates.
  */
 export function stayWhen(checkIn: string, checkOut: string, now: Date, timeZone: string, locale: string = 'en'): string {
   const today = localDateAt(now, timeZone)
   const until = (date: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
   const arrival = until(checkIn)
+  const departure = until(checkOut)
+  if (arrival === 0) return platformText(locale, 'cms_metadata.messages.check_in_today')
+  if (arrival === 1) return platformText(locale, 'cms_metadata.messages.check_in_tomorrow')
   if (arrival >= 2 && arrival <= 6) return platformText(locale, 'cms_metadata.messages.in_count_days', { count: arrival })
-  if (arrival <= 0 && until(checkOut) === 1) return platformText(locale, 'cms_metadata.messages.check_out_tomorrow')
+  if (arrival < 0 && departure === 0) return platformText(locale, 'cms_metadata.messages.check_out_today')
+  if (arrival < 0 && departure === 1) return platformText(locale, 'cms_metadata.messages.check_out_tomorrow')
+  if (arrival < 0 && departure > 1) return platformText(locale, 'cms_metadata.messages.check_out_in_count_days', { count: departure })
   return formatCalendarRange(checkIn, checkOut, locale)
+}
+
+/** When a timed booking is, in its own zone: "Today, 7:00 PM", "Tomorrow, 7:00 PM", else "Dec 24, 7:00 PM". */
+export function visitWhen(startsAt: string, day: string, now: Date, timeZone: string, locale: string = 'en'): string {
+  const today = localDateAt(now, timeZone)
+  const ahead = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+  const time = clockTime(startsAt, timeZone, locale)
+  if (ahead === 0) return platformText(locale, 'cms_metadata.messages.today_at_time', { time })
+  if (ahead === 1) return platformText(locale, 'cms_metadata.messages.tomorrow_at_time', { time })
+  return `${calendarDate(day, locale)}, ${time}`
 }
 
 /** The first word of a name, which is what Airbnb and the inbox call a person. */
@@ -154,7 +170,8 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
       : airbnb ? platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn_on_airbnb', { guest: guestName }) : platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn', { guest: guestName })
   }
   const money = name.startsWith('payment.payment_') || name.startsWith('payment.refund_') ? paymentEventAmount(message, locale) : null
-  if (name === 'payment.payment_captured') return `${buyer ? platformText(locale, 'cms_metadata.messages.payment_received') : platformText(locale, 'cms_metadata.messages.congratulations_business', { business: actor })} · ${money}`
+  // The business reads what was paid, as Airbnb's host inbox says it; the owner's "Congratulations" is their alert's, not the conversation's.
+  if (name === 'payment.payment_captured') return buyer ? `${platformText(locale, 'cms_metadata.messages.payment_received')} · ${money}` : platformText(locale, 'cms_metadata.messages.paid_amount', { amount: money! })
   if (name === 'payment.payment_failed') return `${platformText(locale, 'cms_metadata.registry.payment_failed_17aadc')} · ${money}`
   if (name === 'payment.refund_pending') return `${platformText(locale, 'cms_metadata.messages.refund_pending')} · ${money}`
   if (name === 'payment.refund_succeeded') return `${platformText(locale, 'cms_metadata.messages.refund_processed')} · ${money}`
@@ -201,9 +218,11 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
     if (orderNumber === null) throw new HTTPError({ statusCode: 500, message: 'An order activity has no order number', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
     return platformText(locale, 'cms_metadata.messages.order_cancelled', { number: orderNumber })
   }
-  if (action === 'guest_cancelled') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_reservation', { actor: buyer ? platformText(locale, 'cms.you_08b041') : guestName }) : platformText(locale, 'cms_metadata.messages.actor_canceled_the_booking', { actor: buyer ? platformText(locale, 'cms.you_08b041') : guestName })
-  if (action === 'cancel' || action === 'cancelled' || action === 'host_cancelled') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_canceled_the_booking', { actor: actor })
-  if (action === 'confirm' || action === 'confirmed') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_confirmed_the_booking', { actor: actor })
+  // What happened to the booking first, then who, as Airbnb's "Reservation canceled" and "The reservation is confirmed".
+  const noun = productKind === 'service' ? 'consultation' : reservation ? 'reservation' : 'booking'
+  if (action === 'guest_cancelled') return platformText(locale, `cms_metadata.messages.${noun}_canceled_by_actor`, { actor: productKind === 'service' ? actor : buyer ? platformText(locale, 'cms.you_08b041') : guestName })
+  if (action === 'cancel' || action === 'cancelled' || action === 'host_cancelled') return platformText(locale, `cms_metadata.messages.${noun}_canceled_by_actor`, { actor })
+  if (action === 'confirm' || action === 'confirmed') return platformText(locale, `cms_metadata.messages.the_${noun}_is_confirmed`)
   if (action === 'reject') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_declined_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_declined_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_declined_the_booking', { actor: actor })
   if (action === 'no_show') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_marked_the_consultation_as_a_no_show', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_marked_the_reservation_as_a_no_show', { actor }) : platformText(locale, 'cms_metadata.messages.actor_marked_the_booking_as_a_no_show', { actor })
   if (name === 'stay.moved') {
@@ -211,7 +230,7 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
     if (typeof home !== 'string' || !home) throw new HTTPError({ statusCode: 500, message: 'A stay move names no home', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
     return platformText(locale, 'cms_metadata.messages.moved_to_home', { home })
   }
-  if (name === REVIEW_REQUESTED_EVENT) return platformText(locale, 'cms_metadata.messages.review_invitation_sent')
+  if (name === REVIEW_REQUESTED_EVENT) return platformText(locale, 'cms_metadata.messages.review_requested')
   const firstLine = entryText(message.body)?.split('\n')[0]?.trim()
   if (firstLine) return firstLine
   throw new HTTPError({ statusCode: 500, message: `The conversation activity ${name} has nothing to say`, data: { code: 'INVALID_CONVERSATION_EVENT', field: 'event_name', entry_id: message.id } })

@@ -631,6 +631,18 @@ export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextS
   }
 }
 
+/** The work a guest's conversation can owe its business: an open one puts the conversation in Priority and shows its card there, as Airbnb's host inbox. */
+export const PRIORITY_TASK_KINDS = ['booking_review', 'booking_change', 'message_delivery', 'order_fulfillment'] as const satisfies readonly TaskKind[]
+export type PriorityTaskKind = (typeof PRIORITY_TASK_KINDS)[number]
+
+/** What is owed, said as Today's card says it: "Review the request", "Add Diana’s email", "Open order". */
+export function owedWork(kind: PriorityTaskKind, guest: string | null, service: boolean, locale: string): string {
+  const facts = { manage: true, assignee: null, service }
+  if (kind === 'message_delivery') return addEmailTitle(guest, service, locale)
+  if (kind === 'booking_change') return taskNextStep({ ...facts, kind, proposal: null }, locale).title
+  return taskNextStep({ ...facts, kind }, locale).title
+}
+
 /** "Add Diana’s email": what a stay needs before its guest can be sent anything. */
 export const addEmailTitle = (guest: string | null, service: boolean, locale: string) => guest ? platformText(locale, 'cms_metadata.today.add_guest_s_email', { guest })
   : platformText(locale, service ? 'cms_metadata.today.add_the_client_s_email' : 'cms_metadata.today.add_the_guest_s_email')

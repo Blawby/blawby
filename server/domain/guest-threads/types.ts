@@ -82,6 +82,8 @@ export interface InboxRow {
   /** When the viewer muted it, for a member's own list; a guest's list has none. */
   muted_at?: string | null
   can_restore?: true
+  /** The viewer owes work here, and the preview says what: the row is listed under Priority, as Airbnb's host inbox lists it. */
+  priority?: true
 }
 
 export interface InboxListPage {

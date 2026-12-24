@@ -5200,7 +5200,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   }
   const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
   expect(loaded.length).toBeGreaterThan(15)
-  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva Novak')
+  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva’s group of 2')
   await expectCleanRow()
   const pane = page.locator('#dashboard-panel-organization-messages')
   const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))

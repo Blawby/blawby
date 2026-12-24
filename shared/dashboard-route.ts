@@ -559,8 +559,9 @@ export function dashboardRedirect(url: string): string | undefined {
   return preference ? `/dashboard/${scope}/website/preferences/${preference[1]}${preference[2] ?? ''}${target.search}` : undefined
 }
 
-/** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..`, and an optional query. */
-export const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*)?$/.test(path) && path.split('?')[0]!.split('/').slice(2).every(segment => segment !== '' && segment !== '.' && segment !== '..')
+/** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..` (written plainly or as `%2e`), and an optional query. */
+export const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*)?$/.test(path) && path.split('?')[0]!.split('/').slice(2)
+  .every(segment => !['', '.', '..'].includes(segment.replace(/%2e/gi, '.')))
 
 /** A screen's Back to `path`, which must be in the workspace `slug`'s own dashboard: a document never sends its reader to another workspace. */
 export function dashboardBackTo(slug: string, path: string) {

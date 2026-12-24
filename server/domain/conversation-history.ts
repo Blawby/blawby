@@ -1,5 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
-import { conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
+import { bookingEditorPath, conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -27,7 +27,7 @@ import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, parseGuestRequest, participantLabel } from './requests'
-import { hostHoldsCleanSql, jobBookingIdSql, jobPostMatchSql, jobReminderText, taskScopeSql, type JobReminder } from './tasks'
+import { hostHoldsCleanSql, jobBookingIdSql, jobPostMatchSql, jobReminderText, owedWork, PRIORITY_TASK_KINDS, taskScopeSql, type JobReminder, type PriorityTaskKind } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -40,7 +40,7 @@ type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
 
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; owed: PriorityTaskKind | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1; has_checklist: 0 | 1 }
 
@@ -282,6 +282,14 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ) END` : 'NULL'} AS jobs,
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking' THEN COALESCE(b.status = 'pending', 0) OR EXISTS (SELECT 1 FROM tasks ch
           WHERE ch.organization_id = c.organization_id AND ch.kind = 'booking_change' AND ch.status = 'open' AND ch.subject_id = c.booking_id) END` : 'NULL'} AS review,
+        -- The work this member owes in the conversation, the card only they see: the oldest open task about its booking, class date or order, as the inbox's Priority row.
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT t.kind FROM tasks t
+          WHERE t.subject_type = CASE WHEN c.kind = 'session' THEN 'product_session' WHEN c.booking_id IS NOT NULL THEN 'booking' ELSE 'order' END
+            AND t.subject_id = CASE WHEN c.kind = 'session' THEN c.product_session_id WHEN c.booking_id IS NOT NULL THEN c.booking_id
+              ELSE (SELECT ord.id FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) END
+            AND t.organization_id = c.organization_id AND t.status = 'open' AND t.kind IN (${PRIORITY_TASK_KINDS.map(kind => `'${kind}'`).join(', ')})
+            AND ${taskScopeSql('t', () => ({ organization: 'c.organization_id', user: user.query, member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles) }))}
+          ORDER BY COALESCE(t.due_at, t.starts_at, t.created_at), t.id LIMIT 1) END` : 'NULL'} AS owed,
         ${head ? `CASE WHEN b.id IS NOT NULL THEN json_object(
           'created_at', b.created_at, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'timezone', b.timezone,
           'party_size', b.party_size, 'status', b.status, 'stay', b.product_session_id IS NULL, 'vertical', o.vertical,
@@ -308,7 +316,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       JOIN organization o ON o.id = c.organization_id
       LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id
       LEFT JOIN bookings b ON c.kind IN ('booking', 'team') AND b.id = c.booking_id AND b.organization_id = c.organization_id`,
-    params: [...(access.params ?? []), ...(head ? Array.from({ length: 8 }, () => user.params).flat() : [])],
+    params: [...(access.params ?? []), ...(head ? Array.from({ length: 9 }, () => user.params).flat() : [])],
   }, {
     query: `WITH authorized AS MATERIALIZED (${access.query}), ${historyQuery.query.slice('WITH '.length)}`,
     params: [...(access.params ?? []), ...(historyQuery.params ?? [])],
@@ -406,6 +414,10 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },
       work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
       ...(jobChecklists.length ? { job_checklists: jobChecklists } : {}),
+      ...(context.owed && role === 'member' ? { owed: {
+        kind: context.owed, text: owedWork(context.owed, guestName ? firstName(guestName) : null, context.product_kind === 'service', locale),
+        ...(context.owed === 'message_delivery' && conversation.booking_id ? { to: `${bookingEditorPath(context.organization_slug, conversation.booking_id)}/guest` } : {}),
+      } } : {}),
       ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
       ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
       // A guest's message can become a maintenance job for whoever creates tasks.

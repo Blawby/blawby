@@ -639,9 +639,13 @@ test('Swift PayoutStatus, EarningsOverview and InvitationSummary: a ready accoun
   assert.equal(overview.performance.months.length, 12)
   await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   const { connections } = await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`)
-  for (const row of connections) assert.ok(row.summary && row.note === undefined, row.id)
+  // `native` is required, so a connection the app has no screen for is left out.
+  for (const row of connections) assert.ok(row.summary && row.native && row.note === undefined, row.id)
+  assert.equal(connections.some((row: { id: string }) => row.id === 'webhooks'), false)
   assert.equal(connections.find((row: { id: string }) => row.id === 'airbnb').status, 'neutral')
-  const board = (await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`, undefined, 200, 'dashboard')).connections.find((row: { id: string }) => row.id === 'airbnb')
+  const listed = (await call('GET', `/api/dashboard/settings?org=${ORG}&connections=1`, undefined, 200, 'dashboard')).connections
+  assert.ok(listed.some((row: { id: string }) => row.id === 'webhooks'))
+  const board = listed.find((row: { id: string }) => row.id === 'airbnb')
   assert.ok(board.note.label && board.summary === undefined)
   await run("INSERT INTO invitation (id, organizationId, email, role, status, expiresAt, createdAt, inviterId) VALUES ('invite', ?, 'new@proof.example', 'member', 'pending', ?, ?, ?)", ORG, Math.floor(Date.now() / 1000) + 86_400, Math.floor(Date.now() / 1000), OWNER)
   const members = await call('GET', `/api/dashboard/members?org=${ORG}`)

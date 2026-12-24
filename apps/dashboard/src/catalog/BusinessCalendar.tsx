@@ -5,7 +5,7 @@ import { Text } from '../Typography'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { useMessage, type CatalogInk } from './ink'
+import { useMessage, writeDone, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { Popover, SearchField, SelectField } from '../FormControls'
 import { ArrowLeft, ChevronRight, LayoutGrid, Search } from '../Glyphs'
@@ -135,7 +135,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     setSaving(true)
     setFailure('')
     try {
-      await host.request(action.path, action.method, action.body)
+      await host.request(action.path, action.method, action.body).catch(writeDone(host))
       await saved()
       selection.stop()
     } catch (cause) { setFailure(say(cause)) } finally { setSaving(false) }

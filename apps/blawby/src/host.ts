@@ -1,5 +1,6 @@
 import { Linking, Platform as System } from 'react-native'
 import type { Href } from 'expo-router'
+import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
 import { router } from 'expo-router/build/imperative-api'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
@@ -168,6 +169,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
       return answer
     },
+    useNavigating: useIsNavigating,
     async dismiss(to) { if (await context.writing.leaves(to)) dismiss(context.stack.current, to) },
     async openRoute(action) {
       if (action.presentation === 'external') {

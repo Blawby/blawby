@@ -21,6 +21,7 @@ import { countActiveHomes } from '../../server/utils/billing.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
 import { returnExtrasToDraftsForPlanEnd } from '../../server/utils/billing-plan-end.ts'
 import syncPostRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.post.ts'
+import calendarSyncRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/imports/[product_id]/calendar.post.ts'
 import syncGetRoute from '../../server/api/organizations/[organization_id]/integrations/airbnb/sync.get.ts'
 import { captureEvents } from './support/events.ts'
 import { addHomePhotos } from './support/home-photos.ts'
@@ -832,13 +833,14 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
     const app = new H3()
     app.post('/api/organizations/:organization_id/integrations/airbnb/sync', syncPostRoute)
     app.get('/api/organizations/:organization_id/integrations/airbnb/sync', syncGetRoute)
+    app.post('/api/organizations/:organization_id/integrations/airbnb/imports/:product_id/calendar', calendarSyncRoute)
     const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: PASSWORD }, asResponse: true })
     const token = login.headers.get('set-auth-token')
     assert.ok(token, 'Better Auth answers a bearer token for the app')
     // The iPhone app uses a bearer session without a browser origin. The Worker
     // consumer advances the job after the request returns.
-    const call = async (method: string, body?: unknown) => {
-      const response = await app.request(Object.assign(new Request(`${BASE}/api/organizations/${ORG}/integrations/airbnb/sync`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }),
+    const call = async (method: string, body?: unknown, path = 'sync') => {
+      const response = await app.request(Object.assign(new Request(`${BASE}/api/organizations/${ORG}/integrations/airbnb/${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }),
         { runtime: { name: 'cloudflare', cloudflare: { env } } }))
       return { status: response.status, body: await response.json() as Record<string, unknown> }
     }
@@ -928,6 +930,16 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
     await updateStayHome(env, db, manager, productId, { calendar_rules: { ...imported.calendar_rules, guests_included: 3 } }, 'en')
     const pushed = [...channex.listingSettings].find(([path]) => path.endsWith('/pricing_settings'))
     assert.equal(pushed?.[1].weekend_price, 151)
+
+    // Swift AirbnbCalendarSyncResponse (contract/1.9.8-76): "Full sync" names the home it was asked for and is pending with a reason, and a night Channex never confirmed reaches it.
+    const night = Object.keys(channex.restrictions).sort().at(-1)!
+    const rate = channex.restrictions[night]!.rate
+    channex.restrictions[night]!.rate = '1.00'
+    await db.prepare('UPDATE channel_night_pushes SET sent_json = NULL WHERE product_id = ? AND date = ?').bind(productId, night).run()
+    assert.deepEqual((await call('POST', {}, `imports/${productId}/calendar`)).body, { product_id: productId, channel_push: { state: 'pending', detail: 'Waiting to sync' } })
+    await runSyncs()
+    assert.deepEqual([await job(), channex.restrictions[night]!.rate], [{ action: 'sync', state: 'done', product_id: null, last_error_code: null }, rate])
+    assert.equal((await call('POST', {}, 'imports/not-a-home/calendar')).status, 409)
 
     assert.equal(await countActiveHomes(db, ORG), 3)
     assert.equal(channex.channel.ratePlans.length, 1)

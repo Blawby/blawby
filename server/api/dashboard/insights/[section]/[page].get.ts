@@ -1,4 +1,5 @@
 import { INSIGHTS_QUERY_KEYS } from '~/shared/insights-contract'
+import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
@@ -21,5 +22,13 @@ export default defineHandler(async (event) => {
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const pane = insightsPane(slug, env.DB, applicationLocale(event), `/api/dashboard/insights/${pageId}`, event.url.searchParams, providerValues)!
-  return jsonResponse(await readMemberPane(event, pane), { headers: { 'cache-control': 'private, no-store' } })
+  const page = await readMemberPane(event, pane)
+  // The released app's filter knows only kinds and locations, and refuses a page with any other: it reads the page's own currency, which the note names.
+  const currency = releasedApp(event) ? page.filters.offering?.choices.find(choice => choice.param === 'currency') : undefined
+  if (currency) {
+    const choices = page.filters.offering!.choices.filter(choice => choice !== currency)
+    page.filters.offering = choices.length ? { ...page.filters.offering!, choices } : null
+    page.note = [page.note, `${currency.legend}: ${currency.options.find(option => option.value === currency.selected)!.label}`].filter(Boolean).join(' ')
+  }
+  return jsonResponse(page, { headers: { 'cache-control': 'private, no-store' } })
 })

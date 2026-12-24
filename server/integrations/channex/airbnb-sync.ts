@@ -149,10 +149,17 @@ export async function requestAirbnbSync(env: CloudflareEnv, db: DbClient, organi
   return (await readAirbnbSync(db, organizationId)).filter(listing => jobs.listings.has(listing.listing_id))
 }
 
+/** Sync one home's live Airbnb listings again, as naming each of them does. */
+export async function requestHomeAirbnbSync(env: CloudflareEnv, db: DbClient, organizationId: string, userId: string, productId: string): Promise<AirbnbSyncListing[]> {
+  const live = (await connectedAirbnbMappings(db, organizationId, [productId], 'product')).filter(mapping => mapping.import_stage === 'complete' && mapping.enabled === 1)
+  if (!live.length) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Finish connecting this home before syncing its full calendar.', { product_id: productId })
+  return requestAirbnbSync(env, db, organizationId, userId, { sync: live.map(({ listing_id }) => ({ listing_id })) })
+}
+
 /** A stop addresses an imported home on this connected account even if Airbnb removed its listing. */
 async function connectedAirbnbMappings(db: DbClient, organizationId: string, ids: string[], by: 'product' | 'listing') {
   if (!ids.length) return []
-  return queryAll<{ product_id: string; listing_id: string }>(db, `SELECT m.product_id, m.listing_id FROM ${AIRBNB_MAPPINGS} m
+  return queryAll<{ product_id: string; listing_id: string; import_stage: ImportStage; enabled: number }>(db, `SELECT m.product_id, m.listing_id, m.import_stage, m.enabled FROM ${AIRBNB_MAPPINGS} m
     JOIN channex_connections c ON c.organization_id = m.organization_id AND c.channel_id = m.channel_id AND c.status = 'connected'
     WHERE m.organization_id = ? AND m.provider = 'channex' AND m.listing_id IS NOT NULL
       AND m.${by === 'product' ? 'product_id' : 'listing_id'} IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(ids)])

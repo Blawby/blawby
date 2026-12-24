@@ -1569,8 +1569,8 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await advance.click()
   await expect(sheet).toBeHidden()
   await page.getByTestId('turnover-checklist-view').click()
-  const detail = page.getByTestId('turnover-checklist-detail')
-  const receiptPhoto = detail.locator('img[src*="/api/media/"]')
+  const receipt = page.getByTestId('turnover-checklist-detail')
+  const receiptPhoto = receipt.locator('img[src*="/api/media/"]')
   await expect.poll(() => receiptPhoto.evaluate(image => {
     const photo = image as HTMLImageElement
     return [photo.naturalWidth, photo.naturalHeight]

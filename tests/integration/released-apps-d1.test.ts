@@ -5,13 +5,13 @@ import { hashPassword } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
-import { createStay, setStayNights } from '../../server/domain/stays.ts'
+import { createStay, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { readGuestMessageBooking, renderGuestMessage } from '../../server/domain/guest-message-variables.ts'
 import { readWorkspaceInbox } from '../../server/domain/guest-threads/repository.ts'
 import { inboxFilterKind } from '../../server/utils/dashboard-guest-threads.ts'
 import { PLATFORM_LOCALES } from '../../shared/platform-locales.ts'
 import { addLocalDays } from '../../shared/calendar-date.ts'
-import { formatCalendarDate, formatCalendarRange } from '../../utils/timezone.ts'
+import { formatCalendarDate, formatCalendarRange, localDateAt } from '../../utils/timezone.ts'
 import { checkoutPaid } from '../../shared/stripe-ga4.ts'
 import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
@@ -21,6 +21,7 @@ import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import connectRoute from '../../server/api/dashboard/connect/index.get.ts'
 import connectRefreshRoute from '../../server/api/dashboard/connect/refresh.get.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
+import insightsRoute from '../../server/api/dashboard/insights/[section]/[page].get.ts'
 import membersRoute from '../../server/api/dashboard/members.get.ts'
 import membershipRoute from '../../server/api/dashboard/memberships/[subscription_id]/index.get.ts'
 import templateRoute from '../../server/api/dashboard/message-templates/[template_id].get.ts'
@@ -50,13 +51,18 @@ import migrationVerifyRoute from '../../server/api/dashboard/stays/migration/ver
 import todayRoute from '../../server/api/dashboard/today.get.ts'
 import webAuthorizationRoute from '../../server/api/dashboard/web-authorization.ts'
 import productRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].get.ts'
+import productSaveRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].patch.ts'
 import discordRoute from '../../server/api/organizations/[organization_id]/integrations/discord/channels.get.ts'
 import facebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/pages.get.ts'
+import googleAdsSelectRoute from '../../server/api/organizations/[organization_id]/integrations/google-ads/select.post.ts'
 import googleAdsRoute from '../../server/api/organizations/[organization_id]/integrations/google-ads/accounts.get.ts'
 import metaAdsRoute from '../../server/api/organizations/[organization_id]/integrations/meta-ads/accounts.get.ts'
 import analyticsRoute from '../../server/api/organizations/[organization_id]/integrations/google-analytics/properties.get.ts'
 import sitesRoute from '../../server/api/organizations/[organization_id]/integrations/google-search-console/sites.get.ts'
 import youtubeRoute from '../../server/api/organizations/[organization_id]/integrations/youtube/channels.get.ts'
+import taskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/index.get.ts'
+import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
+import taskCreateRoute from '../../server/api/organizations/[organization_id]/tasks/index.post.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
@@ -104,7 +110,7 @@ async function boot(t: TestContext) {
   const queue = captureEvents()
   const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: queue.binding, BETTER_AUTH_SECRET: 'released-apps-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_released_apps', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help',
-    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', GOOGLE_PLACES_API_KEY: 'places-proof-key', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'released-apps-proof-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    PREVIEW_SECRET: 'released-apps-preview-secret', DISCORD_BOT_TOKEN: 'discord-proof-bot', GOOGLE_PLACES_API_KEY: 'places-proof-key', FACEBOOK_APP_ID: 'facebook-proof-app', FACEBOOK_APP_SECRET: 'facebook-proof-secret', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'released-apps-proof-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', ZARAZ_ANALYTICS: 'absent' } as CloudflareEnv
   await applySchema(db)
   const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
   await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)", OWNER)
@@ -140,6 +146,7 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/connect', connectRoute)
   app.post('/api/dashboard/connect', connectStartRoute)
   app.get('/api/dashboard/connect/refresh', connectRefreshRoute)
+  app.get('/api/dashboard/insights/:section/:page', insightsRoute)
   app.get('/api/dashboard/members', membersRoute)
   app.get('/api/dashboard/memberships/:subscription_id', membershipRoute)
   app.get('/api/dashboard/menu', menuRoute)
@@ -164,6 +171,7 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/web-authorization', webAuthorizationRoute)
   app.get('/api/editor/organizations/:organization_id/products/:product_id', productRoute)
+  app.patch('/api/editor/organizations/:organization_id/products/:product_id', productSaveRoute)
   app.get('/api/messages', messagesRoute)
   app.get('/api/messages/:conversation_id', conversationRoute)
   app.get('/api/messages/:conversation_id/screen', conversationScreenRoute)
@@ -172,10 +180,14 @@ async function boot(t: TestContext) {
   app.get('/api/organizations/:organization_id/integrations/discord/channels', discordRoute)
   app.get('/api/organizations/:organization_id/integrations/facebook/pages', facebookRoute)
   app.get('/api/organizations/:organization_id/integrations/google-ads/accounts', googleAdsRoute)
+  app.post('/api/organizations/:organization_id/integrations/google-ads/select', googleAdsSelectRoute)
   app.get('/api/organizations/:organization_id/integrations/meta-ads/accounts', metaAdsRoute)
   app.get('/api/organizations/:organization_id/integrations/google-analytics/properties', analyticsRoute)
   app.get('/api/organizations/:organization_id/integrations/google-search-console/sites', sitesRoute)
   app.get('/api/organizations/:organization_id/integrations/youtube/channels', youtubeRoute)
+  app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
+  app.post('/api/organizations/:organization_id/tasks', taskCreateRoute)
+  app.get('/api/organizations/:organization_id/tasks/:task_id', taskRoute)
   const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), { method, headers: { 'content-type': 'application/json', ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { runtime: { name: 'cloudflare', cloudflare: { env } }, waitUntil: () => {} }))
   /** A request as the released app sends it, a bearer token and its version, which names no platform; the dashboard names no version. */
@@ -518,6 +530,12 @@ test('Swift TodayDocument, HomeCalendarRules and OfferingEditorResponse: homes t
   const board = await call('GET', `/api/editor/organizations/${ORG}/products/${tour.id}?editor=1`, undefined, 200, 'dashboard')
   const kept = (rows: Array<{ id: string }>) => rows.map(row => row.id)
   assert.deepEqual(kept(board.offering.rows).filter(id => !kept(product.offering.rows).includes(id)), ['team'])
+  // A save answers with the editor its app reads.
+  const editor = `/api/editor/organizations/${ORG}/products/${tour.id}?editor=1`
+  const renamed = await call('PATCH', editor, { name: 'Bay cruise', updated_at: product.product.updated_at })
+  assert.deepEqual(kept(renamed.offering.rows), kept(product.offering.rows))
+  assert.equal((await call('GET', editor)).product.name, 'Bay cruise')
+  assert.deepEqual(kept((await call('PATCH', editor, { name: 'Bay tour', updated_at: renamed.product.updated_at }, 200, 'dashboard')).offering.rows), kept(board.offering.rows))
   await createStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, { product_id: cabin.id, idempotency_key: 'found', guest_name: 'Dylan', check_in_date: addLocalDays(NOW.slice(0, 10), 400), check_out_date: addLocalDays(NOW.slice(0, 10), 402), adults: 1, total_minor: 30_000 })
   // The morning a stay checks out belongs to it, and the next day does not.
   const leaving = async (days: number) => (await call('GET', `/api/dashboard/bookings/calendar?org=${ORG}&view=homes_page&unit=nights&from=${addLocalDays(NOW.slice(0, 10), days)}&to=${addLocalDays(NOW.slice(0, 10), days + 1)}`, undefined, 200, 'dashboard'))
@@ -654,6 +672,83 @@ test('Swift AccountLogin: this device’s row says it is the current session', {
   assert.equal(login.devices.rows[0].summary, 'Current session')
   assert.equal(login.devices.rows[0].query, undefined)
   assert.ok(login.linked_accounts.length)
+})
+
+test('DocumentForm of the bundled dashboard (7ee209262): a typed due date is due by the end of that day where the task is', { timeout: 120_000 }, async (t) => {
+  const { call } = await boot(t)
+  const form = await call('GET', `/api/organizations/${ORG}/tasks/form?range=today`)
+  // That form sends a field without choices only under the key its `submit` names, as typed unless `submit` asks for another format.
+  const typed: Record<string, string> = { title: 'Order candles', due_at: '2027-01-15' }
+  const fields = form.fields as Array<{ key: string; choices?: unknown; submit?: { key: string; format: string } }>
+  const sent = (values: Record<string, string>) => ({ ...form.form.body, [form.form.idempotency_key]: `candles-${values.due_at}`,
+    ...Object.fromEntries(fields.flatMap(field => field.submit && !field.choices && values[field.key] ? [[field.submit.key, values[field.key]]] : [])) })
+  assert.deepEqual(fields.filter(field => field.submit && field.submit.format !== 'text'), [])
+  const { task } = await call('POST', form.form.path, sent(typed), 201)
+  const saved = await call('GET', form.form.readback_path_template.replace('{record_id}', task.id))
+  assert.deepEqual([saved.task.title, saved.task.due_at], ['Order candles', '2027-01-16T06:59:59.999Z'])
+  assert.match(JSON.stringify(await call('POST', form.form.path, sent({ ...typed, due_at: '01/15/2027' }), 422)), /Enter the due date as year-month-day/)
+})
+
+test('Swift ConnectionLeaves: a managed ads account is chosen where none was, with no revision named', { timeout: 120_000 }, async (t) => {
+  const { call, db } = await boot(t)
+  const google = `/api/organizations/${ORG}/integrations/google-ads`
+  const choice = { account_id: 'google-account', customer_id: '1234567890', customer_name: 'Inn ads', service: 'managed-ads' }
+  assert.equal((await call('GET', `${google}/accounts?account_id=google-account&service=managed-ads`)).revision, null)
+  assert.equal((await call('POST', `${google}/select`, choice)).success, true)
+  const { revision } = await call('GET', `${google}/accounts?account_id=google-account&service=managed-ads`)
+  assert.deepEqual(await db.prepare("SELECT account_id, target_id, revision FROM organization_integrations WHERE organization_id = ? AND provider = 'google_ads'").bind(ORG).first(), { account_id: 'google-account', target_id: '1234567890', revision })
+  // Naming none once an account is connected is still a choice made from an old read.
+  await call('POST', `${google}/select`, choice, 409)
+  assert.equal((await call('POST', `${google}/select`, { ...choice, revision })).success, true)
+})
+
+test('Swift InsightsPage: orders in two currencies read in the business’s own', { timeout: 120_000 }, async (t) => {
+  const { call, run } = await boot(t)
+  const paid = new Date(Date.now() - 86_400_000).toISOString()
+  for (const [index, currency] of ['USD', 'CAD'].entries()) {
+    await run(`INSERT INTO conversations (id, organization_id, kind, payload_json, last_message_at, created_at) VALUES (?, ?, 'contact', '{"guest":{"name":"Dylan","email":"dylan@proof.example","phone":null}}', ?, ?)`, `talk-${currency}`, ORG, paid, paid)
+    await run(`INSERT INTO orders (id, organization_id, number, conversation_id, location_id, status, delivery_method, currency, subtotal_amount, paid_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'cabin', 'paid', 'pickup', ?, 4000, ?, ?, ?)`, `order-${currency}`, ORG, 1001 + index, `talk-${currency}`, currency, paid, paid, paid)
+    await run(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, location_id, currency, amount, captured_amount, price_snapshot_json, created_at, updated_at)
+      VALUES (?, ?, 'acct_inn', 0, 'order', ?, 'cabin', ?, 4000, 4000, '{}', ?, ?)`, `payment-${currency}`, ORG, `order-${currency}`, currency, paid, paid)
+  }
+  const page = `/api/dashboard/insights/rates/orders?org=${ORG}`
+  const app = await call('GET', page), dashboard = await call('GET', page, undefined, 200, 'dashboard')
+  assert.deepEqual(dashboard.filters.offering.choices.map((choice: { param: string }) => choice.param), ['currency'])
+  // `Choice.Param` is `kind` or `location_id`, and any other value fails the whole page.
+  assert.deepEqual([app.filters.offering, app.note], [null, `${dashboard.note} Currency: USD`])
+  assert.deepEqual(app.metrics, dashboard.metrics)
+  assert.deepEqual(app.metrics.filter((metric: { key: string }) => ['orders', 'captured'].includes(metric.key)).map((metric: { display: string }) => metric.display), ['1', '$40'])
+  // `Review.status` is required, and null for a published review.
+  await run("INSERT INTO reviews (id, organization_id, location_id, rating, status, original_review_date, content, author_name) VALUES ('review-cabin', ?, 'cabin', 5, 'approved', ?, 'Quiet.', 'Dylan')", ORG, paid.slice(0, 10))
+  const reviews = `/api/dashboard/insights/quality/overall-rating?org=${ORG}`
+  assert.deepEqual((await call('GET', reviews)).list.reviews.map((review: { content: string; status: null }) => [review.content, review.status]), [['Quiet.', null]])
+})
+
+test('Swift DashboardDestination: Today’s rent and payments cards open their own screens on the web', { timeout: 120_000 }, async (t) => {
+  const { call, home, db, env, run } = await boot(t)
+  const manager = { organizationId: ORG, actorId: OWNER, manage: true }
+  const cabin = await home('Garden studio')
+  const today = localDateAt(new Date(), 'America/Denver')
+  const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'lease', guest_name: 'Dylan', check_in_date: addLocalDays(today, -40), check_out_date: addLocalDays(today, 120), adults: 1, total_minor: 900_000 })
+  await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 180_000, rent_due_day: 1 }, 'en')
+  const card = async (path: string) => {
+    const { screen } = await call('GET', `/api/dashboard/today?org=${ORG}&range=today&document=true`)
+    const link = [...JSON.stringify(screen).matchAll(/"to":"([^"]+)"/g)].map(match => match[1]!).find(to => to.startsWith(`/dashboard/${ORG}/${path}`))
+    assert.ok(link, `Today opens ${path}`)
+    return new URL(resolveDashboardRoute(link)!.documentPath!, 'https://proof.example')
+  }
+  const open = async (url: URL) => await call('GET', url.pathname + url.search, undefined, 200, 'dashboard')
+  // The rent card asks a business that takes no payments to set them up, and one that does to request the money.
+  const payments = await open(await card('billing/payments'))
+  assert.equal(payments.redirect_to, undefined)
+  assert.ok(payments.pinned_action.to)
+  env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = 'pk_test_released_apps'
+  await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
+  await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, card_payments_status, fee_mode, stripe_refreshed_at, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'ready', 'active', 'standard', ?, ?, ?)", ORG, NOW, NOW, NOW)
+  const request = await card(`bookings/${stay.id}/payment`)
+  assert.equal(request.searchParams.get('rent_action'), 'request')
+  await open(request)
 })
 
 test('Swift InboxRowView: a clean’s row, drawn from its dates, home and preview and never its title, still names the job', { timeout: 120_000 }, async (t) => {

@@ -4,6 +4,7 @@ import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
 import { followCaret, type Caret } from './caret'
+import { editorFontCss } from './editor-fonts'
 import { Editor, Extension, InputRule, Node, mergeAttributes, type JSONContent } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Slice, type Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -76,7 +77,7 @@ function textOf(content: Fragment): string {
  * Plain text with variables, as Airbnb's quick reply editor: the variables are chips inside the text, and `insert` puts the chosen ones at the caret.
  * TipTap with a paragraph a line and one inline node, no marks and no Markdown. An Expo DOM component: the page on web and a web view on iOS and Android run this one editor.
  */
-export default function TokenText({ label, canvas, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, insert, onChange, onFocusChange, onFailure, fontCss, onCaret }: {
+export default function TokenText({ label, canvas, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, insert, onChange, onFocusChange, onFailure, onCaret, onDrawn }: {
   label: string
   /** Part of a writing canvas: drawn without a frame, as RichText's. */
   canvas?: boolean
@@ -98,9 +99,10 @@ export default function TokenText({ label, canvas, invalid, required, describedB
   onChange(text: string, change: number): Promise<void>
   onFocusChange?(active: boolean): Promise<void>
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
-  fontCss?: string
   /** The apps': their scroll follows the caret. The browser scrolls to it itself. */
   onCaret?(caret: Caret | null): Promise<void>
+  /** The apps': the page shows the text, so what stood in for it goes. */
+  onDrawn?(): Promise<void>
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
@@ -208,6 +210,8 @@ export default function TokenText({ label, canvas, invalid, required, describedB
     editor.chain().setMeta('stored', true).setContent(documentOf(value, variables), { emitUpdate: false }).run()
   }, [editor, value, echo])
   useEffect(() => { editor?.setEditable(editable, false) }, [editor, editable])
+  // The second frame starts once the first, with the text in it, is on the screen.
+  useEffect(() => { if (editor && onDrawn) requestAnimationFrame(() => requestAnimationFrame(() => { void onDrawn() })) }, [editor])
   useEffect(() => {
     shownAttributes.current = attributes
     if (!editor) return
@@ -226,8 +230,8 @@ export default function TokenText({ label, canvas, invalid, required, describedB
     editor.commands.insertContent(insert.variables.flatMap((variable, index) => [...index ? [{ type: 'text', text: ' ' }] : [], { type: 'variable', attrs: variable }]))
   }, [editor, insert])
 
-  return <div style={{ color: ink.text, fontFamily: dashboardFontFamily }}>
-    <style>{`${fontCss ?? ''}
+  return <div style={{ width: '100%', color: ink.text, fontFamily: dashboardFontFamily }}>
+    <style>{`${editorFontCss}
       .token-text .ProseMirror { outline: none; min-height: 128px; padding: ${canvas ? '0' : '11px 12px'}; font-size: 16px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
       .token-text .ProseMirror p { margin: 0; min-height: 1.5em; }
       .token-text .ProseMirror .variable { display: inline-block; padding: 0 8px; margin: 0 1px; border-radius: 999px; background: ${ink.tint}; color: ${ink.text}; font-weight: 500; line-height: 1.4; user-select: none; }

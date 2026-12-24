@@ -629,10 +629,11 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     try {
       const url = new URL(to, host.apiBaseUrl)
       for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value)
-      if (webRoute) {
-        const calendar = new URL(webRoute, host.apiBaseUrl)
+      if (route) {
+        // The reservation carries this calendar's address, so closing it returns to this calendar.
+        const calendar = new URL(route, host.apiBaseUrl)
         if (calendarOpensReservation(url, calendar)) {
-          if (reveal) {
+          if (reveal && webRoute) {
             calendar.searchParams.delete('q')
             calendar.searchParams.delete('from')
             calendar.searchParams.delete('offset')
@@ -659,7 +660,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     } finally {
       if (reveal) openingResult.current = false
     }
-  }, [documentPath, host, jump, openAt, routeSearch, scope, search, webRoute])
+  }, [documentPath, host, jump, openAt, route, routeSearch, scope, search, webRoute])
   // Opening a sheet changes the route. Keep the grid's cell handlers stable as it opens.
   // On the web a home's settings keep the calendar's dates, as Settings does, so closing them returns to the same nights.
   const homeTo = useCallback((row: CalendarRow) => row.to && webRoute ? calendarHomeTo(row.to, document.settings_to) : row.to, [webRoute, document.settings_to])

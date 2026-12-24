@@ -24,6 +24,7 @@ import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, FooterAction, PinnedAction, ViewBar } from './Chrome'
 import { Button } from '../agreement/ui'
+import { SheetFooter } from './SheetFooter'
 import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
@@ -156,7 +157,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const fillCards = () => {
     if (cardExtent.current.height > 0 && cardExtent.current.content > 0 && cardExtent.current.content <= cardExtent.current.height) moreCards()
   }
-  const [showChartTable, setShowChartTable] = useState(false)
   const [editing, setEditing] = useState(false)
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY)
   const [targets, setTargets] = useState<CatalogListEdit>()
@@ -195,7 +195,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { if (!box.open) setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
-  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.artwork_style ? undefined : doc.lead, artwork_style: doc.artwork_style, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
+  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, title_in_body: doc.title_in_body, lead: doc.artwork_style ? undefined : doc.lead, artwork_style: doc.artwork_style, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
     in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label), steps_beside: Boolean(doc.steps_beside) && lg,
     owns_header: Boolean(doc.thread), heading_in_content: doc.intro?.title === (retitled ?? doc.title), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
@@ -429,7 +429,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       }} /> : null}
       {readingCards && cardPage ? <ActivityIndicator accessibilityLabel={cardPage.loading_label} /> : null}
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
-      <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
+      <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} hideTitle={Boolean(doc.business_calendar?.header)} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
@@ -501,6 +501,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
     </View> : null}
     {footer}
+    {!doc.save_label && doc.footer_action ? <SheetFooter ink={ink} save={offered(doc.footer_action.action) ? <Button testID={`catalog-${doc.footer_action.id}`} ink={ink} primary disabled={busy || Boolean(doc.footer_action.disabled)} label={doc.footer_action.label} onPress={() => press(doc.footer_action!)} /> : null}>
+      <View>{doc.footer_action.lines?.map(line => <Text key={line} style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{line}</Text>)}</View>
+    </SheetFooter> : null}
     {doc.pinned_action ? <PinnedAction item={doc.pinned_action} ink={ink} busy={busy} go={go} press={press} /> : null}
     {doc.floating_action && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </>

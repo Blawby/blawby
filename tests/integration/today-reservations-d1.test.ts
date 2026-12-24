@@ -482,9 +482,11 @@ test('Today retains the preceding clean on a same-day arrival before and after i
     const arrival = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'turnover-arrival', check_in_date: day, check_out_date: addLocalDays(day, 1), adults: 2, children: 0, guest_name: 'Arriving Guest', total_minor: 0 })
     await events.runNext(env, 'stay.changed')
     await events.runNext(env, 'stay.changed')
-    for (const clock of ['13:00', '15:00']) {
-      const plan = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: localDateTimeToInstant(day, clock, ZONE), staffAccessWrites: false })
+    // The clean is the owner's work, and keeps the dot on, until the next guests' check-in passes.
+    for (const [clock, dot] of [['13:00', true], ['15:00', false]] as const) {
+      const plan = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: localDateTimeToInstant(day, clock, ZONE), staffAccessWrites: false, document: true })
       const result = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+      assert.equal(result.document?.has_today_work, dot, clock)
       assert.ok(result.cards.find(card => card.id === `departure:${departure.id}`))
       const card = result.cards.find(card => card.id === `arrival:${arrival.id}`)
       // The line says how the clean stands; the strip names what the tap opens.

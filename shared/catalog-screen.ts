@@ -123,24 +123,21 @@ const chartColor = z.string().check(z.regex(/^#[0-9a-f]{6}$/i))
 const chartPercent = z.number().check(z.gte(0)).check(z.lte(100))
 /**
  * Bars by period, each split into its sources. A full chart names what it shows (`label`), writes its axis down the right edge (`ticks`, top first) and labels each bar;
- * a bar with `to` opens that period, `selected` is the one shown, and `muted` is one still to come.
+ * a bar with `to` opens that period, and `selected` is the one shown. A chart without labels is one period's sources side by side, a picture under its total.
  */
 const catalogChartSchema = z.object({
   height: z.number().check(z.positive()), gap: z.number().check(z.nonnegative()), label: z.optional(z.string()), ticks: z.optional(z.array(z.string())),
-  /** On a narrow screen a full chart shows five bars around the selected one, with buttons opening the bar before and after. */
-  previous_label: z.optional(z.string()), next_label: z.optional(z.string()),
-  /** A report can show the chart's own periods as a table, without fetching them again. */
-  table: z.optional(z.object({ show_chart: z.string(), show_table: z.string(), period_label: z.string(), amount_label: z.string() })),
+  /** The buttons at either end of a full chart's periods opening the period before and after the selected one; on a narrow screen it shows five bars around that one. */
+  previous_label: z.optional(z.string()), next_label: z.optional(z.string()), previous_to: z.optional(z.string()), next_to: z.optional(z.string()),
   /** Where zero sits, as a percent of the height from the top, when a bar goes below it; each bar's `height` rises from there and its `below` falls from it. */
   zero: z.optional(chartPercent),
   bars: z.array(z.object({
-    height: chartPercent, segments: z.array(z.object({ height: chartPercent, light: chartColor, dark: chartColor })),
-    label: z.optional(z.string()), spoken: z.optional(z.string()), selected: z.optional(z.literal(true)), muted: z.optional(z.literal(true)), below: z.optional(chartPercent),
-    table: z.optional(z.object({ period: z.string(), amount: z.string(), detail: z.optional(z.string()) })),
+    height: chartPercent, segments: z.array(z.object({ height: chartPercent, light: chartColor, dark: chartColor, outlined: z.optional(z.literal(true)) })),
+    label: z.optional(z.string()), spoken: z.optional(z.string()), selected: z.optional(z.literal(true)), below: z.optional(chartPercent),
     to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema),
   })),
-  /** Lines drawn over the bars' periods, as Vue's earnings comparison: each a series of heights, a period with none (still to come) left out of its line. */
-  lines: z.optional(z.array(z.object({ label: z.string(), points: z.array(z.nullable(chartPercent)), light: chartColor, dark: chartColor }))),
+  /** Lines drawn over the bars' periods, as Vue's earnings comparison: each a series of heights, a period with none (still to come and not shown) left out of its line, and dashed from the `dashed_from`th on. */
+  lines: z.optional(z.array(z.object({ label: z.string(), points: z.array(z.nullable(chartPercent)), light: chartColor, dark: chartColor, dashed_from: z.optional(z.int().check(z.nonnegative())) }))),
 })
 const catalogDialogSchema = z.object({
   title: z.string(), steps: z.array(z.object({ label: z.string(), detail: z.string(), icon: z.string(), symbol: z.string() })),
@@ -182,12 +179,17 @@ const catalogRowSchema = z.object({
   footnote: z.optional(z.literal(true)),
   /** A heading's people as overlapping round pictures (a name's first letter without one), then how many more there are. */
   avatars: z.optional(z.array(z.object({ label: z.string(), image: z.nullable(z.string()) }))), avatars_more: z.optional(z.object({ label: z.string(), spoken: z.string() })),
+  /** The heading opens a person's record: their picture large and centred, then their name, as Airbnb's reservation. With an `icon` it opens a sum of money instead: the mark, checked when its status is success, over the amount. A person's `image` is what they booked, a small square over the corner of their picture. */
+  portrait: z.optional(z.literal(true)),
+  /** One line of a sum of money: small, its amount at the end; the `total` closes it under a rule. */
+  ledger: z.optional(z.enum(['line', 'total'])),
   /** Pressing the row scrolls the screen to the group with this id. */
   jump: z.optional(z.string()),
   /** This instant is shown in the viewer's device time zone, in the document's locale. */
   local_timestamp: z.optional(z.object({ at: z.iso.datetime(), locale: z.string() })),
   search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()), value_align: z.optional(z.literal('end')),
-  button: z.optional(z.literal('primary')),
+  /** `quiet` is the full-width grey button under a list, as Airbnb's View all. */
+  button: z.optional(z.enum(['primary', 'quiet'])),
   /** A primary row drawn but not yet pressable, as an agreement whose requirements are not all met. */
   disabled: z.optional(z.literal(true)),
   /** A card's `value` is its large figure at the foot, under its label and summary, as Airbnb's Menu Earnings. */
@@ -200,10 +202,13 @@ const catalogRowSchema = z.object({
   eyebrow: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),
   external_url: z.optional(z.nullable(z.string())), copy_value: z.optional(z.string()), to: z.optional(z.string()),
-  /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
-  card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer'])), image_size: z.optional(z.number().check(z.positive())),
-  details: z.optional(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })) })),
-  switch_link: z.optional(z.object({ label: z.string(), value: z.boolean(), to: z.string() })),
+  /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the months' chart, its columns as a legend, then its `open_label` button. */
+  /** `report`: with a chart, its heading and chart stand on the page and its legend and switch in a card under them, as Airbnb's Performance. */
+  /** `money`: a row drawn as Airbnb's upcoming payout: its `eyebrow` day, its value in large type and its summary led by a dot in its status, the person at the end. */
+  card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'money'])), image_size: z.optional(z.number().check(z.positive())),
+  /** Parts of a card opened by their label, each its rows and then the screen behind them. */
+  details: z.optional(z.array(z.object({ label: z.string(), rows: z.array(z.object({ label: z.string(), value: z.string(), total: z.optional(z.literal(true)) })), link: z.optional(z.object({ label: z.string(), to: z.string() })) }))),
+  switch_link: z.optional(z.object({ label: z.string(), hint: z.optional(z.string()), value: z.boolean(), to: z.string() })),
   leading_icon: z.optional(z.literal(true)),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
   /** The person an avatar's initial is for, where the row's label is a sentence about them. */
@@ -213,8 +218,6 @@ const catalogRowSchema = z.object({
   avatar_mark: z.optional(z.object({ url: z.string(), label: z.string() })), avatar_more: z.optional(z.object({ text: z.string(), label: z.string() })),
   /** A legend dot before the label, the colour of the row's part of the screen's chart in each scheme. */
   swatch: z.optional(z.object({ light: z.string(), dark: z.string() })),
-  /** The row's part of its group's whole, 0 to 100, drawn as a bar under its words. */
-  share: z.optional(z.number().check(z.gte(0)).check(z.lte(100))),
   remove: z.optional(z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema })), badge: z.optional(catalogBadgeSchema), authorization: z.optional(z.string()), group: z.optional(z.string()), plan: z.optional(z.nullable(z.string())),
   native: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
   kind_options: z.optional(z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() }))),
@@ -230,8 +233,8 @@ const catalogRowSchema = z.object({
   summary_lines: z.optional(z.int().check(z.positive())),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
-  columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor), total: z.optional(z.literal(true)) }))),
-  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link. */
+  columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor), outlined: z.optional(z.literal(true)), total: z.optional(z.literal(true)) }))),
+  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link; on a row, the small grey button at its end. */
   open_label: z.optional(z.string()),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
   /** A feature with a summary is a record's preview, as Vue's recent articles: its picture, or its icon (a Nuxt UI class) on a muted tile, beside its title over its summary. */
@@ -650,6 +653,8 @@ const catalogStepSchema = z.object({
 export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1))
 
 const catalogScreenSchema = z.object({
+  /** The screen's own first row draws its title, so the pane's header holds only its controls. */
+  title_in_body: z.optional(z.literal(true)),
   compact_sheet: z.optional(z.literal(true)),
   /** Below the pane width the sheet is as tall as what it holds, up to most of the screen, as Airbnb's sheet for one short decision. */
   fit_sheet: z.optional(z.literal(true)), /** Where a compact sheet's title leads: a selection's dates open the form that changes them. */ title_to: z.optional(z.string()),
@@ -702,6 +707,7 @@ const catalogScreenSchema = z.object({
   palette: z.optional(z.object({ title: z.string(), placeholder: z.string(), results_path: z.optional(z.string()), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() })),
   rows: z.array(catalogRowSchema), cards: z.optional(z.array(catalogRowSchema)), fields: z.array(catalogFieldSchema),
   /** The pane header's actions, last the primary: a picture alone is a round button (its `menu` opens choices), a label alone a text button. */
+  /** Kept at the pane's foot: beside a form's Save, a quiet step; on a list, its one filled action with the row's `lines` at the start, as a total and its export. */
   footer_action: z.optional(catalogRowSchema),
   /** The screen's one step, filled and full width, kept at the foot while the screen scrolls: it opens `to` or runs `action`, its `summary` the small print over it. */
   pinned_action: z.optional(catalogRowSchema),
@@ -732,6 +738,10 @@ const catalogScreenSchema = z.object({
     empty_illustration: z.optional(z.string()),
     /** Where the heading leads, as a calendar list's day opens that day. */
     to: z.optional(z.string()),
+    /** Groups in a row with the same `card` share one raised card. */
+    card: z.optional(z.string()),
+    /** The line under the heading, as the month a list is for. */
+    summary: z.optional(z.string()),
     /** Said under the heading while the group has no rows; a group without it is left out. */
     empty_label: z.optional(z.string()),
     list: z.optional(z.object({ empty_title: z.string(), empty_illustration: z.string(), edit_label: z.string(), done_label: z.string(),
@@ -742,6 +752,8 @@ const catalogScreenSchema = z.object({
   filter_menus: z.optional(z.array(z.object({
     id: z.string(), label: z.string(), value: z.string(), choices: z.array(z.object({ value: z.string(), label: z.string(), to: z.string() })),
   }))),
+  /** A search icon before `filter_menus` that opens a search box over them; its words are sent as `q` to `to`, the screen with its other filters. */
+  filter_search: z.optional(z.object({ label: z.string(), close_label: z.string(), value: z.string(), to: z.string() })),
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.optional(z.string()),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */

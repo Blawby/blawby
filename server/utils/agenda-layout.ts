@@ -53,6 +53,7 @@ export function businessTodayScreen(
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
   sections: ReadonlyArray<{ id: string; title: string | null; count: number }>,
   refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS,
+  released = false,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -91,7 +92,7 @@ export function businessTodayScreen(
     ]))
   } else if (data.cards.length || cleaning.length) {
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
-    const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale)
+    const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale, released)
     content.push(title)
     let offset = 0
     sections.forEach((section, index) => {
@@ -144,13 +145,13 @@ function agendaStyles(): DashboardLayout['styles'] {
     shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } }
   const type = (size: number, weight: number, lineHeight: number, family: 'Poppins' | 'Jost' = 'Poppins'): DashboardLayoutStyle =>
     ({ font_family: family, font_size: size, font_weight: weight, line_height: lineHeight, foreground: 'text' })
-  const chip: DashboardLayoutStyle = { ...dashboardFilterChip, border_color: 'border', background: 'background', foreground: 'text', align: 'center', justify: 'center', text_align: 'center' }
+  const chip: DashboardLayoutStyle = { ...dashboardFilterChip, background: 'border', foreground: 'text', align: 'center', justify: 'center', text_align: 'center' }
   const button = dashboardButton
   const buttonStyle: DashboardLayoutStyle = { ...type(button.label_size, 600, 20), align: 'center', justify: 'center', text_align: 'center',
     min_height: button.min_height, padding_x: button.horizontal_padding, radius: button.corner_radius }
   const styles: DashboardLayout['styles'] = {
     header: { fill_width: true, max_width: 1200, padding_x: p.card_padding, padding_y: p.gap, gap: p.gap, align: 'center', justify: 'between' },
-    filters: { gap: p.gap, align: 'center' }, filter: chip, filter_on: { ...chip, background: 'text', foreground: 'background', border_color: 'text' },
+    filters: { gap: p.gap, align: 'center' }, filter: chip, filter_on: { ...chip, background: 'text', foreground: 'background' },
     launcher: { width: 44, height: 44, radius: 22, background: 'card', foreground: 'text', border_width: 1, border_color: 'border', justify: 'center', align: 'center' },
     icon: { width: 20, height: 20, foreground: 'text', image_fit: 'contain' },
     body: { fill_width: true, max_width: 1200, align: 'center', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
@@ -183,7 +184,7 @@ function agendaStyles(): DashboardLayout['styles'] {
   return styles
 }
 
-const agendaList = (id: string, cards: TodayItem[], locale: string): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale))), role: 'list' })
+const agendaList = (id: string, cards: TodayItem[], locale: string, released = false): Node => ({ ...group('grid', id, 'grid', cards.map(card => agendaCard(card, locale, released))), role: 'list' })
 const agendaEmpty = (title: Node) => group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title])
 
 /** The Tasks list: Today's cards under the task filters, with the closed tasks a page at a time. */
@@ -221,7 +222,7 @@ const ACTION_SYMBOLS: Record<TodayGlyph, string> = {
   'i-lucide-house': 'house', 'i-lucide-ticket': 'ticket', 'i-lucide-scale': 'scalemass', 'i-lucide-utensils': 'fork.knife',
 }
 
-function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
+function agendaCard(card: TodayItem, locale: string, released: boolean): DashboardLayoutNode {
   const failure = { title: platformText(locale, 'cms.the_task_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') }
   const children: Node[] = []
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
@@ -253,7 +254,9 @@ function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
     if (card.action.detail) labels.push(text('action-detail:' + card.id, card.action.detail, 'action_detail'))
     const id = (card.claim ? 'today-item-claim:' : card.done ? 'today-item-done:' : 'action:') + card.id
     const row = group('row', id, 'action_row', [group('column', 'action-copy:' + card.id, 'labels', labels),
-      glyph('action-icon:' + card.id, card.action.icon, ACTION_SYMBOLS[card.action.icon])])
+      // What the tap does. The renderer in released iPhone builds (contract/1.9.6-74) throws on an icon it does not know: it has the check and the chevron.
+      released ? update ? glyph('action-icon:' + card.id, 'i-lucide-circle-check', 'checkmark.circle') : glyph('action-icon:' + card.id, 'i-lucide-chevron-right', 'chevron.right')
+        : glyph('action-icon:' + card.id, card.action.icon, ACTION_SYMBOLS[card.action.icon])])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
   return { ...group('column', 'today-item:' + card.id, 'card', children), role: 'listitem',

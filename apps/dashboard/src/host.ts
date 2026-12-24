@@ -12,7 +12,7 @@ export { isUnreachable, message, readRefused, Said } from './catalog/ink'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'title_to' | 'auto_open' | 'back_to' | 'artwork_style' | 'back_style' | 'create_open' | 'header_actions' | 'palette' | 'editor_bar'> & { owns_header?: boolean
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'title_in_body' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'title_to' | 'auto_open' | 'back_to' | 'artwork_style' | 'back_style' | 'create_open' | 'header_actions' | 'palette' | 'editor_bar'> & { owns_header?: boolean
   /** The screen's content opens with this title as its heading, so the header around it holds only its controls. */
   heading_in_content?: boolean
   step_heading?: boolean

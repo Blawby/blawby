@@ -9,9 +9,10 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
-import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
+import { groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
+import { mediaStillUrl, OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
 import { ownerPicture } from '~/server/notifications/hero'
+import { releasedApp } from '~/server/utils/app-version'
 import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
 import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, type TodayItem } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
@@ -97,10 +98,10 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     // What the bookings with a payment due today owe, for the people who manage the business.
     withViewer(membership, unpaidQuery(range === 'today' ? management : { sql: 'NULL' }, {
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] })),
-    withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', slot: OWNER_PICTURE_SLOT.product, owners: {
-      sql: `SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
+    withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
+      placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
         UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
-        UNION SELECT product_id FROM stay_nights WHERE organization_id = ${org} AND date >= ? AND date <= ?`, params: [wideTo, wideFrom, addLocalDays(from, -1), to] } })),
+        UNION SELECT product_id FROM stay_nights WHERE organization_id = ${org} AND date >= ? AND date <= ?) shown`, params: [wideTo, wideFrom, addLocalDays(from, -1), to] } })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
@@ -151,8 +152,9 @@ async function presentToday(
   const manage = viewer.organization_wide === 1
   const administration = viewer.role.split(',').some(value => workspaceManagementRoles.some(role => role === value.trim()))
   const products = groupMediaPlacements(productResult!.results), locations = groupMediaPlacements(locationResult!.results)
+  // What was booked shows its cover, or its first gallery photo.
   const picture = (ownerType: 'product' | 'business_location', id: string | null) => id === null ? null
-    : ownerPicture(ownerType, (ownerType === 'product' ? products : locations).get(id) ?? [], [])?.imageUrl ?? null
+    : ownerType === 'product' ? mediaStillUrl(products.get(id)?.[0]) : ownerPicture(ownerType, locations.get(id) ?? [], [])?.imageUrl ?? null
   const welcomes = new Map(bookingWelcomeViews(welcomeResult!.results, { now, slug: viewer.slug, vertical: viewer.vertical, locale })
     .map(welcome => [welcome.conversation_id!, welcome] as const))
 
@@ -585,7 +587,7 @@ async function presentToday(
   const feed = { ...response, website }
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
-      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds,
+      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds, event !== undefined && releasedApp(event),
     ),
     has_today_work: context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
   } : null

@@ -9,7 +9,6 @@ import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { INSIGHTS_COMPARISONS, INSIGHTS_LISTING_FILTERS, INSIGHTS_QUERY_KEYS, supportsInsightsListingFilters, type InsightsComparison, type InsightsListingFilter, type InsightsOverview } from '~/shared/insights-contract'
-import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { firstName } from '~/server/domain/guest-threads/presentation'
 import { unnamedReviewerKey } from '~/utils/vertical-copy'
 import { isStayAmenity, stayAmenities } from '~/shared/stay-listing'
@@ -20,6 +19,9 @@ import { loadInstagramInsights } from '~/server/utils/instagram-insights'
 import { loadGoogleAdsInsights } from '~/server/utils/google-ads-insights'
 import { channelReport, youtubeAccess } from '~/server/utils/youtube'
 import { bookingDay } from '~/server/domain/requests'
+import { cfImageVariant } from '~/utils/cf-image'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { setupQueries, setupViews } from '~/server/domain/opportunities'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { conversionSnapshotAttribution, type ConversionOriginSnapshot } from '~/server/utils/organization-conversions'
@@ -235,7 +237,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
           metrics: section === 'quality' ? quality.metrics.map(value => metric('quality/overall-rating', value.key)!) : reads.filter(result => result.definition.section === section && (agency === (result.definition.id === 'conversion/page-views')))
             .flatMap(result => agency ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
         })).filter(section => section.metrics.length),
-        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, rating_label, content }) => ({ id, author, line, rating, rating_label, content, page: 'quality/overall-rating' })) : [],
+        recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, image, rating, rating_label, content }) => ({ id, author, line, image: cfImageVariant(image, { width: 112, height: 112, fit: 'cover' }), rating, rating_label, content, page: 'quality/overall-rating' })) : [],
         opportunities: opportunities?.opportunities ?? [],
       })
     }
@@ -729,7 +731,7 @@ interface PageRead {
   categoryAverages?: CategoryAverage[]
   ratingCounts?: { five: number; below: number }
   metrics: Metric[]
-  list: RowsRead & { kind: 'rows'; also?: RowsRead[] } | { kind: 'reviews'; reviews: Review[]; homes?: RowsRead } | null
+  list: RowsRead & { kind: 'rows'; also?: RowsRead[] } | { kind: 'reviews'; reviews: Array<Review & { image?: string | null }>; homes?: RowsRead } | null
   subtitle?: string
   note?: string
   action?: { label: string; to: string }
@@ -815,14 +817,15 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
   const { organization, reviewScope, kind, locationId, range } = context
   const listing = listingScope(context, 'r.organization_id', 'r.product_id')
   const written = 'COALESCE(r.original_review_date, r.created_at)'
+  const pictures = projection === 'issues' ? mediaPlacementsJsonSql({ organizationId: { sql: 'r.organization_id' }, ownerType: 'product', owners: { placementIds: `SELECT ${productCoverPlacementIdSql('r.organization_id', 'r.product_id')}` } }) : null
   const fields = {
     ratings: `r.product_id, ${category === null ? 'r.rating' : 'c.rating'}`,
     reviews: `r.id, r.author_name, r.rating, r.title, r.content, r.private_feedback, COALESCE(p.name, bl.title) AS subject,
-      b.starts_at, b.ends_at, b.timezone, (SELECT u.image FROM user u WHERE u.id = r.user_id) AS image_url,
+      b.starts_at, b.ends_at, b.timezone, b.product_session_id IS NULL AS stay, (SELECT u.image FROM user u WHERE u.id = r.user_id) AS image_url,
       (SELECT json_group_array(json_object('category', score.category, 'rating', score.rating))
         FROM review_category_ratings score WHERE score.review_id = r.id) AS categories
       ${category === null ? '' : ', c.rating AS category_rating'}`,
-    issues: 'r.id, r.author_name, r.rating, r.content, COALESCE(p.name, bl.title) AS subject, b.starts_at, b.ends_at, b.timezone',
+    issues: `r.id, r.author_name, r.rating, r.content, r.product_id, COALESCE(p.name, bl.title) AS subject, b.starts_at, b.ends_at, b.timezone, b.product_session_id IS NULL AS stay, ${pictures?.query} AS pictures`,
     categories: 'c.category, c.rating',
   }
   const list = projection === 'reviews' || projection === 'issues'
@@ -841,7 +844,7 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
         ${listing.sql}
         ${reviewScope ? `AND ${reviewScope.sql}` : ''}
       ${list ? `ORDER BY ${category !== null ? 'c.rating, ' : ''}${written} DESC, r.id` : ''}`,
-    params: [...organization.params, addLocalDays(projection === 'ratings' ? range.previousStartDate : range.startDate, -1), addLocalDays(range.endDate, 2),
+    params: [...(pictures?.params ?? []), ...organization.params, addLocalDays(projection === 'ratings' ? range.previousStartDate : range.startDate, -1), addLocalDays(range.endDate, 2),
       ...(category === null ? [] : [category]), ...(kind !== 'all' ? [kind] : []), ...(locationId ? [locationId] : []), ...listing.params, ...(reviewScope?.params ?? [])],
   }
 }
@@ -851,10 +854,12 @@ function reviewDay(row: Row, timezone: string) {
   return writtenAt.length === 10 ? writtenAt : localDateAt(new Date(writtenAt), timezone)
 }
 
-/** The days of the visit a review is of, with their year; null for a review of no booking. */
+/** The days of the stay a review is of, or the day any other visit began, with the year; null for a review of no booking. */
 function visitDates(row: Row, locale: string) {
   if (!text(row.starts_at) || !text(row.ends_at)) return null
-  const [start, end] = [bookingDay(String(row.starts_at), String(row.timezone)), bookingDay(String(row.ends_at), String(row.timezone))]
+  const start = bookingDay(String(row.starts_at), String(row.timezone))
+  if (!row.stay) return formatCalendarDate(start, locale)
+  const end = bookingDay(String(row.ends_at), String(row.timezone))
   const format = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', calendar: 'gregory', timeZone: 'UTC' })
   return format.formatRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`)).replace(/[\u2009\u202f]/g, ' ')
 }
@@ -905,6 +910,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
           line: [visitDates(row, locale) ?? formatCalendarDate(date, locale), text(row.subject)].filter(Boolean).join(' • '),
           categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),
+          ...(overview ? { image: mediaStillUrl(groupMediaPlacements(JSON.parse(String(row.pictures)) as unknown[]).get(String(row.product_id))?.[0]) } : {}),
           ...(category === null ? {} : { category_rating: exact.format(num(row.category_rating)) }),
         }
         return [{ review, scores }]

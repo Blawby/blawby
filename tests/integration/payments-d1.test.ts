@@ -235,6 +235,10 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   await update('separate-a', 're_automatic', 1, 'canceled')
   await update('separate-a', 're_a', 30, 'succeeded')
   await update('separate-b', 're_b', 50, 'succeeded')
+  // A refund made in Stripe is of the moment Stripe made it, not the one its event was read.
+  assert.equal(await db.prepare("SELECT created_at FROM payment_refunds WHERE stripe_refund_id='re_b'").first('created_at'), new Date(refunds.get('re_b')!.created * 1000).toISOString())
+  // So is one asked for here.
+  assert.equal(await db.prepare("SELECT created_at FROM payment_refunds WHERE stripe_refund_id='re_standard'").first('created_at'), new Date(refunds.get('re_standard')!.created * 1000).toISOString())
   assert.equal(billingCredits.length, 0)
   while (events.take('payment.financial')) { /* The successful refund was already recorded. */ }
   finalized = true
@@ -292,7 +296,7 @@ test('guest table cancellation refunds until 24 hours before the start, through 
        return Response.json({ error: { type: 'invalid_request_error', message: 'Stripe refund response unavailable' } }, { status: 400 })
       }
       if (replay) assert.equal(sentId, earlierRefundId)
-      return Response.json({ id: `re_${key}`, object: 'refund', amount: 10500, currency: 'usd', status: 'succeeded', payment_intent: `pi_${key}`, reason: 'requested_by_customer', metadata: { [field]: sentId } })
+      return Response.json({ id: `re_${key}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10500, currency: 'usd', status: 'succeeded', payment_intent: `pi_${key}`, reason: 'requested_by_customer', metadata: { [field]: sentId } })
      }
      assert.equal(init?.method, 'GET')
      assert.equal(url.pathname, `/v1/charges/ch_${key}`)
@@ -483,7 +487,7 @@ test('an advance notice closes a guest\'s own class cancellation at the notice, 
      // A full remaining refund of the booking's own payment: Stripe decides what is left.
      assert.equal(params.get('payment_intent'), `pi_${key}`)
      assert.equal(params.has('amount'), false)
-     return Response.json({ id: `re_${key}`, object: 'refund', amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${key}`, reason: 'requested_by_customer', metadata: { krabiclaw_refund_id: params.get('metadata[blawby_refund_id]') } })
+     return Response.json({ id: `re_${key}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${key}`, reason: 'requested_by_customer', metadata: { krabiclaw_refund_id: params.get('metadata[blawby_refund_id]') } })
     }
     return Response.json({ id: `ch_${key}`, object: 'charge', livemode: false, amount: 10000, amount_refunded: 10000, currency: 'usd', payment_intent: `pi_${key}`, billing_details: { email: 'verified@example.com' } })
    })
@@ -638,9 +642,9 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    const performance=preparePaymentPerformance(ORG,2026,'2026-09',true,true)
    const report=performance.read(await executeBatch(db,performance.queries),ORG)
    assert.deepEqual(report.months.find(month=>month.month==='2026-10')!.paid,0)
-   assert.deepEqual(report.months.find(month=>month.month==='2026-09'),{month:'2026-09',paid:10000,refunded:1000,channels:0,upcoming:0,total:9000,channel_reservations:[]})
+   assert.deepEqual(report.months.find(month=>month.month==='2026-09'),{month:'2026-09',paid:10000,refunded:1000,fees:0,channels:0,upcoming:0,total:9000,channel_reservations:[]})
    assert.equal(report.comparison!.year,2025)
-   assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0,channels:0,upcoming:0,total:0,channel_reservations:[]})))
+   assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0,fees:0,channels:0,upcoming:0,total:0,channel_reservations:[]})))
    const exported=await paymentPayoutExport(env,principal,await getStripeConnectedAccount(db,ORG),payoutFilters({status:'paid',arrival_from:'2030-01-01',arrival_to:'2030-12-31'}))
    const csv=await new Response(exported).text()
    assert.equal(csv.trim().split('\r\n').length,3)
@@ -1372,7 +1376,7 @@ function fakeStripe(t: TestContext, handle: (url: URL, init: RequestInit | undef
   }
   if (resource === 'payment_intents' && init?.method === 'GET') { calls.read.push(paymentId!); return Response.json(intent()) }
   if (resource === 'charges') return Response.json(charge)
-  if (resource === 'refunds' && init?.method === 'POST') { const paid = new URLSearchParams(String(init.body)).get('payment_intent')!; calls.refund.push(paid); return Response.json({ id: `re_${paid}`, object: 'refund', amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: paid, reason: 'requested_by_customer', metadata: { krabiclaw_refund_id: new URLSearchParams(String(init.body)).get('metadata[blawby_refund_id]') } }) }
+  if (resource === 'refunds' && init?.method === 'POST') { const paid = new URLSearchParams(String(init.body)).get('payment_intent')!; calls.refund.push(paid); return Response.json({ id: `re_${paid}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: paid, reason: 'requested_by_customer', metadata: { krabiclaw_refund_id: new URLSearchParams(String(init.body)).get('metadata[blawby_refund_id]') } }) }
   throw new Error(`Unexpected Stripe request ${init?.method} ${url.pathname}`)
  })
  return calls
@@ -2157,7 +2161,7 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
    }
    if (url.pathname === '/v1/payment_intents/pi_february') return Response.json({ id: 'pi_february', object: 'payment_intent', livemode: false, created, currency: 'usd', amount: 106625, amount_received: 106625, status: 'succeeded',
     latest_charge: { id: 'ch_february', object: 'charge', amount: 106625, amount_captured: 106625, application_fee_amount: 1493, created, receipt_url: 'https://pay.stripe.com/receipts/february', billing_details: { email: null } }, metadata: {} })
-   if (url.pathname === '/v1/refunds/re_february') return Response.json({ id: 're_february', object: 'refund', amount: 106625, currency: 'usd', status: 'succeeded', payment_intent: 'pi_february', reason: 'requested_by_customer', metadata: {} })
+   if (url.pathname === '/v1/refunds/re_february') return Response.json({ id: 're_february', object: 'refund', created: Math.floor(Date.now() / 1000), amount: 106625, currency: 'usd', status: 'succeeded', payment_intent: 'pi_february', reason: 'requested_by_customer', metadata: {} })
    if (url.pathname === '/v1/invoice_payments') {
     assert.equal(url.searchParams.get('payment[payment_intent]'), 'pi_february')
     assert.equal(url.searchParams.get('expand[0]'), 'data.invoice')
@@ -2946,7 +2950,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    if (url.pathname === '/v1/refunds' && init?.method === 'POST') {
     const paid = body.get('payment_intent')!
     calls.push(`refund:${paid.slice(3)}`)
-    return Response.json({ id: `re_${paid}`, object: 'refund', amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: paid, reason: 'requested_by_customer', metadata: { blawby_refund_id: body.get('metadata[blawby_refund_id]') } })
+    return Response.json({ id: `re_${paid}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: paid, reason: 'requested_by_customer', metadata: { blawby_refund_id: body.get('metadata[blawby_refund_id]') } })
    }
    const [, , resource, id, action] = url.pathname.split('/')
    const paymentId = id!.replace(/^(pi|ch)_/u, '')
@@ -3092,7 +3096,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   await events.drain(env, 'payment.captured')
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 0)
   const refundedPayment = await requirePayment(db, ORG, refundedCheckout.payment_id)
-  await reconcileRefundState(db, getStripe(env), refundedPayment, { id: `re_${refundedCheckout.payment_id}`, object: 'refund', amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${refundedCheckout.payment_id}`, reason: 'requested_by_customer', metadata: {} } as unknown as Stripe.Refund, env)
+  await reconcileRefundState(db, getStripe(env), refundedPayment, { id: `re_${refundedCheckout.payment_id}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${refundedCheckout.payment_id}`, reason: 'requested_by_customer', metadata: {} } as unknown as Stripe.Refund, env)
   assert.equal(await db.prepare('SELECT status FROM orders WHERE id = ?').bind(refundedPayment.subject_id).first('status'), 'cancelled')
   await assert.rejects(() => readyAction(refundedPayment.subject_id!), orderError(409, 'ORDER_NOT_PAID'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 1)
@@ -3318,14 +3322,13 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const hostPurchase = async () => {
     const response = await request(purchaseScreenEndpoint('payments', pickupCheckout.payment_id, 'detail'), hostCookie)
     assert.equal(response.status, 200, await response.clone().text())
-    const record = await response.json() as { title: string; rows: Array<{ id: string; summary?: string }> }
-    return { title: record.title, summary: record.rows.find(row => row.id === 'summary')?.summary }
+    const record = await response.json() as { title: string; rows: Array<{ id: string; label: string }> }
+    return [record.title, ...['summary', 'buyer'].map(id => record.rows.find(row => row.id === id)?.label)]
   }
-  const title = `$30.00 from ${purchaseFacts.payer}`
-  assert.deepEqual(await hostPurchase(), { title, summary: `Paid · ${purchasedOn}` })
+  assert.deepEqual(await hostPurchase(), ['Chess set', `Paid · ${purchasedOn}`, purchaseFacts.payer])
   for (const [captured, refunded, state] of [[0, 0, 'Not paid'], [3000, 3000, 'Refunded']] as const) {
     await db.prepare('UPDATE payments SET captured_amount = ?, refunded_amount = ? WHERE id = ?').bind(captured, refunded, pickupCheckout.payment_id).run()
-    assert.deepEqual(await hostPurchase(), { title, summary: `${state} · ${purchasedOn}` }, state)
+    assert.deepEqual(await hostPurchase(), ['Chess set', `${state} · ${purchasedOn}`, purchaseFacts.payer], state)
   }
   await db.prepare('UPDATE payments SET captured_amount = 3000, refunded_amount = 0 WHERE id = ?').bind(pickupCheckout.payment_id).run()
   await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
@@ -3503,7 +3506,8 @@ test('a month whose refunds exceed what it took falls below the earnings chart\'
   const performance = preparePaymentPerformance(ORG, 2026, '2026-03', true)
   const report = performance.read(await executeBatch(db, performance.queries), ORG)
   assert.deepEqual(report.months.filter(month => month.total).map(month => [month.month, month.paid, month.refunded, month.total]), [['2026-02', 30000, 0, 30000], ['2026-03', 10000, 25000, -15000]])
-  const chart = monthsChart(report.months.map(row => ({ month: row.month, parts: earningsParts(row) })), { locale: 'en-US', currency: 'USD', selected: '2026-03', label: 'Earnings by month', hidden: 'hidden',
+  assert.deepEqual(report.items.map(item => [item.title, item.paid]), [['Garden flat', -15000]])
+  const chart = monthsChart(report.months.map(row => ({ month: row.month, parts: earningsParts(row) })), { locale: 'en-US', currency: 'USD', current: '2026-03', selected: '2026-03', label: 'Earnings by month', hidden: 'hidden',
    previous_label: 'Previous', next_label: 'Next', open: month => ({ to: month, document: { kind: 'catalog_screen' as const, endpoint: `/api/${month}` } }) })
     assert.equal(chart.zero, 66.66666666666666)
   assert.deepEqual(chart.ticks, ['$300', '$150', '$0', '-$150'])
@@ -3514,6 +3518,21 @@ test('a month whose refunds exceed what it took falls below the earnings chart\'
      VALUES(?,?,'guest','home','home-variant',?,?,'Asia/Bangkok',1,1,0,0,'confirmed','{}',?,'USD',?,'channel','channex',?)`)
      .bind(`${channel}-${year}`, ORG, `${year}-03-31T19:00:00.000Z`, `${year}-04-03T04:00:00.000Z`, amount, channel, `${channel}-${year}`)),
   ])
+  // Four equal lines share the 2 cents a refund left of their order: none is below zero, and they sum to what was kept.
+  await db.prepare(`INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,currency,amount,captured_amount,refunded_amount,price_snapshot_json,created_at,updated_at)
+    VALUES('four-lines',?,'guest','acct_seller',0,'order','USD',400,400,398,?,'2026-05-10T00:00:00.000Z','2026-05-10T00:00:00.000Z')`)
+    .bind(ORG, JSON.stringify({ title: 'A and 3 more', order: { lines: ['A', 'B', 'C', 'D'].map(title => ({ title, amount: 100 })) } })).run()
+  // $100 toward July's rent was recorded in June. In July another $50 came in for it, and the $100 went back.
+  await db.batch([['june', 10000, '2026-06-20'], ['july', 5000, '2026-07-05'], ['july-back', -10000, '2026-07-06']].map(([id, amount, day]) => db.prepare(`INSERT INTO offline_payments
+    (id,organization_id,booking_id,amount_minor,currency,method,paid_on,purpose,period_start,idempotency_key,created_by) VALUES(?,?,'stay',?,'USD','cash',?,'payment','2026-07-01',?,'host')`).bind(id, ORG, amount, day, id)))
+  const read = async (month: string) => {
+   const plan = preparePaymentPerformance(ORG, 2026, month, true)
+   const { items, statistics } = plan.read(await executeBatch(db, plan.queries), ORG)
+   return [items.map(item => [item.title, item.paid]), statistics.map(row => row.display)]
+  }
+  assert.deepEqual(await read('2026-05'), [[['A', 1], ['C', 1]], ['1', '$0.02']])
+  // July is $50 down, and the $50 it received is still one payment of $50.
+  assert.deepEqual(await read('2026-07'), [[['Garden flat', -5000]], ['1', '$50.00']])
   const aprilPlan = preparePaymentPerformance(ORG, 2026, '2026-04', true, true)
   const april = aprilPlan.read(await executeBatch(db, aprilPlan.queries), ORG)
   assert.deepEqual(april.channel_reservations, [

@@ -411,7 +411,7 @@ const bookingPaymentsSql = (organization: string, bookings?: string) => `(SELECT
 /** One unpaid-candidate booking as `unpaidQuery` reads it. */
 export type UnpaidRow = DueBooking & StayMoneyRow & {
   product_id: string; product_name: string; location_id: string | null; location_title: string | null
-  currency: string | null; guest_name: string | null; conversation_id: string | null
+  currency: string | null; guest_name: string | null; guest_image_url: string | null; conversation_id: string | null
   rent_settings_json: string | null; money_request_sent_at: string | null; money_request_note: string | null; money_request_open_minor: number | null
 }
 
@@ -427,7 +427,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
-        json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, b.rent_settings_json,
+        json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = b.user_id) AS guest_image_url, r.id AS conversation_id, b.rent_settings_json,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
         pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1')}
       FROM bookings b

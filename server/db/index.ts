@@ -145,7 +145,7 @@ export function selectedColumnNames(query: string): string[] {
   let depth = 0
   let start = -1
   let item = -1
-  const word = (at: number, name: string) => query.slice(at, at + name.length).toUpperCase() === name
+  const word = (at: number, name: string) => (query.charCodeAt(at) & 0xDF) === name.charCodeAt(0) && query.slice(at, at + name.length).toUpperCase() === name
     && !/\w/.test(query[at - 1] ?? ' ') && !/\w/.test(query[at + name.length] ?? ' ')
   for (let at = 0; at < query.length; at++) {
     const char = query[at]!

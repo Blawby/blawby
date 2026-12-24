@@ -17,7 +17,7 @@ import type { H3Event } from 'nitro'
 import { getRouterParam, readBody } from 'nitro/h3'
 import { qaEditQuery, updateQa } from '~/server/utils/location-qa'
 import { jsonResponse } from '~/server/utils/api-response'
-import { executeBatch, mergeStatements, MERGED_SET, presentProductSql, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, presentProductSql, type BatchQuery, type DbClient } from '~/server/db'
 import type { OrganizationAccessRow } from '~/server/utils/location-access'
 import {
   BATCH_VIEWER,
@@ -227,24 +227,20 @@ export async function presentDashboardProduct(
 }
 
 /**
- * The product as `editor_product` when the viewer may edit it (every product, or the ones assigned to them); statements read its
- * organization as `(SELECT organization_id FROM editor_product)`. They run as one merged statement that selects the product once,
- * since D1 plans a CTE again at every reference; `read` gives each statement's rows back in order.
+ * The product as `editor_product` when the viewer may edit it (every product, or the ones assigned to them), read once beside the statements,
+ * which name its columns (`editor_product.organization_id`). They run as one merged statement, since D1 plans a CTE again at every reference;
+ * `read` gives each statement's rows back in order, none of them for a product the viewer may not edit.
  */
 export function authorizedProductQueries(productId: string, statements: BatchQuery[]) {
   const assignment = assignedOfferingCondition({ user: BATCH_VIEWER.user, unrestricted: '0' })
   const update = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['update'] }))
   const assigned = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['assigned'] }))
-  const merged = mergeStatements({
-    query: `SELECT json_object('id', p.id, 'organization_id', p.organization_id, 'kind', p.kind) AS id FROM products p
-      WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.id = ? AND (${update} OR (${assigned} AND (${assignment.sql})))`,
+  const merged = mergeStatements(null, statements, [{
+    query: `editor_product AS MATERIALIZED (SELECT p.id, p.organization_id, p.kind FROM products p
+      WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.id = ? AND (${update} OR (${assigned} AND (${assignment.sql}))))`,
     params: [productId],
-  }, statements.map(statement => {
-    const query = statement.query.trimStart()
-    const selected = `editor_product AS (SELECT json_extract(id, '$.id') AS id, json_extract(id, '$.organization_id') AS organization_id, json_extract(id, '$.kind') AS kind FROM ${MERGED_SET})`
-    return { query: /^WITH\s/i.test(query) ? `WITH ${selected}, ${query.slice(5)}` : `WITH ${selected} ${query}`, params: statement.params }
-  }))
-  return { queries: [merged.query], read: ([result]: D1Result[]) => merged.read(result!) }
+  }], ['editor_product'])
+  return { queries: [merged.query], read: ([result]: D1Result[]) => result!.results.length ? merged.read(result!) : statements.map(() => ({ ...result!, results: [] })) }
 }
 
 /** A place an offering is bound to, as its editor screens show it. */
@@ -253,11 +249,11 @@ export type EditorProductRead = Awaited<ReturnType<ReturnType<typeof editorProdu
 
 /** An offering the member may edit, its places and `statements` read beside it, as a pane: the dashboard page's batch carries its statements. */
 export function editorProductPane(slug: string, productId: string, statements: BatchQuery[] = [], { media = false } = {}) {
-  const record = prepareOrganizationProduct({ sql: '(SELECT organization_id FROM editor_product)' }, productId)
-  const photos = media ? preparePublicSocialMedia({ sql: '(SELECT organization_id FROM editor_product)' }, 'product', [productId]) : null
+  const record = prepareOrganizationProduct({ sql: 'editor_product.organization_id' }, productId)
+  const photos = media ? preparePublicSocialMedia({ sql: 'editor_product.organization_id' }, 'product', [productId]) : null
   const places: BatchQuery = { query: `SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.stay_map_sharing, l.latitude, l.longitude FROM product_locations pl
     JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
-    WHERE pl.organization_id = (SELECT organization_id FROM editor_product) AND pl.product_id = ? ORDER BY l.title, l.id`, params: [productId] }
+    WHERE pl.organization_id = editor_product.organization_id AND pl.product_id = ? ORDER BY l.title, l.id`, params: [productId] }
   const authorized = authorizedProductQueries(productId, [...record.queries, places, ...photos?.queries ?? [], ...statements])
   return { slug, statements: authorized.queries, read: async (read: MemberResources) => {
     const context = { ...read, rows: authorized.read(read.rows) }
@@ -277,10 +273,10 @@ export async function assertProductEditorRole(organization: { organizationId: st
 
 /** The same authorized product read joins either the document batch or its direct API batch. */
 export function prepareDashboardProductRead(productId: string, editor = true, saved?: Product, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; calendar?: SlotWindow } = {}) {
-  const organization = { sql: '(SELECT organization_id FROM editor_product)' }
+  const organization = { sql: 'editor_product.organization_id' }
   const record = saved ? null : prepareOrganizationProduct(organization, productId)
   const metadata = prepareDashboardProductMetadata(organization, productId, editor, concerns)
-  const recordQueries = record?.queries ?? [{ query: 'SELECT id FROM editor_product', params: [] }]
+  const recordQueries = record?.queries ?? [{ query: 'SELECT editor_product.id AS id', params: [] }]
   const slots = concerns.calendar ? { organization: { query: organization.sql, params: [] }, products: { query: 'SELECT ?', params: [productId] }, ...concerns.calendar } : null
   const calendarQueries = slots ? slotReadQueries(slots) : []
   const authorized = authorizedProductQueries(productId, [...recordQueries, ...metadata.queries, ...calendarQueries])

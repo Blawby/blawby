@@ -464,7 +464,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const homes = prepareHomesCalendar(event, window, slug, includeHomes)
-  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries, window.page ? { singleStatement: true } : undefined)
+  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries)
   return homes.read(rows, { env, organization, userId })
 }
 

@@ -671,16 +671,20 @@ function prepareStayHomeSelection(organizationId: string | { sql: string }, prod
 
 /** The same complete home read serves the domain, API and private document. */
 function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }) {
-  const selection = prepareStayHomeSelection(organizationId, productId, scope)
-  const rooms = prepareStayPhotoRooms(organizationId, selection.ids)
-  const accessibility = prepareStayHomeAccessibility(organizationId, selection.ids)
-  return { queries: [...selection.queries, ...rooms.queries, ...accessibility.queries], read(rows: D1Result[]): StayHome[] {
-    const homes = selection.read(rows)
+  const { ids, queries: [, , photos] } = prepareStayHomeSelection(organizationId, productId, scope)
+  const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
+  // The homes are chosen once for everything read of them; their photos, most of the bytes, are rows of their own.
+  const shown = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
+  const [homeRows, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] })
+  const rooms = prepareStayPhotoRooms(organizationId, shown)
+  const accessibility = prepareStayHomeAccessibility(organizationId, shown)
+  const merged = mergeStatements({ query: `SELECT product_id AS id FROM (${ids.query})`, params: ids.params }, [{ ...homeRows, order: 'internal_name, product_id' }, prices, ...rooms.queries, ...accessibility.queries])
+  return { queries: [merged.query, photos!], read([mergedRow, photoRows]: D1Result[]): StayHome[] {
+    const [listed, offers, ...details] = merged.read(mergedRow!)
+    const homes = homesWithPhotosFrom([listed!, offers!, photoRows!], stayHomeDetailsFrom)
     const productIds = homes.map(home => home.product_id)
-    const roomsStart = selection.queries.length
-    const accessStart = roomsStart + rooms.queries.length
-    const photoRooms = rooms.read(rows.slice(roomsStart, accessStart), productIds)
-    const access = accessibility.read(rows.slice(accessStart), productIds)
+    const photoRooms = rooms.read(details.slice(0, rooms.queries.length), productIds)
+    const access = accessibility.read(details.slice(rooms.queries.length), productIds)
     return homes.map(home => ({ ...home, photo_rooms: photoRooms.get(home.product_id)!, accessibility: access.get(home.product_id)! }))
   } }
 }
@@ -732,6 +736,22 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
     photo_count: Number(row.photo_count),
     assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id), host_profile_published: Number(row.host_profile_published) === 1,
   }), priceAt) }
+}
+
+/** The viewer's homes by name with their cover photos, for a screen that lists them and nothing more of them. */
+export function prepareStayHomeNames() {
+  const organization = { query: BATCH_VIEWER.organization, params: [] }
+  const scope = viewerHomes()
+  const names = { query: `SELECT c.product_id, p.name, ${homeDisplayNameSql} AS internal_name FROM product_stay_configs c
+    JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+    WHERE c.organization_id = ${organization.query} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}
+    ORDER BY ${homeDisplayNameSql}, c.product_id`, params: scope.params }
+  return { queries: [names, mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product',
+    owners: stayCoverPlacementIds(organization, { query: `SELECT product_id FROM (${names.query})`, params: names.params }) })],
+  read([homes, photoRows]: D1Result[]) {
+    const photos = productPhotosFromPlacements(groupMediaPlacements(photoRows!.results))
+    return (homes!.results as Array<{ product_id: string; name: string; internal_name: string }>).map(home => ({ ...home, photo: photos.get(home.product_id)?.map(stayPhoto)[0] ?? null }))
+  } }
 }
 
 function stayHomeCardState(row: Record<string, unknown>) {
@@ -2116,11 +2136,11 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
     organization: `${alias}.organization_id`, user: `${alias}.user_id`, member: `${alias}.member_id`,
     organizationWide: `${alias}.organization_wide`, role: `${alias}.role`,
   })
-  const viewer = input.page ? memberFields('merged_set') : BATCH_VIEWER
+  const viewer = memberFields('merged_set')
   const organization: BatchQuery = { query: viewer.organization, params: [] }
   const homes = stayCalendarHomeIds(input)
   // A page's set is every home from its cursor on, in order: the page is its first `size`, and its length is how many there are.
-  const set = input.page ? { ...stayCalendarHomeIds({ ...input, page: { after: input.page.after } }, memberFields('viewer')), context: 'viewer', order: 'display_name, id' } : homes
+  const set = { ...stayCalendarHomeIds({ ...input, page: input.page && { after: input.page.after } }, memberFields('viewer')), context: 'viewer', order: input.page && 'display_name, id' }
   const shown: BatchQuery = input.page
     ? { query: 'SELECT value AS product_id FROM json_each(merged_set.ids) WHERE key < ?', params: [input.page.size] }
     : { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
@@ -2130,7 +2150,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
   // The homes statement decides which homes the viewer may open; nights read for a home it does not list are dropped (homeNightsFrom).
   const asked: BatchQuery = input.productIds ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(input.productIds)] }
     : input.productId ? { query: 'SELECT ?', params: [input.productId] } : homes
-  const nightQueries = homeNightsQueries(organization, input.page ? shown : asked, input.from, input.to, { channel: true, visiblePage: Boolean(input.page), explainMinimumGaps: input.explainMinimumGaps, viewer })
+  const nightQueries = homeNightsQueries(input.page ? organization : { query: BATCH_VIEWER.organization, params: [] }, input.page ? shown : asked, input.from, input.to, { channel: true, visiblePage: Boolean(input.page), explainMinimumGaps: input.explainMinimumGaps, viewer: input.page ? viewer : BATCH_VIEWER })
   const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown, Boolean(input.page)) : { sql: shown.query, params: shown.params }
   const [homeRows, homePrices] = stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar', Boolean(input.page), undefined, viewer)
   const homeQueries = [
@@ -2295,6 +2315,22 @@ async function homeNights(db: DbClient, organizationId: string, home: StayHomeCo
   return (await homesNights(db, organizationId, [home], from, to))[0]!
 }
 
+/** What is read of each saved night and of what a channel last took, in the order homeNightsQueries reads them. */
+const NIGHT_FIELDS = ['date', 'closed', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure', 'cancellation_policy', 'source', 'has_inventory',
+  'price_minor', 'sibling_product_id', 'sibling_name', 'source_readable', 'connected_calendar'] as const
+const PUSH_FIELDS = ['date', 'state', 'detail', 'sent_minimum'] as const
+
+/** A home's nights as one row, each night an array of its fields: a row per night repeats the home and every name, five times the bytes to build and read. */
+const nightsByHome = (fields: readonly string[], query: string, home = '') =>
+  `SELECT product_id, ${home}json_group_array(json_array(${fields.join(', ')})) AS nights FROM (${query}) GROUP BY product_id`
+function nightsOfHomes(fields: readonly string[], rows: unknown[]) {
+  return (rows as Array<{ product_id: string; nights: string }>).flatMap(({ product_id, nights }) => (JSON.parse(nights) as unknown[][]).map((values) => {
+    const night: Record<string, unknown> = { product_id }
+    fields.forEach((field, at) => { night[field] = values[at] })
+    return night
+  }))
+}
+
 /** The furthest past a night a booking or block is read to tell whether the night is part of a gap. */
 const GAP_REACH = STAY_GAP_NIGHTS.max + 1
 
@@ -2344,9 +2380,9 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const calendarName = viewer ? `CASE WHEN n.connected_calendar_ids IS NOT NULL THEN
     (SELECT json_object('name', name) FROM stay_connected_calendars c JOIN json_each(n.connected_calendar_ids) ids ON ids.key = c.id
       WHERE c.organization_id = n.organization_id AND c.product_id = n.product_id ORDER BY c.name, c.id LIMIT 1) END` : 'NULL'
-  const siblingBlocks = (homes: string, price = '') => `SELECT target.product_id, n.date, 1 AS closed, NULL AS min_stay_arrival, NULL AS max_stay,
+  const siblingBlocks = (homes: string) => `SELECT target.product_id, n.date, 1 AS closed, NULL AS min_stay_arrival, NULL AS max_stay,
       0 AS closed_to_arrival, 0 AS closed_to_departure, NULL AS cancellation_policy, n.source, 1 AS has_inventory,
-      ${price}source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable, ${calendarName} AS connected_calendar
+      NULL AS price_minor, source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable, ${calendarName} AS connected_calendar
     FROM ${homes}
     JOIN product_stay_configs source ON source.organization_id = target.organization_id AND source.unit_id = target.unit_id AND source.product_id <> target.product_id
     JOIN products source_home ON source_home.id = source.product_id AND source_home.organization_id = source.organization_id AND source_home.removed_at IS NULL
@@ -2355,20 +2391,20 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   if (visiblePage) {
     const page = `(${ids}) page_home`
     const channelPushes = {
-      query: `SELECT mapping.product_id, mapping.enabled AS channel_enabled, mapping.import_stage AS channel_stage, push.date, push.state, push.detail,
+      query: nightsByHome(PUSH_FIELDS, `SELECT mapping.product_id, mapping.enabled AS channel_enabled, mapping.import_stage AS channel_stage, push.date, push.state, push.detail,
           CASE WHEN mapping.enabled = 1 AND push.state = 'pushed'
             THEN json_extract(push.sent_json, '$.min_stay_arrival') END AS sent_minimum
         FROM ${page}
         CROSS JOIN product_channel_mappings mapping ON mapping.product_id = page_home.product_id
           AND mapping.provider = 'channex' AND mapping.organization_id = ${org}
         LEFT JOIN channel_night_pushes push ON push.product_id = mapping.product_id AND push.provider = mapping.provider
-          AND push.organization_id = mapping.organization_id AND push.date >= ? AND push.date < ?`,
+          AND push.organization_id = mapping.organization_id AND push.date >= ? AND push.date < ?`, 'channel_enabled, channel_stage, '),
       params: [...products.params!, ...organization.params!, from, to],
     }
     return [{
-      query: `SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable, ${calendarName} AS connected_calendar
+      query: nightsByHome(NIGHT_FIELDS, `SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory, NULL AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable, ${calendarName} AS connected_calendar
         FROM ${page} CROSS JOIN product_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
-        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks('product_stay_configs target')} AND target.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`,
+        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks('product_stay_configs target')} AND target.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`),
       params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
     }, {
       query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at
@@ -2396,12 +2432,12 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const nightHomesParams = [from, preparation ? '0000-01-01' : from < past ? from : past, to, ...organization.params!, ...organization.params!, ...products.params!]
   // Outside the window a night is read only for what bounds a gap: its closure and its minimum. Only the window's nights need a price.
   const overrides = {
-    query: `WITH ${nightHomes}
+    query: nightsByHome(NIGHT_FIELDS, `WITH ${nightHomes}
       SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory,
         CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable, ${calendarName} AS connected_calendar
       FROM night_homes home CROSS JOIN product_nights n ON n.product_id = home.product_id AND n.date >= home.first AND n.date < home.last
       WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL)
-      UNION ALL ${siblingBlocks('night_homes home CROSS JOIN product_stay_configs target ON target.product_id = home.product_id', 'NULL AS price_minor, ')} AND n.date >= home.first AND n.date < home.last`,
+      UNION ALL ${siblingBlocks('night_homes home CROSS JOIN product_stay_configs target ON target.product_id = home.product_id')} AND n.date >= home.first AND n.date < home.last`),
     params: [...nightHomesParams, from, to, ...organization.params!, from, to, ...organization.params!],
   }
   if (!checkInventory) return [overrides]
@@ -2412,13 +2448,13 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       WHERE n.organization_id = ${org}`, `${nightHomes}, `),
     params: [...nightHomesParams, ...organization.params!],
   }, ...(channel ? [{
-    query: `SELECT push.product_id, push.date, push.state, push.detail,
+    query: nightsByHome(PUSH_FIELDS, `SELECT push.product_id, push.date, push.state, push.detail,
         CASE WHEN mapping.enabled = 1 AND push.state = 'pushed'
           THEN json_extract(push.sent_json, '$.min_stay_arrival') END AS sent_minimum
       FROM channel_night_pushes push
       JOIN product_channel_mappings mapping ON mapping.product_id = push.product_id
         AND mapping.provider = push.provider AND mapping.organization_id = push.organization_id
-      WHERE push.organization_id = ${org} AND push.product_id IN (${ids}) AND push.date >= ? AND push.date < ?`,
+      WHERE push.organization_id = ${org} AND push.product_id IN (${ids}) AND push.date >= ? AND push.date < ?`),
     params: [...organization.params!, ...products.params!, from, to],
   }] : [])]
 }
@@ -2438,12 +2474,11 @@ function claimedNights(rows: unknown[] = []) {
 function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayHomeCore, 'product_id' | 'min_nights' | 'base_price_minor' | 'calendar_rules' | 'currency' | 'timezone'>>, results: Array<{ results: unknown[] }>, from: string, to: string, explainMinimumGaps = false): Array<Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>>> {
   if (!homes.length) return []
   const dates = nightDates([[from, to]])
-  const [overrides, claimed = [], pushes, datedPrices] = results.map(result => result.results) as [
-    Array<Record<string, unknown>>,
-    unknown[],
-    Array<{ product_id: string; date: string | null; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_minimum: number | null }> | undefined,
-    Array<{ product_id: string; date: string; price_minor: number }> | undefined,
+  const [saved = [], claimed = [], pushed, datedPrices] = results.map(result => result.results) as [
+    unknown[], unknown[], unknown[] | undefined, Array<{ product_id: string; date: string; price_minor: number }> | undefined,
   ]
+  const overrides = nightsOfHomes(NIGHT_FIELDS, saved) as Array<Record<string, unknown>>
+  const pushes = pushed && nightsOfHomes(PUSH_FIELDS, pushed) as unknown as Array<{ product_id: string; date: string | null; state: 'pending' | 'pushed' | 'needs_review'; detail: string | null; sent_minimum: number | null }>
   const claims = claimedNights(claimed)
   const pushByNight = pushes && new Map(pushes.filter(row => row.date !== null).map(row => [`${row.product_id} ${row.date}`, row]))
   const priceByNight = datedPrices && new Map(datedPrices.map(row => [`${row.product_id} ${row.date}`, row.price_minor]))

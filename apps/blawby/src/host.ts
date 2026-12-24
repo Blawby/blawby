@@ -2,6 +2,7 @@ import { Linking, Platform as System } from 'react-native'
 import type { Href } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
+import { shownDashboardLevels } from '@blawby/dashboard/native'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
@@ -84,10 +85,10 @@ export function dashboardAddress(params: Readonly<Record<string, unknown>>) {
   const query = Object.entries(rest).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
   return '/dashboard/' + [path].flat().filter((part): part is string => typeof part === 'string').map(encodeURIComponent).join('/') + (query.length ? '?' + new URLSearchParams(query) : '')
 }
-/** One address however its query is ordered. */
-const sameAddress = (a: string, b: string) => {
-  const key = (address: string) => { const url = new URL(address, 'https://blawby.invalid'); url.searchParams.sort(); return url.pathname + url.search }
-  return key(a) === key(b)
+/** Whether the screen at `address` is the one `to` names. It may hold more than `to` says, such as the words its list was searched for, but not an editor open in it. */
+const isScreen = (address: string, to: string) => {
+  const shown = new URL(address, 'https://blawby.invalid'), asked = new URL(to, 'https://blawby.invalid')
+  return shown.pathname === asked.pathname && shown.searchParams.get('editMode') === asked.searchParams.get('editMode') && [...asked.searchParams].every(([key, value]) => shown.searchParams.get(key) === value)
 }
 /** What is written on a screen and not saved. The screen gives `settle`, asked before anything takes the reader from it; the router gives `release`, which lets it go. */
 export function createWriting() {
@@ -115,20 +116,45 @@ export function createWriting() {
     },
   }
 }
-/** The app's stack of screens, as the screen drawing this host sees it. */
-interface Stack { getState(): { index: number; routes: readonly { name: string; params?: object }[] } | undefined; dispatch(action: { type: 'POP'; payload: { count: number } }): void }
+type StackRoute = { key: string; name: string; params?: object; state?: object }
+type StackState = { key: string; index: number; routes: readonly StackRoute[] }
+/** The navigation a dashboard screen draws in: the apps' stack of screens, and the browser's visits, whose one screen stands above their navigator. */
+interface Stack { getState(): StackState | undefined; dispatch(action: { type: 'POP'; payload: { count: number }; target: string }): void }
+
+const addressOf = (route: StackRoute) => route.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined
+function visits(stack: Stack): StackState {
+  let state = stack.getState()
+  while (state && !state.routes.some(route => addressOf(route))) state = state.routes[state.index]?.state as StackState | undefined
+  if (!state) throw new Error('This screen is in no stack')
+  return state
+}
+/** The place in `under`, the screens under a record, of the one it was opened over; its own forms are not it. */
+function openedOver(under: readonly StackRoute[], record: string) {
+  const at = under.findLastIndex(route => { const path = addressOf(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
+  return at >= 0 && addressOf(under[at]!) ? at : -1
+}
+/** The tab of the screen that `levels`, the screen `key` of the app's stack, was opened over, where they are a record with no list above it in its address. */
+export function openerTab(routes: readonly StackRoute[], key: string, levels: readonly DashboardLevel[]): string | undefined {
+  let at = routes.findIndex(route => route.key === key)
+  for (let shown = levels; at >= 0 && shown[0]?.org === levels[0]?.org; shown = shownDashboardLevels(addressOf(routes[at]!)!)) {
+    const root = shown[0]
+    if (root?.column !== 'record' || root.back === undefined) return root?.tab
+    at = openedOver(routes.slice(0, at), root.path)
+  }
+}
 
 /**
- * Leaving goes back to `to` as it was left when the reader came from it, and puts it in this screen's place otherwise. Every dashboard address
- * is one route name, so Expo Router's dismissTo cannot tell them apart: it would rewrite this screen in place.
+ * Back and Close, in the browser and the apps, go back to `to` as it was left when the reader came from it, and put it in this screen's place
+ * otherwise. Every dashboard address is one route name, so Expo Router's dismissTo cannot tell them apart: it would rewrite this screen in place.
+ * A `record` with no list above it in its address goes back to the screen it was opened over, as the device's own Back does; `to` is where it goes when there is none.
  */
-export function dismiss(stack: Stack, to: string) {
+export function dismiss(stack: Stack, to: string, record?: string) {
   if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-  const state = stack.getState()
-  if (!state) throw new Error('This screen is in no stack')
-  const { index, routes } = state
-  const at = routes.slice(0, index).findLastIndex(route => route.name === 'dashboard/[...path]' && sameAddress(dashboardAddress({ ...route.params }), to))
-  if (at >= 0) stack.dispatch({ type: 'POP', payload: { count: index - at } })
+  const { key, index, routes } = visits(stack)
+  const under = routes.slice(0, index)
+  const opener = record === undefined ? -1 : openedOver(under, record)
+  const at = opener >= 0 ? opener : under.findLastIndex(route => { const address = addressOf(route); return address !== undefined && isScreen(address, to) })
+  if (at >= 0) stack.dispatch({ type: 'POP', payload: { count: index - at }, target: key })
   else router.replace(to as Href)
 }
 
@@ -168,7 +194,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
       return answer
     },
-    async dismiss(to) { if (await context.writing.leaves(to)) dismiss(context.stack.current, to) },
+    async dismiss(to, record) { if (await context.writing.leaves(to)) dismiss(context.stack.current, to, record) },
     async openRoute(action) {
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)

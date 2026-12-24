@@ -6,7 +6,7 @@ import { BusinessWakeFailure } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsStripe, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { isStayInstallments, type StayInstallment } from '~/shared/stay-installments'
-import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { isChannelManagedStay } from '~/shared/bookings'
 import { captureBalanceJson, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { quotePaymentsBillingFx } from './fx'
@@ -821,6 +821,7 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
   const scheduleText = second && stay.monthly_rate_minor && settings.rent_schedule?.second_due_day
     ? `Monthly rent is split into ${formatMinorAmount(stay.monthly_rate_minor - second, stay.currency, 'en')} due on day ${settings.rent_due_day} and ${formatMinorAmount(second, stay.currency, 'en')} due on day ${settings.rent_schedule.second_due_day}.`
     : `Up to ${formatMinorAmount(maximum, stay.currency, 'en')} per rent period.`
+  const longDate = (day: string) => formatCalendarDate(day, 'en', { month: 'long', day: 'numeric', year: 'numeric' })
   const dueText = requestMinor ? `${formatMinorAmount(requestMinor, stay.currency, 'en')} is charged today.` : 'Nothing is charged today.'
   const pay = input.request ? `Pay ${formatMinorAmount(requestMinor, stay.currency, 'en')}` : 'Save your payment method'
   const invite = (url: string, queries?: BatchQuery[]) => sendPaymentPage(db, env, { organizationId, booking, queries, failure: 'The automatic payment invitation could not be emailed.',
@@ -828,7 +829,7 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
     ...(input.request ? { actorUserId: input.request.actorUserId, idempotencyKey: MONEY_REQUEST_MESSAGE + idempotencyKey } : { idempotencyKey: `rent-autopay:${bookingId}:${idempotencyKey}:email` }),
     body: input.request
       ? `${input.request.message}\n\n${pay}:\n${url}\n\nStripe charges this when you save your payment method, then charges later rent on the date it is due. This link works for 24 hours.`
-      : `Set up automatic rent payments for ${booking.home_name} starting ${first.due_on}. Stripe will ask you to authorize future payments. Nothing is charged when you save your payment method.\n\n${pay}:\n${url}` })
+      : `Set up automatic rent payments for ${booking.home_name} starting ${longDate(first.due_on)}. Stripe will ask you to authorize future payments. Nothing is charged when you save your payment method.\n\n${pay}:\n${url}` })
   if (session?.url) await invite(session.url)
   else {
     const customer = await stripe.customers.create({ email, ...(booking.guest_name ? { name: booking.guest_name } : {}), metadata: { [BOOKING_KEY]: bookingId } },
@@ -842,7 +843,7 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
         blawby_rent_schedule: JSON.stringify(settings.rent_schedule ?? null) },
       success_url: `${platformOrigin(env)}/rent-autopay?status=submitted`,
       cancel_url: `${platformOrigin(env)}/rent-autopay?status=cancelled`,
-      custom_text: { submit: { message: `Save your payment method to authorize monthly rent for ${booking.home_name} starting ${first.due_on}. ${scheduleText} ${ongoing ? 'The schedule continues until automatic payments are stopped.' : `The authorization ends ${settings.rent_schedule?.last_due_on ?? stay.check_out_date}.`} Payments already recorded reduce what is charged. ${dueText} Contact ${booking.organization_name} to stop automatic payments.` } },
+      custom_text: { submit: { message: `Save your payment method to authorize monthly rent for ${booking.home_name} starting ${longDate(first.due_on)}. ${scheduleText} ${ongoing ? 'The schedule continues until automatic payments are stopped.' : `The authorization ends ${longDate(settings.rent_schedule?.last_due_on ?? stay.check_out_date)}.`} Payments already recorded reduce what is charged. ${dueText} Contact ${booking.organization_name} to stop automatic payments.` } },
     }, { ...account, idempotencyKey: `${scope}:checkout` })
     const { id, url } = session
     if (!url) throw new Error('Stripe did not provide the rent enrollment URL')

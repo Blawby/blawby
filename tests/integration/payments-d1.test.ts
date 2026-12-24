@@ -1767,8 +1767,8 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   assert.deepEqual(await owed(), [{ owed: 150000, requested: 150000 }])
   assert.equal(invoices.size, 1, 'nothing is charged before the tenant authorizes it')
   await authorize('cs_1')
-  const collected = [...invoices.values()].slice(1).map(invoice => [invoice.collection_method, invoice.status, invoice.amount, invoice.at && new Date(invoice.at * 1000).toISOString().slice(0, 10)])
-  assert.deepEqual(collected, [['charge_automatically', 'open', 150000, null], ['charge_automatically', 'draft', 100000, day(1)], ['charge_automatically', 'draft', 60000, day(2)]])
+  const collected = [...invoices.values()].slice(1).map(invoice => [invoice.collection_method, invoice.auto_advance, invoice.status, invoice.amount, invoice.at && new Date(invoice.at * 1000).toISOString().slice(0, 10)])
+  assert.deepEqual(collected, [['charge_automatically', true, 'open', 150000, null], ['charge_automatically', true, 'draft', 100000, day(1)], ['charge_automatically', true, 'draft', 60000, day(2)]])
   await pay('in_2')
   assert.deepEqual(await months(), [100000, 100000, 100000, 0, 40000])
   assert.deepEqual(await owed(), [])
@@ -1827,6 +1827,8 @@ test('a month of a stay has one open way to pay it at a time', { timeout: 120_00
   // Autopay charges the later months: a request asks for what it will not, and leaves its invoices alone.
   const review = (await rentState(db, ORG, bookingId))!
   await inviteRentAutopay(db, env, { organizationId: ORG, bookingId, periodStart: day(1), idempotencyKey: 'later-months', reviewKey: await rentReviewKey(review.booking.version, review.periods) })
+  const invitation = await db.prepare("SELECT body FROM messages WHERE conversation_id='ask-conversation' AND body LIKE 'Set up automatic rent payments%'").first<{ body: string }>()
+  assert.match(invitation!.body, /starting [A-Z][a-z]+ \d{1,2}, \d{4}\. Stripe/)
   await authorize('cs_1')
   const scheduled = () => [...invoices.values()].filter(invoice => invoice.auto_advance).map(invoice => [invoice.status, invoice.amount])
   assert.deepEqual(scheduled(), [['draft', 100000], ['draft', 100000]])

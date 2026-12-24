@@ -231,11 +231,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   }
   /** What a saved change leaves to do before opening `to`: this document is read again when it is still open there, or `to` opens outside the dashboard. One being left may no longer exist, as a cancelled stay's Cancel. */
   const savedBefore = async (to: string | undefined, change?: DocumentChange) => {
-    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) return () => left(change)
+    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) return left(change)
     await saved(change)
   }
-  const openSaved = async (action: Parameters<DashboardHost['openRoute']>[0], depart?: () => () => void) => {
-    const resume = depart?.()
+  const openSaved = async (action: Parameters<DashboardHost['openRoute']>[0], resume?: () => void) => {
     try { await host.openRoute({ ...action, onCancelled: resume }) }
     catch (cause) { resume?.(); throw cause }
   }
@@ -256,9 +255,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (activeAction.current) queued.current = action
     else void host.openRoute(action).catch(cause => setFailure(say(cause)))
   }, [host, say])
-  const goAfterSave = (to: string, replace?: boolean, depart?: () => () => void) => {
+  const goAfterSave = (to: string, replace?: boolean, resume?: () => void) => {
     queued.current = undefined
-    void openSaved(destination(to, replace), depart).catch(cause => setFailure(say(cause)))
+    void openSaved(destination(to, replace), resume).catch(cause => setFailure(say(cause)))
   }
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
@@ -373,11 +372,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           return
         }
         const to = action.return_to
-        const leave = async () => {
-          const depart = await savedBefore(to)
-          if (to) await openSaved({ to, presentation: 'page', replace: true }, depart)
-        }
-        if (!announce(response, () => void act(leave))) await leave()
+        const resume = await savedBefore(to)
+        const leave = () => to ? openSaved({ to, presentation: 'page', replace: true }, resume) : Promise.resolve()
+        if (!announce(response, () => { if (to) void act(leave) })) await leave()
         if (action.success_label) setSucceeded(action.success_label)
       } else if (action.kind === 'start_checkout') {
         const next = await billing().startCheckout(action.plan, action.return_to)
@@ -561,6 +558,7 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
   const returnTo = useRef<string | undefined>(undefined)
   // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
   const sending = useRef(0)
+  const saved = useRef(false)
   const closed = useRef(false)
   // A form replaced while its save was in flight (its screen covered and shown again) is retired: its save closes nothing.
   const retired = useRef(false)
@@ -576,11 +574,12 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
     const resume = () => { closed.current = false; onCancelled?.() }
     return close(to, saved, resume).catch((cause: unknown) => { resume(); setFailure(say(cause)) })
   }, [close, refresh])
-  const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
+  const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current, saved.current) }, [shut])
   useLayoutEffect(() => { dismissal.current = dismiss }, [dismiss])
   useLayoutEffect(() => { titled(head) }, [head])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined }, [])
   const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: next => { setHead(next); host.titled?.(next) }, closed: dismiss,
+    changed: change => { saved.current = true; host.changed?.(change) },
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
       sending.current++

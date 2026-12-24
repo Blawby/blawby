@@ -382,7 +382,7 @@ function formCommit(doc: CatalogScreenDocument) {
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
-export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: DocumentChange): Promise<void>; savedBefore(to: string | undefined, change?: DocumentChange): Promise<(() => () => void) | undefined>; go(to: string, replace?: boolean, depart?: () => () => void): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: DocumentChange): Promise<void>; savedBefore(to: string | undefined, change?: DocumentChange): Promise<(() => void) | undefined>; go(to: string, replace?: boolean, resume?: () => void): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const at = useAt()
   // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
@@ -792,8 +792,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     const listed = async (lost: Error) => {
       const list = route && resolveDashboardLevels(route).at(-2)?.path
       if (!list) throw lost
-      const depart = await savedForm(commit.kind === 'submit_request' && commit.refresh_documents ? { documents: commit.refresh_documents } : undefined, list)
-      go(list, true, depart)
+      const resume = await savedForm(commit.kind === 'submit_request' && commit.refresh_documents ? { documents: commit.refresh_documents } : undefined, list)
+      go(list, true, resume)
       return true
     }
     try {
@@ -935,8 +935,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         const to = opens === false ? undefined : typeof named === 'string' ? named : (opens ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
         const replaces = !opens || opens.includes('{id}')
-        const depart = await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
-        if (!announce(response, () => { if (to) go(to, replaces, depart) }) && to) go(to, replaces, depart)
+        const resume = await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
+        if (!announce(response, () => { if (to) go(to, replaces, resume) }) && to) go(to, replaces, resume)
         return true
       }
       if (commit.kind === 'save_notification_preferences') {
@@ -961,8 +961,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
           }
           setUnfinishedRefresh('')
         }
-        const depart = await savedForm(undefined, commit.return_to)
-        if (commit.return_to) go(commit.return_to, true, depart)
+        const resume = await savedForm(undefined, commit.return_to)
+        if (commit.return_to) go(commit.return_to, true, resume)
         else if (doc.close_on_save) host.closed?.()
         return true
       }
@@ -973,8 +973,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       const response = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as Record<string, { id: string }> | Error
       if (response instanceof Error && commit.return_path_template) return await listed(response)
       const to = response instanceof Error ? undefined : commit.return_path_template?.replace('{record_id}', response[commit.resource]!.id)
-      const depart = await savedForm(undefined, to)
-      if (to) go(to, true, depart)
+      const resume = await savedForm(undefined, to)
+      if (to) go(to, true, resume)
       else if (doc.close_on_save) host.closed?.()
       return true
     } catch (cause) {

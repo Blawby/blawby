@@ -327,8 +327,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       db.prepare(`INSERT INTO activity_entries (id, organization_id, actor_kind, event_name, dedupe_key, occurred_at)
         VALUES (?, 'org', 'system', 'fixture.event', 'same-event', '2026-01-03T00:00:00.000Z')`).run(side + '-event')
     }
-    source.exec(`INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose)
-      VALUES ('source-delivery', 'source-message', 'email', 'resend', 'guest_message');`)
+    const deliveryBody = JSON.stringify({ body: 'x'.repeat(110_000) })
+    source.prepare(`INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, email_json)
+      VALUES ('source-delivery', 'source-message', 'email', 'resend', 'guest_message', ?)`).run(deliveryBody)
     // Both Workers changed this row after the last comparison.
     live.exec("UPDATE scheduled_guest_messages SET body = 'New replacement copy' WHERE id = 'follow-up'")
     night(live, 'earlier-booking', '2099-03-02')
@@ -365,7 +366,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
         catch (error) { return { rows: [], error: String(error) } }
       }
       const inserts = JSON.parse(readFileSync(delta.payload!.files[0]!, 'utf8'))
-      type Report = { table: string; key: Array<string | number | null>; status: string; error?: string }
+      type Report = { table: string; key: Array<string | number | null>; status: string; error?: string; request?: { sql: string; params: string[] } }
       const run = async () => {
         const results: Report[] = []
         await applyFinalInserts(inserts, execute, (record: Report) => results.push(record))
@@ -378,6 +379,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       assert.match(result(first, 'bookings', 'source-booking').error!, /UNIQUE/)
       assert.match(result(first, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)
       assert.match(result(first, 'guest_thread_deliveries', 'source-delivery').error!, /FOREIGN KEY/)
+      const deliveryRequest = result(first, 'guest_thread_deliveries', 'source-delivery').request!
+      assert.ok(Buffer.byteLength(deliveryRequest.sql) < 100_000)
+      assert.ok(deliveryRequest.params.includes(deliveryBody))
       assert.deepEqual(await d1.prepare("SELECT organization_id, product_id, starts_at, ends_at, party_size FROM bookings WHERE id = 'late'").first(),
         { organization_id: 'org', product_id: 'b', starts_at: '2099-02-05', ends_at: '2099-02-06', party_size: 1 })
       assert.deepEqual(await d1.prepare("SELECT organization_id, title, path FROM content_documents WHERE id = 'late-page'").first(),

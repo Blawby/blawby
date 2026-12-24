@@ -268,8 +268,9 @@ Use recovery in either of these cases:
 
 Run this while the replacement is unbound. The command compares the candidate
 with the replacement and confirms its existing path only when the schema
-and all table contents match. On a mismatch with no confirmed starting copy,
-complete a bulk load. Use the printed path as `EARLIER` after recovery.
+and all table contents match. If neither the last confirmed copy nor the
+pending copy matches, complete a fresh bulk load. Use the printed path as
+`EARLIER` after recovery.
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
@@ -344,11 +345,12 @@ A refused insert whose existing row matches is reported as already applied.
 To apply a single refusal after resolving its cause, set `REFUSED` to the
 printed refused-inserts path, `ROW_NUMBER` to the reviewed line number
 (starting at 1), and `NEW_DB_ID` to the printed replacement ID. Submit only
-that row's INSERT and check the returned result.
+that row's bound INSERT request and check the returned result. The request
+keeps large field values out of the SQL statement text.
 
 ```bash
 jq -sce --argjson n "$ROW_NUMBER" \
-  'select($n >= 1) | .[$n - 1] | select(.status == "refused") | {sql}' "$REFUSED" |
+  'select($n >= 1) | .[$n - 1] | select(.status == "refused") | .request' "$REFUSED" |
   curl --silent --show-error --fail-with-body \
     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
     -H 'Content-Type: application/json' --data-binary @- \

@@ -431,7 +431,8 @@ export async function applyFinalInserts(entries, execute, report) {
     // The REST API declares string parameters. Keep numeric and NULL literals typed.
     const bind = values => values.map(value => typeof value === 'string' ? '?' : sqlLiteral(value))
     const strings = values => values.filter(value => typeof value === 'string')
-    const result = await execute(prefix + `(${bind(values).join(', ')});`, strings(values))
+    const request = { sql: prefix + `(${bind(values).join(', ')});`, params: strings(values) }
+    const result = await execute(request.sql, request.params)
     const id = key.map(name => row[name])
     if (!result.error) {
       report({ table, key: id, status: 'inserted', ...(['bookings', 'stay_nights'].includes(table) ? { product_id: row.product_id, date: row.date } : {}) })
@@ -441,7 +442,7 @@ export async function applyFinalInserts(entries, execute, report) {
     if (!existing.error && existing.rows.some(live => JSON.stringify(names.map(name => live[name])) === JSON.stringify(values))) {
       report({ table, key: id, status: 'already applied' })
     } else {
-      report({ table, key: id, status: 'refused', row, error: result.error, ...(existing.error ? { read_error: existing.error } : {}), sql: prefix + `(${values.map(sqlLiteral).join(', ')});` })
+      report({ table, key: id, status: 'refused', row, request, error: result.error, ...(existing.error ? { read_error: existing.error } : {}), sql: prefix + `(${values.map(sqlLiteral).join(', ')});` })
     }
   }
 }

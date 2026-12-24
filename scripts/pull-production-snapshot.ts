@@ -387,7 +387,7 @@ try {
           await applyFinalInserts(JSON.parse(readFileSync(payloadPath, 'utf8')), execute, record => {
             if (record.status === 'refused') appendFileSync(refused, JSON.stringify(record) + '\n')
             if (record.status !== 'inserted' || ['bookings', 'stay_nights'].includes(record.table)) {
-              console.log(JSON.stringify(record, (key, value) => key === 'sql' || key === 'row' ? undefined : value))
+              console.log(JSON.stringify(record, (key, value) => ['sql', 'row', 'request'].includes(key) ? undefined : value))
             }
           })
         } else {

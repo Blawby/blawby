@@ -11,7 +11,7 @@ import type { H3Event } from 'nitro'
 
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
-import { executeBatch, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, selectedColumnNames, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { assertOrganizationWideAccess, assertRoleAllows, roleAllows, assignedOfferingCondition, BATCH_VIEWER, withViewer, locationAccessSql, type ViewerTerms, joinedMembership, memberAccessPrincipal, membershipByIdQuery, membershipBySlugQuery, resolveUserOrganization, type OfferingReadScope, type ResolvedMembership } from '~/server/utils/member-access'
 
 import { parsePostalAddress } from '~/utils/postal-address'
@@ -202,7 +202,7 @@ export async function readDashboardMemberResources(
   event: H3Event,
   organization: MemberResourcesScope = { slug: null },
   statements: BatchQuery[] = [],
-  options: { databaseUnavailable?: () => HTTPError; organizationNotFound?: () => HTTPError } = {},
+  options: { databaseUnavailable?: () => HTTPError; organizationNotFound?: () => HTTPError; singleStatement?: true } = {},
 ) {
   const env = cloudflareEnv(event)
   const db = env.DB
@@ -212,7 +212,14 @@ export async function readDashboardMemberResources(
   const scope = slug === undefined ? organization as string | BatchQuery : slug === null ? null : { slug }
   const member = (user: string | BatchQuery, target: string | { slug: string } | BatchQuery) => typeof target === 'object' && 'slug' in target
     ? membershipBySlugQuery(target.slug, user) : membershipByIdQuery(target, user)
-  const queries = (membership: BatchQuery) => [membership, ...statements.map(query => withViewer(membership, query))]
+  const combined = (membership: BatchQuery) => options.singleStatement ? mergeStatements(null, [
+    { query: `SELECT ${selectedColumnNames(membership.query).join(', ')} FROM viewer` },
+    ...statements,
+  ], [{ query: `viewer AS MATERIALIZED (${membership.query})`, params: membership.params }]) : undefined
+  const queries = (membership: BatchQuery) => {
+    const plan = combined(membership)
+    return plan ? [plan.query] : [membership, ...statements.map(query => withViewer(membership, query))]
+  }
   const auth: DashboardAuthRead = {
     queries: token => scope ? queries(member(dashboardSessionUserQuery(token), scope)) : [],
   }
@@ -223,12 +230,13 @@ export async function readDashboardMemberResources(
   const read = () => executeBatch(db, queries(membership), { operation: 'Read the authorized CMS resource' })
   const cached = !auth.results && !statements.length && typeof scope === 'object' && 'slug' in scope && event.req.method === 'GET' ? scope.slug : null
   const results = auth.results ?? (cached ? null : await read())
-  const viewer = results ? results[0]!.results[0] : await readDashboardMembership(event, cached!, async () => (await read())[0]!.results[0])
+  const batch = results && options.singleStatement ? combined(membership)!.read(results[0]!) : results
+  const viewer = batch ? batch[0]!.results[0] : await readDashboardMembership(event, cached!, async () => (await read())[0]!.results[0])
   if (!viewer && options.organizationNotFound) throw options.organizationNotFound()
   const resolved = dashboardOrganizationFrom(viewer)
   if (resolved.userId !== session.user.id) throw new Error('CMS membership does not match the Better Auth session')
   event.context.dashboardWorkspaceSlug = resolved.slug
-  return { env, db, session, organization: resolved, userId: session.user.id, rows: results?.slice(1) ?? [] }
+  return { env, db, session, organization: resolved, userId: session.user.id, rows: batch?.slice(1) ?? [] }
 }
 
 export function readDashboardMembership(event: H3Event, slug: string, read: () => Promise<unknown>) {

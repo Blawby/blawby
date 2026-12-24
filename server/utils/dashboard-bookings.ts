@@ -140,26 +140,31 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
 
 const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manages', 'can_read_payments', 'conversation_id', 'conversation_location_id', 'status',
   'respond_by', 'product_id', 'location_id', 'product_kind', 'can_open_conversation', 'assigned', 'granted', 'cleaning', 'operates']
+/** What the reservation's own reads take from the access row. */
+const BOOKING_SOURCE_COLUMNS = ['booking_id', 'organization_id', 'conversation_id', 'product_id', 'location_id', 'product_kind', 'can_read_payments'] as const
 
 function bookingDetailReadParts(booking: string | BatchQuery, allowCleaningCalendar = false) {
   const access = bookingAccessQuery(booking)
-  // The access row is read once, a row beside merged_set, and each part reads its columns. It remains one row even without a matching booking.
-  const accessRow = `access_row AS MATERIALIZED (SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(json_extract(ids, '$[0]'), '$.${column}') AS ${column}`).join(', ')} FROM merged_set)`
-  const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')} WHERE access_row.booking_id IS NOT NULL)`
-  const readable = `SELECT * FROM ${target} target WHERE (manages = 1 OR assigned = 1 OR granted = 1)`
-  const turnover = allowCleaningCalendar ? `${readable} OR cleaning = 1` : readable
-  const photos = withCte('booked', { query: turnover }, bookedResourcePhotosQuery('booked'))
-  const merge = (parts: BatchQuery[]) => mergeStatements({
-    query: `SELECT json_object(${BOOKING_ACCESS_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${access.query})`,
-    params: access.params,
-  }, [{ query: `SELECT ${BOOKING_ACCESS_COLUMNS.join(', ')} FROM ${target} target` }, ...parts], [{ query: accessRow }], ['access_row'])
-  return { target, readable, turnover, photos, merge }
+  // The access row is read once, the one row every part is a column of, and a part names its columns: D1 plans a CTE again at each reference.
+  // It remains one row even without a matching booking. What the viewer may read of it is decided here, beside it.
+  const readable = '(access.manages = 1 OR access.assigned = 1 OR access.granted = 1)'
+  const accessRow = { query: `access_row AS MATERIALIZED (SELECT access.*, ${readable} AS readable, ${allowCleaningCalendar ? `(${readable} OR access.cleaning = 1)` : readable} AS turnover,
+      (access.unit = 'nights' AND (access.manages = 1 OR (access.operates = 1 AND (access.assigned = 1 OR access.granted = 1)))) AS managed
+    FROM (SELECT 1) one LEFT JOIN (${access.query}) access ON 1)`, params: access.params }
+  /** The booking as a table a part joins, for a viewer the condition holds for. */
+  const booked = (condition: string) => `SELECT ${BOOKING_SOURCE_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')} WHERE ${condition}`
+  /** One of its columns, for a viewer the condition holds for. */
+  const term = (condition: string, column: typeof BOOKING_SOURCE_COLUMNS[number]) => `CASE WHEN ${condition} THEN access_row.${column} END`
+  const photos = withCte('booked', { query: booked('access_row.turnover') }, bookedResourcePhotosQuery('booked'))
+  const merge = (parts: BatchQuery[]) => mergeStatements(null, [
+    { query: `SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')} FROM (SELECT 1) one WHERE access_row.booking_id IS NOT NULL` }, ...parts], [accessRow], ['access_row'])
+  return { booked, term, photos, merge }
 }
 
 /** The standalone Change form reads the same access row and timed display data as a reservation. */
 export function prepareDashboardBookingChangeRead(bookingId: string) {
-  const { readable, photos, merge } = bookingDetailReadParts(bookingId)
-  const timed = prepareStaffBookingChangeDetails({ query: `${readable} AND unit = 'slot'` }, photos)
+  const { booked, photos, merge } = bookingDetailReadParts(bookingId)
+  const timed = prepareStaffBookingChangeDetails({ query: booked("access_row.readable AND access_row.unit = 'slot'") }, photos)
   const facts = merge(timed.queries)
   return {
     query: facts.query,
@@ -176,8 +181,8 @@ type StayDatesRow = Pick<Stay, 'starts_at' | 'ends_at' | 'timezone' | 'adults' |
 
 /** The dates editor reads the stay's current terms and its home's check-in time. */
 export function prepareDashboardBookingDatesRead(bookingId: string) {
-  const { readable, merge } = bookingDetailReadParts(bookingId)
-  const facts = merge([{ query: `WITH stay AS (${readable} AND unit = 'nights')
+  const { booked, merge } = bookingDetailReadParts(bookingId)
+  const facts = merge([{ query: `WITH stay AS (${booked("access_row.readable AND access_row.unit = 'nights'")})
     SELECT b.starts_at, b.ends_at, b.timezone, b.adults, b.children, b.infants, b.currency, b.total_minor, b.monthly_rate_minor, b.version, b.rent_settings_json, c.check_in_time
     FROM stay
     JOIN bookings b ON b.organization_id = stay.organization_id AND b.id = stay.booking_id
@@ -202,30 +207,25 @@ export function prepareDashboardBookingDatesRead(bookingId: string) {
 
 /** The staff reservation in one round trip: membership, the access row and every reservation fact. */
 export function prepareDashboardBookingRead(booking: string | BatchQuery, now: string, timedOnly = false, allowCleaningCalendar = false) {
-  const { target, readable, turnover, photos, merge } = bookingDetailReadParts(booking, allowCleaningCalendar)
-  const timed = prepareStaffBookingDetails({ query: `${readable} AND unit = 'slot'` }, photos, now)
+  const { booked, term, photos, merge } = bookingDetailReadParts(booking, allowCleaningCalendar)
+  const timed = prepareStaffBookingDetails({ query: booked("access_row.readable AND access_row.unit = 'slot'") }, photos, now)
   // A readable stay supplies its record and home to the member who looks after it; only a managed stay supplies its conversation.
-  const readableStay = `SELECT * FROM (${turnover}) WHERE unit = 'nights'`
-  const managed = `SELECT * FROM ${target} target WHERE unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
-  const organizationId = { sql: '(SELECT organization_id FROM reservation)' }
-  const conversationId = { sql: '(SELECT conversation_id FROM reservation)' }
-  const home = timedOnly ? undefined : prepareStayReservationHome({
-    organizationId, productId: { sql: '(SELECT product_id FROM reservation)' },
-  })
+  const stay = (column: Parameters<typeof term>[1]) => term("access_row.turnover AND access_row.unit = 'nights'", column)
+  const managed = (column: Parameters<typeof term>[1]) => ({ sql: term('access_row.managed', column) })
+  const home = timedOnly ? undefined : prepareStayReservationHome({ organizationId: { sql: stay('organization_id') }, productId: { sql: stay('product_id') } })
+  const organizationId = managed('organization_id')
+  const conversationId = managed('conversation_id')
   const stayQueries = home ? [
-    ...[stayDetailSelection({ query: organizationId.sql }, { query: '(SELECT booking_id FROM reservation)' }, true), home.queries[0]!]
-      .map(query => ({ query: `WITH reservation AS (${readableStay}) ${query.query}`, params: query.params })),
-    ...[guestRequestQuery(conversationId, organizationId, 'booking'),
+    stayDetailSelection({ query: stay('organization_id') }, { query: stay('booking_id') }, true), home.queries[0]!,
+    guestRequestQuery(conversationId, organizationId, 'booking'),
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
     threadOperationalRecordQuery(conversationId, undefined, now),
-    pendingStayChangesQuery({ bookingId: { sql: '(SELECT booking_id FROM reservation)' }, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
-    ].map(query => ({ query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params })),
+    pendingStayChangesQuery({ bookingId: managed('booking_id'), conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
   ] : []
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
-  const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM readable)', params: [] }, organization: { sql: '(SELECT organization_id FROM readable)', params: [] } }, true)
-    .map(query => ({ query: `WITH readable AS (${readable}) ${query.query}`, params: query.params }))
+  const agreement = agreementQueries({ booking: { sql: term('access_row.readable', 'booking_id'), params: [] }, organization: { sql: term('access_row.readable', 'organization_id'), params: [] } }, true)
   const facts = merge([...timed.queries, ...stayQueries, ...agreement])
   // The statement reads the viewer through BATCH_VIEWER, whose membership the caller's batch reads; the access row is its first part.
   return {
@@ -463,7 +463,7 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const homes = prepareHomesCalendar(event, window, slug, includeHomes)
-  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries)
+  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries, window.page ? { singleStatement: true } : undefined)
   return homes.read(rows, { env, organization, userId })
 }
 

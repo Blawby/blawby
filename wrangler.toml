@@ -313,12 +313,12 @@ routes = [
   { pattern = "*-staging.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging's D1 primary moved from LAX to DEN on 2026-12-22; azure:westcentralus is Wyoming,
-# the region nearest Denver. From gcp:us-west2 (Los Angeles) a small screen's round trip
-# went from about 20 ms beyond its SQL to about 50 ms.
+# Staging's D1 primary moved from LAX to DEN on 2026-12-22, which took a round trip from
+# about 16 ms beyond its SQL to about 54 ms. No region measured is served from DEN:
+# azure:westcentralus (Wyoming) runs in SLC, where the same round trip cost about 60 ms.
 [env.staging.placement]
 mode = "targeted"
-region = "azure:westcentralus"
+region = "gcp:us-west2"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production
@@ -471,12 +471,12 @@ routes = [
   { pattern = "*-staging2.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging's D1 primary moved from LAX to DEN on 2026-12-22; azure:westcentralus is Wyoming,
-# the region nearest Denver. From gcp:us-west2 (Los Angeles) a small screen's round trip
-# went from about 20 ms beyond its SQL to about 50 ms.
+# Staging's D1 primary moved from LAX to DEN on 2026-12-22, which took a round trip from
+# about 16 ms beyond its SQL to about 54 ms. No region measured is served from DEN:
+# azure:westcentralus (Wyoming) runs in SLC, where the same round trip cost about 60 ms.
 [env.staging2.placement]
 mode = "targeted"
-region = "azure:westcentralus"
+region = "gcp:us-west2"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production

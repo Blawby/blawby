@@ -35,7 +35,7 @@ import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { stayReadinessPhase, turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
 import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
-import { offerPath, paymentsOffer } from '~/shared/offers'
+import { offerPath, offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
 
@@ -155,8 +155,12 @@ async function presentToday(
   // What was booked shows its cover, or its first gallery photo.
   const picture = (ownerType: 'product' | 'business_location', id: string | null) => id === null ? null
     : ownerType === 'product' ? mediaStillUrl(products.get(id)?.[0]) : ownerPicture(ownerType, locations.get(id) ?? [], [])?.imageUrl ?? null
-  const welcomes = new Map(bookingWelcomeViews(welcomeResult!.results, { now, slug: viewer.slug, vertical: viewer.vertical, locale })
-    .map(welcome => [welcome.conversation_id!, welcome] as const))
+  // The welcome of a booking on the list: the rows reach two weeks past what Today shows.
+  const welcomeRows = new Map((welcomeResult!.results as Array<{ request_id: string }>).map(row => [row.request_id, row]))
+  const welcomeOf = (conversationId: string) => {
+    const row = welcomeRows.get(conversationId)
+    return row ? bookingWelcomeViews([row], { now, slug: viewer.slug, vertical: viewer.vertical, locale })[0] : undefined
+  }
 
   const event = input.presentation?.event ?? native?.event
   const today = (timezone: string) => localDateAt(now, timezone)
@@ -210,8 +214,8 @@ async function presentToday(
     const bookingMoneyLine = administration ? money(record, locale, now) : null
     const line = [place, bookingMoneyLine].filter(Boolean).join(' · ') || null
     const to = recordPath(record.id, record.conversation_id, record.viewer_seated)
-    const welcome = record.conversation_id ? welcomes.get(record.conversation_id) : undefined
     const opens = record.conversation_id && record.viewer_seated
+    const welcome = record.conversation_id && opens ? welcomeOf(record.conversation_id) : undefined
     const named = !guest
       ? opened
       : opens ? message(greeting(record)) : opened
@@ -453,7 +457,7 @@ async function presentToday(
   const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
   const takesPayments = Boolean(paymentsEnv && seller && (await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller)).missing.length === 0)
   // Setting payments up starts at their introduction, for a kind of business that is offered them.
-  const setUpPayments = takesPayments ? null : paymentsOffer(normalizeVertical(viewer.vertical) as OrganizationVertical, null, locale)
+  const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
   const owing = new Map((unpaidResult!.results as UnpaidRow[]).map(row => [row.id, row]))
   for (const [bookingId, tasks] of payments) {
     const work = tasks[0]!
@@ -461,7 +465,8 @@ async function presentToday(
     const zone = row?.timezone ?? work.booking_timezone ?? work.timezone
     const guest = first(row?.guest_name ?? work.guest_name)
     const fallen = tasks.filter(task => isTodaysWork(task, now))
-    const due = (row ? bookingDues(row, row, now) : []).filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
+    const dues = row ? bookingDues(row, row, now) : []
+    const due = dues.filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
       .sort((left, right) => left.due_at.localeCompare(right.due_at))
     if (!due.length || !row) continue
     if (!row.currency) throw new Error(`Booking ${bookingId} owes money and has no currency`)
@@ -479,7 +484,7 @@ async function presentToday(
     const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
     const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
     // A stay the business entered is paid through Stripe on request: the card opens the request, then says it was sent.
-    const ask = requestableMoney(row, now)
+    const ask = requestableMoney(row, now, dues)
     const asked = moneyRequested(row, now)
     const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
     // Rent's line is its period; every other card's line already ends in the amount.
@@ -487,7 +492,7 @@ async function presentToday(
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to })
     const askFor = ask && rentPeriod ? toCollect(shown(ask.due_minor)) : ''
     const collect = !ask || !takesPayments && !setUpPayments ? null
-      : setUpPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, offerPath(setUpPayments, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
+      : setUpPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, offerPath({ path: 'billing/payments' }, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
           : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,

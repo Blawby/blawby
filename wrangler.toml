@@ -20,11 +20,12 @@ globs = ["**/i18n/catalogs/*.json"]
 fallthrough = false
 
 # Every D1 batch is a round trip to the database's primary, so the Worker runs beside it.
-# Production's primary is in DFW; gcp:us-south1 is Dallas. From aws:us-west-2 (served
-# from SEA) a production round trip cost about 100 ms beyond its SQL.
+# Cloudflare moves a primary, so read `served_by_colo` before changing this. Production's
+# is in SJC (2026-12-24); aws:us-west-1 is Northern California. From aws:us-west-2 (served
+# from SEA) a round trip cost a median 41 ms beyond its SQL.
 [placement]
 mode = "targeted"
-region = "gcp:us-south1"
+region = "aws:us-west-1"
 
 [assets]
 directory = ".output/public"
@@ -312,11 +313,12 @@ routes = [
   { pattern = "*-staging.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging's D1 primary is in LAX; gcp:us-west2 is Los Angeles. From aws:us-west-2 (served
-# from SEA) a D1 round trip cost 53 ms beyond its SQL; from here it costs 16 ms.
+# Staging's D1 primary moved from LAX to DEN on 2026-12-22; azure:westcentralus is Wyoming,
+# the region nearest Denver. From gcp:us-west2 (Los Angeles) a small screen's round trip
+# went from about 20 ms beyond its SQL to about 50 ms.
 [env.staging.placement]
 mode = "targeted"
-region = "gcp:us-west2"
+region = "azure:westcentralus"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production
@@ -469,11 +471,12 @@ routes = [
   { pattern = "*-staging2.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging's D1 primary is in LAX; gcp:us-west2 is Los Angeles. From aws:us-west-2 (served
-# from SEA) a D1 round trip cost 53 ms beyond its SQL; from here it costs 16 ms.
+# Staging's D1 primary moved from LAX to DEN on 2026-12-22; azure:westcentralus is Wyoming,
+# the region nearest Denver. From gcp:us-west2 (Los Angeles) a small screen's round trip
+# went from about 20 ms beyond its SQL to about 50 ms.
 [env.staging2.placement]
 mode = "targeted"
-region = "gcp:us-west2"
+region = "azure:westcentralus"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production

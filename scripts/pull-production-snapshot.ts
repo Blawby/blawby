@@ -34,9 +34,9 @@
  * load, `--out` keeps the loaded target there. `--export` keeps the copy read
  * from the source as `.sqlite`, which a later `--source-file` preflight reads without reading the
  * source again.
- * `--delta-from <initial target.sqlite>` carries new rows and day-count
- * increases after the binding is repointed. It uses `--out` to keep the
- * SQL for manually reviewing other updates and reports source deletions.
+ * `--delta-from <previous target.sqlite>` syncs the unbound replacement.
+ * After repointing it carries new rows and day-count increases, with other
+ * changes and collisions kept in a review file beside `--out`.
  * A load is sent as several files in order; one that fails stops it.
  */
 import { execFileSync } from 'node:child_process'
@@ -46,7 +46,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { experimental_readRawConfig as readRawWranglerConfig, unstable_readConfig as readWranglerConfig } from 'wrangler'
-import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, printTransferReport, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
+import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, printTransferReport, saveCollisionReview, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -291,12 +291,13 @@ try {
     productionTargetId = replacement.uuid
   }
   const checkProductionTarget = async () => {
-    if (!productionTargetId) return
+    if (!productionTargetId) return false
     const serving = productionTargetId === await productionDatabaseId()
     if (serving && !deltaFrom) throw new Error('The production Worker is already serving the database this bulk load would clear.')
-    if (!serving && deltaFrom) throw new Error('Repoint the production Worker to --target before loading its final delta.')
+    return serving
   }
-  await checkProductionTarget()
+  const serving = await checkProductionTarget()
+  const beforeSwitch = Boolean(deltaFrom && productionTargetId && !serving)
   const dumpPath = values.export ? resolve(values.export) : join(directory, 'source.sqlite')
   // The transfer below owns validation, destination auth preservation,
   // payload generation and load audits for either copy.
@@ -308,10 +309,20 @@ try {
     await readLiveDatabase(source.uuid, dumpPath)
   }
 
+  const readFinishedAt = new Date()
   const targetPath = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
   const payloadPath = values.out ? `${targetPath}.payload.sql` : join(directory, 'payload.sql')
-  const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, preserveDestinationAuth, omitWebhooks: target === 'staging', deltaFrom })
+  const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, preserveDestinationAuth, omitWebhooks: target === 'staging', deltaFrom, beforeSwitch })
   printTransferReport(manifest)
+  if (beforeSwitch) {
+    const snapshot = new DatabaseSync(targetPath, { readOnly: true })
+    try {
+      const horizon = new Date(readFinishedAt.getTime() + 30 * 60_000).toISOString()
+      const pending = snapshot.prepare(`SELECT min(due_at) AS earliest, count(CASE WHEN due_at <= ? THEN 1 END) AS due
+        FROM scheduled_guest_messages WHERE status = 'pending'`).get(horizon)!
+      console.log(`Pre-switch read finished at ${readFinishedAt.toISOString()}. Earliest pending send: ${pending.earliest ?? 'none'}. Pending due by ${horizon}: ${pending.due}.`)
+    } finally { snapshot.close() }
+  }
   const rows = manifest.tables.reduce((total, table) => total + table.target_rows, 0)
   if (target === 'out') {
     console.log(`Preflight passed: ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${targetPath}; payload ${manifest.payload?.files.join(', ')}. Nothing remote was written.`)
@@ -344,7 +355,7 @@ try {
       const databaseId = productionTargetId ?? readWranglerConfig({ config: 'wrangler.toml', env: 'staging' })
         .d1_databases.find((database: { binding: string; database_id?: string }) => database.binding === 'DB')?.database_id
       if (!databaseId) throw new Error(`${target} delta requires an explicit DB database_id in wrangler.toml.`)
-      await checkProductionTarget()
+      if (await checkProductionTarget() !== serving) throw new Error('The serving DB binding changed during capture. Rebuild the catch-up before applying it.')
       // One normal query batch is atomic and retains foreign-key deferral.
       // A live delta must not use the blocking bulk-import operation.
       const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`, {
@@ -355,9 +366,14 @@ try {
       if (!response.ok) throw new Error(`${target} delta query failed: HTTP ${response.status}: ${await response.text()}`)
       const applied = await response.json().catch(() => {
         throw new Error(`${target} delta query returned invalid JSON: HTTP ${response.status}`)
-      }) as { success?: boolean; result?: Array<{ success?: boolean } | null> } | null
+      }) as { success?: boolean; result?: Array<{ success?: boolean; results?: Array<{ table_name: string; source_key: string; live_json: string }> } | null> } | null
       if (applied?.success !== true || !Array.isArray(applied.result) || applied.result.length === 0 || applied.result.some(result => result?.success !== true)) {
         throw new Error(`${target} delta query did not return successful D1 results: HTTP ${response.status}`)
+      }
+      if (manifest.payload?.review_path) {
+        const collisions = applied.result.flatMap(result => result?.results ?? []).filter(row => typeof row.live_json === 'string')
+        saveCollisionReview(targetPath, manifest.payload.review_path, collisions)
+        console.log(`Retained ${collisions.length} conflicting replacement rows. See ${manifest.payload.review_path} for both versions.`)
       }
     } else {
       // A remote `--file` import prints its upload progress to stdout ahead of

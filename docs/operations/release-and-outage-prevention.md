@@ -224,68 +224,99 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" --out "$PRIVATE_DIR/initial.sqlite"
 ```
 
-Before switching, finish the bulk load and its audits and have the deploy and
-delta commands ready. Wait for the `blawby-events` and
-`blawby-reservation-webhooks` queues to empty, then run
-`npx wrangler queues pause-delivery <queue>` on both. Repoint the `DB` binding to
-`NEW_DB` and deploy. As soon as old HTTP and cron invocations finish, run the
-delta using the transformed bulk-load output. Verify that the old database
-stays unchanged through the final capture.
+Keep the transformed bulk-load output as the first comparison. Before the
+switch, run a catch-up against the unbound replacement. It applies source
+inserts, updates, and deletes as one batch. Repeat until it carries few rows.
+Each successful catch-up's transformed output becomes the next comparison.
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" \
-  --delta-from "$PRIVATE_DIR/initial.sqlite" --out "$PRIVATE_DIR/final.sqlite"
+  --delta-from "$PRIVATE_DIR/initial.sqlite" --out "$PRIVATE_DIR/catch-up.sqlite"
 ```
 
-From the repoint until the final delta commits, the live Worker accepts reads
-and writes on `NEW_DB` without rows written to `OLD_DB` since the initial read.
-A new booking may be missing, a recently signed-in customer may need to sign
-in again, and dates held by a recent booking may appear available. The window
-starts when the binding is repointed and lasts at least about three minutes
-at rehearsal scale. The delta's read and build took 185 seconds. Draining
-old invocations, checking the destination, and committing the D1 batch add
-time beyond that measurement. The bulk load alone took over ten minutes, so
-writes missed by its read can already be at least ten minutes old at the
-switch and remain absent from the live database until the delta commits.
+Drain in-flight deliveries and pause delivery on `blawby-events`,
+`blawby-reservation-webhooks`, and `blawby-airbnb-sync` before the **last**
+pre-switch catch-up. Use `npx wrangler queues pause-delivery <queue>` for each.
+Keep accepting user writes. Messages enqueued during the switch wait for the
+new database, subject to queue retention. Leave the dead-letter queues alone.
+[Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
 
-The delta leaves `rate_limits` on the replacement as its Worker has written
-them. For day counters in `analytics_summaries`, it adds only the old
-database's increase since the initial copy, using the same unique key and
-increment as the Worker. Analytics session rows and other inserts retain
-strict collision checks. A conflicting insert aborts the whole batch. Apply a
-delta once. Reapplying a committed delta can add the same increments again.
-
-After the delta succeeds, run `npx wrangler queues resume-delivery <queue>` on
-both queues. Delivering an event before its row arrives can fail. A paused
-queue still receives and stores messages, which expire at the retention
-period. [Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
-
-For remaining changes, the delta prints the affected primary keys and paths to
-`final.sqlite.payload.changes.sql` and `final.sqlite.payload.changes-check.sql`.
-Review the first file privately. It can contain credentials. It updates only
-columns changed on the source. If any row is missing or those columns differ
-from the initial copy on the replacement, the entire reviewed batch fails.
-Source deletions are listed separately.
-After a successful delta, apply the approved updates and confirm them through
-a separate read against the replacement's verified database ID (`NEW_DB_ID`):
+The pre-switch catch-up prints the earliest pending scheduled-message due
+time and how many are due within 30 minutes of the read. **Switch only if that
+count is zero and there are still 30 minutes until the printed earliest due
+time.** Otherwise let the messages send and run another pre-switch catch-up.
+Have the deployment and final catch-up ready. Repoint `DB` to `NEW_DB` and
+deploy. Wait for old invocations to finish, then run the final catch-up against
+the last successful pre-switch output:
 
 ```bash
-(
-  set -o pipefail
-  for file in "$PRIVATE_DIR/final.sqlite.payload.changes.sql" "$PRIVATE_DIR/final.sqlite.payload.changes-check.sql"; do
-    jq -Rs '{sql: .}' "$file" |
-    curl --fail-with-body --silent --show-error \
-      -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-      -H 'Content-Type: application/json' --data-binary @- \
-      "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query" |
-    jq -e '.success and (.result | length > 0) and all(.result[]; .success and all(.results[]; .confirmed == 1))' || exit 1
-  done
-)
+node --experimental-strip-types scripts/pull-production-snapshot.ts \
+  --production --source "$OLD_DB" --target "$NEW_DB" \
+  --delta-from "$PRIVATE_DIR/catch-up.sqlite" --out "$PRIVATE_DIR/final.sqlite"
 ```
 
-Every read-back row must report `confirmed = 1`. If a row has changed on the
-replacement, review both versions before deciding which values to keep.
+The bulk load took about 10 minutes in rehearsal. The final catch-up's
+read-and-build phase took about three minutes, before draining old invocations
+or committing the batch. From repoint until the final catch-up commits, rows
+written on the old database since the last pre-switch read can be absent on
+the live database. A booking or night claim can be temporarily missing, and a
+recent login can need to be repeated. A visitor whose session spans the switch
+may be counted as two visits that day.
+
+The final catch-up lets SQLite check the live keys at insert time, including
+partial and expression indexes. On a primary or unique key collision it
+preserves the live row and records both versions for review. Day counters add
+only the source increase. Apply a final catch-up once. A foreign-key failure
+aborts the batch. Resume delivery on all three queues with
+`npx wrangler queues resume-delivery <queue>` after the final catch-up commits.
+
+Apply the reviewed updates, including any scheduled-message changes, **before
+the earliest pending due time printed by the last pre-switch catch-up**. The
+remaining risk is a message whose due time is edited into the window during
+the window itself. Keep the review file private. Collision records contain both
+versions and require an operator decision. Changed and deleted records
+contain guarded SQL. Review the rows before running the following against the
+verified replacement database ID (`NEW_DB_ID`). Each reviewed statement is a
+separate query batch. The command reports the table, key and reason for each
+refusal and continues to the next row. An empty review file needs no action.
+
+```bash
+while IFS= read -r row; do
+  key=$(jq -r '[.table, .key] | @tsv' <<<"$row")
+  if ! jq -e 'has("sql")' <<<"$row" >/dev/null; then
+    printf '%s\t%s\n' "$key" 'unique collision; compare the two versions'
+    continue
+  fi
+  result=$(jq -c '{sql}' <<<"$row" |
+    curl --silent --show-error \
+      -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+      -H 'Content-Type: application/json' --data-binary @- \
+      "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query") ||
+    { printf '%s\t%s\n' "$key" 'D1 request failed; verify the live row'; continue; }
+  if ! jq -e '.success and any(.result[]?.results[]?; has("reason") and .reason == null)' <<<"$result" >/dev/null; then
+    reason=$(jq -r 'first(.result[]?.results[]? | .reason // empty) // .errors[0].message // "D1 did not confirm the write"' <<<"$result")
+    printf '%s\t%s\n' "$key" "$reason"
+  fi
+done < "$PRIVATE_DIR/final.sqlite.payload.review.jsonl"
+```
+
+Durable Object alarms and cron continue to run throughout the switch. Review
+the following before resuming ordinary operations:
+
+| Writer | What to check in the window |
+| --- | --- |
+| Outbox alarm | It claims and sends pending guest and team messages. Use the due-time check above and confirm delivery outcomes before the deadline. |
+| Checkout alarm | It expires requests and advances installment work. Check bookings, holds and payment outcomes together. Keeping a live row does not undo a second provider operation. |
+| Review alarm | It sends invitations and records delivery. Check invitation and delivery state before reissuing anything. |
+| Retention alarm | It removes old telemetry, Stripe attribution intents and cache invalidations. Check reviewed inserts for expired rows. |
+| Managed ad-spend alarm | It records and reports provider usage. Confirm the reported day against the provider before applying a conflicting row. |
+| Channex availability alarm | It sends pending night changes. Check the channel state and pending sends alongside the live rows. |
+| Calendar alarm | It enqueues calendar work on `blawby-events`. Keep that queue held through the final catch-up. |
+| Busy-calendar alarm | It refreshes watches and busy times. Check the persisted watch, token and intervals together if a refresh ran on both databases. |
+| Connected-calendar cron | It refreshes feeds and night blocks. Check the feed result and the live home calendar together. |
+| Google Places cron | It updates location sync state, reviews and usage events. Check the provider refresh before reconciling a source row. |
+| Reservation webhook cron | It marks activity entries enqueued and puts deliveries on the held reservation queue. Check for the same event in the queue before re-enqueuing a reviewed row. |
 
 A production bulk load refuses a database the production Worker is already
 serving or any database configured as `DB` in `wrangler.toml`. A bulk load is

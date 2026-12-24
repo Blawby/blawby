@@ -244,6 +244,16 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       { id: 'delivery-follow-up', status: 'cancelled', version: 2 }, { id: 'delivery-message', status: 'cancelled', version: 2 }])
     assert.equal(live.prepare("SELECT vertical FROM organization WHERE id = 'platform'").pluck().get(), 'agency')
     for (const token of live.prepare('SELECT calendar_export_token FROM product_stay_configs').pluck().all() as string[]) assert.match(token, /^[a-f0-9]{32}$/)
+    source.exec(`DELETE FROM media_placements WHERE id = 'decoration';
+      INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id)
+      VALUES ('replacement-picture', 'org', 'content_block', 'faq', 'background', 'art');`)
+    const caughtUpPath = join(directory, 'caught-up.sqlite')
+    const caughtUp = await transferDatabaseExport(sourcePath, caughtUpPath, {
+      payloadPath: join(directory, 'catch-up.sql'), deltaFrom: initialPath, beforeSwitch: true,
+    })
+    assert.equal(caughtUp.payload!.review_path, null)
+    load(caughtUp.payload!.files)
+    assert.deepEqual(live.prepare('SELECT id, asset_id FROM media_placements').all(), [{ id: 'replacement-picture', asset_id: 'art' }])
     live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'stay'")
     assert.equal(events(live).length, 2, 'the triggers are back for the replacement’s own changes')
 
@@ -261,36 +271,42 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
         VALUES ('live-day', 'organization_day', 'org', '2026-01-03', '', '{"page_views":6}');
       INSERT INTO rate_limits (key, count) VALUES ('hourly', 2);`)
-    const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.sql'), deltaFrom: initialPath })
-    assert.deepEqual(delta.payload!.left_behind!.tasks, { changed: ['["delivery-follow-up"]'], deleted: [] }, 'only the source cancellation is reported')
-    load(delta.payload!.files)
-    assert.deepEqual(live.prepare("SELECT id, payload_json ->> '$.page_views' AS views FROM analytics_summaries ORDER BY date").all(), [
+    const session = JSON.stringify({ visitor_id: 'visitor', started_at: '2026-01-03T00:00:00.000Z', last_seen_at: '2026-01-03T00:00:00.000Z', duration_seconds: 0, landing_path: '/', attribution: { source: 'direct', medium: 'none' } })
+    for (const [db, side] of [[source, 'source'], [live, 'live']] as const) {
+      db.prepare("INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json) VALUES (?, 'session', 'org', '', 'same-session', ?)").run(side + '-session', session)
+      db.prepare(`INSERT INTO activity_entries (id, organization_id, actor_kind, event_name, dedupe_key, occurred_at)
+        VALUES (?, 'org', 'system', 'fixture.event', 'same-event', '2026-01-03T00:00:00.000Z')`).run(side + '-event')
+    }
+    // Both Workers changed this row after the last comparison.
+    live.exec("UPDATE scheduled_guest_messages SET body = 'New replacement copy' WHERE id = 'follow-up'")
+    const finalPath = join(directory, 'final.sqlite')
+    const delta = await transferDatabaseExport(sourcePath, finalPath, { payloadPath: join(directory, 'delta.sql'), deltaFrom: caughtUpPath })
+    const { COLLISION_RESULTS_SQL, saveCollisionReview } = await import('../../scripts/transfer-database-export.mjs')
+    const reviewPath = delta.payload!.review_path!
+    const payload = readFileSync(delta.payload!.files[0]!, 'utf8')
+    // SQLite's exec discards SELECT results. Retain the report as D1 does.
+    live.exec(`BEGIN;\n${payload.replace(COLLISION_RESULTS_SQL, 'CREATE TEMP TABLE test_collision_results AS ' + COLLISION_RESULTS_SQL)}\nCOMMIT;`)
+    saveCollisionReview(finalPath, reviewPath, live.prepare('SELECT * FROM test_collision_results').all())
+    const review = readFileSync(reviewPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.deepEqual(review.filter(row => row.kind === 'collision').map(row => [row.source.id ?? row.source.key, row.live.id ?? row.live.key]).sort(), [
+      ['source-event', 'live-event'], ['source-session', 'live-session'], ['hourly', 'hourly'],
+    ].sort())
+    assert.deepEqual(live.prepare("SELECT id, payload_json ->> '$.page_views' AS views FROM analytics_summaries WHERE kind <> 'session' ORDER BY date").all(), [
       { id: 'old-day', views: 20 }, { id: 'live-day', views: 11 },
     ])
     assert.equal(live.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").pluck().get(), 2)
     assert.equal(live.prepare("SELECT updated_at FROM analytics_summaries WHERE id = 'old-day'").pluck().get(), '2100-01-01T00:00:00.000Z')
-    const taskUpdated = live.prepare("SELECT updated_at FROM tasks WHERE id = 'delivery-follow-up'").pluck()
-    const initialUpdated = taskUpdated.get()
-    assert.notEqual(initialUpdated, '2026-01-02T00:00:00.000Z')
-    const reconciliation = delta.payload!.reconciliation!
-    const readBack = () => readFileSync(reconciliation.readback, 'utf8').trim().split(/;\n/)
-      .map(query => live.prepare(query).get())
-    const expectedReadback = (confirmed: number) => [
-      { table_name: 'tasks', row_key: '["delivery-follow-up"]', confirmed },
-      { table_name: 'scheduled_guest_messages', row_key: '["follow-up"]', confirmed },
-    ]
-    assert.deepEqual(readBack(), expectedReadback(0))
-    const messageBody = live.prepare("SELECT body FROM scheduled_guest_messages WHERE id = 'follow-up'").pluck()
-    const initialBody = messageBody.get() as string
-    const setMessageBody = live.prepare("UPDATE scheduled_guest_messages SET body = ? WHERE id = 'follow-up'")
-    setMessageBody.run('New replacement copy')
-    assert.throws(() => load([reconciliation.updates]), /CHECK constraint failed: matched = 1/)
-    live.exec('ROLLBACK')
-    assert.equal(messageBody.get(), 'New replacement copy', 'reviewed SQL preserves a newer replacement write')
-    assert.equal(taskUpdated.get(), initialUpdated, 'a conflict rolls back the preceding task update')
-    setMessageBody.run(initialBody)
-    load([reconciliation.updates])
-    assert.deepEqual(readBack(), expectedReadback(1))
+    const applyReview = (table: string) => {
+      const row = review.find(row => row.table === table && row.kind === 'changed')
+      assert.ok(row)
+      const report = /SELECT CASE WHEN .* AS reason;/.exec(row.sql)![0]
+      live.exec(`BEGIN;\n${row.sql.replace(report, '')}\nCOMMIT;`)
+      return live.prepare(report).pluck().get()
+    }
+    assert.equal(applyReview('scheduled_guest_messages'), 'replacement row changed')
+    assert.equal(applyReview('tasks'), null)
+    assert.equal(live.prepare("SELECT updated_at FROM tasks WHERE id = 'delivery-follow-up'").pluck().get(), '2026-01-02T00:00:00.000Z')
+    assert.equal(live.prepare("SELECT body FROM scheduled_guest_messages WHERE id = 'follow-up'").pluck().get(), 'New replacement copy')
     assert.deepEqual(invalidations(live), invalidations(source), 'the delta retains the source invalidation ID and timestamp')
     const booked = (database: InstanceType<typeof Database>) => database.prepare("SELECT * FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all()
     assert.equal(booked(source).length, 1)
@@ -300,9 +316,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     const staging = await transferDatabaseExport(sourcePath, join(directory, 'staging.sqlite'), { payloadPath: join(directory, 'staging.sql'), omitWebhooks: true })
     load(staging.payload!.files)
     assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 0, 'staging holds no endpoint of a business')
-    assert.deepEqual(events(live), source.prepare('SELECT * FROM activity_entries WHERE webhook_enqueued_at IS NOT NULL ORDER BY id').all(), 'nor an event still to be sent to one')
+    assert.deepEqual(events(live), source.prepare("SELECT * FROM activity_entries WHERE webhook_enqueued_at IS NOT NULL OR event_name NOT IN ('reservation.created', 'reservation.updated', 'reservation.cancelled') ORDER BY id").all(), 'only undelivered reservation webhooks are left out')
     live.exec("UPDATE bookings SET party_size = 3 WHERE id = 'late'")
-    assert.equal(events(live).length, 1, 'and a staging booking records none')
+    assert.equal(events(live).length, 2, 'and a staging booking records none')
 
     source.exec('CREATE TABLE only_in_production (id TEXT PRIMARY KEY)')
     await assert.rejects(transferDatabaseExport(sourcePath, join(directory, 'refused.sqlite')), /only_in_production/)

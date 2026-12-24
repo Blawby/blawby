@@ -1,4 +1,4 @@
-import { dateTimeFormat } from '../utils/timezone.ts'
+import { dateTimeFormat, dateTimeParts } from '../utils/timezone.ts'
 import type { ConversationEntry, ConversationMessage } from './messages-contract.ts'
 
 /** When messages were sent, as a reader reads it: the server says it in the home's zone, the dashboard in the reader's own. */
@@ -9,7 +9,7 @@ export function messageTimes(timeZone: string, now: Date, locale: string, words:
   // Numeric date keys remain Gregorian ASCII independently of presentation language.
   const keyFormat = dateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
   const date = (at: Date) => {
-    const values = Object.fromEntries(keyFormat.formatToParts(at).map(part => [part.type, part.value]))
+    const values = Object.fromEntries(dateTimeParts(keyFormat, at).map(part => [part.type, part.value]))
     return { year: Number(values.year), key: `${values.year}-${values.month}-${values.day}` }
   }
   const today = date(now)

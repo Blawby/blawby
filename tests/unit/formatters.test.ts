@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { formatCalendarDate, formatTimestamp, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { formatCalendarDate, formatCalendarRange, formatTimestamp, localDateTimeToInstant } from '../../utils/timezone.ts'
 
 const timezoneUrl = new URL('../../utils/timezone.ts', import.meta.url).href
 function runInTimezone(expression: string, timeZone: string): string {
@@ -14,6 +14,15 @@ function runInTimezone(expression: string, timeZone: string): string {
 test('civil dates preserve the Gregorian day across browser zones and locales', () => {
   assert.equal(runInTimezone("formatCalendarDate('2026-07-25', 'en')", 'America/Los_Angeles'), 'Jul 25, 2026')
   assert.match(formatCalendarDate('2026-07-25', 'th'), /2026/)
+})
+
+test('selected nights keep their date, or a compact range in the booking language', () => {
+  assert.equal(formatCalendarRange('2026-10-16', '2026-10-16', 'en'), 'Oct 16')
+  assert.equal(formatCalendarRange('2026-10-16', '2026-10-23', 'en'), 'Oct 16 – 23')
+  assert.equal(formatCalendarRange('2026-10-16', '2026-11-03', 'de', '2025-01-01'), '16. Okt. – 3. Nov. 2026')
+  assert.equal(formatCalendarRange('2026-10-16', '2026-10-23', 'th'), '16–23 ต.ค.')
+  assert.equal(formatCalendarRange('2026-12-31', '2027-01-01', 'en', '2026-01-01'), 'Dec 31, 2026 – Jan 1, 2027')
+  assert.equal(formatCalendarRange('2026-10-16', '2026-10-23', 'zh-Hant'), '10/16至10/23')
 })
 
 test('instants use the declared timezone independently of the runtime zone', () => {

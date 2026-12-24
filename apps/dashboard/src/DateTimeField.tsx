@@ -2,6 +2,7 @@ import React, { useContext, useLayoutEffect, useMemo, useRef, useState } from 'r
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
 import { Text, TextInput } from './Typography'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { dateTimeParts } from '../../../utils/timezone'
 import { isValidCalendarDate } from '../../../shared/calendar-date'
 import { EmptyDateLabel, FieldFocus, Popover, type Problem, fieldFrame, problemProps } from './FormControls'
 import { CalendarDays, ChevronRight, X } from './Glyphs'
@@ -34,7 +35,7 @@ function formats() {
   }
 }
 /** An empty time's hint in the device's own order, as the browser's time input showed it: --:-- --. */
-const blank = (format: Intl.DateTimeFormat) => format.formatToParts(new Date(Date.UTC(2000, 0, 1, 9))).map(part => part.type === 'literal' ? part.value : '--').join('')
+const blank = (format: Intl.DateTimeFormat) => dateTimeParts(format, new Date(Date.UTC(2000, 0, 1, 9))).map(part => part.type === 'literal' ? part.value : '--').join('')
 let timeHint: string | undefined
 const emptyTime = () => timeHint ??= blank(format().time)
 let shared: ReturnType<typeof formats> | undefined

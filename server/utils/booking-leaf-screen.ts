@@ -1,4 +1,4 @@
-import { moneyRequested, paidAtCheckout, requestableMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import { moneyRequestRefusalText, paidAtCheckout } from '~/server/domain/unpaid'
 import { rentReviewKey, rentSettings } from '~/server/domain/rent-settings'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -14,7 +14,7 @@ import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } from '~/server/utils/dashboard-bookings'
 import { bookingGuestReviewPane } from '~/server/utils/guest-review-screen'
-import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import { bookingPane, bookingScreenBase, moneyRequestFrom, moneyRequestQueries, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { currencySymbol } from '~/server/utils/offering-setup'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
@@ -72,9 +72,9 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   const added = leaf === 'extension' ? extensionRange(getQuery(event)) : null
   const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
   const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
-    ...leaf === 'payment' ? [unpaidQuery({ sql: BATCH_VIEWER.organization }, { sql: '?', params: [bookingId] })] : []] : null
-  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
-    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? rows[1]?.results[0] as UnpaidRow | undefined : undefined),
+    ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
+  return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
+    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined),
   change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], Boolean(change))
 }
 
@@ -96,7 +96,7 @@ function changeWindowStart(from: unknown) {
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
 async function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null,
-  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null, rentData: string | null = null, owing?: UnpaidRow): Promise<CatalogScreenDocument> {
+  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null, rentData: string | null = null, asking?: Awaited<ReturnType<typeof moneyRequestFrom>>): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -232,6 +232,16 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   if (leaf === 'payment') {
     const stay = night?.total_minor !== undefined && !isChannelManagedStay(night) ? night : null
     const session = timed?.balance ? timed : null
+    const rentAction = query.get('rent_action')
+    const { row: owing, ask = null, asked = null } = asking ?? {}
+    const guest = stayGuestFirstName(night?.guest_name ?? null) ?? platformText(locale, 'cms_metadata.today.the_guest')
+    const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', avatar: true, image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: guest,
+      summary: [`${formatCalendarRange(night.check_in_date, night.check_out_date, locale)} • ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: night.adults + night.children + night.infants, value: night.adults + night.children + night.infants })}`, read.home?.internal_name ?? read.home?.name].filter(Boolean).join('\n') }] } : undefined
+    // A stay whose guest cannot be asked for money says why, over the one thing that would change it.
+    if (rentAction === 'request' && night?.total_minor !== undefined && asking?.refusal) {
+      return { title: t('request_money'), presentation: dashboardPresentation, fields: [], back_to: back, intro: requestFrom,
+        rows: [{ id: 'request-money-refused', label: moneyRequestRefusalText(asking.refusal, locale) }, ...asking.action ? [asking.action] : []] }
+    }
     const currency = stay?.currency ?? session?.balance?.currency
     const timezone = stay?.timezone ?? session?.timezone
     if (!isCurrencyCode(currency) || !timezone) throw notFound(t('this_stay_records_no_payments_here'))
@@ -251,15 +261,10 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const request = (id: string, label: string, body: Record<string, unknown>, options: { success_label?: string; copy_response_value?: string } = {}): CatalogRow =>
       ({ id, label, action: { kind: 'request', label, requests: [{ path: endpoint, method: 'POST', body }], ...options } })
     const future = periods?.filter(period => period.due_on > today && open(period) > 0) ?? []
-    const rentAction = query.get('rent_action')
-    const ask = stay && owing ? requestableMoney(owing) : null
-    const asked = ask && owing ? moneyRequested(owing) : null
     // A request stays the one way to pay while its invoice is open, even when its message did not reach the guest.
     const requestOpen = Boolean(asked) || (owing?.money_request_open_minor ?? null) !== null
     if (rentAction === 'request') {
       if (!stay || !ask) throw notFound(t('no_future_rent_to_collect'))
-      const guest = stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest')
-      const party = stay.adults + stay.children + stay.infants
       return form(t('request_money'), [
         { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: t('amount_value_1', { value_1: currency }), placeholder: t('amount_value_1', { value_1: currency }),
           kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(asked?.amount_minor ?? ask.due_minor, currency),
@@ -275,8 +280,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         { key: 'note', section_heading: t('note'), label: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
           character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true },
       ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },
-      { save_label: t('send'), cancel_label: t('back'), intro: { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', avatar: true, image: stay.guest_image_url ?? null, label: guest,
-        summary: [`${formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)} • ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: party, value: party })}`, owing!.product_name].join('\n') }] } })
+      { save_label: t('send'), cancel_label: t('back'), intro: requestFrom })
     }
     if (canConfirm && stay && rentAction === 'terms') {
       const contractual = { field: 'rent_full_installments', values: ['true'] }
@@ -339,10 +343,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       for (const paid of stay.online_payments?.filter(payment => payment.requested) ?? []) actions.push(requested(paid.payment_id, paid.captured_minor, `/dashboard/${org}/bookings/payment/${encodeURIComponent(paid.payment_id)}`,
         { value_detail: t('paid_on_value_1', { value_1: day(paid.created_at) }) }))
     }
-    if (ask) {
-      const requestQuery = { rent_action: 'request' }
-      actions.push({ id: 'request-money', label: t(asked ? 'change_the_amount' : 'request_money'), to: childAddress(back, 'payment', requestQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', requestQuery) } })
-    }
+    if (stay && asking?.action) actions.push(asking.action)
     if (lease && overdue && !requestOpen) {
       actions.push(request('copy-rent-link', t('copy_link'), { operation: 'payment_link', period_start: overdue.period_start }, { copy_response_value: 'pay_url', success_label: t('payment_link_copied') }))
     }

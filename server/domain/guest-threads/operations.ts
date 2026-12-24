@@ -11,7 +11,7 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbCl
 import { shouldSendRealEmail } from '~/server/utils/email-delivery'
 import type { ReplyEmailEnv } from '~/server/utils/submission-messages'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
-import { bookingDay, getGuestRequest, getThreadOperationalRecord, noStayRequestPaymentInFlightSql, requestActions, requestSummary, stayRequestPayBySql, stayRequestRespondBySql, validateGuestRequest, type GuestRequest, type ThreadOperationalRecord } from '~/server/domain/requests'
+import { bookingDay, GUEST_ACCOUNT_READABLE_SQL, getGuestRequest, getThreadOperationalRecord, noStayRequestPaymentInFlightSql, requestActions, requestSummary, stayRequestPayBySql, stayRequestRespondBySql, validateGuestRequest, type GuestRequest, type ThreadOperationalRecord } from '~/server/domain/requests'
 import type { StayAccess } from '~/server/domain/stays'
 import { bookingReviewDueAt, revokeReviewRequestQuery } from '~/server/utils/review-requests'
 import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome } from './deliveries'
@@ -690,7 +690,7 @@ export type GuestReplyAccount = { email: string | null; readable: number }
  */
 export function guestReplyAccountQuery(user: BatchQuery): BatchQuery {
   return { query: `SELECT CASE WHEN "emailVerified" = 1 AND COALESCE("isAnonymous", 0) = 0 THEN email END AS email,
-      COALESCE("isAnonymous", 0) = 0 OR EXISTS (SELECT 1 FROM session WHERE session."userId" = user.id) AS readable FROM user WHERE id IN (${user.query})`, params: user.params }
+      ${GUEST_ACCOUNT_READABLE_SQL} AS readable FROM user WHERE id IN (${user.query})`, params: user.params }
 }
 
 export async function guestReplyDestination(

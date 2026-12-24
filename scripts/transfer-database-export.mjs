@@ -101,7 +101,8 @@ const MOVED_COLUMNS = { bookings: ['nights_held_at'], member_scheduling: ['calen
 const businessTriggers = db => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' AND name NOT LIKE 'search\\_index\\_%' ESCAPE '\\' ORDER BY name").all()
 
 /** Reservation events the reservation-webhooks task has still to send. */
-export const PENDING_RESERVATION_WEBHOOKS_QUERY = "SELECT count(*) AS n FROM activity_entries WHERE webhook_enqueued_at IS NULL AND event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')"
+const PENDING_RESERVATION_WEBHOOK = "webhook_enqueued_at IS NULL AND event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')"
+export const PENDING_RESERVATION_WEBHOOKS_QUERY = `SELECT count(*) AS n FROM activity_entries WHERE ${PENDING_RESERVATION_WEBHOOK}`
 
 /** Copy every row by column name. A column new in `to` takes its declared default. */
 function copyRows(from, to) {
@@ -584,10 +585,10 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
  * interleaved branch history keeps its pending data-only migrations.
  * @param {string} sourcePath
  * @param {string} targetPath
- * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, deltaFrom?: string | null }} [options]
+ * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, omitWebhooks?: boolean, deltaFrom?: string | null }} [options]
  * @returns {Promise<TransferManifest>}
  */
-export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, deltaFrom = null } = {}) {
+export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, omitWebhooks = false, deltaFrom = null } = {}) {
   assert(!existsSync(targetPath), `Target already exists: ${targetPath}`)
   assert(!deltaFrom || payloadPath, 'A delta is a payload; pass --payload with --delta-from')
   assert(!preserveDestinationAuth || !deltaFrom, 'Destination auth preservation cannot be combined with --delta-from')
@@ -682,6 +683,8 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     assert(unsupported.length === 0, `Unsupported offerings: ${unsupported.map(row => `${row.organization_id}/${row.id} (${row.kind})`).join(', ')}; no rows were copied`)
     target.exec(schemaSql)
     copyRows(stage, target)
+    // A staging booking must never call a business's own URL.
+    if (omitWebhooks) target.exec(`DELETE FROM webhook_endpoints; DELETE FROM activity_entries WHERE ${PENDING_RESERVATION_WEBHOOK}`)
     if (deltaFrom) {
       earlier = comparisonDatabase(deltaFrom)
       // 0024 draws a random address on every run. A home the earlier transfer
@@ -692,10 +695,12 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
       }
     }
     const activity = columns(source, 'activity_entries')
-    assert(digest(transferRows(source, 'activity_entries'), activity) === digest(transferRows(target, 'activity_entries'), activity), 'activity_entries differ from the source: the transfer recorded or changed an event')
-    const sourcePending = activity.includes('webhook_enqueued_at') ? source.prepare(PENDING_RESERVATION_WEBHOOKS_QUERY).get().n : 0
+    const webhooks = activity.includes('webhook_enqueued_at')
+    const carried = source.prepare(`SELECT * FROM activity_entries${omitWebhooks && webhooks ? ` WHERE NOT (${PENDING_RESERVATION_WEBHOOK})` : ''}`).all()
+    assert(digest(carried, activity) === digest(transferRows(target, 'activity_entries'), activity), 'activity_entries differ from the source: the transfer recorded or changed an event')
+    const sourcePending = webhooks && !omitWebhooks ? source.prepare(PENDING_RESERVATION_WEBHOOKS_QUERY).get().n : 0
     manifest.pending_reservation_webhooks = target.prepare(PENDING_RESERVATION_WEBHOOKS_QUERY).get().n
-    assert(manifest.pending_reservation_webhooks === sourcePending, `The target would send ${manifest.pending_reservation_webhooks} reservation events; the source has ${sourcePending} to send`)
+    assert(manifest.pending_reservation_webhooks === sourcePending, `The target would send ${manifest.pending_reservation_webhooks} reservation events; it should have ${sourcePending} to send`)
     const sourceTables = tableNames(source)
     const count = (db, table) => db.prepare(`SELECT count(*) AS n FROM ${qi(table)}`).get().n
     manifest.tables = tableNames(target).map(table => ({ table, source_rows: sourceTables.includes(table) ? count(source, table) : 0, target_rows: count(target, table) }))

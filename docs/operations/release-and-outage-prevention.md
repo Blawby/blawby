@@ -191,16 +191,28 @@ A replacement database gets a new generated baseline and moves the previous
 migrations to `migrations-history/<version>/`. Prepare it while the old Worker
 stays live with `scripts/pull-production-snapshot.ts`: run the read-only
 preflight against the live source (`--source`, `--out`) and keep its report,
-bulk-load the unbound database, repoint the binding, wait for old HTTP and cron
-invocations to finish, then load the final delta with `--delta-from`. The delta
-carries every row inserted, changed or deleted on the source since the initial
-copy and reports the counts per table. A row the replacement has itself changed
-keeps the replacement's value, and the load names it.
+bulk-load the unbound database and repoint the binding. Then, in this order:
+
+1. Wait for old HTTP and cron invocations to finish.
+2. Wait for the `blawby-events` queue to empty.
+3. Load the final delta with `--delta-from`.
+
+`blawby-reservation-webhooks` need not empty first. A message whose event is
+still only in the old database is delivered again every 10 minutes, five times,
+so load the delta within 50 minutes of the repoint. Later than that, it is in
+`blawby-reservation-webhooks-dlq`.
+
+The delta carries every row inserted, changed or deleted on the source since the
+initial copy and reports the counts per table. A row the replacement has itself
+changed keeps the replacement's value, and the load names it.
 
 Copying a booking records no reservation event. An event the old database sent
 arrives marked as sent; one it had not sent is sent by the replacement after the
 delta. Take the initial copy again if its report says any event is still to
 send: both databases would send that one.
+
+A `--staging` load leaves out every business's webhook endpoints and the events
+still to be sent to them.
 
 A bulk load is sent as several files in order. If one fails, the load stops and
 names it; run the same command again, which starts by clearing the database.

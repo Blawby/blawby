@@ -204,6 +204,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     for (const file of list('migrations')) live.exec(readFileSync(file, 'utf8'))
     for (const file of initial.payload!.files) live.exec(readFileSync(file, 'utf8'))
     assert.deepEqual(events(live), events(source), 'copying a booking records no event')
+    assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 1)
     assert.deepEqual(initial.weekend_price_homes, ['a'])
     assert.deepEqual(live.prepare('SELECT product_id, weekend_adjustment_percent, confirmation_mode FROM product_booking_configs ORDER BY product_id').all(), [
       { product_id: 'a', weekend_adjustment_percent: 25, confirmation_mode: 'instant' }, { product_id: 'b', weekend_adjustment_percent: null, confirmation_mode: 'instant' }])
@@ -251,6 +252,13 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.equal(events(live).length, 3, 'the triggers are back for the replacement’s own changes')
     assert.deepEqual(live.prepare('SELECT product_id, conversation_id FROM channel_threads').all(), [{ product_id: null, conversation_id: 'social' }], 'a thread the replacement received stays')
     assert.deepEqual(addresses(), given, 'a calendar address already given out stays')
+
+    const staging = await transferDatabaseExport(sourcePath, join(directory, 'staging.sqlite'), { payloadPath: join(directory, 'staging.sql'), omitWebhooks: true })
+    for (const file of staging.payload!.files) live.exec(readFileSync(file, 'utf8'))
+    assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 0, 'staging holds no endpoint of a business')
+    assert.deepEqual(events(live), source.prepare('SELECT * FROM activity_entries WHERE webhook_enqueued_at IS NOT NULL ORDER BY id').all(), 'nor an event still to be sent to one')
+    live.exec("UPDATE bookings SET party_size = 3 WHERE id = 'late'")
+    assert.equal(events(live).length, 1, 'and a staging booking records none')
 
     source.exec('CREATE TABLE only_in_production (id TEXT PRIMARY KEY)')
     await assert.rejects(transferDatabaseExport(sourcePath, join(directory, 'refused.sqlite')), /only_in_production/)

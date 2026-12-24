@@ -5,7 +5,7 @@ import { openingHoursSchema, specialHoursSchema } from '~/shared/reservation-hou
 import type { OrganizationPermissions } from '~/utils/organization-access'
 import type { McpToolRole } from '~/server/utils/mcp-auth'
 import { STAY_MAP_SHARING_MODES } from '~/shared/stay-listing'
-import { INDEXED_MEDIA_PLACEMENT_SLOTS, MEDIA_PLACEMENT_SLOTS, isEditableMediaPlacement, isSingleMediaPlacement, type EditableMediaPlacementOwnerType } from '~/shared/media-placement-contract'
+import { INDEXED_MEDIA_PLACEMENT_SLOTS, MEDIA_PLACEMENT_SLOTS, isEditableMediaPlacement, type EditableMediaPlacementOwnerType } from '~/shared/media-placement-contract'
 
 export interface McpToolDefinition {
   name: string
@@ -184,13 +184,12 @@ export function contentBlockTypeBranches(schema: {
 }
 
 /** Fixed names, indexed patterns and cardinality come from the placement writer's registry. */
-export function mediaPlacementSlotInputSchema(ownerType: EditableMediaPlacementOwnerType, options: { single?: boolean; excludedFixedSlots?: readonly string[] } = {}) {
-  const slots = MEDIA_PLACEMENT_SLOTS[ownerType].filter(slot => isEditableMediaPlacement({ owner_type: ownerType, slot })
-    && (options.single === undefined || isSingleMediaPlacement({ owner_type: ownerType, slot }) === options.single)
+export function mediaPlacementSlotInputSchema(ownerType: EditableMediaPlacementOwnerType, options: { excludedFixedSlots?: readonly string[] } = {}) {
+  // The platform hero's scene layers are written by the platform's own pages, not by a business's assistant.
+  const slots = MEDIA_PLACEMENT_SLOTS[ownerType].filter(slot => !slot.startsWith('parallax_') && isEditableMediaPlacement({ owner_type: ownerType, slot })
     && !options.excludedFixedSlots?.includes(slot))
   const indexedSlots = INDEXED_MEDIA_PLACEMENT_SLOTS.filter(entry => entry.ownerType === ownerType)
     .map(entry => ({ type: 'string', pattern: entry.runtime.source, examples: [entry.sqlGlob.replace('[0-9]*', '0').replace(/\*$/, 'item_1')] }))
-    .filter(entry => options.single === undefined || isSingleMediaPlacement({ owner_type: ownerType, slot: entry.examples[0]! }) === options.single)
   if (!slots.length && !indexedSlots.length) return null
   const fixedSlots = { type: 'string', enum: slots }
   return indexedSlots.length ? { anyOf: [...(slots.length ? [fixedSlots] : []), ...indexedSlots] } : fixedSlots
@@ -227,10 +226,6 @@ const contentBlockKnownDefinitions = { content_block_media: contentBlockMediaInp
 /** A block's own timestamp as a read returns it. Accepted on a whole-document write so a read can be sent back verbatim; the document's updated_at is the concurrency token there. */
 export const contentBlockUpdatedAtInput = { type: ['string', 'null'], description: 'As read.' }
 
-export const contentBlockDataInputSchema = {
-  anyOf: CONTENT_BLOCK_TYPES.map(type => ({ ...contentBlockDataSchema(type), title: type })),
-}
-
 /** The cover: the document's `cover` picture, or null when it has none. */
 export const coverObject = {
   type: ['object', 'null'],
@@ -256,7 +251,7 @@ const contentBlockProperties = {
   level: { type: ['number', 'null'] },
   data: { type: 'object' },
   media: { type: 'array', items: contentBlockMediaInputRef },
-  updated_at: { type: 'string', description: 'The block\'s own concurrency token, for replace_content_block and delete_content_block.' },
+  updated_at: { type: 'string', description: 'The block\'s own timestamp, as read.' },
 }
 const contentBlockRequired = ['id', 'parent_block_id', 'type', 'level', 'data', 'media', 'updated_at']
 
@@ -320,7 +315,7 @@ export const blogPostObject = {
     public_url: { type: ['string', 'null'] },
     preview_url: { type: ['string', 'null'] },
     view_url: { type: ['string', 'null'] },
-    content_blocks: { type: 'array', items: contentBlockObject },
+    blocks: { type: 'array', items: contentBlockObject },
   },
   required: [
     'id', 'title', 'slug', 'excerpt', 'collection', 'category', 'sort_order',
@@ -328,7 +323,7 @@ export const blogPostObject = {
     'published', 'published_at', 'status', 'visibility',
     'created_at', 'updated_at', 'cover', 'admin_edit_url', 'edit_url',
     'public_path', 'public_url', 'preview_url', 'view_url',
-    'content_blocks',
+    'blocks',
   ],
   additionalProperties: false,
 }
@@ -715,7 +710,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   create_qa: { ...W, openWorldHint: true },
   update_qa: { ...D, openWorldHint: true },
   delete_qa: { ...D, openWorldHint: true },
-  reorder_qa: { ...D, openWorldHint: true },
   get_member_scheduling: R,
   set_member_scheduling: { ...D, openWorldHint: true },
   set_member_busy_calendars: D,
@@ -728,15 +722,12 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_payments_dashboard_link: R,
   list_memberships: R,
   cancel_membership: { ...D, openWorldHint: true, idempotentHint: true },
-  set_product_booking_config: { ...D, openWorldHint: true },
-  replace_product_weekly_schedule: { ...D, openWorldHint: true },
   create_product_session: { ...W, openWorldHint: true, idempotentHint: true },
   create_inquiry: { ...D, openWorldHint: true, idempotentHint: true },
   list_career_jobs: R,
   get_career_job: R,
   create_career_job: { ...W, openWorldHint: true },
   update_career_job: { ...D, openWorldHint: true },
-  set_career_job_status: { ...D, openWorldHint: true },
   update_product_session: { ...D, openWorldHint: true },
   create_product_booking: { ...D, openWorldHint: true, idempotentHint: true },
   get_product_booking: R,
@@ -754,11 +745,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   record_booking_deposit: { ...D, idempotentHint: true },
   delete_booking_deposit_entry: D,
   get_stay_calendar: R,
-  create_home_room: { ...W, openWorldHint: true },
-  update_home_room: { ...D, openWorldHint: true },
-  update_home_accessibility: { ...D, openWorldHint: true },
-  delete_home_room: { ...D, openWorldHint: true },
-  assign_home_photos_to_room: { ...D, openWorldHint: true },
   // Overwrites the stay's paid amount and payment status.
   record_stay_payment: { ...D, idempotentHint: true },
   delete_stay_payment: D,
@@ -776,22 +762,17 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   update_message_template: { ...D, openWorldHint: true },
   delete_message_template: D,
   get_guest_messaging_context: R,
-  update_stay_arrival_guide: D,
   list_scheduled_guest_messages: R,
   cancel_scheduled_guest_message: D,
   schedule_guest_reply: { ...D, openWorldHint: true },
-  append_content_block: { ...W, openWorldHint: true },
-  attach_media: { ...W, openWorldHint: true, idempotentHint: true },
   update_menu: { ...D, openWorldHint: true, idempotentHint: true },
   // Creating a home reports the live-home count to the business's Stripe subscription.
-  batch_create_products: { ...W, openWorldHint: true, idempotentHint: true },
   create_blog_post: D,
   create_location: { ...W, openWorldHint: true, idempotentHint: true },
   create_post: D,
   create_product: { ...W, openWorldHint: true, idempotentHint: true },
   create_site_page: { ...W, openWorldHint: true },
   delete_blog_post: { ...D, openWorldHint: true },
-  delete_content_block: { ...D, openWorldHint: true },
   delete_media_asset: { ...D, openWorldHint: true },
   delete_post: { ...D, openWorldHint: true },
   delete_product: { ...D, openWorldHint: true },
@@ -840,18 +821,18 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   remove_organization_member: D,
   cancel_organization_invitation: D,
   add_organization_language: { ...D, idempotentHint: true },
-  set_organization_language_status: { ...D, openWorldHint: true, idempotentHint: true },
+  set_product_publication: { ...D, openWorldHint: true },
+  update_home_accessibility: { ...D, openWorldHint: true },
+  update_home_rooms: { ...D, openWorldHint: true },
+  update_home_team: { ...D, idempotentHint: true },
+  update_organization_language: { ...D, openWorldHint: true, idempotentHint: true },
   delete_organization_language: { ...D, idempotentHint: true },
   list_organizations: R,
   list_site_pages: R,
-  publish_blog_post: { ...D, openWorldHint: true },
   // Emails every Product News subscriber through a Resend Broadcast.
   send_article_broadcast: { ...D, openWorldHint: true },
   publish_post: { ...D, openWorldHint: true },
   put_resource_localization: { ...D, openWorldHint: true },
-  remove_media: { ...D, openWorldHint: true },
-  reorder_media: { ...D, openWorldHint: true },
-  replace_content_block: { ...D, openWorldHint: true },
   set_consultation_mode: { ...D, openWorldHint: true },
   set_media: { ...D, openWorldHint: true },
   set_workspace_context: D,
@@ -873,17 +854,12 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   delete_redirect: { ...D, openWorldHint: true },
   save_media_attachment: { ...D, openWorldHint: true, idempotentHint: true },
   list_products: R,
-  set_product_publication: { ...D, openWorldHint: true },
-  set_product_location: { ...D, openWorldHint: true },
   list_collections: R,
   create_collection: { ...W, openWorldHint: true },
   update_collection: { ...D, openWorldHint: true },
   delete_collection: { ...D, openWorldHint: true },
   // Replaces the whole membership list: products left out lose their place in
   // the collection, which is a removal the caller must mean.
-  set_collection_products: { ...D, openWorldHint: true },
-  reorder_collections: { ...D, openWorldHint: true },
-  reorder_blog_posts: { ...D, openWorldHint: true },
   list_blog_authors: R,
   create_blog_author: { ...W, openWorldHint: true },
   list_article_categories: R,
@@ -891,9 +867,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   create_article_category: W,
   update_article_category: { ...D, openWorldHint: true },
   delete_article_category: D,
-  reorder_article_categories: { ...D, openWorldHint: true },
   get_product_catalog_localization: R,
-  replace_resource_localizations: { ...D, openWorldHint: true },
   list_google_ads_campaigns: R,
   get_google_ads_campaign: R,
   query_google_ads_report: R,
@@ -933,14 +907,11 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Replaces the home's checklist and its reference photos; a new item gets a new id each time.
   set_home_turnover_checklist: D,
   // Copies the source as it is when called.
-  copy_home_turnover_checklist: D,
   get_turnover_requirements: R,
   list_turnover_submissions: R,
   get_turnover_submission_photos: R,
   get_home_team: R,
   // Moves the home's open cleans to whoever cleans it now.
-  set_home_team_member: { ...D, idempotentHint: true },
-  set_home_cleaning: { ...D, idempotentHint: true },
   get_inventory: R,
   // Each replaces what is there: a stock count, a zone's rate list, a location's pickup.
   set_inventory: D,

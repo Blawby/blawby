@@ -1,5 +1,6 @@
 <template>
-  <section v-if="view.posts.length || !block" class="bg-default text-default" :data-social-posts="block ? 'block' : 'feed'">
+  <section v-if="view.posts.length || !block" class="relative isolate bg-default text-default" :data-social-posts="block ? 'block' : 'feed'">
+    <TenantBlockBackground v-if="block" :block="block" />
     <div class="tenant-container py-16 sm:py-20">
       <div v-if="view.title || view.description || view.callToAction" class="mb-10 flex flex-wrap items-end justify-between gap-6">
         <div class="max-w-3xl">

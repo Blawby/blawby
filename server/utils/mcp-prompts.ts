@@ -97,7 +97,7 @@ export function renderMcpPrompt(name: string, args: Record<string, string>): { d
         text: [
           `Update the catalog from: ${itemsDescription}`,
           'Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs.',
-          'For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order.',
+          'For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use update_collection (product_ids, sort_order) only when the user requests a new order.',
           'For other products, use create_product for new entries or update_product for partial edits.',
           'Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion.',
         ].join(' '),
@@ -125,7 +125,7 @@ export function renderMcpPrompt(name: string, args: Record<string, string>): { d
           `Create a bookable offering from: ${description}`,
           'Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices.',
           'Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID.',
-          'Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or attach_media for existing assets. Open the returned public URL before reporting completion.',
+          'Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or set_media for existing assets. Open the returned public URL before reporting completion.',
         ].join(' '),
       };
     }
@@ -145,13 +145,13 @@ export function renderMcpPrompt(name: string, args: Record<string, string>): { d
     case "improve_my_homepage": {
       return {
         description: "Review the homepage",
-        text: "Use get_workspace_context, list_site_pages and get_site_page to read the selected business's homepage, and list_media_assets for its media. Open its public preview and recommend the most useful improvements in plain language. Check if hero media, brand logo, favicon, and bookable offerings (such as places to stay or menu items via product_grid) are present, and ask the user for any missing brand assets. Apply requested copy changes with update_site_page; use set_media for one image or attach_media, remove_media and reorder_media for a gallery. Read back the page and public result.",
+        text: "Use get_workspace_context, list_site_pages and get_site_page to read the selected business's homepage, and list_media_assets for its media. Open its public preview and recommend the most useful improvements in plain language. Check if hero media, brand logo, favicon, and bookable offerings (such as places to stay or menu items via product_grid) are present, and ask the user for any missing brand assets. Apply requested copy changes with update_site_page; use set_media with the slot's whole list of asset_ids, in order. Read back the page and public result.",
       };
     }
     case "add_photos_to_organization": {
       return {
         description: "Place supplied photos",
-        text: "Inspect the supplied photos and use get_workspace_context plus the relevant get_site_page, get_location, get_product or get_post read to resolve the intended owner and placement. Ask only about an ambiguous destination. Use save_media_attachment with a stable idempotency_key and the intended placement for each attachment; retries reuse that key. For an existing asset use set_media or attach_media. Read back the owner and open the public result before reporting placement.",
+        text: "Inspect the supplied photos and use get_workspace_context plus the relevant get_site_page, get_location, get_product or get_post read to resolve the intended owner and placement. Ask only about an ambiguous destination. Use save_media_attachment with a stable idempotency_key and the intended placement for each attachment; retries reuse that key. For an existing asset use set_media. Read back the owner and open the public result before reporting placement.",
       };
     }
     case "finish_my_organization_setup": {
@@ -163,13 +163,13 @@ export function renderMcpPrompt(name: string, args: Record<string, string>): { d
     case "make_organization_more_bookable": {
       return {
         description: "Review guest booking",
-        text: "Use get_workspace_context, list_products, get_product and list_product_booking_sessions to read the public offering, booking readiness and actual availability. Use list_locations and get_location for location hours; a restaurant's tables are a table product at each location, read with get_product like any offering. Identify what prevents guests from booking and ask for missing business facts. Use update_product with booking setup, set_product_booking_config or replace_product_weekly_schedule (a table's seatings are a start every interval through each service) for the changes the user requests. Read back readiness, available times and the public result.",
+        text: "Use get_workspace_context, list_products, get_product and list_product_booking_sessions to read the public offering, booking readiness and actual availability. Use list_locations and get_location for location hours; a restaurant's tables are a table product at each location, read with get_product like any offering. Identify what prevents guests from booking and ask for missing business facts. Use update_product's booking, whose weekly_slots are the times (a table's seatings are a start every interval through each service), for the changes the user requests. Read back readiness, available times and the public result.",
       };
     }
     case "make_my_organization_look_better": {
       return {
         description: "Review the website",
-        text: "Use get_workspace_context, list_site_pages, get_site_page, list_media_assets and list_products to read the actual public pages, media and catalog. Recommend specific improvements in plain language: high-impact hero image or video, logo and favicon, brand colors, offerings showcase on the homepage, and host story with portrait on the about page. Apply the requested copy with update_site_page or update_product, and media with set_media or attach_media. Read back the changed record and verify the public result.",
+        text: "Use get_workspace_context, list_site_pages, get_site_page, list_media_assets and list_products to read the actual public pages, media and catalog. Recommend specific improvements in plain language: high-impact hero image or video, logo and favicon, brand colors, offerings showcase on the homepage, and host story with portrait on the about page. Apply the requested copy with update_site_page or update_product, and media with set_media. Read back the changed record and verify the public result.",
       };
     }
     case "grow_my_bookings": {

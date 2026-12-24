@@ -312,24 +312,31 @@ async function patchAsset(asset: MediaAsset, body: ApiRecord) {
 
 const GALLERY_PLACEMENT = () => ({ owner_type: 'business_location' as const, owner_id: locationId.value as string, slot: 'gallery' })
 
-async function attachPhotoById(assetId: string): Promise<boolean> {
+// Each gallery change, an upload finishing included, is built from the list the one before it saved, one at a time.
+let galleryWrites: Promise<unknown> = Promise.resolve()
+function queueGallery<T>(change: () => Promise<T>): Promise<T> {
+  const run = galleryWrites.then(change)
+  galleryWrites = run.catch(() => undefined)
+  return run
+}
+
+function attachPhotoById(assetId: string): Promise<boolean> {
+  return queueGallery(() => attachQueued(assetId))
+}
+
+async function attachQueued(assetId: string): Promise<boolean> {
   if (!locationId.value) return false
   galleryMutating.value = true
   attachError.value = null
   try {
-    await dashboardApi(`${organizationApiBase}/media/placements/attach`, {
-      method: 'POST',
-      body: { placement: GALLERY_PLACEMENT(), asset_id: assetId },
+    await dashboardApi(`${organizationApiBase}/media/placements`, {
+      method: 'PUT',
+      body: { placement: GALLERY_PLACEMENT(), asset_ids: [...assets.value.map(asset => asset.id).filter(id => id !== assetId), assetId] },
       validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids),
     })
     await loadPhotos()
     return true
   } catch (error) {
-    if (error instanceof ApiClientError && error.statusCode === 409) {
-      attachError.value = t('cms.this_photo_is_already_attached')
-      await loadPhotos()
-      return false
-    }
     attachError.value = error instanceof Error ? error.message : t('cms.failed_to_attach_media')
     return false
   } finally {
@@ -344,24 +351,27 @@ async function attachPhoto(asset: MediaAsset) {
   }
 }
 
-async function detachMany(ids: string[]) {
+function detachMany(ids: string[]) {
+  return queueGallery(() => detachQueued(ids))
+}
+
+async function detachQueued(ids: string[]) {
   if (!locationId.value || !ids.length) return
   galleryMutating.value = true
   detachError.value = null
   try {
-    await Promise.all(ids.map(assetId => dashboardApi(`${organizationApiBase}/media/placements/remove`, {
-      method: 'POST',
-      body: { placement: GALLERY_PLACEMENT(), asset_id: assetId },
+    await dashboardApi(`${organizationApiBase}/media/placements`, {
+      method: 'PUT',
+      body: { placement: GALLERY_PLACEMENT(), asset_ids: assets.value.map(asset => asset.id).filter(id => !ids.includes(id)) },
       validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids),
-    })))
+    })
     selecting.value = false
   } catch (error) {
     detachError.value = error instanceof Error ? error.message : t('cms.failed_to_remove_media')
   } finally {
-    galleryMutating.value = false
-    // Reload whatever the outcome. A rejected batch may still have detached some
-    // of its photos, and the grid is the only thing telling the user which.
+    // Reload whatever the outcome, so the grid is the saved list before another change is built from it.
     await loadPhotos()
+    galleryMutating.value = false
   }
 }
 

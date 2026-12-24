@@ -6,8 +6,8 @@ import { faqBlockSource, faqItems, qaListQuery, type QaDocument } from '~/server
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { prepareTenantPageAtPath, publicTenantPageSql, type TenantPageDto } from '~/server/utils/content/pages'
 import { normalizeTenantPagePath, validateContentBlockData, type TenantPageBlock } from '~/utils/tenant-page-blocks'
-import type { MediaPlacementItem } from '~/server/utils/media-placement'
-import { COVER_SELECT, attachCoverMedia, coverJoinSql } from '~/server/utils/content/cover'
+import { productPhotosFromPlacements, type MediaPlacementItem } from '~/server/utils/media-placement'
+import { COVER_SELECT, attachCoverMedia, coverJoinSql, type CoverMedia } from '~/server/utils/content/cover'
 import { publicSocialMediaFromPlacements, type SocialImageSource } from '~/utils/social-metadata'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { assertExactCanonicalLocale, assertPublicOrganizationLanguage, getPersistedSourceLocale, readPublicOrganizationLanguage, readPublicSourceLocale } from '~/server/utils/localization'
@@ -69,7 +69,8 @@ export interface PublicTenantPageReferenceRow {
   summary: string | null
   slug: string
   path: string
-  media: MediaPlacementItem[]
+  /** The page's cover as its card picture (server/utils/content/cover.ts). */
+  media: Array<CoverMedia & { slot: 'cover' }>
 }
 
 /** A product referenced by a product_grid block. */
@@ -107,20 +108,19 @@ function prepareAuthoredBlockReferences(organization: { sql: string }, document:
       ${source ? `AND json_extract(b.data_json, '$.source') = '${source}'` : ''}))` })
   const pages: BatchQuery = { query: `SELECT root.id, root.product_id, COALESCE(rep.title, root.title) AS title,
     COALESCE(rep.summary, root.summary) AS summary, COALESCE(rep.slug, root.slug) AS slug,
-    CASE WHEN rep.id IS NULL THEN root.path WHEN rep.path = '/' THEN '/' || rep.locale ELSE '/' || rep.locale || rep.path END AS path
+    CASE WHEN rep.id IS NULL THEN root.path WHEN rep.path = '/' THEN '/' || rep.locale ELSE '/' || rep.locale || rep.path END AS path,
+    ${COVER_SELECT}
     FROM content_documents root
     LEFT JOIN content_documents rep ON rep.root_id = root.id AND rep.row_role = 'representation' AND rep.locale = ${locale.sql}
+    ${coverJoinSql('root')}
     WHERE root.organization_id = ${organization.sql} AND root.row_role = 'root' AND root.kind = 'page'
       AND root.path IS NOT NULL AND root.title IS NOT NULL AND ${publicTenantPageSql('root')}
       AND root.id IN (SELECT selected.value FROM content_blocks b, json_each(b.data_json, '$.page_ids') selected
         WHERE b.document_id = ${document.sql} AND b.type = 'page_grid')
     ORDER BY root.sort_order, root.title` }
-  const placements = mediaPlacementsQuery({
-    organizationId: organization, ownerType: 'content_document', owners: { sql: `SELECT id FROM (${pages.query})` },
-  })
   const reviews = prepareOrganizationReviews(blockScope('testimonial_grid'), { publishedOnly: true })
   return {
-    queries: [pages, placements,
+    queries: [pages,
       qaListQuery(blockScope('faq', 'organization_qa'), null, locale, true),
       qaListQuery(blockScope('faq', 'page_qa'), null, locale, true, { sql: '(SELECT path FROM page_scope)' }),
       { query: `SELECT p.id, p.title, p.slug, p.summary AS excerpt, ${COVER_SELECT}
@@ -131,11 +131,12 @@ function prepareAuthoredBlockReferences(organization: { sql: string }, document:
         ORDER BY root.published_at IS NULL, root.published_at DESC, p.id DESC` },
       ...reviews.queries,
     ],
-    read([pages, placements, siteQa, pageQa, articles, ...reviewsRows]: D1Result[], organizationId: string) {
-      const media = groupMediaPlacements(placements!.results)
+    read([pages, siteQa, pageQa, articles, ...reviewsRows]: D1Result[], organizationId: string) {
       return {
-        sourcePages: (pages!.results as Omit<PublicTenantPageReferenceRow, 'media'>[]).map(row =>
-          ({ ...row, media: (media.get(row.id) ?? []).filter(item => item.slot !== 'social_card') })),
+        sourcePages: (pages!.results as Parameters<typeof attachCoverMedia>[0][]).map((row) => {
+          const { cover, ...page } = attachCoverMedia(row) as Omit<PublicTenantPageReferenceRow, 'media'> & { cover: CoverMedia | null }
+          return { ...page, media: cover ? [{ ...cover, slot: 'cover' as const }] : [] }
+        }),
         qaItemsBySource: { organization_qa: faqItems(siteQa!.results as QaDocument[]), page_qa: faqItems(pageQa!.results as QaDocument[]) },
         reviewRows: reviews.read(reviewsRows, organizationId),
         postRows: articles!.results as AuthoredArticleRow[],
@@ -578,6 +579,9 @@ export function preparePublicAuthoredPage(
     organizationId: scoped, ownerType: home ? 'organization' : 'content_document',
     owners: { sql: `SELECT ${home ? 'organization_id' : 'id'} FROM page_scope` }, includeOrganizationFallback: !home,
   })
+  // An offering's page shares the offering's photos (content/cover.ts); its product section reads them itself.
+  const offeringPhotos = mediaPlacementsQuery({ organizationId: scoped, ownerType: 'product',
+    owners: { sql: 'SELECT product_id FROM page_scope WHERE product_id IS NOT NULL' }, slot: ['image', 'gallery'] })
   const alternates = publicDocumentLocaleQuery(scoped, { sql: '(SELECT page_id FROM page_scope)' })
   const site: BatchQuery = {
     query: `SELECT theme_id, vertical, default_currency, json_extract(settings_json, '$.compliance.address_visibility') AS address_visibility
@@ -602,7 +606,7 @@ export function preparePublicAuthoredPage(
   const blockReferences = prepareAuthoredBlockReferences(scoped, document, language)
   const feedOffset = catalog.queries.length
   const referenceOffset = feedOffset + feeds.queries.length
-  const related: BatchQuery[] = [media, alternates, site, location, ...catalog.queries, ...feeds.queries, ...blockReferences.queries]
+  const related: BatchQuery[] = [media, offeringPhotos, alternates, site, location, ...catalog.queries, ...feeds.queries, ...blockReferences.queries]
   return {
     queries: [...page.queries, ...related.map(statement => {
       const sql = statement.query.trimStart()
@@ -614,13 +618,15 @@ export function preparePublicAuthoredPage(
     read(rows: D1Result[]) {
       const record = page.read(rows)
       if (!record) return null
-      const [placements, candidates, configuration, locationRows, ...offerings] = rows.slice(page.queries.length)
+      const [placements, offeringRows, candidates, configuration, locationRows, ...offerings] = rows.slice(page.queries.length)
       const site = configuration!.results[0] as AuthoredPageSite | undefined
       if (!site || !record.row.source_path) throw new Error('Tenant page is missing its site or source path')
       const grouped = groupMediaPlacements(placements!.results)
       const brand = grouped.get(record.page.organization_id) ?? []
+      const photos = record.row.product_id ? productPhotosFromPlacements(groupMediaPlacements(offeringRows!.results)).get(record.row.product_id) ?? [] : []
       const picture = home ? publicSocialMediaFromPlacements('organization', brand, brand)
-        : publicSocialMediaFromPlacements('content_document', grouped.get(record.page.id) ?? [], brand)
+        : photos.length ? publicSocialMediaFromPlacements('product', photos, brand)
+          : publicSocialMediaFromPlacements('content_document', grouped.get(record.page.id) ?? [], brand)
       const locations = locationRows!.results as AuthoredPageLocation[]
       return { page: record.page, sourcePath: record.row.source_path, site, locations,
         catalog: (context: { db: DbClient; env: CloudflareEnv; localizations: readonly ExactPublicLocalization[] | null }) =>

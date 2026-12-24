@@ -1,6 +1,7 @@
 <template>
   <!-- Pricing Section -->
-  <section v-if="isPricing" class="bg-elevated py-16" data-parity-section="pricing">
+  <section v-if="isPricing" class="relative isolate bg-elevated py-16" data-parity-section="pricing">
+    <TenantBlockBackground :block="block" />
     <div class="tenant-container">
       <template v-if="individualPlans.length">
         <div class="mx-4 mb-12 text-center">
@@ -51,7 +52,8 @@
   </section>
 
   <!-- Published Articles / Blog Grid -->
-  <div v-else-if="isArticles && posts.length" class="tenant-container my-8" data-parity-section="articles">
+  <div v-else-if="isArticles && posts.length" class="relative isolate tenant-container my-8" data-parity-section="articles">
+    <TenantBlockBackground :block="block" />
     <TenantSectionHeading v-if="heading" :title="heading" centered />
     <div class="mx-auto my-16 grid max-w-2xl gap-6 sm:mt-20 md:grid-cols-2 lg:mx-0 lg:max-w-none lg:grid-cols-3">
       <ArticleCard v-for="post in posts" :key="post.path" :article="post" />
@@ -62,10 +64,14 @@
   </div>
 
   <!-- Practice Area Features (list with interactive media preview) -->
-  <TenantPracticeAreaFeatures v-else-if="isPracticeArea" :features="features" :cta-label="ctaLabel" :cta-url="ctaUrl" />
+  <div v-else-if="isPracticeArea" class="relative isolate">
+    <TenantBlockBackground :block="block" />
+    <TenantPracticeAreaFeatures :features="features" :cta-label="ctaLabel" :cta-url="ctaUrl" />
+  </div>
 
   <!-- Logos: the words and button on one side, the logos on the other, no cards -->
-  <section v-else-if="layout === 'strip' && features.length" class="relative py-16" data-parity-section="logos">
+  <section v-else-if="layout === 'strip' && features.length" class="isolate relative py-16" data-parity-section="logos">
+    <TenantBlockBackground :block="block" />
     <div class="tenant-container grid items-center gap-12 lg:grid-cols-2">
       <div class="max-w-xl">
         <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
@@ -85,7 +91,8 @@
   </section>
 
   <!-- List: one row per item, its name and details beside what it says -->
-  <section v-else-if="layout === 'list' && features.length" class="relative py-16" data-parity-section="list">
+  <section v-else-if="layout === 'list' && features.length" class="isolate relative py-16" data-parity-section="list">
+    <TenantBlockBackground :block="block" />
     <div class="tenant-container">
       <div v-if="heading || kicker || description" class="mb-10 max-w-2xl">
         <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
@@ -113,7 +120,8 @@
   </section>
 
   <!-- Open columns: two columns of a small icon, a bold name and its detail, no cards -->
-  <section v-else-if="layout === 'columns' && features.length" class="relative py-16" data-parity-section="columns">
+  <section v-else-if="layout === 'columns' && features.length" class="isolate relative py-16" data-parity-section="columns">
+    <TenantBlockBackground :block="block" />
     <div class="tenant-container">
       <div v-if="heading || kicker || description" class="mb-12 max-w-2xl">
         <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
@@ -138,9 +146,10 @@
   <!-- Cards, or Pictures: a large picture over each card's words -->
   <section
     v-else-if="features.length"
-    class="relative py-16"
+    class="isolate relative py-16"
     data-parity-section="features"
   >
+    <TenantBlockBackground :block="block" />
     <div class="tenant-container">
       <div v-if="heading || kicker || description" class="mb-12 flex items-end justify-between gap-6">
         <div class="max-w-2xl">
@@ -234,7 +243,8 @@ const plans = computed(() => blockRecords(props.block.data.items)
     discount: blockText(item.title),
     price: blockText(item.value),
     description: blockText(item.description),
-    features: blockText(item.description) ? [blockText(item.description)] : [],
+    // A plan's notes are its own lines, not its description again.
+    features: blockText(item.body).split('\n').map(line => line.replace(/^\s*[-*]\s*/, '').trim()).filter(Boolean),
   }))
   .filter(plan => plan.price))
 const calculator = computed(() => pricingCalculatorConfig(props.block.data.calculator))

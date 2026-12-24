@@ -151,12 +151,14 @@ test('organization Q&A route finds a page record by id without widening tenant a
     assert.deepEqual(await repeatOrder.json(), { updated: 0 })
     assert.deepEqual(await listQa(db, ORG, null, false, '/pricing'), ordered)
     assert.equal(await auditCount(), afterOrderAuditCount)
-    const mcpOrder = await handleQaTools({ toolName: 'reorder_qa', args: { page_path: '/pricing', updates: [{ id: pricingId, sort_order: 12 }] },
+    // update_qa places a question among its scope's authored ones, the others moving along.
+    const place = (await listQa(db, ORG, null, false, '/pricing')).findIndex(item => item.id === pricingId) === 0 ? 1 : 0
+    const mcpOrder = await handleQaTools({ toolName: 'update_qa', args: { qa_id: pricingId, page_path: '/pricing', sort_order: place },
       organization: { db, env, organizationId: ORG, userId: 'qa-owner', role: 'owner', isPlatformAdmin: false, scopes: ['tenant'],
         membership: { id: 'qa-member', organizationId: ORG, userId: 'qa-owner', role: 'owner' } },
     } as McpExecutorContext)
-    assert.deepEqual(mcpOrder, { updated: 1 })
-    assert.equal((await (await request(ORG, `?id=${pricingId}`)).json()).qa[0].sort_order, 12)
+    assert.deepEqual({ qa_id: (mcpOrder as { qa_id: string }).qa_id, updated: (mcpOrder as { updated: boolean }).updated }, { qa_id: pricingId, updated: true })
+    assert.equal((await listQa(db, ORG, null, false, '/pricing')).findIndex(item => item.id === pricingId), place)
     const mcpActor = await db.prepare("SELECT actor_user_id FROM activity_entries WHERE event_name='content.updated' AND json_extract(payload_json,'$.entityId')=? ORDER BY occurred_at DESC,id DESC LIMIT 1").bind(pricingId).first('actor_user_id')
     assert.equal(mcpActor, 'qa-owner')
     await db.prepare("INSERT INTO business_locations (id,organization_id,slug,title,timezone) VALUES ('qa-office',?,'office','Office','Asia/Bangkok')").bind(ORG).run()

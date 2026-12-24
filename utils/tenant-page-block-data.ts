@@ -9,7 +9,7 @@
 // `data` is a free object, so every read is a narrowing, and an absent or
 // wrong-typed field reads as empty rather than throwing in a render.
 
-import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
+import type { BackgroundPosition, BackgroundSize, TenantPageBlock } from '~/utils/tenant-page-blocks'
 
 export type BlockRecord = Record<string, unknown>
 
@@ -47,6 +47,12 @@ export function isInternalRoute(url: string): boolean {
 }
 
 /** A block's media placement in a slot, in the order it was arranged. */
+/** Where a block's background picture sits, as its `background` settings say (utils/tenant-page-blocks.ts). */
+export function blockBackground(block: TenantPageBlock): { position: BackgroundPosition; size: BackgroundSize; opacity: number } {
+  const settings = (block.data.background ?? {}) as { position?: BackgroundPosition; size?: BackgroundSize; opacity?: number }
+  return { position: settings.position ?? 'center', size: settings.size ?? 'cover', opacity: settings.opacity ?? 100 }
+}
+
 export function blockMedia(block: TenantPageBlock, slot: string) {
   return block.media
     .filter(item => item.slot === slot)
@@ -66,23 +72,4 @@ export function splitAccent(title: string, accent?: string | null): { before: st
   return index >= 0
     ? { before: title.slice(0, index), accent: phrase, after: title.slice(index + phrase.length) }
     : { before: title, accent: '', after: '' }
-}
-
-/**
- * The prose block a page with pictures draws beside them, in the hero's own
- * column: the markdown block straight after the hero. The hero draws it there
- * and the renderer skips it — one answer read by both, rather than drawing the
- * block twice.
- */
-export function overviewProseBlockId(page: {
-  path: string
-  blocks: ReadonlyArray<{ id: string; type: string }>
-  media: ReadonlyArray<{ kind: string | null; slot: string }>
-}): string | null {
-  if (page.path === '/') return null
-  if (!page.media.some(item => item.kind === 'image' && (item.slot === 'cover' || item.slot === 'gallery'))) return null
-  const heroIndex = page.blocks.findIndex(block => block.type === 'hero')
-  if (heroIndex < 0) return null
-  const next = page.blocks[heroIndex + 1]
-  return next?.type === 'markdown' ? next.id : null
 }

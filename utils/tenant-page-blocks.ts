@@ -4,7 +4,6 @@ import { hasPublicLocationPages } from '~/utils/site-routing'
 import { parsePricingAmount, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
 import { FAQ_BLOCK_SOURCES } from '../shared/faq-block'
 import { videoDuration, videoUploadDate, youTubeVideoId } from '../shared/youtube-video'
-import { isSupportedMediaPlacement } from '../shared/media-placement-contract'
 import { PLATFORM_LOCALES } from '../shared/platform-locales'
 
 export const TENANT_PAGE_SCHEMA_VERSION = 1 as const
@@ -130,6 +129,8 @@ export interface TenantPageField {
   reference?: 'page' | 'product' | 'collection' | 'location'
   /** The media placement slot this field's asset occupies. */
   slot?: string
+  /** A record every block shares, which a tool schema names once (shared/content-registries.ts). */
+  definition?: 'background'
   /** What the picker offers for a media field. Images unless the field says otherwise. */
   accept?: 'image' | 'video' | 'any'
   /**
@@ -230,10 +231,10 @@ const ctaFields = useMemoize((locale: string = 'en') => ({
   // declared, so it could be written and never translated or validated.
   secondary_label: text(platformText(locale, 'cms_metadata.registry.second_button_label_5c348a'), { section: 'second_button', pairedWith: 'secondary_url' }),
   secondary_url: link(platformText(locale, 'cms_metadata.registry.second_button_url_5ca659'), { section: 'second_button', pairedWith: 'secondary_label' }),
-  // The prompt's picture behind its words, and an optional cut-out beside them.
+  // The prompt's picture behind its words.
   media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.background_image_f52a68'), translatable: false, section: 'image', slot: 'media' },
-  featured: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.featured_image_6cf161'), translatable: false, section: 'image', slot: 'featured' },
-  // Pictures set beside and below the words, as a collage.
+  // Pictures beside the words: one is shown whole, as a cut-out; several are set
+  // beside and below the words as a collage.
   gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.pictures_beside_the_words_28d721'), translatable: false, section: 'image', slot: 'gallery' },
   ...toneField(locale),
 } as const), { getKey: (locale: string = 'en') => locale })
@@ -245,7 +246,6 @@ const videoUploadDateField = (section: string, locale = 'en'): TenantPageField =
 })
 const videoDurationField = (section: string, locale = 'en'): TenantPageField => ({
   kind: 'text', label: platformText(locale, 'cms_metadata.registry.duration_e_g_12_30_or_pt12m30s_63b5d7'), translatable: false, section,
-  description: platformText(locale, 'cms_metadata.registry.the_video_s_length_h_mm_ss_mm_ss_or_iso_8601_505bc7'),
 })
 
 const gridItemFields = useMemoize((locale: string = 'en') => ({
@@ -266,7 +266,50 @@ const gridItemFields = useMemoize((locale: string = 'en') => ({
   url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),
 } as const), { getKey: (locale: string = 'en') => locale })
 
-export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Record<TenantPageBlockType, TenantPageBlockDefinition> => ({
+export const BACKGROUND_POSITIONS = ['center', 'top', 'top_right', 'right', 'bottom_right', 'bottom', 'bottom_left', 'left', 'top_left'] as const
+export type BackgroundPosition = typeof BACKGROUND_POSITIONS[number]
+export const BACKGROUND_SIZES = ['cover', 'full_width', 'third'] as const
+export type BackgroundSize = typeof BACKGROUND_SIZES[number]
+
+/**
+ * A picture behind a block, and where it sits: filling the block, across its
+ * width, or a third of its width in a corner, at an opacity. Every block takes
+ * one except those whose own `media` is already the picture behind or beside
+ * their words (a hero, a call to action, an image).
+ */
+const backgroundFields = useMemoize((locale: string = 'en') => ({
+  background_image: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.background_image_f52a68'), translatable: false, section: 'background', slot: 'background' },
+  background: { kind: 'record', label: platformText(locale, 'cms_metadata.registry.background_ea2b8a'), translatable: false, section: 'background', definition: 'background', of: {
+    position: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.position_6d031a'), translatable: false, default: 'center', options: [
+      { value: 'center', label: platformText(locale, 'cms_metadata.registry.centre_45c193') },
+      { value: 'top', label: platformText(locale, 'cms_metadata.registry.top_d5cdfc') },
+      { value: 'top_right', label: platformText(locale, 'cms_metadata.registry.top_right_d83cbe') },
+      { value: 'right', label: platformText(locale, 'cms_metadata.registry.right_883361') },
+      { value: 'bottom_right', label: platformText(locale, 'cms_metadata.registry.bottom_right_b4b7cb') },
+      { value: 'bottom', label: platformText(locale, 'cms_metadata.registry.bottom_479ad2') },
+      { value: 'bottom_left', label: platformText(locale, 'cms_metadata.registry.bottom_left_f5a57b') },
+      { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') },
+      { value: 'top_left', label: platformText(locale, 'cms_metadata.registry.top_left_a0eda5') },
+    ] },
+    size: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.size_1af851'), translatable: false, default: 'cover', options: [
+      { value: 'cover', label: platformText(locale, 'cms_metadata.registry.fill_the_block_1087ca') },
+      { value: 'full_width', label: platformText(locale, 'cms_metadata.registry.full_width_d34008') },
+      { value: 'third', label: platformText(locale, 'cms_metadata.registry.a_third_of_the_width_ed1e72') },
+    ] },
+    opacity: { kind: 'number', label: platformText(locale, 'cms_metadata.registry.opacity_60fdcc'), translatable: false, min: 0, max: 100, default: '100' },
+  } },
+} satisfies Record<string, TenantPageField>), { getKey: (locale: string = 'en') => locale })
+
+// The sections that draw a background picture: their own band takes it, or the page draws it behind them.
+// A section that paints an opaque band of its own declares no background, as a Shopify section declares only the settings it draws.
+export const BACKGROUND_BLOCK_TYPES = ['faq', 'page_grid', 'feature_grid', 'stat_grid', 'contact_form', 'social_posts'] as const satisfies readonly TenantPageBlockType[]
+
+function withBackgrounds(locale: string, registry: Record<TenantPageBlockType, TenantPageBlockDefinition>): Record<TenantPageBlockType, TenantPageBlockDefinition> {
+  for (const type of BACKGROUND_BLOCK_TYPES) registry[type].fields = { ...registry[type].fields, ...backgroundFields(locale) }
+  return registry
+}
+
+export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Record<TenantPageBlockType, TenantPageBlockDefinition> => withBackgrounds(locale, {
   heading: blockDefinitionWithMetadata('heading', platformText(locale, 'cms_metadata.registry.heading_b34f17'), 'i-lucide-heading', platformText(locale, 'cms_metadata.registry.a_heading_a_visitor_reads_29ccea'), ALL_RECIPES, {
     text: text(platformText(locale, 'cms_metadata.registry.heading_text_9301c4'), { required: true, section: 'content' }),
     // Writes the block's own column. See TenantPageField.store.
@@ -313,6 +356,11 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
     source: {
       kind: 'enum', label: platformText(locale, 'cms.questions'), required: true, translatable: false, section: 'settings', default: 'page_qa',
       options: [{ value: 'page_qa', label: platformText(locale, 'cms_metadata.registry.this_page_s_questions_cd2308') }, { value: 'organization_qa', label: platformText(locale, 'cms_metadata.registry.the_site_s_questions_77a36b') }],
+    },
+    // Rows open one answer at a time; cards show every answer at once, in three columns.
+    layout: {
+      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', default: 'rows',
+      options: [{ value: 'rows', label: platformText(locale, 'cms_metadata.registry.rows_101f2f') }, { value: 'cards', label: platformText(locale, 'cms_metadata.registry.cards_a52fcb') }],
     },
     items: {
       kind: 'list',
@@ -385,13 +433,13 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
     rotating_accents: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.rotating_closing_phrases_4e1c67'), section: 'headline' },
     eyebrow: text(platformText(locale, 'cms_metadata.registry.eyebrow_d821dd')),
     subtitle: prose(platformText(locale, 'cms_metadata.registry.subheading_f593a1')),
+    stars: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.stars_above_the_headline_7b1e79'), translatable: false, section: 'headline', default: 'hidden', options: [
+      { value: 'hidden', label: platformText(locale, 'cms_metadata.registry.hidden_7e6fef') }, { value: 'visible', label: platformText(locale, 'cms_metadata.registry.visible_8411f5') },
+    ] },
     align: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.text_alignment_9a5e5a'), translatable: false, section: 'settings', default: 'left', options: [
       { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') },
     ] },
     media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
-    featured: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'featured', slot: 'featured' },
-    caption: text(platformText(locale, 'cms_metadata.registry.product_image_caption_623b82'), { section: 'featured' }),
-    ...productImageFields(locale),
     cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
     cta_url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'cta_label' }),
     // A second button, which eight platform heroes already carry and no list
@@ -500,7 +548,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
         title: text(platformText(locale, 'cms.title'), { required: true }),
         prompt: prose(platformText(locale, 'cms_metadata.registry.what_to_ask_9f87c0')),
         description: prose(platformText(locale, 'cms_metadata.registry.what_happens_70fbb5')),
-        icon: { kind: 'enum', label: platformText(locale, 'cms.icon'), translatable: false, section: 'icon' },
+        icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon' }),
       },
     },
   }),
@@ -562,6 +610,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
     video_url: link(platformText(locale, 'cms_metadata.registry.youtube_url_60d148'), { section: 'video' }),
     upload_date: videoUploadDateField('video', locale),
     duration: videoDurationField('video', locale),
+    gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.pictures_1e6245'), translatable: false, section: 'video', slot: 'gallery' },
     items: {
       kind: 'list', label: platformText(locale, 'cms_metadata.registry.points_77deab'), section: 'items',
       of: { title: text(platformText(locale, 'cms.title'), { required: true }), description: prose(platformText(locale, 'cms.description')) },
@@ -586,6 +635,8 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
     media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
     label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'url' }),
     url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),
+    secondary_label: text(platformText(locale, 'cms_metadata.registry.second_button_label_5c348a'), { section: 'second_button', pairedWith: 'secondary_url' }),
+    secondary_url: link(platformText(locale, 'cms_metadata.registry.second_button_url_5ca659'), { section: 'second_button', pairedWith: 'secondary_label' }),
     eyebrow: text(platformText(locale, 'cms_metadata.registry.product_name_bfa93e')),
     caption: text(platformText(locale, 'cms_metadata.registry.example_caption_07ab52'), { section: 'examples' }),
     example_type: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.example_type_b3042b'), translatable: false, section: 'examples', options: [
@@ -661,6 +712,9 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
         amount: { kind: 'text', label: platformText(locale, 'cms.amount'), translatable: false, section: 'copy' },
         title: text(platformText(locale, 'cms.title'), { required: true }),
         description: prose(platformText(locale, 'cms.description')),
+        // A tier with a badge ("Most popular") is the one the page highlights.
+        badge: text(platformText(locale, 'cms_metadata.registry.badge_002474')),
+        icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon' }),
       },
     },
     // A donate page is a recipe the template guarantees, and NCLS's is stored
@@ -807,6 +861,26 @@ function blockDefinitionWithMetadata(
 }
 
 
+// The platform hero's scene layers (components/platform/marketing/PlatformCoastalScene.vue): the platform's own pages carry them and no editor writes them.
+const HERO_SCENE_SLOT = /^parallax_(sky|clouds|mountains|far_trees|building_trees|foreground)(_(xxs|xs|sm|md|lg))?$/
+
+/**
+ * The picture slots a block type has, from its own fields: a media field's
+ * slot, and a list item's media field as `<list>.<index>.<slot>`. A picture in
+ * any other slot is one nothing on the page draws, so writers refuse it.
+ */
+export function blockMediaSlots(type: TenantPageBlockType): { names: string[]; accepts: (slot: string) => boolean } {
+  const fields = tenantPageBlockRegistry()[type].fields
+  const fixed = Object.values(fields).filter(field => field.kind === 'media' && field.slot).map(field => field.slot!)
+  const listed = Object.entries(fields).flatMap(([key, field]) => field.kind === 'list' && field.of
+    ? Object.values(field.of).filter(item => item.kind === 'media' && item.slot).map(item => ({ name: `${key}.<n>.${item.slot}`, pattern: new RegExp(`^${key}\\.\\d+\\.${item.slot}$`) }))
+    : [])
+  return {
+    names: [...fixed, ...listed.map(item => item.name)],
+    accepts: slot => fixed.includes(slot) || listed.some(item => item.pattern.test(slot)) || (type === 'hero' && HERO_SCENE_SLOT.test(slot)),
+  }
+}
+
 export function validateContentBlockData(type: string, data: Record<string, unknown>): Record<string, unknown> {
   const fields = tenantPageBlockRegistry()[type as TenantPageBlockType]?.fields
   if (!fields) throw new Error(`Block type ${type} is not registered.`)
@@ -826,6 +900,22 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
         if (field.required && (!Array.isArray(value) || value.length < (field.min ?? 1))) throw new Error(`${type}.${key} requires at least ${field.min ?? 1} item.`)
         if (value !== undefined && (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !item.trim()))) throw new Error(`${type}.${key} must be an array of non-empty strings.`)
       } else if (value !== undefined && value !== null && typeof value !== 'string') throw new Error(`${type}.${key} must be a string.`)
+    }
+    if (field.kind === 'record' && field.of && value !== undefined && value !== null) {
+      if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`${type}.${key} must be an object.`)
+      for (const [part, partValue] of Object.entries(value as Record<string, unknown>)) {
+        const partField = field.of[part]
+        if (!partField) throw new Error(`${type}.${key}.${part} is not a field. ${key} takes: ${Object.keys(field.of).join(', ')}.`)
+        if (partValue === undefined || partValue === null) continue
+        if (partField.kind === 'enum' && partField.options && !partField.options.some(option => option.value === partValue)) {
+          throw new Error(`${type}.${key}.${part} must be one of: ${partField.options.map(option => option.value).join(', ')}.`)
+        }
+        if (partField.kind === 'number' && (typeof partValue !== 'number' || !Number.isInteger(partValue)
+          || (partField.min !== undefined && partValue < partField.min) || (partField.max !== undefined && partValue > partField.max))) {
+          throw new Error(`${type}.${key}.${part} must be a whole number from ${partField.min ?? 0} to ${partField.max ?? 'any'}.`)
+        }
+        if (['text', 'markdown', 'url'].includes(partField.kind) && typeof partValue !== 'string') throw new Error(`${type}.${key}.${part} must be a string.`)
+      }
     }
     if (field.kind === 'calculator' && value !== undefined && value !== null) {
       for (const row of pricingCalculatorRows(pricingCalculatorConfig(value))) row.slice(1).forEach(value => parsePricingAmount(value))
@@ -864,7 +954,7 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
     // An empty location choice is the organization-wide feed; so is an empty button.
     if (data.location_id === '') { const { location_id: _none, ...rest } = data; data = rest }
     if (data.call_to_action === null) { const { call_to_action: _none, ...rest } = data; data = rest }
-    const unknown = Object.keys(data).find(key => !['title', 'description', 'limit', 'location_id', 'call_to_action'].includes(key))
+    const unknown = Object.keys(data).find(key => !['title', 'description', 'limit', 'location_id', 'call_to_action', 'background'].includes(key))
     if (unknown) throw new Error(`social_posts.${unknown} is not stored; the posts are read from the organization's feed.`)
     if (!Number.isInteger(data.limit) || (data.limit as number) < 1 || (data.limit as number) > SOCIAL_POSTS_BLOCK_MAX) {
       throw new Error(`social_posts.limit must be a whole number from 1 to ${SOCIAL_POSTS_BLOCK_MAX}.`)
@@ -1092,17 +1182,9 @@ export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
       const slot = asString(item.slot, `blocks[${index}].media[${mediaIndex}].slot`, true)!
       return { asset_id: assetId, slot, sort_order: mediaIndex }
     })
-    const canonicalSlot = type === 'gallery' ? 'gallery' : type === 'hero' || type === 'image' ? 'media' : null
-    const declaredSlots = Object.values(tenantPageBlockRegistry()[type].fields)
-      .filter(field => field.kind === 'media').map(field => field.slot)
-    if (canonicalSlot && normalizedMedia.some(item => !declaredSlots.includes(item.slot) && !(type === 'hero' && item.slot.startsWith('parallax_') && isSupportedMediaPlacement({ owner_type: 'content_block', slot: item.slot })))) {
-      throw new Error(`blocks[${index}].media must use a declared media slot for ${type} blocks: ${declaredSlots.join(', ')}.`)
-    }
-    if (canonicalSlot) {
-      // Media references belong in the placement array, not block data.
-      if (data.url !== undefined) throw new Error(`${type}.url must use the block media array.`)
-      if (data.asset_id !== undefined) throw new Error(`${type}.asset_id must use the block media array.`)
-    }
+    const slots = blockMediaSlots(type)
+    const stray = normalizedMedia.find(item => !slots.accepts(item.slot))
+    if (stray) throw new Error(`blocks[${index}].media: a ${type} block has no "${stray.slot}" picture. Its pictures go in: ${slots.names.join(', ') || 'none'}.`)
     if (byteLength(data) > 32 * 1024) throw new Error('blocks[' + index + '] exceeds the 32KB payload limit.')
     const normalized = validateContentBlockData(type, data)
     return { id, source_block_id: sourceBlockId, parent_block_id: parentBlockId, level, type, position, data: normalized, media: normalizedMedia }

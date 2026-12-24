@@ -2015,7 +2015,7 @@ async function setPrimaryImage(assetId: string | null) {
   try {
     await dashboardApi(`/api/editor/organizations/${organizationId}/media/placements`, {
       method: 'PUT',
-      body: { placement: { owner_type: 'product', owner_id: productId.value, slot: 'image' }, asset_id: assetId },
+      body: { placement: { owner_type: 'product', owner_id: productId.value, slot: 'image' }, asset_ids: assetId ? [assetId] : [] },
       validate: isRecord,
     })
     form.image_asset_id = assetId
@@ -2028,8 +2028,8 @@ async function setPrimaryImage(assetId: string | null) {
 
 /**
  * The photos after the cover are the product's ordered `gallery`. Each change
- * is saved as it is made, through the same placement operations every other
- * gallery uses, and the product is read again so the list is the server's.
+ * saves the whole list, as every other gallery does, and the product is read
+ * again so the list is the server's.
  */
 const choosingGalleryPhoto = ref(false)
 const galleryRows = computed<GalleryMediaItem[]>(() => [
@@ -2056,45 +2056,47 @@ async function changeGallery(change: () => Promise<void>) {
   }
 }
 
-function galleryCall(action: 'attach' | 'remove' | 'reorder', body: Record<string, unknown>) {
-  return dashboardApi(`/api/editor/organizations/${organizationId}/media/placements/${action}`, {
-    method: 'POST', body: { placement: galleryPlacement(), ...body }, validate: isPlacementResponse,
-  })
+// Each gallery change is built from the list the one before it saved, one at a time: a quick second edit cannot undo the first.
+let galleryWrites: Promise<void> = Promise.resolve()
+function saveGallery(next: (ids: string[]) => string[] | null) {
+  galleryWrites = galleryWrites.then(() => changeGallery(async () => {
+    const assetIds = next(galleryIds())
+    if (assetIds) await dashboardApi(`/api/editor/organizations/${organizationId}/media/placements`, {
+      method: 'PUT', body: { placement: galleryPlacement(), asset_ids: assetIds }, validate: isPlacementResponse,
+    })
+  }))
+  return galleryWrites
 }
+
+const galleryIds = () => (product.value?.gallery ?? []).map(asset => asset.asset_id)
 
 function addGalleryRow() {
   choosingGalleryPhoto.value = true
 }
 
 async function setGalleryAsset(index: number, asset: { asset_id: string } | null) {
-  const rows = galleryRows.value
-  const replaced = rows[index]?.asset_id ?? null
-  const next = rows[index + 1]?.asset_id ?? null
-  await changeGallery(async () => {
-    if (replaced) await galleryCall('remove', { asset_id: replaced })
-    if (!asset) return
-    await galleryCall('attach', { asset_id: asset.asset_id })
-    // Attaching appends; a replaced photo keeps its place.
-    if (replaced && next) await galleryCall('reorder', { moves: [{ asset_id: asset.asset_id, before_asset_id: next }] })
+  await saveGallery((ids) => {
+    if (asset) ids.splice(index, 1, asset.asset_id)
+    else ids.splice(index, 1)
+    return ids
   })
 }
 
 async function removeGalleryPhoto(index: number) {
-  const assetId = galleryRows.value[index]?.asset_id ?? null
-  if (!assetId) {
+  if (!galleryIds()[index]) {
     choosingGalleryPhoto.value = false
     return
   }
-  await changeGallery(async () => { await galleryCall('remove', { asset_id: assetId }) })
+  await saveGallery(ids => ids.filter((_, at) => at !== index))
 }
 
 async function moveGalleryPhoto(from: number, to: number) {
-  const ids = (product.value?.gallery ?? []).map(asset => asset.asset_id)
-  const moved = ids[from]
-  const anchor = ids[to]
-  if (!moved || !anchor || from === to) return
-  await changeGallery(async () => {
-    await galleryCall('reorder', { moves: [to < from ? { asset_id: moved, before_asset_id: anchor } : { asset_id: moved, after_asset_id: anchor }] })
+  await saveGallery((ids) => {
+    const count = ids.length
+    const [moved] = ids.splice(from, 1)
+    if (!moved || from === to || to >= count) return null
+    ids.splice(to, 0, moved)
+    return ids
   })
 }
 

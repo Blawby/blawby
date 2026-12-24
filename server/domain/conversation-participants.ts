@@ -130,6 +130,15 @@ export function initialListingParticipants(organizationId: string, conversationI
 }
 
 export async function setListingAccess(db: DbClient, env: GuestInboxPublicationEnv & EventsEnv, principal: MemberAccessPrincipal, input: { listingId: string; memberId: string; access: StoredListingAccess | null }) {
+  const plan = await planListingAccess(db, principal, input)
+  const results = await executeBatch(db, [...plan.queries, rehomeTurnoversQuery(principal.organizationId, input.listingId, new Date().toISOString())], { operation: 'Change listing access' })
+  await publishChangedJobs(env, principal.organizationId, changedTaskIds(results))
+  await publishAccessInvalidation(env, { organizationId: principal.organizationId })
+  return { listing_id: input.listingId, member_id: input.memberId, access: input.access }
+}
+
+/** One member's access to a listing as writes for the caller's batch, with the member's role. Owners only. */
+export async function planListingAccess(db: DbClient, principal: MemberAccessPrincipal, input: { listingId: string; memberId: string; access: StoredListingAccess | null }) {
   const { organizationId, userId } = principal
   const { listingId, memberId } = input
   if (input.access !== null && input.access !== 'messaging' && !staffAccessWritesEnabled(principal.env)) {
@@ -156,7 +165,7 @@ export async function setListingAccess(db: DbClient, env: GuestInboxPublicationE
   }
   const grant = [organizationId, input.listingId, input.memberId]
   const selector: BatchQuery = { query: `${listingOfConversation} = ?`, params: [input.listingId] }
-  const results = await executeBatch(db, [guard, {
+  return { role: subject.role, queries: [guard, {
     query: "UPDATE conversation_participants SET role = NULL, host_listing_id = NULL WHERE organization_id = ? AND host_listing_id = ? AND user_id = ? AND role = 'member'",
     params: [organizationId, listingId, subject.user_id],
   }, input.access ? {
@@ -166,12 +175,7 @@ export async function setListingAccess(db: DbClient, env: GuestInboxPublicationE
   } : {
     query: 'DELETE FROM listing_message_members WHERE organization_id = ? AND listing_id = ? AND member_id = ?',
     params: grant,
-  }, ...reconcileGuestListingParticipants(organizationId, selector),
-  // A home's cleaners changed: its open cleans that have not started go to whoever cleans it now (#2091).
-  rehomeTurnoversQuery(organizationId, listingId, new Date().toISOString())], { operation: 'Change listing access' })
-  await publishChangedJobs(env, organizationId, changedTaskIds(results))
-  await publishAccessInvalidation(env, { organizationId })
-  return { listing_id: listingId, member_id: memberId, access: input.access }
+  }, ...reconcileGuestListingParticipants(organizationId, selector)] as BatchQuery[] }
 }
 
 /** The booking account and current staff with conversation access can manage companions. */

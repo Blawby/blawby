@@ -5,7 +5,7 @@ import { execute } from '~/server/db'
 import { createSession, setProductBookingConfig } from '~/server/utils/availability'
 import { firstExperienceSetupPath } from '~/server/utils/dashboard-links'
 import { createLocation, type LocationRecord } from '~/server/utils/location-management'
-import { setSingleMediaPlacement } from '~/server/utils/media-placement'
+import { setMediaPlacements } from '~/server/utils/media-placement'
 import { parseOnboardingDraftPayload, type OnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import { offeringAddressFields, offeringHasStreetAddress, saveOfferingAddress } from '~/server/utils/offering-address'
@@ -248,7 +248,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
       case 'photo': {
         if (exit && !value && !photo) return { to: exitTo }
         if (value !== (photo?.asset_id ?? '')) {
-          await setSingleMediaPlacement(db, { organizationId, env, principal, placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, assetId: value || null, imageOnly: true })
+          await setMediaPlacements(db, { organizationId, env, principal, placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, assetIds: value ? [value] : [], imageOnly: true })
         }
         if (!value && state.payload?.first_experience_photo_skipped !== product.id) {
           if (!state.draft) throw new Error('The experience onboarding draft was not found')

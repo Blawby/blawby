@@ -484,7 +484,7 @@ async function saveMedia(assetId: string | null) {
   saving.value = true
   actionError.value = ''
   try {
-    await applicationFetch(action.path, { method: 'PUT', body: { placement: action.placement, asset_id: assetId },
+    await applicationFetch(action.path, { method: 'PUT', body: { placement: action.placement, asset_ids: assetId ? [assetId] : [] },
       validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids)
         && (assetId ? value.asset_ids.length === 1 && value.asset_ids[0] === assetId : value.asset_ids.length === 0),
     })

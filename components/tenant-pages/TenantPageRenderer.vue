@@ -18,9 +18,10 @@
     <HeroSection v-for="group in blockGroups" :key="group.key" :section="group.heroSection">
     <section v-for="block in group.blocks" :key="block.id" :id="block.source_block_id ?? block.id" :data-block-type="block.type" :data-parity-section="presentationOf(block) ? undefined : sectionKey(block)"
       class="tenant-page-block scroll-mt-20"
-      :class="[!presentationOf(block) ? 'tenant-container' : undefined, bandOf(block)]"
+      :class="[!presentationOf(block) ? 'tenant-container' : undefined, bandOf(block), drawsBackground(block) ? 'relative isolate' : undefined]"
       :aria-hidden="group.heroSection && block.type === 'divider' ? 'true' : undefined"
     >
+      <TenantBlockBackground v-if="drawsBackground(block)" :block="block" />
       <!--
         A registered block component draws the block; otherwise the
         markup below is the presentation. See utils/tenant-page-presentation.ts.
@@ -134,26 +135,6 @@
         </section>
       </template>
 
-      <template v-else-if="block.type === 'donation_choices'">
-        <section class="my-12">
-          <h2 v-if="text(block.data.title)" class="text-2xl font-semibold">{{ text(block.data.title) }}</h2>
-          <p v-if="text(block.data.description)" class="mt-2 text-muted">{{ text(block.data.description) }}</p>
-          <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            <article v-for="(item, index) in donationItems(block)" :key="item.id || item.title || index" class="rounded-2xl border border-default p-6">
-              <p v-if="item.amount" class="text-3xl font-bold text-primary">{{ item.amount }}</p>
-              <h3 class="mt-2 font-semibold">{{ item.title }}</h3>
-              <p v-if="item.description" class="mt-2 text-sm text-muted">{{ item.description }}</p>
-              <TenantButton v-if="text(block.data.destination) && item.amount" class="mt-5" :to="route(text(block.data.destination))">{{ `Donate ${item.amount}` }}</TenantButton>
-            </article>
-            <article v-if="text(block.data.destination)" class="rounded-2xl border border-default p-6">
-              <h3 class="font-semibold">Custom Amount</h3>
-              <p class="mt-2 text-sm text-muted">Choose your own donation amount</p>
-              <TenantButton class="mt-5" :to="route(text(block.data.destination))">Donate custom amount</TenantButton>
-            </article>
-          </div>
-          <p v-if="!donationItems(block).length" class="rounded-2xl border border-dashed border-default p-6 text-sm text-muted">Donation choices are not configured.</p>
-        </section>
-      </template>
     </section>
     </HeroSection>
   </article>
@@ -164,15 +145,20 @@ import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock, TenantPageHowToStep } from '~/utils/tenant-page-blocks'
 import { h, type Component, type FunctionalComponent } from 'vue'
 import type { SiteSurface } from '~/utils/site-routing'
-import { tenantPageBlockPresentation } from '~/utils/tenant-page-presentation'
+import { drawsOwnBackground, tenantPageBlockPresentation } from '~/utils/tenant-page-presentation'
 
 /** A section set to the site's light or dark band draws in those colors whatever the visitor's mode. */
+// A block's picture behind it, drawn here unless its own component paints a band and draws it inside.
+function drawsBackground(block: TenantPageBlock) {
+  return block.media.some(item => item.slot === 'background') && !drawsOwnBackground(site.value, block.type)
+}
+
 function bandOf(block: TenantPageBlock) {
   // A callout's tone is its message's severity, not a band.
   if (block.type === 'callout') return undefined
   return block.data.tone === 'light' ? 'tenant-band-light' : block.data.tone === 'dark' ? 'tenant-band-dark' : undefined
 }
-import { isInternalRoute, overviewProseBlockId } from '~/utils/tenant-page-block-data'
+import { isInternalRoute } from '~/utils/tenant-page-block-data'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
@@ -192,16 +178,6 @@ function presentationOf(block: TenantPageBlock): Component | null {
 const { t, localePath } = useI18n()
 function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
 /**
- * The page's blocks, in the order the page carries them — less the one the
- * service overview draws inside its own column, which would otherwise appear
- * twice: once beside the pictures and once in a band below them.
- */
-const renderedBlocks = computed(() => {
-  const absorbed = site.value === 'platform' ? null : overviewProseBlockId(props.page)
-  return absorbed ? props.page.blocks.filter(block => block.id !== absorbed) : props.page.blocks
-})
-
-/**
  * The page's blocks in runs: a hero section — the first hero through the next
  * divider, with no other hero between — and the single blocks around it.
  */
@@ -212,7 +188,7 @@ const HeroSection: FunctionalComponent<{ section: boolean }> = (sectionProps, { 
   : slots.default?.()
 HeroSection.props = ['section']
 const blockGroups = computed(() => {
-  const blocks = renderedBlocks.value
+  const blocks = props.page.blocks
   const hero = site.value === 'platform' ? -1 : blocks.findIndex(block => block.type === 'hero')
   const divider = hero < 0 ? -1 : blocks.findIndex((block, index) => index > hero && block.type === 'divider')
   const closes = divider > hero && !blocks.slice(hero + 1, divider).some(block => block.type === 'hero')
@@ -230,7 +206,7 @@ const blockGroups = computed(() => {
  * the space around it. A page whose site draws bands does not: each band
  * carries its own, and the outer padding left a gap above the first one.
  */
-const readingColumn = computed(() => site.value !== 'platform' && !renderedBlocks.value.some(presentationOf))
+const readingColumn = computed(() => site.value !== 'platform' && !props.page.blocks.some(presentationOf))
 
 type GridItem = { id?: string; title?: string; description?: string; address?: string; value?: string; featured?: boolean; media?: Array<{ slot?: string; public_url?: string | null; thumbnail_url?: string | null; alt_text?: string | null; kind?: string | null }>; label?: string; labelKey?: string; url?: string; amount?: string }
 
@@ -345,9 +321,6 @@ function teamItems(block: TenantPageBlock) {
     .filter(person => person.name)
 }
 
-function donationItems(block: TenantPageBlock): GridItem[] {
-  return asItems(block.data.tiers)
-}
 
 function buttons(block: TenantPageBlock): Array<{ label: string; url: string }> {
   if (!Array.isArray(block.data.buttons)) return []

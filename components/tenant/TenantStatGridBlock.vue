@@ -1,5 +1,6 @@
 <template>
-  <section v-if="statistics.length" class="bg-elevated py-16" data-parity-section="impact">
+  <section v-if="statistics.length" class="relative isolate bg-elevated py-16" data-parity-section="impact">
+    <TenantBlockBackground :block="block" />
     <!-- A video beside the figures: the video on one side, the words and figures two by two on the other. -->
     <div v-if="videoUrl" class="tenant-container grid items-center gap-12 lg:grid-cols-2">
       <ContentVideoEmbed :url="videoUrl" :title="videoTitle || title" :playback="block.data.video_playback" class="overflow-hidden rounded-2xl shadow-lg" />

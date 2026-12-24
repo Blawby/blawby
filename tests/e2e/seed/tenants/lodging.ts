@@ -40,11 +40,9 @@ export async function seedLodgingPhotos(owner: SeedClient, tenant: SeedTenant) {
   const room = await seedMedia(owner, tenant, 'cabin-room', 'room.avif', 'Cabin interior')
   const venue = await seedMedia(owner, tenant, 'cabin-grounds', 'venue.avif', 'Cabin grounds')
   const tool = toolFor(owner, tenant)
-  await tool('set_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'image' }, asset_id: room.id })
-  await tool('attach_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'gallery' }, asset_id: venue.id })
-  for (const asset of [venue, room]) {
-    await tool('attach_media', { placement: { owner_type: 'product', owner_id: last.id, slot: 'gallery' }, asset_id: asset.id })
-  }
+  await tool('set_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'image' }, asset_ids: [room.id] })
+  await tool('set_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'gallery' }, asset_ids: [venue.id] })
+  await tool('set_media', { placement: { owner_type: 'product', owner_id: last.id, slot: 'gallery' }, asset_ids: [venue.id, room.id] })
 }
 
 function coveCabinNightlyPrice(cabin: string) {

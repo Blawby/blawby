@@ -5,7 +5,7 @@ import { isArticleCollection } from '~/utils/article-collections'
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 
-// The dashboard's half of reorder_blog_posts: the same domain function, so a
+// The dashboard's half of update_blog_post's sort_order: the same domain function, so a
 // collection's order is one contract whichever surface sets it.
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')

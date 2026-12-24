@@ -110,67 +110,28 @@ async function commitGalleryAsset(index: number | 'new', assetId: string | null 
     return
   }
 
-  const current = mediaForSlot('gallery')
+  const ids = mediaForSlot('gallery').map(item => item.asset_id)
+  if (index === 'new') {
+    if (!assetId) { pendingNewGallerySlot.value = false; return }
+    ids.push(assetId)
+  } else if (!ids[index] || assetId === ids[index]) {
+    return
+  } else if (assetId) {
+    ids.splice(index, 1, assetId)
+  } else {
+    ids.splice(index, 1)
+  }
   galleryBusy.value = true
   galleryError.value = null
   try {
-    if (index === 'new') {
-      if (!assetId) { pendingNewGallerySlot.value = false; return }
-      const result = await dashboardApi(`/api/editor/organizations/${props.organizationId}/media/placements/attach`, {
-        method: 'POST',
-        body: { placement: galleryPlacement.value, asset_id: assetId },
-        validate: isMediaMutationResponse,
-      })
-      applyCanonicalGalleryMedia(result.media)
-      pendingNewGallerySlot.value = false
-      return
-    }
-
-    const existing = current[index]
-    if (!existing) return
-    if (!assetId) {
-      const result = await dashboardApi(`/api/editor/organizations/${props.organizationId}/media/placements/remove`, {
-        method: 'POST',
-        body: { placement: galleryPlacement.value, asset_id: existing.asset_id },
-        validate: isMediaMutationResponse,
-      })
-      applyCanonicalGalleryMedia(result.media)
-      return
-    }
-    if (assetId === existing.asset_id) return
-
-    // Replace the asset at this position without disturbing anything else:
-    // attach the new one (it lands at the end), remove the old one, then
-    // reorder the new asset back to this exact position. Each step's response
-    // is applied immediately — if a later step throws, whatever already
-    // committed server-side stays reflected here instead of going stale.
-    const attachResult = await dashboardApi(`/api/editor/organizations/${props.organizationId}/media/placements/attach`, {
-      method: 'POST',
-      body: { placement: galleryPlacement.value, asset_id: assetId },
+    // The gallery is saved whole: its pictures in their order.
+    const result = await dashboardApi(`/api/editor/organizations/${props.organizationId}/media/placements`, {
+      method: 'PUT',
+      body: { placement: galleryPlacement.value, asset_ids: ids },
       validate: isMediaMutationResponse,
     })
-    applyCanonicalGalleryMedia(attachResult.media)
-    // The replacement is put in place before the image it replaces is taken
-    // out. Removing first meant a failed reorder left the gallery a picture
-    // short, with the new one appended at the end: the editor had lost an
-    // image and gained a misplaced one. This order fails towards two images in
-    // the right order, which the editor can finish by hand.
-    const anchor = current[index + 1]
-    const reordered = await dashboardApi(`/api/editor/organizations/${props.organizationId}/media/placements/reorder`, {
-      method: 'POST',
-      body: {
-        placement: galleryPlacement.value,
-        moves: anchor ? [{ asset_id: assetId, before_asset_id: anchor.asset_id }] : [{ asset_id: assetId }],
-      },
-      validate: isMediaMutationResponse,
-    })
-    applyCanonicalGalleryMedia(reordered.media)
-    const removeResult = await dashboardApi(`/api/editor/organizations/${props.organizationId}/media/placements/remove`, {
-      method: 'POST',
-      body: { placement: galleryPlacement.value, asset_id: existing.asset_id },
-      validate: isMediaMutationResponse,
-    })
-    applyCanonicalGalleryMedia(removeResult.media)
+    applyCanonicalGalleryMedia(result.media)
+    pendingNewGallerySlot.value = false
   } catch (error) {
     galleryError.value = error instanceof Error ? error.message : t('cms.failed_to_update_gallery_image')
   } finally {

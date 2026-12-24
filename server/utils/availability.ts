@@ -381,32 +381,52 @@ export function bookingConfigurationWriteError(error: unknown): unknown {
 }
 
 export async function setProductBookingConfig(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch'>): Promise<ProductBookingConfigRecord> {
+  const plan = await planBookingChange(db, input)
+  const results = await executeBatch(db, plan.queries, { operation: 'Set product booking config' }).catch(error => { throw bookingConfigurationWriteError(error) })
+  await plan.after(results)
+  return requireBookingConfig(db, input.organizationId, input.productId)
+}
+
+/**
+ * A saved booking's settings changed field by field, and its weekly times at a location, planned
+ * for one batch: the caller writes them with anything else the same operation saves. Weekly times
+ * are planned against the settings this change writes.
+ */
+export async function planBookingChange(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch'> & {
+  weekly?: { locationId: string; slots: unknown }
+}): Promise<{ queries: BatchQuery[]; cancellationIndexes: number[]; after: (results: D1Result[]) => Promise<void> }> {
   const named = Object.entries(input.patch).filter(([, value]) => value !== undefined).map(([key]) => key)
   // A home's nights, times and cancellation are its stay settings: their writer also tells its channels.
   if (NIGHTS_BOOKING_FIELDS.some(field => input.patch[field] !== undefined)) badRequest('Change a home\'s check-in, checkout, minimum nights and cancellation in its stay settings')
+  // A saved booking's dated sessions are added one by one, never sent as a settings change.
+  if ('sessions' in input.patch) badRequest('Add a dated session to a saved booking with create_product_session')
   const questionsOnly = named.length > 0 && named.every(key => key === 'questions' || key === 'expected_questions_revision')
   // Questions belong to an existing booking setup; they never create one.
   if (questionsOnly && !await queryFirst(db, 'SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [input.organizationId, input.productId])) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings. Set up its booking before adding questions.', data: { code: 'BOOKING_CONFIG_NOT_FOUND', field: 'product_id' } })
   }
-  const { queries: configQueries } = await prepareProductBookingConfig(db, input)
-  // Questions are not scheduling: a question-only edit writes the questions and
-  // leaves every session, rule and provider-hours occurrence where it was.
-  if (questionsOnly) {
-    await executeBatch(db, [...configQueries, publicResourceCacheInvalidationQuery(input.organizationId, 'product-booking-questions')], { operation: 'Set product booking questions' }).catch(error => { throw bookingConfigurationWriteError(error) })
-    return requireBookingConfig(db, input.organizationId, input.productId)
+  const prepared = named.length ? await prepareProductBookingConfig(db, input) : null
+  const queries = [...prepared?.queries ?? []]
+  let cancellationIndexes: number[] = []
+  if (input.weekly) {
+    const weekly = await planWeeklySchedule(db, { organizationId: input.organizationId, productId: input.productId, locationId: input.weekly.locationId, slots: input.weekly.slots, actorId: input.actorId }, prepared?.config)
+    cancellationIndexes = weekly.cancellationIndexes.map(index => index + queries.length)
+    queries.push(...weekly.queries)
   }
-  const paymentEnabled = input.patch.online_payment_required === true
-  const queries = [...configQueries, publicResourceCacheInvalidationQuery(input.organizationId, 'product-booking-config')]
+  // Questions are not scheduling: a question-only edit leaves every session, rule and provider-hours occurrence where it was.
+  queries.push(publicResourceCacheInvalidationQuery(input.organizationId, questionsOnly && !input.weekly ? 'product-booking-questions' : 'product-booking-config'))
   if (queries.length > MAX_D1_BATCH_STATEMENTS) badRequest('This schedule exceeds one atomic update; reduce the requested times')
-  const writes = await executeBatch(db, queries, { operation: 'Set product booking config' }).catch(error => { throw bookingConfigurationWriteError(error) })
-  if (input.patch.assigned_member_id !== undefined) {
-    if (!input.env) throw new HTTPError({ statusCode: 503, message: 'The saved responsibility requires its organization environment', data: { code: 'ORGANIZATION_ENVIRONMENT_REQUIRED', field: 'env', committed: true } })
-    await publishAccessInvalidation(input.env, { organizationId: input.organizationId })
+  return {
+    queries, cancellationIndexes,
+    after: async (results) => {
+      if (input.patch.assigned_member_id !== undefined) {
+        if (!input.env) throw new HTTPError({ statusCode: 503, message: 'The saved responsibility requires its organization environment', data: { code: 'ORGANIZATION_ENVIRONMENT_REQUIRED', field: 'env', committed: true } })
+        await publishAccessInvalidation(input.env, { organizationId: input.organizationId })
+        await publishChangedJobs(input.env, input.organizationId, changedTaskIds(results))
+      }
+      if (input.patch.online_payment_required === true || input.patch.assigned_member_id !== undefined) await publishBusinessInvalidation(input.env!, input.organizationId)
+    },
   }
-  if (input.patch.assigned_member_id !== undefined) await publishChangedJobs(input.env!, input.organizationId, changedTaskIds(writes))
-  if (paymentEnabled || input.patch.assigned_member_id !== undefined) await publishBusinessInvalidation(input.env!, input.organizationId)
-  return requireBookingConfig(db, input.organizationId, input.productId)
 }
 
 export async function deleteProductBookingConfig(db: DbClient, input: { organizationId: string; productId: string }): Promise<void> {
@@ -636,17 +656,7 @@ export async function replaceWeeklySchedule(db: DbClient, input: {
   actorId: string
   requireBookableTime?: { env: CloudflareEnv; slot: WeeklySlotInput }
 }): Promise<{ rules: ProductAvailabilityRule[]; cancelled: number }> {
-  if ((await requireOrganizationProduct(db, input)).kind === 'table') badRequest(TABLE_HOURS_ONLY)
-  const config = await requireBookingConfig(db, input.organizationId, input.productId)
-  const locationId = input.locationId
-  const locationRows = await queryAll<SessionLocation>(db, 'SELECT id,title,timezone,status,opening_hours,special_hours FROM business_locations WHERE organization_id=? AND id=?', [input.organizationId, locationId])
-  const location = locationRows[0]
-  if (!location) throw new HTTPError({ statusCode: 404, statusMessage: 'Location not found' })
-  const timezone = location.timezone
-  if (input.timezone !== undefined && input.timezone !== timezone) badRequest('timezone must match the location timezone')
-  const now = new Date().toISOString()
-  const existing = await listAvailabilityRules(db, input.organizationId, input.productId, locationId)
-  const schedule = prepareWeeklySchedule({ ...input, locationId, now }, config, timezone, existing)
+  const { schedule, config, now } = await planWeeklySchedule(db, input)
   if (input.requireBookableTime) {
     const { env, slot } = input.requireBookableTime
     const rule = schedule.rules.find(candidate => weeklySlotKey(candidate) === weeklySlotKey(slot))
@@ -659,6 +669,20 @@ export async function replaceWeeklySchedule(db: DbClient, input: {
   const results = await executeBatch(db, writes, { operation: 'Replace weekly schedule' })
   const cancelled = schedule.cancellationIndexes.reduce((sum, index) => sum + (results[index]?.meta?.changes ?? 0), 0)
   return { rules: schedule.rules, cancelled }
+}
+
+/** An offering's weekly times at a location, planned against its booking settings: the stored ones, or those the same batch writes. */
+async function planWeeklySchedule(db: DbClient, input: { organizationId: string; productId: string; locationId: string; timezone?: string; slots: unknown; actorId: string }, written?: ProductBookingConfigRecord) {
+  if ((await requireOrganizationProduct(db, input)).kind === 'table') badRequest(TABLE_HOURS_ONLY)
+  const config = written ?? await requireBookingConfig(db, input.organizationId, input.productId)
+  const locationRows = await queryAll<SessionLocation>(db, 'SELECT id,title,timezone,status,opening_hours,special_hours FROM business_locations WHERE organization_id=? AND id=?', [input.organizationId, input.locationId])
+  const location = locationRows[0]
+  if (!location) throw new HTTPError({ statusCode: 404, statusMessage: 'Location not found' })
+  if (input.timezone !== undefined && input.timezone !== location.timezone) badRequest('timezone must match the location timezone')
+  const now = new Date().toISOString()
+  const existing = await listAvailabilityRules(db, input.organizationId, input.productId, input.locationId)
+  const schedule = prepareWeeklySchedule({ ...input, now }, config, location.timezone, existing)
+  return { schedule, config, now, queries: schedule.queries, cancellationIndexes: schedule.cancellationIndexes }
 }
 
 export interface ProductBookingSetupInput {

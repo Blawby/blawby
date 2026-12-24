@@ -114,7 +114,7 @@ test('MCP publication makes a listed legal article without a cover public', asyn
   const transcript = 'Start with the letter the school sent you.'
   const draftArgs = {
     category_id: category!.id, title, idempotency_key: key, visibility: 'listed',
-    content_blocks: [
+    blocks: [
       { type: 'markdown', data: { markdown: body, editor_mode: 'rich' } },
       { type: 'transcript', data: { markdown: transcript } },
     ],
@@ -131,12 +131,12 @@ test('MCP publication makes a listed legal article without a cover public', asyn
     expect(initialIndex.status()).toBe(200)
     expect(await initialIndex.text()).not.toContain(post.public_path)
 
-    const stale = await call('publish_blog_post', { post_id: post.id, updated_at: '2000-01-01T00:00:00.000Z' })
+    const stale = await call('update_blog_post', { post_id: post.id, updated_at: '2000-01-01T00:00:00.000Z', status: 'published' })
     expect(stale.result.isError).toBe(true)
     expect(JSON.parse(stale.result.content[0].text)).toMatchObject({ status: 409 })
     expect((await guest.get(post.public_path)).status()).toBe(404)
 
-    const receipt = await call('publish_blog_post', { post_id: post.id, updated_at: post.updated_at })
+    const receipt = await call('update_blog_post', { post_id: post.id, updated_at: post.updated_at, status: 'published' })
     const published = mcpData<{ changed: boolean; post: { public_url: string } }>(receipt)
     expect(published).toMatchObject({ changed: true, post: { id: post.id, status: 'published', published: true, visibility: 'listed' } })
     expect(new URL(published.post.public_url).pathname).toBe(post.public_path)
@@ -267,12 +267,11 @@ test('MCP site-page saves and product publication link to the guest page or the 
     expect((await request.get(pageEditor, { maxRedirects: 0 })).status()).toBe(200)
     expect((await guest.get(path)).status()).toBe(404)
 
-    const published = await call('set_product_publication', { product_id: product.id, published: true })
-    const live = mcpData<{ public_url: string; published: boolean }>(published)
-    expect(live.published).toBe(true)
-    expect(new URL(live.public_url).pathname).toBe(path)
-    expect(published.result.content[0].text).toContain(`[View product](<${live.public_url}>)`)
-    const publicPage = await guest.get(new URL(live.public_url).pathname)
+    type Published = { public_url: string | null; admin_edit_url: string; publications: Array<{ published: boolean }> }
+    const live = mcpData<{ product: Published }>(await call('set_product_publication', { product_id: product.id, published: true })).product
+    expect(live.publications.map(entry => entry.published)).toEqual([true])
+    expect(new URL(live.public_url!).pathname).toBe(path)
+    const publicPage = await guest.get(new URL(live.public_url!).pathname)
     expect(publicPage.status()).toBe(200)
     expect(await publicPage.text()).toContain('>Bring the school notices to your consultation.</')
 
@@ -287,11 +286,9 @@ test('MCP site-page saves and product publication link to the guest page or the 
     expect(updatedPublicPage.status()).toBe(200)
     expect(await updatedPublicPage.text()).toContain('>Bring the school notices and evaluations to your consultation.</')
 
-    const withheld = await call('set_product_publication', { product_id: product.id, published: false })
-    const privateProduct = mcpData<{ admin_edit_url: string }>(withheld)
-    expect(privateProduct).toMatchObject({ published: false, public_url: null, public_urls: {} })
-    expect(withheld.result.content[0].text).toContain(`[Edit product](<${privateProduct.admin_edit_url}>)`)
-    expect((await request.get(privateProduct.admin_edit_url, { maxRedirects: 0 })).status()).toBe(200)
+    const privateProduct = mcpData<{ product: Published }>(await call('set_product_publication', { product_id: product.id, published: false })).product
+    expect(privateProduct).toMatchObject({ public_url: null, publications: [{ published: false }] })
+    expect((await request.get(new URL(privateProduct.admin_edit_url, baseURL).href, { maxRedirects: 0 })).status()).toBe(200)
     expect((await guest.get(path)).status()).toBe(404)
   } finally {
     await guest.dispose()
@@ -394,7 +391,7 @@ test('the article editor and MCP share tenant-scoped public author attribution',
   const title = 'Preparing documents for a legal consultation'
   const post = readPost(await call('create_blog_post', {
     title, category_id: category!.id, idempotency_key: crypto.randomUUID(),
-    content_blocks: [{ type: 'markdown', data: { markdown: 'Bring your letters and related documents.', editor_mode: 'rich' } }],
+    blocks: [{ type: 'markdown', data: { markdown: 'Bring your letters and related documents.', editor_mode: 'rich' } }],
   }))
   expect(post).toMatchObject({ status: 'draft', site_author_id: null, author_name: null })
   const editPath = `/dashboard/${tenant.slug}/website/blog/${post.id}`
@@ -441,7 +438,7 @@ test('the article editor and MCP share tenant-scoped public author attribution',
     expect(preserved).toMatchObject({ status: 'draft', site_author_id: assigned.site_author_id, author_name: 'Morgan Reyes' })
     expect((await openTenantPage(guest, publicUrl, seededSiteHeaders('legal')))?.status()).toBe(404)
 
-    const receipt = await call('publish_blog_post', { post_id: post.id, updated_at: preserved.updated_at }, tenant.organizationId, publisher)
+    const receipt = await call('update_blog_post', { post_id: post.id, updated_at: preserved.updated_at, status: 'published' }, tenant.organizationId, publisher)
     expect(mcpData(receipt)).toMatchObject({ changed: true, post: { status: 'published' } })
     const authorTag = guest.locator('meta[property="article:author"]')
     expect(await articleSchema(await guest.goto(publicUrl))).toMatchObject({ author: { name: 'Morgan Reyes' } })

@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { DashboardProps } from '../host'
@@ -23,7 +23,13 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   const latest = useRef(0)
   const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
   const marks = useRef(0)
-  const visit = useMemo(() => new AbortController(), [endpoint])
+  const [visitNumber, renew] = useState(0)
+  const visit = useMemo(() => new AbortController(), [endpoint, visitNumber])
+  const mountedVisit = useRef<AbortController>(undefined)
+  useLayoutEffect(() => {
+    mountedVisit.current = visit
+    return () => { mountedVisit.current = undefined }
+  }, [visit])
 
   // A change announced during a read queues one more read. A save can join the read its own announcement has already begun.
   const reload = useCallback((after = Number.POSITIVE_INFINITY): Promise<void> => {
@@ -66,7 +72,11 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     latest.current++
     visit.abort()
     reading.current = undefined
-    host.changed?.(change)
+    const resume = () => {
+      if (mountedVisit.current === visit) renew(number => number + 1)
+    }
+    try { host.changed?.(change) } catch (cause) { resume(); throw cause }
+    return resume
   }
   const edit = (update: (document: CatalogScreenDocument) => CatalogScreenDocument) => {
     setCurrent(previous => previous.endpoint === endpoint && previous.document ? { ...previous, document: update(previous.document) } : previous)

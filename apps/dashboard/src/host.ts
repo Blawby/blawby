@@ -53,7 +53,7 @@ export interface BlockControls {
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type CameraPhotoErrors = { permissionDenied: string; unavailable: string }
-export type HostRoute = Omit<RouteAction, 'kind'> & { pendingDocument?: CatalogScreenDocument }
+export type HostRoute = Omit<RouteAction, 'kind'> & { pendingDocument?: CatalogScreenDocument; onCancelled?: () => void }
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 export type DeviceCommand = 'notificationState' | 'enableNotifications' | 'dismissNotifications' | 'disableNotifications' | 'openSettings'
 export interface DeviceSnapshot {
@@ -68,8 +68,7 @@ export interface DashboardHost {
   embeddingOrigin?: string
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`, and a write that was made but whose answer was cut short with `written: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
-  /** A pane's automatic navigation checks that its address still owns the shell just before it opens. */
-  openRoute(action: HostRoute, beforeOpen?: () => boolean): Promise<void>
+  openRoute(action: HostRoute): Promise<void>
   /** Whether a navigation is on its way, as the router reports it. */
   useNavigating(): boolean
   /**

@@ -82,7 +82,7 @@ export function CatalogScreen({ read, ...props }: CatalogScreenProps) {
 export function CatalogDocumentView({ host, endpoint, route, colorScheme, unreadable, document, headless = !host.titled }:
   CatalogViewProps & { document: ReturnType<typeof useCatalogDocument> }) {
   const say = useMessage(undefined, host)
-  const { raw, revision, unread, reload, saved, edit } = document
+  const { raw, revision, unread, reload, saved, left, edit } = document
   const [failedRead, setFailedRead] = useState<{ message: string; retry(): void }>()
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
@@ -231,7 +231,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   }
   /** What a saved change leaves to do before opening `to`: this document is read again when it is still open there, or `to` opens outside the dashboard. One being left may no longer exist, as a cancelled stay's Cancel. */
   const savedBefore = async (to: string | undefined, change?: DocumentChange) => {
-    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) host.changed?.(change)
+    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) left(change)
     else await saved(change)
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.

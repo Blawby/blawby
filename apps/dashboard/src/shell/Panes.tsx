@@ -197,7 +197,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
           throw cause
         })
         if (path !== documentPath) return host.request(path, method, body, signal)
-        const arriving = !signal && (path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting')
+        const arriving = path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting'
         if (arriving) arrivalRead.current = undefined
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
         const head = lastHead.current

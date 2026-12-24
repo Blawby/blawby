@@ -3176,6 +3176,12 @@ test('A host moves a guest to another free home from the reservation, and All Ho
     // Cancelled, the stay has no Cancel screen left to read: the sheet returns to the reservation without asking for it again.
     const missing: string[] = []
     page.on('response', response => { if (response.request().method() === 'GET' && response.status() === 404) missing.push(response.url()) })
+    // The sheet is reading itself again, as when the reader comes back to the page, while the stay is cancelled.
+    const answered = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/dashboard/bookings/${added}/cancel`)
+    await page.route(url => url.pathname === '/api/dashboard/catalog' && url.searchParams.get('leaf') === 'cancel', async route => { await answered; await route.continue() })
+    const refreshing = page.waitForRequest(request => new URL(request.url()).searchParams.get('leaf') === 'cancel')
+    await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+    await refreshing
     await cancel.click()
     await expect(page).toHaveURL(url => url.pathname === `${path}/reservation/${added}`)
     await expect(details.getByText(/cancelled/i).first()).toBeVisible()

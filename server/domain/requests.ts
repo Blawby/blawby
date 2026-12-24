@@ -590,7 +590,7 @@ export async function cancelBookingRequest(db: DbClient, input: GuestCancellatio
 
   const row = (consumed?.results?.[0] ?? null) as Record<string, unknown> | null
   if (!row) return await readCancelled()
-  if ((released?.meta?.changes ?? 0) !== 1) throw new Error('Cancellation consumed the token without releasing the booking')
+  if (released?.results.length !== 1) throw new Error('Cancellation consumed the token without releasing the booking')
 
   return await readCancelled(true)
 }

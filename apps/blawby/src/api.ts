@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { apiPath } from '@blawby/dashboard/host'
-import { networkFetch } from './network'
+import { apiPath, networkFetch } from '@blawby/dashboard/host'
 import { apiBaseUrl, requestInit } from './auth'
 
 /** The events this device's writes announced, until the platform takes them as read (`changed`). */
@@ -26,23 +25,13 @@ export const useUpdateRequired = () => useSyncExternalStore(fn => { versions.add
 
 /** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message, its status and the body key it names as `field`. */
 export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
-  if (method === 'GET') return heard(answer(path, method, body, json, signal, priority))
+  if (method === 'GET') return answer(path, method, body, json, signal, priority)
   writing++
-  try { return await heard(answer(path, method, body, json, signal)) } finally { answered() }
-}
-
-/** Leaving a page cancels its unanswered requests, and a page that is gone runs no further task: a failure told one task later is only heard by a
- * page still open, so a cancelled read is never taken for a server that could not be reached. */
-async function heard<T>(request: Promise<T>): Promise<T> {
-  try { return await request } catch (cause) {
-    await new Promise(resolve => setTimeout(resolve, 0))
-    throw cause
-  }
+  try { return await answer(path, method, body, json, signal) } finally { answered() }
 }
 
 async function answer(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
   const init = await requestInit()
-  // A request that never reached the server is marked so, in this one place: the dashboard says it in the document's own words.
   const response = await networkFetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
     method, signal, body, credentials: init.credentials, ...(priority && { priority }),
     headers: { accept: 'application/json', ...init.headers, ...(json && { 'content-type': 'application/json' }) },

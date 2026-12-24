@@ -18,7 +18,7 @@ import { CloseLabel, LinkOrigin } from '../catalog/link'
 import { ShellNav } from './Nav'
 import { data, useAt, widthNow } from './breakpoints'
 import { Panes } from './Panes'
-import { changeDocuments, createDocuments, DashboardDocuments, subscribeChanges } from './documents'
+import { changeDocuments, createDocuments, DashboardDocuments, openingFrom, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
 import { EmptyDateLabel } from '../FormControls'
@@ -32,9 +32,15 @@ const readAheadRoutes = (value: unknown) => {
 /** The row a layout or catalog document opens beside it on a wide screen. */
 const autoOpen = (value: unknown) => {
   if (typeof value !== 'object' || value === null) return undefined
-  const { screen, auto_open } = value as { screen?: { auto_open?: unknown }; auto_open?: unknown }
-  const opens = screen?.auto_open ?? auto_open
+  const { screen, auto_open, create_open } = value as { screen?: { auto_open?: unknown }; auto_open?: unknown; create_open?: unknown }
+  const opens = create_open ? undefined : screen?.auto_open ?? auto_open
   return typeof opens === 'string' ? opens : undefined
+}
+/** The row `level` opens beside it at `address`, as its pane does (Panes): a third pane waits below `wide` when its row was opened from the list beside it. */
+const opensNext = (level: DashboardLevel, value: unknown, address: string, fromList: boolean) => {
+  const to = widthNow('lg') && dashboardAutoOpens(level, address) ? autoOpen(value) : undefined
+  const beside = to && to.split('?')[0] !== level.path ? resolveDashboardLevels(to).at(-1) : undefined
+  return to && beside && (!beside.thirdPane || !fromList || widthNow('wide')) ? { to, level: beside } : undefined
 }
 
 /** The panes above the keyboard, whose own dialogs hold it while they are open. The tab bar and the shell's notices stay under it. */
@@ -82,9 +88,23 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const preparedNight = useRef<{ path: string; generation: number; preview: unknown; shown?: true }>(undefined)
   const destinationDocument = levels.at(-1)?.documentPath
   useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
+  const shown = useRef(levels)
+  shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.
-  const open = useCallback(async (action: Parameters<DashboardHost['openRoute']>[0]) => {
-    const level = action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
+  // Where the destination's document is already here, so is the row it opens beside it: both open at once, and nothing moves under the reader's next click.
+  const open = useCallback(async (chosen: Parameters<DashboardHost['openRoute']>[0]) => {
+    let action = chosen
+    let level = action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
+    for (let hop = 0; level && hop < 3 && !action.draft && !action.replace; hop++) {
+      const path = level.path
+      if (level.autoOpenOnce && shown.current.some(pane => pane.path === path)) break
+      const parent = resolveDashboardLevels(action.to).at(-2)?.path
+      const next = opensNext(level, store.held(level.documentPath), action.to, shown.current.some(pane => pane.path === parent))
+      if (!next) break
+      openingFrom(level, next.to)
+      action = { ...action, to: next.to }
+      level = next.level
+    }
     const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
@@ -153,16 +173,13 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   // its reservation), so each of those documents is read ahead with it. The width is read as the reading starts.
   /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
   const follow = async (level: DashboardLevel, value: unknown, address: string, signal: AbortSignal, firstPaint = false) => {
-    for (let hop = 0; widthNow('lg') && hop < 3 && dashboardAutoOpens(level, address); hop++) {
-      if (signal.aborted) return
-      const opens = autoOpen(value)
-      if (!opens || opens.split('?')[0] === level.path) return
-      const beside = resolveDashboardLevels(opens).at(-1)
-      if (!beside || beside.thirdPane && !widthNow('wide')) return
-      const served = firstPaint ? seeds.current.documents?.[beside.documentPath] : undefined
-      value = served ?? await store.prefetch(beside.documentPath, signal)
-      level = beside
-      address = opens
+    for (let hop = 0; hop < 3 && !signal.aborted; hop++) {
+      const next = opensNext(level, value, address, true)
+      if (!next) return
+      level = next.level
+      address = next.to
+      const served = firstPaint ? seeds.current.documents?.[level.documentPath] : undefined
+      value = served ?? await store.prefetch(level.documentPath, signal)
     }
   }
   // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the

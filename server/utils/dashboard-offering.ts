@@ -30,8 +30,9 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
   const collectionEnd = locationPlan.queries.length + collectionPlan.queries.length
   const readMembers = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] }))
   const queries: BatchQuery[] = [...locationPlan.queries, ...collectionPlan.queries, {
-    query: `SELECT collection_id, product_id FROM collection_products
-      WHERE organization_id = ${organization} AND ${BATCH_VIEWER.organizationWide} = 1 ORDER BY collection_id, sort_order, product_id`, params,
+    // From the business's own sections: no index of their products starts with the business, so read directly it walks every business's.
+    query: `SELECT cp.collection_id, cp.product_id FROM collections c CROSS JOIN collection_products cp ON cp.collection_id = c.id
+      WHERE c.organization_id = ${organization} AND ${BATCH_VIEWER.organizationWide} = 1 ORDER BY cp.collection_id, cp.sort_order, cp.product_id`, params,
   }, {
     query: `SELECT ${MEMBER_NAME_SQL} AS name FROM member m JOIN user u ON u.id = m.userId
       LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId

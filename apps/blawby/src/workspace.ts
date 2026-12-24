@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ShellWorkspace } from '@blawby/dashboard/native'
 import { api } from './api'
+import { reportExpoError } from './error-report'
 import { readDashboardPage } from './page'
 import { dashboardPageWorkspaces } from '../../../shared/dashboard-first-paint'
 
@@ -22,14 +23,19 @@ function hold(next: Held) {
   for (const listener of listeners) listener()
 }
 
-/** Read the businesses again. What is on screen stays until the answer, and a newer read replaces this one. A failure is said with Try again. */
-export async function readWorkspaces(): Promise<void> {
+/**
+ * Read the businesses again. What is on screen stays until the answer, and a newer read replaces this one. A failure is only reported, unless the
+ * next screen needs the answer (`needed`): then that screen says it could not load and offers to try again.
+ */
+export async function readWorkspaces(needed = false): Promise<void> {
   const reading = pending = api('/api/account/organizations') as Promise<Workspaces>
   try {
     const workspaces = await reading
     if (pending === reading) hold({ workspaces })
   } catch (cause) {
-    if (pending === reading) hold({ failure: { cause } })
+    if (pending !== reading) return
+    if (held.workspaces && !needed) void reportExpoError(cause, 'Dashboard background refresh')
+    else hold({ failure: { cause } })
   } finally {
     if (pending === reading) pending = undefined
   }

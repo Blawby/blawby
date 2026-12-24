@@ -61,9 +61,13 @@ export interface NotificationMessage {
   emailReason: string
   /** The guest's selected website language; owner alerts keep their existing locale. */
   locale?: string
-  /** Optional explicit email subject when it differs from the headline title. */
-  subject?: string
-  /** The event headline and initial subject; replies retain the email conversation's subject. */
+  /**
+   * The email's subject: the event first, then every fact needed to act on it
+   * without opening the email — who, what, when, how many. Each email states
+   * its own event; none inherits an earlier email's subject.
+   */
+  subject: string
+  /** The headline inside the email. */
   title: string
   /** The line a client shows beside the subject. */
   preheader: string

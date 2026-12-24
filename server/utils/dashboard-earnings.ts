@@ -1,7 +1,7 @@
 import { refundsPaymentFee } from '~/server/domain/payments/fee-treatment'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { PAID_FOR_SQL, businessMonth, businessMonthCandidates, preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, PAYER_NAME_SQL, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
@@ -9,7 +9,7 @@ import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardConte
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
-import type { EarningsOverview, TransactionRow } from '~/shared/earnings-display'
+import type { PaidFor, TransactionRow } from '~/shared/earnings-display'
 import { transactionStateLabel } from '~/shared/earnings-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
@@ -70,7 +70,7 @@ export function prepareDashboardEarnings(query: { year?: unknown; month?: unknow
 }
 
 /** The Earnings landing page: the month's summary. Payouts are Stripe's, shown in its Express Dashboard; released iPhone builds (through 1.9.4) still decode the `payouts` key. */
-export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string): Promise<EarningsOverview> {
+export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string) {
   const performance = await readDashboardEarnings(event, { year: query.year, month: query.month }, orgSlug)
   return { presentation: dashboardPresentation, month: performance.month, performance, payouts: null }
 }
@@ -118,7 +118,7 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
  * are the business's own days; without them the period is its last 12 months, this one included, read in its clock once the batch has read it.
  */
 export function prepareDashboardTransactions(event: H3Event, query: Record<string, unknown>) {
-  for (const key of ['from', 'through', 'to', 'after', 'location_id'] as const) {
+  for (const key of ['from', 'through', 'to', 'after', 'location_id', 'q'] as const) {
     if (query[key] !== undefined && (typeof query[key] !== 'string' || !query[key].trim())) throw new HTTPError({ statusCode: 400, message: `A valid ${key} is required`, data: { code: 'INVALID_QUERY', field: key } })
   }
   if (query.earnings_type !== undefined && query.earnings_type !== 'paid' && query.earnings_type !== 'refunded') throw new HTTPError({ statusCode: 400, message: 'Choose a valid earnings type', data: { code: 'INVALID_QUERY', field: 'earnings_type' } })
@@ -134,7 +134,7 @@ export function prepareDashboardTransactions(event: H3Event, query: Record<strin
   const plan = preparePaymentTransactions({ sql: BATCH_VIEWER.organization }, {
     from: asked.from ?? `${shiftMonth(months[0]!, -11)}-01`, through: asked.through ?? localDateAt(now, 'Etc/GMT-14'),
     ...asked.from ? {} : { from_latest: `${shiftMonth(months.at(-1)!, -11)}-01` }, ...asked.through ? {} : { through_earliest: localDateAt(now, 'Etc/GMT+12') },
-    after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
+    after: query.after as string | undefined, limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined, q: query.q as string | undefined,
     ...query.view === 'transactions_export' ? { all: true as const } : {}, blawby_only: query.to !== undefined,
   })
   const locations = prepareDashboardLocationsResource({ sql: BATCH_VIEWER.organization })
@@ -157,7 +157,7 @@ function financialPageQueries(table: 'payment_refunds' | 'payment_disputes', org
   const feeReturns = table === 'payment_refunds' ? `, CASE WHEN r.id=(
     SELECT latest.id FROM payment_refunds latest WHERE latest.payment_id=p.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1
   ) THEN p.fee_returns_json END AS fee_returns_json` : ''
-  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id${feeReturns},json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,b.timezone
+  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id${feeReturns},json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,${PAID_FOR_SQL},(SELECT o.timezone FROM organization o WHERE o.id=p.organization_id) AS business_timezone
     FROM ${table} r JOIN payments p ON p.id=r.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE p.organization_id=${organization}`
   if (!after) return [{ query: `${page} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`, params: [] }]
   const cursor = `(SELECT c.updated_at FROM ${table} c JOIN payments cp ON cp.id=c.payment_id WHERE cp.organization_id=${organization} AND c.id=?)`
@@ -233,7 +233,7 @@ export async function readRefundAuthorization(event: H3Event, id: unknown) {
  if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
  if(typeof id!=='string') throw new HTTPError({statusCode:400,statusMessage:'Authorization ID required'})
  const plan = prepareRefundAuthorization(id)
- const { fee_returns: _feeReturns, ...authorization } = await plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+ const { fee_returns: _feeReturns, paid_for: _paidFor, ...authorization } = await plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
  return authorization
 }
 
@@ -245,18 +245,18 @@ export async function readRefundAuthorization(event: H3Event, id: unknown) {
  * holding money on it (visit-refund.ts), so its `payments` are those rows, read by the same selection, and its amount is their total.
  */
 export function prepareRefundAuthorization(id: string) {
- const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,b.timezone,p.created_at,json_extract(p.price_snapshot_json,'$.fee_terms_version') AS fee_terms_version,CASE WHEN a.action='refund' THEN NULL ELSE (SELECT json_group_array(json_object('id',v.id,'amount',v.captured_amount-v.refunded_amount,'created_at',v.created_at,'fee_terms_version',json_extract(v.price_snapshot_json,'$.fee_terms_version'))) FROM (SELECT id,captured_amount,refunded_amount,created_at,price_snapshot_json FROM payments WHERE organization_id=p.organization_id AND subject_type='booking' AND subject_id=p.subject_id AND captured_amount>refunded_amount ORDER BY created_at, id) v) END AS booking_payments,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status NOT IN ('failed','canceled')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
+ const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,json_extract(p.price_snapshot_json,'$.title') AS title,${PAYER_NAME_SQL} AS buyer_name,b.starts_at,b.ends_at,${PAID_FOR_SQL},p.created_at,json_extract(p.price_snapshot_json,'$.fee_terms_version') AS fee_terms_version,CASE WHEN a.action='refund' THEN NULL ELSE (SELECT json_group_array(json_object('id',v.id,'amount',v.captured_amount-v.refunded_amount,'created_at',v.created_at,'fee_terms_version',json_extract(v.price_snapshot_json,'$.fee_terms_version'))) FROM (SELECT id,captured_amount,refunded_amount,created_at,price_snapshot_json FROM payments WHERE organization_id=p.organization_id AND subject_type='booking' AND subject_id=p.subject_id AND captured_amount>refunded_amount ORDER BY created_at, id) v) END AS booking_payments,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status NOT IN ('failed','canceled')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id LEFT JOIN bookings b ON p.subject_type='booking' AND b.id=p.subject_id AND b.organization_id=p.organization_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
  return { queries: [approval], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env }))
   await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'refund')
   const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null
-    title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null; created_at: string; booking_payments: string | null; remaining: number; fee_terms_version: string | null } | undefined
+    title: string; buyer_name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null; created_at: string; booking_payments: string | null; remaining: number; fee_terms_version: string | null } & PaidFor | undefined
   if (!found) throw new HTTPError({ statusCode: 404, statusMessage: 'Refund authorization is unavailable' })
-  const { remaining, created_at, booking_payments, fee_terms_version, ...row } = found
+  const { remaining, created_at, booking_payments, fee_terms_version, booked_name, booked_from, booked_until, period_start, period_end, ...row } = found
   const amount = row.amount ?? remaining
   const payments = booking_payments === null ? [{ id: row.payment_id, amount, created_at, fee_terms_version }]
     : JSON.parse(booking_payments) as Array<{ id: string; amount: number; created_at: string; fee_terms_version: string | null }>
-  return { ...row, fee_returns: payments.some(refundsPaymentFee), amount: booking_payments === null ? amount : payments.reduce((sum, entry) => sum + entry.amount, 0),
+  return { ...row, paid_for: { booked_name, booked_from, booked_until, timezone: row.timezone, period_start, period_end }, fee_returns: payments.some(refundsPaymentFee), amount: booking_payments === null ? amount : payments.reduce((sum, entry) => sum + entry.amount, 0),
     payments: payments.map(({ id, amount, created_at }) => ({ id, amount, created_at })) }
  } }
 }

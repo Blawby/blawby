@@ -1,3 +1,4 @@
+import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath } from '../../shared/account-screen'
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
@@ -14,6 +15,8 @@ const account = '/dashboard/account/profile'
 const visibleRow = (page: Page, id: string) => page.getByTestId(`catalog-${id}`).filter({ visible: true })
 const picture = (page: Page, info: TestInfo, name: string) =>
   page.screenshot({ animations: 'disabled', path: info.outputPath(`menu-parity-${name}-375.png`) })
+/** A screen a pull request shows for approval, all of it. */
+const wholePicture = (page: Page, info: TestInfo, name: string) => captureWholePage(page, info.outputPath(`menu-parity-${name}-375.png`))
 const readSql = (baseURL: string, command: string) => JSON.parse(localSql(baseURL, command).toString())[0].results
 
 test('account rows open their own notification editors in a workspace session', async ({ page, baseURL }, info) => {
@@ -563,10 +566,12 @@ test('Transactions displays complete filter labels at phone width', async ({ pag
   await page.goto(`/dashboard/${tenant.slug}/earnings/transactions`)
   for (const label of ['Last 12 months', 'All locations', 'All earnings types']) {
     const chip = page.getByText(label, { exact: true }).filter({ visible: true })
+    // The filters are one row that scrolls sideways.
+    await chip.scrollIntoViewIfNeeded()
     await expect(chip).toBeInViewport()
     expect(await chip.evaluate(node => node.scrollWidth <= Math.ceil(node.getBoundingClientRect().width))).toBe(true)
   }
-  await picture(page, info, 'transactions')
+  await wholePicture(page, info, 'transactions')
 })
 
 test('new authoring screens show one destination label, and an article’s Publish and Author controls', async ({ page, baseURL }, info) => {
@@ -773,13 +778,13 @@ test('earnings performance expands the selected month and preserves the future e
     expect(response!.headers()['x-d1-batch-count']).toBe('1')
     const card = page.getByTestId('dashboard-menu-selected-month')
     // With future earnings off, nothing still to come is shown.
-    for (const label of ['Paid', 'Total']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    for (const label of ['Paid', `Total (${tenant.currency})`]) await expect(card.getByText(label, { exact: true })).toBeVisible()
     await expect(card.getByText('Upcoming', { exact: true })).toHaveCount(0)
     const breakdown = card.getByRole('button', { name: 'Paid breakdown' })
     await expect(breakdown).toHaveAttribute('aria-expanded', 'false')
     await breakdown.click()
     await expect(breakdown).toHaveAttribute('aria-expanded', 'true')
-    for (const label of ['Gross earnings', 'Adjustments', 'Tax included in gross', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
+    for (const label of ['Gross earnings', 'Adjustments', 'Service fee', 'Tax included in gross', 'Total paid']) await expect(card.getByText(label, { exact: true })).toBeVisible()
     await card.scrollIntoViewIfNeeded()
     await picture(page, info, `earnings-${vertical}-expanded`)
     await breakdown.click()
@@ -792,8 +797,10 @@ test('earnings performance expands the selected month and preserves the future e
     await page.reload()
     await expect(future).toBeChecked()
     await expect(card.getByText('Upcoming', { exact: true })).toBeVisible()
-    await page.getByTestId('dashboard-menu-comparison').scrollIntoViewIfNeeded()
-    await picture(page, info, `earnings-${vertical}-comparison`)
+    await wholePicture(page, info, `earnings-${vertical}-comparison`)
+    await page.goto(`/dashboard/${tenant.slug}/earnings/transactions`)
+    await expect(page.getByText('Last 12 months', { exact: true }).filter({ visible: true })).toBeVisible()
+    await wholePicture(page, info, `transactions-${vertical}`)
     // contract/1.9.6-74: MenuInsights.swift uses this exact performance query.
     const native = await page.request.get(`/api/dashboard/payments?org=${tenant.slug}&view=performance&year=${month.slice(0, 4)}&month=${month}&comparison=previous_year`)
     expect(native.status()).toBe(200)
@@ -826,12 +833,13 @@ test('the Menu\'s Earnings figure shows an ordinary and a seven-figure month who
     await expect(figure).toContainText(/\d\.\d\d/)
     await page.evaluate(() => document.fonts.ready)
     expect(await figure.evaluate(figureIsWhole)).toBe(true)
+    const earned = Number((await figure.textContent())!.replace(/[^\d.]/g, ''))
     sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
       VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123456789, '{"title":"Stay"}', 123456789, 0, '${now}', '${now}')`)
     await page.goto(`/dashboard/${tenant.slug}/menu`)
     await expect(figure).toBeVisible()
     // The amount is the whole of it, on one line, with nothing cut off: the type is smaller, not the number.
-    await expect(figure).toContainText('1,234,')
+    await expect(figure).toContainText((earned + 1_234_567.89).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
     await expect(figure).not.toContainText('…')
     await page.evaluate(() => document.fonts.ready)
     expect(await figure.evaluate(figureIsWhole)).toBe(true)
@@ -858,18 +866,57 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, price_snapshot_json, captured_amount, refunded_amount, created_at, updated_at)
       VALUES ('${fixture}', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 123400, 0, '${paidAt}', '${paidAt}'),
         ('${fixture}-abandoned', '${tenant.organizationId}', 'acct_menu_parity', 0, 'booking', '${tenant.currency}', 123400, '{"title":"Stay"}', 0, 0, '${paidAt}', '${paidAt}')`)
+    // A card payment for a seeded stay, holding the nights its checkout priced and what Stripe took for it, so its payment and refund form name the guest, the home, the days and the money.
+    sql(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, price_snapshot_json, capture_balance_json, captured_amount, refunded_amount, created_at, updated_at)
+      SELECT '${fixture}-stay', organization_id, 'acct_menu_parity', 0, 'booking', id, currency, total_minor,
+        json_object('title', 'Cove Cabin 64', 'stay', json_object('nightly', (SELECT json_group_array(json_object('date', n.date, 'price_minor', b.total_minor / (SELECT COUNT(*) FROM stay_nights c WHERE c.booking_id = b.id))) FROM stay_nights n WHERE n.booking_id = b.id))),
+        json_object('currency', currency, 'amount', total_minor, 'deducted_fee_amount', total_minor / 25, 'net', total_minor - total_minor / 25), total_minor, 0, '${paidAt}', '${paidAt}'
+        FROM bookings b WHERE organization_id = '${tenant.organizationId}' AND product_id = '${tenant.products['cabin-64']!.id}' ORDER BY id LIMIT 1`)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     await page.goto(`/dashboard/${tenant.slug}/earnings/performance?month=${month}`)
-    await visibleRow(page, 'month-transactions').click()
+    await page.getByRole('button', { name: 'Paid breakdown' }).click()
+    await page.getByRole('link', { name: 'View transactions' }).click()
     const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10)
     await expect(page).toHaveURL(new RegExp(`/earnings/transactions\\?from=${month}-01&through=${last}$`))
-    const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
-    await expect(visibleRow(page, fixture)).toContainText(`Paid · ${day}`)
+    const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(month.startsWith(new Date().toISOString().slice(0, 4)) ? {} : { year: 'numeric' }), timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
+    // The payment has no buyer, so its state stands alone.
+    for (const line of [day, 'Paid']) await expect(visibleRow(page, fixture).getByText(line, { exact: true })).toBeVisible()
     // A checkout that charged nothing and never became a booking (no subject) is not a transaction.
     await expect(page.getByTestId(`catalog-${fixture}-abandoned`)).toHaveCount(0)
     await picture(page, info, 'row-07-transactions-local-day')
+    // The search finds a payment by its reservation's confirmation code, and closing it lists the month again.
+    const [{ subject_id: booking }] = readSql(baseURL!, `SELECT subject_id FROM payments WHERE id = '${fixture}-stay'`) as [{ subject_id: string }]
+    const search = page.getByRole('searchbox', { name: 'Search by guest or confirmation code', exact: true })
+    await page.getByRole('button', { name: 'Search by guest or confirmation code', exact: true }).click()
+    await search.fill(booking.slice(0, 8).toUpperCase())
+    await search.press('Enter')
+    await expect(visibleRow(page, fixture)).toHaveCount(0)
+    await expect(visibleRow(page, `${fixture}-stay`)).toBeVisible()
+    await wholePicture(page, info, 'transactions-search')
+    await page.getByRole('button', { name: 'Close', exact: true }).filter({ visible: true }).click()
+    await expect(visibleRow(page, fixture)).toBeVisible()
+    await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
+    const refund = visibleRow(page, `${fixture}-stay-refund`)
+    await expect(refund).toBeVisible()
+    await expect(page.getByText(/^\d+ nights x /)).toBeVisible()
+    await expect(page.getByText('Service fee', { exact: true })).toBeVisible()
+    await wholePicture(page, info, 'payment')
+    await refund.click()
+    await expect(page.getByText(/can be refunded/)).toBeVisible()
+    await wholePicture(page, info, 'refund-form')
+    // One refund sent and one on its way: each is a line of its own. Somebody other than the guest paid, so the page names them too.
+    const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
+    sql(`UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}' WHERE id = '${fixture}-stay'`)
+    sql(`INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
+      ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}')`)
+    await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
+    for (const label of ['Refund sent', 'Refund on its way', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
+    await wholePicture(page, info, 'payment-refunded')
   } finally {
-    try { sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned')`) } finally { await release() }
+    try {
+      sql(`DELETE FROM payment_refunds WHERE payment_id = '${fixture}-stay'`)
+      sql(`DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`)
+    } finally { await release() }
   }
 })
 

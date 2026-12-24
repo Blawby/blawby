@@ -9,6 +9,7 @@ import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
 import { Minus } from './ScreenGlyphs'
 import { menuWidth } from './MenuPopover'
+import { chipStyle } from './Chips'
 import { SheetHeader } from './SheetHeader'
 import { CloseLabel, useLink } from './catalog/link'
 
@@ -221,7 +222,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   searchLabel?: string
   /** A picture before the value: a pin for a place. */
   icon?: React.ComponentType<{ size?: number; color?: string }>
-  /** Rounded at its ends and 40 high, as a filter above a list is. */
+  /** The shared filter chip with a chevron, as a filter above a list is. */
   pill?: boolean; ink: Ink
 }) {
   const [open, setOpen] = useState(false)
@@ -234,16 +235,15 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   return <View ref={anchor}>
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
-        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
+        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { ...chipStyle(ink, false).box, borderWidth: 0, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}
-      {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
       {boxed ? <View style={{ flex: 1, gap: 1 }}>
         {chosen ? <Text style={{ ...boxName, color: disabled ? ink.disabled : ink.secondary }}>{label}</Text> : null}
         <Text style={{ fontSize: 16, lineHeight: 20, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? label}{chosen || !required ? null : <Text style={{ color: ink.accent }}>&#8201;*</Text>}</Text>
       </View>
-        : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
-      <Picture name="i-lucide-chevron-down" required size={20} color={ink.text} />
+        : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && chipStyle(ink, false).label, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
+      <Picture name="i-lucide-chevron-down" required size={pill ? 16 : 20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>
       {searchLabel ? <SearchField label={searchLabel} value={query} setValue={setQuery} autoFocus ink={ink} /> : null}
@@ -264,14 +264,14 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
 }
 
 /** A search box: the field's frame with a magnifier before the text, which starts 40 px in, as Vue's did. */
-export function SearchField({ label, placeholder = label, value, setValue, ink, autoFocus, maxLength, close, disabled }: {
-  label: string; placeholder?: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; disabled?: boolean; close?: { label: string; action(): void }
+export function SearchField({ label, placeholder = label, value, setValue, submit, ink, autoFocus, maxLength, close, disabled }: {
+  label: string; placeholder?: string; value: string; setValue(next: string): void; /** For a search the server answers: Return sends it. */ submit?(): void; ink: Ink; autoFocus?: boolean; maxLength?: number; disabled?: boolean; close?: { label: string; action(): void }
 }) {
   const [focused, setFocused] = useState(false)
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingLeft: 11, paddingRight: close ? 4 : 12, ...fieldFrame(ink), ...focused && focusRing(ink) }}>
     <Search size={20} color={ink.secondary} />
     <TextInput accessibilityLabel={label} placeholder={placeholder} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
-      autoFocus={autoFocus} editable={!disabled} maxLength={maxLength} value={value} onChangeText={setValue} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      autoFocus={autoFocus} editable={!disabled} maxLength={maxLength} value={value} onChangeText={setValue} onSubmitEditing={submit} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 9, backgroundColor: 'transparent', ...Platform.OS === 'web' && { outlineStyle: 'solid', outlineColor: 'transparent' } }} />
     {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
       style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>

@@ -410,10 +410,10 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.
-      : record ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+      : record ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: head?.title_in_body ? 0 : 1, borderBottomColor: ink.border }}>
         {/* A long title wraps, and its actions move under it, beside the close button, which stays on the title's first line. */}
         <View style={{ flex: 1, minWidth: 0, minHeight: 40, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', columnGap: 12, rowGap: 8 }}>
-          <Text {...titleProps} style={[heading, wholeTitle, { fontSize: 20 }]}>{head?.title ?? ''}</Text>
+          <Text {...titleProps} style={head?.title_in_body ? hidden : [heading, wholeTitle, { fontSize: 20 }]}>{head?.title ?? ''}</Text>
           {head?.palette || head?.header_actions?.length || translateButton || commit ? <View style={{ marginLeft: 'auto' }}>{actions(false)}</View> : null}
         </View>
         {/* A record closes back to the list it was opened from, as Vue's record panes did. */}

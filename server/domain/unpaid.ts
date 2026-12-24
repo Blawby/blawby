@@ -377,7 +377,7 @@ export function depositTaskQuery(organizationId: string, booking: { sql: string;
 /** One unpaid-candidate booking as `unpaidQuery` reads it. */
 export type UnpaidRow = DueBooking & StayMoneyRow & {
   product_id: string; product_name: string; location_id: string | null; location_title: string | null
-  currency: string | null; guest_name: string | null; conversation_id: string | null
+  currency: string | null; guest_name: string | null; guest_image_url: string | null; conversation_id: string | null
 }
 
 /**
@@ -392,7 +392,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
-        json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, ${stayMoneyColumns('b')}
+        json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = b.user_id) AS guest_image_url, r.id AS conversation_id, ${stayMoneyColumns('b')}
       FROM bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id

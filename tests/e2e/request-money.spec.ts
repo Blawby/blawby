@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises'
-import { devices, expect, test, type Route } from '@playwright/test'
+import { devices, expect, test } from '@playwright/test'
 import Stripe from 'stripe'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { localDateAt } from '../../utils/timezone'
@@ -105,8 +105,10 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       && url.searchParams.get('rent_action') === 'request'
     // The refreshed document removes Send when cards are restricted. Measure the POST refusal on the form before that separate read replaces it.
     const continueReads = Promise.withResolvers<undefined>()
-    const holdRead = async (route: Route) => { await continueReads.promise; await route.continue() }
-    await page.route(requestDocument, holdRead)
+    await page.route(requestDocument, async route => {
+      await continueReads.promise
+      await route.continue()
+    })
     try {
       await page.setViewportSize({ width: 1024, height: 768 })
       await page.route(requestMoney, async route => {
@@ -126,7 +128,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       await cardPayments('active')
     } finally {
       continueReads.resolve(undefined)
-      await page.unroute(requestDocument, holdRead)
+      await page.unrouteAll({ behavior: 'wait' })
     }
     // The balance is paid in cash while the sheet is open: the sheet says there is nothing left to ask for, and no longer offers Send.
     const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {

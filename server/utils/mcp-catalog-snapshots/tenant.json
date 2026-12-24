@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:f76f80db46bc19abfe0cfebbc1c5e4f3b5b97501c36e71f359e115814440baee",
-  "documentationFingerprint": "sha256:8cd3d29b1f304a7a6519910f0aab66ff74f1eeb42a2ad6e04b5fbbfe9b710d2d",
+  "fingerprint": "sha256:02b65bd55e18d871fae14423921238c123b76f96b6371a34db36bf0a79aeab75",
+  "documentationFingerprint": "sha256:e6d2cad82f3d92aa059394993608d06f94ed6b8081499c6b2b2cd2ddabfbeafe",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -14485,7 +14485,7 @@
                             "ends_on": {
                               "anyOf": [
                                 {
-                                  "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                                  "description": "YYYY-MM-DD; no timezone conversion.",
                                   "format": "date",
                                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                                   "type": "string"
@@ -14506,7 +14506,7 @@
                               ]
                             },
                             "starts_on": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -14524,7 +14524,7 @@
                           "additionalProperties": false,
                           "properties": {
                             "date": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -48771,7 +48771,7 @@
         "additionalProperties": false,
         "properties": {
           "booking_id": {
-            "description": "booking_id from list_product_bookings.",
+            "description": "From list_product_bookings.",
             "minLength": 1,
             "type": "string"
           },
@@ -54328,7 +54328,7 @@
             "type": "string"
           },
           "end_date": {
-            "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+            "description": "YYYY-MM-DD; no timezone conversion.",
             "format": "date",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
@@ -54340,7 +54340,7 @@
             "type": "string"
           },
           "start_date": {
-            "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+            "description": "YYYY-MM-DD; no timezone conversion.",
             "format": "date",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
@@ -55248,7 +55248,7 @@
         "additionalProperties": false,
         "properties": {
           "end_date": {
-            "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+            "description": "YYYY-MM-DD; no timezone conversion.",
             "format": "date",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
@@ -55260,7 +55260,7 @@
             "type": "string"
           },
           "start_date": {
-            "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+            "description": "YYYY-MM-DD; no timezone conversion.",
             "format": "date",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
@@ -57007,7 +57007,7 @@
                             "ends_on": {
                               "anyOf": [
                                 {
-                                  "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                                  "description": "YYYY-MM-DD; no timezone conversion.",
                                   "format": "date",
                                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                                   "type": "string"
@@ -57028,7 +57028,7 @@
                               ]
                             },
                             "starts_on": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -57046,7 +57046,7 @@
                           "additionalProperties": false,
                           "properties": {
                             "date": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -67397,7 +67397,7 @@
                               "type": "string"
                             },
                             "period_start": {
-                              "description": "The month a monthly stay’s later payment paid; null for the checkout payment.",
+                              "description": "The month a monthly stay’s later payment paid; null for the checkout payment or a money request.",
                               "type": [
                                 "string",
                                 "null"
@@ -67411,6 +67411,9 @@
                             },
                             "refunded_minor": {
                               "type": "integer"
+                            },
+                            "requested": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -80906,11 +80909,11 @@
             "type": "string"
           },
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -81929,7 +81932,7 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "kind": {
@@ -81944,7 +81947,7 @@
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -82985,11 +82988,11 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -83100,7 +83103,7 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "kind": {
@@ -83113,7 +83116,7 @@
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -83490,7 +83493,7 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "kind": {
@@ -83501,7 +83504,7 @@
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -84571,11 +84574,11 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -84896,11 +84899,11 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -85267,7 +85270,7 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "from": {
@@ -85275,7 +85278,7 @@
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -85443,7 +85446,7 @@
             "type": "string"
           },
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "from": {
@@ -85451,7 +85454,7 @@
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -85726,7 +85729,7 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "featured": {
@@ -85744,7 +85747,7 @@
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -86104,11 +86107,11 @@
         ],
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -86251,11 +86254,11 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -86371,11 +86374,11 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -86574,11 +86577,11 @@
             "type": "string"
           },
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -86961,11 +86964,11 @@
         "additionalProperties": false,
         "properties": {
           "cursor": {
-            "description": "Opaque next_cursor from the previous page.",
+            "description": "From next_cursor.",
             "type": "string"
           },
           "limit": {
-            "description": "Page size. Defaults to 50; maximum 100.",
+            "description": "Default 50.",
             "maximum": 100,
             "minimum": 1,
             "type": "number"
@@ -88128,7 +88131,7 @@
     {
       "name": "list_unpaid_bookings",
       "title": "List unpaid bookings",
-      "description": "List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask for payment in the booking’s conversation.",
+      "description": "List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask with request_money, or in the booking’s conversation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -88233,6 +88236,26 @@
                     "null"
                   ]
                 },
+                "money_requested": {
+                  "description": "The unpaid request, if any.",
+                  "properties": {
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "sent_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "amount_minor",
+                    "sent_at"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "owed_minor": {
                   "description": "Everything owed now, in the smallest unit of currency.",
                   "minimum": 1,
@@ -88284,6 +88307,7 @@
                 "currency",
                 "owed_minor",
                 "owed_since",
+                "money_requested",
                 "items"
               ],
               "type": "object"
@@ -88685,7 +88709,7 @@
         "additionalProperties": false,
         "properties": {
           "booking_id": {
-            "description": "booking_id from list_product_bookings.",
+            "description": "From list_product_bookings.",
             "minLength": 1,
             "type": "string"
           },
@@ -89431,7 +89455,7 @@
                             "ends_on": {
                               "anyOf": [
                                 {
-                                  "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                                  "description": "YYYY-MM-DD; no timezone conversion.",
                                   "format": "date",
                                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                                   "type": "string"
@@ -89452,7 +89476,7 @@
                               ]
                             },
                             "starts_on": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -89470,7 +89494,7 @@
                           "additionalProperties": false,
                           "properties": {
                             "date": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -100308,7 +100332,7 @@
         "additionalProperties": false,
         "properties": {
           "end_date": {
-            "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+            "description": "YYYY-MM-DD; no timezone conversion.",
             "format": "date",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
@@ -100326,7 +100350,7 @@
             "type": "string"
           },
           "start_date": {
-            "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+            "description": "YYYY-MM-DD; no timezone conversion.",
             "format": "date",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
@@ -101447,7 +101471,7 @@
     {
       "name": "record_stay_payment",
       "title": "Record stay payment",
-      "description": "Record money received outside Blawby, such as cash or a bank transfer, for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.",
+      "description": "Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -101459,7 +101483,7 @@
             "type": "integer"
           },
           "booking_id": {
-            "description": "booking_id from list_product_bookings.",
+            "description": "From list_product_bookings.",
             "minLength": 1,
             "type": "string"
           },
@@ -111821,6 +111845,107 @@
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Replace stay calendar address"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "request_money",
+      "title": "Request money",
+      "description": "Message the guest of a host-entered stay a Stripe page to pay on, oldest month first. For everything due on a lease, also asks to charge later rent.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "description": "Omit for everything due.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "Reuse only to retry the identical call.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "amount_minor": {
+            "type": "integer"
+          },
+          "autopay_requested": {
+            "type": "boolean"
+          },
+          "booking_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "covers": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "money_requested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "booking_id",
+          "money_requested",
+          "amount_minor",
+          "currency",
+          "covers",
+          "autopay_requested"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Request money"
       },
       "securitySchemes": [
         {
@@ -128982,7 +129107,7 @@
                         "ends_on": {
                           "anyOf": [
                             {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -129003,7 +129128,7 @@
                           ]
                         },
                         "starts_on": {
-                          "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                          "description": "YYYY-MM-DD; no timezone conversion.",
                           "format": "date",
                           "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                           "type": "string"
@@ -129021,7 +129146,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "date": {
-                          "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                          "description": "YYYY-MM-DD; no timezone conversion.",
                           "format": "date",
                           "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                           "type": "string"
@@ -129511,7 +129636,7 @@
                             "ends_on": {
                               "anyOf": [
                                 {
-                                  "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                                  "description": "YYYY-MM-DD; no timezone conversion.",
                                   "format": "date",
                                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                                   "type": "string"
@@ -129532,7 +129657,7 @@
                               ]
                             },
                             "starts_on": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -129550,7 +129675,7 @@
                           "additionalProperties": false,
                           "properties": {
                             "date": {
-                              "description": "Gregorian calendar date, YYYY-MM-DD. No timezone conversion.",
+                              "description": "YYYY-MM-DD; no timezone conversion.",
                               "format": "date",
                               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                               "type": "string"
@@ -149402,9 +149527,9 @@
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
-        "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
-        "list_organizations": "sha256:76d9f33533d58c81ec947e414f712d932bade8e31cf068f342468bc14546401b",
-        "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
+        "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
+        "list_organizations": "sha256:5be031375fb751c73dcb1ac5b5818e7a81b848a47ca698e5f3a97e96ed70c67b",
+        "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
         "reorder_collections": "sha256:baca48ffb3451b425fffbbf5aa57183d5c4c94b2bca2d4327c402ce1642cf7ee",
         "set_collection_products": "sha256:82212aa8f41ffe80af08867d881ee24e04997fab87dca680edd82eb20f27dd24",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
@@ -149455,9 +149580,9 @@
         "create_product": "sha256:285185f991eed7b0c0408c99054a6a125e5a1399157cbbfcb8895a22fa0c5d6c",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
-        "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
-        "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
+        "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
+        "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
+        "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
         "save_media_attachment": "sha256:51359bae26325740133c4248390d3a2716ef98f3f8f2cce69508d11234b8e8a7"
       }
     },
@@ -149473,12 +149598,12 @@
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
-        "get_product_booking": "sha256:177a2ce9be42c692488e067fd30b5b6f190d00d2845c9a8a91341ab4d9e18bc0",
+        "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
-        "list_conversations": "sha256:039f0f04dd3325a9d22c01a7226f3037ff2c94f2703346c8c4336262e3d9d274",
-        "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
-        "list_reviews": "sha256:1f3fb374482e44e9c1331112f9b454f4d24b9c9693065c6b5cfc3e6da9ca50fa",
+        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
+        "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
+        "list_reviews": "sha256:2f8996b00765391d32370ff67f08f76a36917c62a367ded15b65f545936c7b85",
         "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
         "request_product_booking_change": "sha256:e094a1893968aeaab4389f954757805310b88b6ce35316e6688cbbb4adeba0eb",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
@@ -149499,8 +149624,8 @@
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
         "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_media_assets": "sha256:848bb4fa642eb4896a4c3eec65360008f082b0dda2a67cae790af32608ad4ba8",
-        "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
+        "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
+        "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "remove_media": "sha256:3907de0d03968e339308f26060ffbdb5bca114bfad894e188b0d26a5a56f0a67",
         "reorder_media": "sha256:79e2dc0f5493247eacf443412cc189ac985f59b860492f66141e10965ce1dc1e",
         "set_media": "sha256:7e350f76842a1dc9222e568ff46acc0fa52c345e7c61a9731facbf03fd28d0ed",
@@ -149517,7 +149642,7 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
-        "get_location": "sha256:47ef57455c59cfa43ce73573dbb5bab8a7a3813b3ace26deaa60e61cece7d78e",
+        "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
@@ -149540,10 +149665,10 @@
         "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
-        "list_organizations": "sha256:76d9f33533d58c81ec947e414f712d932bade8e31cf068f342468bc14546401b",
-        "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
-        "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
+        "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
+        "list_organizations": "sha256:5be031375fb751c73dcb1ac5b5818e7a81b848a47ca698e5f3a97e96ed70c67b",
+        "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
+        "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "publish_website": "sha256:55191e56c8f4eddd54c4f1f63fa6c9eea3e5fe62146705cd2af5c4b58f81767a",
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
@@ -149560,12 +149685,12 @@
         "text": "Use get_workspace_context, list_products, get_product and list_product_booking_sessions to read the public offering, booking readiness and actual availability. Use list_locations and get_location for location hours; a restaurant's tables are a table product at each location, read with get_product like any offering. Identify what prevents guests from booking and ask for missing business facts. Use update_product with booking setup, set_product_booking_config or replace_product_weekly_schedule (a table's seatings are a start every interval through each service) for the changes the user requests. Read back readiness, available times and the public result."
       },
       "toolContracts": {
-        "get_location": "sha256:47ef57455c59cfa43ce73573dbb5bab8a7a3813b3ace26deaa60e61cece7d78e",
+        "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_locations": "sha256:d32b7e7d7a5b2d3430e571ef915be710bf16eb13dffcd84646115051ab9d07c4",
-        "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
-        "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
+        "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
+        "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
+        "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
         "replace_product_weekly_schedule": "sha256:cf18280909c4b4237236c8dc06b721974dafcce3b742f199fad0469499d06de7",
         "set_product_booking_config": "sha256:5de08d133701c8675fe342ff6b982c2877f9ffefefea6377f18b899c5eba50d3",
         "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1"
@@ -149583,9 +149708,9 @@
         "attach_media": "sha256:ae973a5476f55a90a4083ec464a5b72846b6153a28e1c97673d26de0ce4be484",
         "get_site_page": "sha256:b7ed6d67d1d29cc27984f84d36870d57cd0699f8e712ffec5690104305ec8ca1",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_media_assets": "sha256:848bb4fa642eb4896a4c3eec65360008f082b0dda2a67cae790af32608ad4ba8",
-        "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
-        "list_site_pages": "sha256:32921bc3d47e07c4dfb19ba3a6c82bf240f80da1dc6209f9f9d44726af64aa66",
+        "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
+        "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
+        "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "set_media": "sha256:7e350f76842a1dc9222e568ff46acc0fa52c345e7c61a9731facbf03fd28d0ed",
         "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1",
         "update_site_page": "sha256:d68196ff3b0b81de3c5bc5fc7a6601275cc9df2e690798c6ab50982e72e021d6"
@@ -149605,9 +149730,9 @@
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:7d739626d79175c86adfbaabc9cb70f813f21f10407adaa87a0b184a919f99d6",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_conversations": "sha256:039f0f04dd3325a9d22c01a7226f3037ff2c94f2703346c8c4336262e3d9d274",
-        "list_product_booking_sessions": "sha256:eb816abcc48ffd793c54b4ccdd66279c1295379e959c2dd5a59eb026a8cd9011",
-        "list_products": "sha256:15fb88886da3a532711b8850935931a089cf6d26aef7a39b9e1a316e0385202d",
+        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
+        "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
+        "list_products": "sha256:8b947f861d229457cadeef0fdd09bef163946173556e8e3d2e31049602002afb",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
         "update_product": "sha256:d74f463c47824336fb72aa2ee8b21b63f3880b170a216aae5365613691d12cc1"

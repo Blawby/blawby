@@ -1460,7 +1460,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   }
   await expect.poll(owed).toEqual([arrival, prior].map(booking => `unpaid:${booking.data!.booking_id}`).sort())
   await page.reload()
-  await expect(unpaid(prior)).toContainText('Message Bruno')
+  await expect(unpaid(prior)).toContainText('Set up payments')
   await expect(dot).toBeVisible()
   await captureWholePage(page, info.outputPath('today-dot-375.png'))
   for (const booking of [prior, arrival]) {

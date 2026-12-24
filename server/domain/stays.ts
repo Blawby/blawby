@@ -671,17 +671,17 @@ function prepareStayHomeSelection(organizationId: string | { sql: string }, prod
 
 /** The same complete home read serves the domain, API and private document. */
 function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }) {
-  const { ids, queries: [, , photos] } = prepareStayHomeSelection(organizationId, productId, scope)
+  const { ids, queries: [listed, , photos] } = prepareStayHomeSelection(organizationId, productId, scope)
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
-  // The homes are chosen once for everything read of them; their photos, most of the bytes, are rows of their own.
+  // The homes are chosen once for the small reads of them; the homes and their photos, nearly all the bytes, are rows of their own, since D1 caps a row at 2 MB.
   const shown = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
-  const [homeRows, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] })
+  const [, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] })
   const rooms = prepareStayPhotoRooms(organizationId, shown)
   const accessibility = prepareStayHomeAccessibility(organizationId, shown)
-  const merged = mergeStatements({ query: `SELECT product_id AS id FROM (${ids.query})`, params: ids.params }, [{ ...homeRows, order: 'internal_name, product_id' }, prices, ...rooms.queries, ...accessibility.queries])
-  return { queries: [merged.query, photos!], read([mergedRow, photoRows]: D1Result[]): StayHome[] {
-    const [listed, offers, ...details] = merged.read(mergedRow!)
-    const homes = homesWithPhotosFrom([listed!, offers!, photoRows!], stayHomeDetailsFrom)
+  const merged = mergeStatements({ query: `SELECT product_id AS id FROM (${ids.query})`, params: ids.params }, [prices, ...rooms.queries, ...accessibility.queries])
+  return { queries: [listed, photos!, merged.query], read([homeRows, photoRows, mergedRow]: D1Result[]): StayHome[] {
+    const [offers, ...details] = merged.read(mergedRow!)
+    const homes = homesWithPhotosFrom([homeRows!, offers!, photoRows!], stayHomeDetailsFrom)
     const productIds = homes.map(home => home.product_id)
     const photoRooms = rooms.read(details.slice(0, rooms.queries.length), productIds)
     const access = accessibility.read(details.slice(rooms.queries.length), productIds)

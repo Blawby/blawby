@@ -281,9 +281,12 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const open: Link = { ...link(list + '/' + encodeURIComponent(id) + (listQuery ? '?' + listQuery : ''), thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
     // Every conversation keeps Airbnb's order: the home and dates with the time, the bold title, then the preview.
-    // A guest conversation's notice is headed "Blawby update", as Airbnb heads its own; a job's notice is said by its row's picture and title.
-    const from = thread.preview_notice && thread.kind === 'team' ? null : thread.preview_from
-    const preview = thread.preview ? [label('inbox-preview:' + id, [from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
+    // A business reads a guest conversation's notice headed "Blawby update", as Airbnb heads its own. A job's notice is said by its row's picture and
+    // title, and a guest's own list says the business's by its title.
+    const from = thread.preview_notice && (thread.kind === 'team' || !scope) ? null : thread.preview_from
+    // Owed work is said in place of the last message, as Airbnb's Priority row says "Add note for guest request".
+    const said = thread.owed ?? [from, thread.preview].filter(Boolean).join(': ')
+    const preview = said ? [label('inbox-preview:' + id, said, thread.unread ? 'preview_unread' : 'preview')] : []
     const home = thread.home === thread.title ? null : thread.home
     const about = [...home ? [label('inbox-home:' + id, home, 'row_home')] : [], ...thread.when ? [label('inbox-when:' + id, home ? '· ' + thread.when : thread.when, 'row_time')] : []]
     const name = label('inbox-name:' + id, thread.title, 'title')
@@ -326,9 +329,10 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     return row
   })
   // Conversations that owe work come first under Priority, then the rest under Recent, as Airbnb's host inbox; a page loaded below the first adds to Recent.
-  const owed = page.threads.flatMap((thread, at) => thread.priority ? [at] : [])
+  const owed = threads.filter((_, at) => page.threads[at]!.owed)
+  const recent = threads.filter((_, at) => !page.threads[at]!.owed)
   const listed = owed.length && values.offset === undefined
-    ? [label('inbox-priority', t('priority'), 'section'), ...owed.map(at => threads[at]!), label('inbox-recent', t('recent'), 'section'), ...threads.filter((_, at) => !page.threads[at]!.priority)]
+    ? [label('inbox-priority', t('priority'), 'section'), ...owed, ...recent.length ? [label('inbox-recent', t('recent'), 'section'), ...recent] : []]
     : threads
   const body: Node[] = [{...group('column','inbox-list','list',listed), role:'list'}]
   if (!threads.length) {

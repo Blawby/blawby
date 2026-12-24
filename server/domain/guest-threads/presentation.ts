@@ -138,13 +138,12 @@ export function entryText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-/** The person named by a recorded activity, as the transcript and inbox both show it. */
-export function conversationEventActor(message: Pick<MessageRow, 'event_name' | 'author_kind' | 'author_user_id'>, context: { userId: string; primaryGuestId: string | null; buyer: boolean; name: string | null; guestName: string; organizationName: string; locale: string }): string {
+/** The person named by a recorded activity, as the transcript and inbox both show it: null is the reader. */
+export function conversationEventActor(message: Pick<MessageRow, 'event_name' | 'author_kind' | 'author_user_id'>, context: { userId: string; primaryGuestId: string | null; buyer: boolean; name: string | null; guestName: string; organizationName: string }): string | null {
   const mine = message.author_user_id === context.userId
   const role = messageRole(message, context.primaryGuestId)
-  const you = platformText(context.locale, 'cms.you_08b041')
-  if (message.event_name?.startsWith('agreement.')) return mine ? you : context.name ? firstName(context.name) : role === 'guest' ? context.guestName : context.organizationName
-  return role === 'guest' ? context.buyer ? you : context.guestName : mine ? you : !context.buyer && context.name ? firstName(context.name) : context.organizationName
+  if (message.event_name?.startsWith('agreement.')) return mine ? null : context.name ? firstName(context.name) : role === 'guest' ? context.guestName : context.organizationName
+  return role === 'guest' ? context.buyer ? null : context.guestName : mine ? null : !context.buyer && context.name ? firstName(context.name) : context.organizationName
 }
 
 /** The amount a payment or refund event moved, as the guest paid it: Airbnb's payment lines carry theirs. */
@@ -154,7 +153,8 @@ function paymentEventAmount(message: Pick<MessageRow, 'id' | 'payload_json'>, lo
   return formatMinorAmount(payload.amount, payload.currency, locale)
 }
 
-export function conversationEventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'payload_json'>, actor: string, guestName: string, buyer: boolean, airbnb: boolean, locale: string, productKind: ProductKind | null, vertical: string | null, orderNumber: number | null, reader?: { userId: string; booker: boolean }): string {
+export function conversationEventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'payload_json'>, by: string | null, guestName: string, buyer: boolean, airbnb: boolean, locale: string, productKind: ProductKind | null, vertical: string | null, orderNumber: number | null, reader?: { userId: string; booker: boolean }): string {
+  const actor = by ?? platformText(locale, 'cms.you_08b041')
   const name = message.event_name ?? ''
   const action = name.split('.').at(-1)
   const reservation = name.startsWith('stay.') || airbnb
@@ -220,8 +220,11 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
   }
   // What happened to the booking first, then who, as Airbnb's "Reservation canceled" and "The reservation is confirmed".
   const noun = productKind === 'service' ? 'consultation' : reservation ? 'reservation' : 'booking'
-  if (action === 'guest_cancelled') return platformText(locale, `cms_metadata.messages.${noun}_canceled_by_actor`, { actor: productKind === 'service' ? actor : buyer ? platformText(locale, 'cms.you_08b041') : guestName })
-  if (action === 'cancel' || action === 'cancelled' || action === 'host_cancelled') return platformText(locale, `cms_metadata.messages.${noun}_canceled_by_actor`, { actor })
+  // "Canceled by you" when the reader canceled it, else by whom.
+  const canceledBy = (who: string | null) => who === null ? platformText(locale, `cms_metadata.messages.${noun}_canceled_by_you`)
+    : platformText(locale, `cms_metadata.messages.${noun}_canceled_by_actor`, { actor: who })
+  if (action === 'guest_cancelled') return canceledBy(productKind === 'service' ? by : buyer ? null : guestName)
+  if (action === 'cancel' || action === 'cancelled' || action === 'host_cancelled') return canceledBy(by)
   if (action === 'confirm' || action === 'confirmed') return platformText(locale, `cms_metadata.messages.the_${noun}_is_confirmed`)
   if (action === 'reject') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_declined_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_declined_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_declined_the_booking', { actor: actor })
   if (action === 'no_show') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_marked_the_consultation_as_a_no_show', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_marked_the_reservation_as_a_no_show', { actor }) : platformText(locale, 'cms_metadata.messages.actor_marked_the_booking_as_a_no_show', { actor })

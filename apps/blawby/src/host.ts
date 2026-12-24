@@ -134,13 +134,18 @@ function openedOver(under: readonly StackRoute[], record: string) {
   const at = under.findLastIndex(route => { const path = addressOf(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
   return at >= 0 && addressOf(under[at]!) ? at : -1
 }
-/** The tab of the screen that `levels`, the screen `key` of the app's stack, was opened over, where they are a record with no list above it in its address. */
+/** A standalone record lights the tab of its opener, or its declared tab when it has no opener. */
 export function openerTab(routes: readonly StackRoute[], key: string, levels: readonly DashboardLevel[]): string | undefined {
   let at = routes.findIndex(route => route.key === key)
-  for (let shown = levels; at >= 0 && shown[0]?.org === levels[0]?.org; shown = shownDashboardLevels(addressOf(routes[at]!)!)) {
+  let shown = levels
+  while (at >= 0 && shown[0]?.org === levels[0]?.org) {
     const root = shown[0]
     if (root?.column !== 'record' || root.back === undefined) return root?.tab
     at = openedOver(routes.slice(0, at), root.path)
+    const opener = at >= 0 ? routes[at] : undefined
+    const address = opener && addressOf(opener)
+    if (address === undefined) return root.tab
+    shown = shownDashboardLevels(address)
   }
 }
 

@@ -28,7 +28,7 @@ import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'not_found_label' | 'not_found_detail' | 'businesses_label' | 'load_failure_image' | 'screen_names'>
-type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
+type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
 
 /**
@@ -493,8 +493,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
 const overPlace = (at: ReturnType<typeof useAt>): ViewStyle => ({ top: 0, margin: at<ViewStyle['margin']>('lg', 0, 'auto'), width: '100%', maxWidth: at<ViewStyle['maxWidth']>('lg', '100%', 576),
   height: at<ViewStyle['height']>('lg', '100%', '88%'), maxHeight: at<ViewStyle['maxHeight']>('lg', '100%', 920), borderRadius: at('lg', 0, 16) })
 
-/** The step a sheet or panel goes back to before it closes: the one its document names, where that is not the screen it closes to. The device's own Back takes it too. */
-const stepOf = (head: Pick<Head, 'back_to'> | undefined, exit: string | null) => head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
+/** The step a sheet or panel goes back to before it closes, when its current document names a step distinct from the exit. */
+const stepOf = (head: Pick<Head, 'back_to' | 'stale'> | undefined, exit: string | null) => !head?.stale && head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
 
 /**
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
@@ -650,7 +650,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: over ? 'flex' : at('lg', 'flex', 'none') }}>
       <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
     </View> : null}
-    {web ? null : <Modal visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(stepOf(sheetHead, exit) ?? exit)}>
+    {web ? null : <Modal visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(stepOf(active && headFor(active), exit) ?? exit)}>
       {sheetLevel >= 0 ? <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}

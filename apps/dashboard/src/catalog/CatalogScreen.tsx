@@ -22,7 +22,7 @@ import { Localization } from './Localization'
 import { MediaLibraryLabels } from './MediaLibrary'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
-import { EmptyState, FooterAction, ViewBar } from './Chrome'
+import { EmptyState, FooterAction, PinnedAction, ViewBar } from './Chrome'
 import { Button } from '../agreement/ui'
 import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
@@ -195,7 +195,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { if (!box.open) setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
-  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
+  useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.artwork_style ? undefined : doc.lead, artwork_style: doc.artwork_style, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
     in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label), steps_beside: Boolean(doc.steps_beside) && lg,
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
@@ -367,8 +367,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         }
         if (!announce(response, () => void act(leave))) await leave()
         if (action.success_label) setSucceeded(action.success_label)
-      } else if (action.kind === 'start_checkout') await billing().startCheckout(action.plan, action.service)
-      else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
+      } else if (action.kind === 'start_checkout') {
+        const next = await billing().startCheckout(action.plan, action.return_to)
+        if (next) await host.openRoute({ to: next, presentation: 'page', replace: true })
+      } else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
       else if (action.kind === 'open_stripe_billing_portal') await billing().openBillingPortal()
       else if (action.kind === 'download') {
         await host.download!(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })
@@ -417,7 +419,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
         done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
       <Gallery doc={doc} ink={ink} />
-      <Artwork doc={doc} />
+      <Artwork doc={doc} ink={ink} />
       <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />
       {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); setBox(current => ({ ...current, open: false })); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
@@ -485,7 +487,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   const render = (doc: CatalogScreenDocument, ink: CatalogInk) => (form?: React.ReactNode, footer?: React.ReactNode) => <>
     {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
-      : <FieldScroll ref={scroller} refreshControl={sheeted || doc.fields.length ? undefined : pull.control} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, doc.floating_action && { flex: 1, minHeight: 0 }]}
+      : <FieldScroll ref={scroller} refreshControl={sheeted || doc.fields.length ? undefined : pull.control} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, (doc.floating_action || doc.pinned_action) && { flex: 1, minHeight: 0 }]}
         testID={cardPage ? 'catalog-card-scroll' : undefined}
         onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
         onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
@@ -499,6 +501,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
     </View> : null}
     {footer}
+    {doc.pinned_action ? <PinnedAction item={doc.pinned_action} ink={ink} busy={busy} go={go} press={press} /> : null}
     {doc.floating_action && !editing ? <FooterAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
@@ -506,8 +509,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
       : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} go={goAfterSave} announce={announce} confirm={asking.confirm} retitle={setRetitled} toTop={() => scroller.current?.scrollTo({ y: 0, animated: false })} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
-    {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
-      <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />
+    {doc?.done_label && !doc.edit_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
+      <SaveBar ink={ink} fullWidth={!doc.compact_sheet} save={<Button ink={ink} label={doc.done_label} primary commit={!doc.compact_sheet} onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />
     </View> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

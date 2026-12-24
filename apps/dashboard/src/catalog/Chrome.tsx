@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useContext } from 'react'
 import { Image, Pressable, View, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -6,6 +6,8 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import { Picture } from '../Picture'
 import { SelectField } from '../FormControls'
 import { Chip, ChipRow } from '../Chips'
+import { SaveBar, SurfaceInset } from '../SaveBar'
+import { Button } from '../agreement/ui'
 import { useImage, useLink } from './link'
 import type { CatalogInk } from './ink'
 import { dashboardHeaderButton } from '../../../../shared/dashboard-presentation'
@@ -54,6 +56,15 @@ export function FooterAction({ item, ink, go }: { item: CatalogRow; ink: Catalog
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingHorizontal: 24, borderRadius: 999, backgroundColor: ink.text }}>
       {item.icon ? <Picture name={item.icon} size={20} color={ink.background} /> : null}
       <Text style={{ color: ink.background, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{item.label}</Text></Pressable>
+  </View>
+}
+
+/** The document's one step, filled across the foot of the pane, under its small print. */
+export function PinnedAction({ item, ink, busy, go, press }: { item: CatalogRow; ink: CatalogInk; busy: boolean; go: Go; press(row: CatalogRow): void }) {
+  const inset = useContext(SurfaceInset)
+  return <View style={{ flexShrink: 0, backgroundColor: ink.background }}>
+    {item.summary ? <Text style={{ color: ink.secondary, fontSize: 13, lineHeight: 18, paddingHorizontal: inset, paddingVertical: 12 }}>{item.summary}</Text> : null}
+    <View style={{ paddingHorizontal: inset }}><SaveBar ink={ink} fullWidth save={<Button testID={`catalog-${item.id}`} ink={ink} primary commit label={item.label} busy={busy} to={item.to} onPress={() => item.to ? go(item.to) : press(item)} />} /></View>
   </View>
 }
 

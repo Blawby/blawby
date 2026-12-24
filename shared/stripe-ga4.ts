@@ -76,3 +76,8 @@ export function classifyStripePlanChange(
 export function isStripeGa4IntentAction(value: unknown): value is StripeGa4IntentAction {
   return value === 'initial_subscription' || value === 'upgrade' || value === 'downgrade'
 }
+
+/** Where Stripe's checkout ends when it is paid: the screen it returns to, told the plan that was bought. */
+export function checkoutPaid(returnTo: string, plan: string): string {
+  return `${returnTo}${returnTo.includes('?') ? '&' : '?'}${new URLSearchParams({ success: 'true', plan })}`
+}

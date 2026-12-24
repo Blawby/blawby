@@ -142,6 +142,8 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   if (level.path === root + '/website' || level.path === root + '/website/preferences/status')
     related.push('/website/preferences', '/website/preferences/status')
   if (review) related.push('/website/reviews')
+  // A service turned on or off changes what the Menu offers next and the badge in Plan and billing.
+  if (view === 'billing') related.push('/menu', '/billing')
   if (template) related.push('/messages/settings/quick-replies', '/messages/scheduled')
   if (payment) related.push('', '/menu', '/earnings', '/earnings/transactions', '/earnings/refunds', '/earnings/performance', '/earnings/booking-value', '/payments', '/payments/unpaid')
   if (booking || payment) {

@@ -3,7 +3,7 @@
     <template v-if="joined">
       <div>
         <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ t('cms.invitation_joined', { organization: joined.organizationName }) }}</h1>
-        <p class="mt-2 text-sm text-muted">{{ t('cms.invitation_link_social', { email: invitation?.email }) }}</p>
+        <p class="mt-2 text-sm text-muted">{{ t('cms.invitation_link_social', { email: signedInEmail }) }}</p>
       </div>
       <AuthAppleButton :label="t('cms.also_sign_in_apple')" :loading="linking === 'apple'" :disabled="linking !== null" @activate="link('apple')" />
       <AuthGoogleButton :label="t('cms.also_sign_in_google')" :loading="linking === 'google'" :disabled="linking !== null" @activate="link('google')" />
@@ -13,13 +13,13 @@
 
     <template v-else-if="invitation">
       <div>
-        <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ t('cms.invitation_join_organization', { organization: invitation.organizationName }) }}</h1>
+        <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ invitation.title }}</h1>
         <p class="mt-2 text-sm text-muted">
-          {{ t('cms.invitation_details', { organization: invitation.organizationName, role: roleLabel, email: invitation.email, expires: expiresOn }) }}
+          {{ invitation.lead }}
         </p>
       </div>
 
-      <p class="text-sm text-muted">{{ t('cms.signed_in_as', { email: invitation.email }) }}</p>
+      <p class="text-sm text-muted">{{ t('cms.signed_in_as', { email: signedInEmail }) }}</p>
       <UButton block size="lg" :loading="busy" :disabled="!ready" @click="accept">{{ t('cms.accept_invitation') }}</UButton>
       <UButton block size="lg" color="neutral" variant="ghost" :disabled="busy || !ready" @click="decline">{{ t('cms.decline') }}</UButton>
       <UButton :to="appUrl" external color="neutral" variant="link" block>{{ t('cms.open_app_invitation') }}</UButton>
@@ -41,7 +41,7 @@
 
     <div v-else-if="lookupError" class="space-y-3">
       <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ t('cms.invitation_unavailable') }}</h1>
-      <p class="text-sm text-muted">{{ lookupError.message }}</p>
+      <p v-if="lookupError.message" class="text-sm text-muted">{{ lookupError.message }}</p>
       <template v-if="lookupError.code === 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION'">
         <p class="text-sm text-muted">{{ t('cms.invitation_wrong_account', { email: signedInEmail }) }}</p>
         <UButton block size="lg" :loading="busy" :disabled="!ready" @click="switchAccount">{{ t('cms.use_different_account') }}</UButton>
@@ -54,15 +54,16 @@
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
 import { buildLoginUrl } from '~/shared/auth/return-target'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { normalizeApiError } from '~/utils/api-clients'
 
 definePageMeta({ layout: 'access', auth: false })
 useResponseHeader('cache-control').value = 'private, no-store'
 
-type Invitation = { email: string; organizationName: string; organizationSlug: string; role: string; expiresAt: string }
+type Invitation = CatalogScreenDocument & { organization_name?: string }
 
 const route = useRoute()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 useSeoMeta({ title: () => t('cms.accept_invitation_page_title'), robots: 'noindex, nofollow' })
 const invitationId = String(route.params.invitation_id || '')
 const invitationPath = '/accept-invitation/' + encodeURIComponent(invitationId)
@@ -78,29 +79,28 @@ const lookupError = ref<{ code: string; message: string } | null>(null)
 const invitation = ref<Invitation | null>(null)
 if (signedInEmail) {
   try {
-    invitation.value = await applicationFetch<Invitation>('/api/auth/organization/get-invitation', {
+    const document = await applicationFetch<Invitation>('/api/account/invitation', {
       query: { id: invitationId },
-      validate: (value): value is Invitation => isRecord(value) && typeof value.email === 'string'
-        && typeof value.organizationName === 'string' && typeof value.organizationSlug === 'string'
-        && typeof value.role === 'string' && typeof value.expiresAt === 'string' && Number.isFinite(Date.parse(value.expiresAt)),
+      validate: (value): value is Invitation => isRecord(value) && catalogScreenDocumentSchema.safeParse(value).success
+        && (typeof value.organization_name === 'string' || value.organization_name === undefined),
     })
+    if (document.rows.some(row => row.action?.kind === 'reauthenticate')) {
+      lookupError.value = { code: 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION', message: '' }
+    } else {
+      invitation.value = document
+    }
   } catch (error) {
     const { code, message } = normalizeApiError(error)
     lookupError.value = { code, message }
   }
 }
 
-const roleLabel = computed(() => invitation.value?.role === 'owner' ? t('cms.invitation_role_owner') : invitation.value?.role === 'admin' ? t('cms.invitation_role_admin') : t('cms.invitation_role_member'))
-const expiresOn = computed(() => invitation.value
-  ? new Date(invitation.value.expiresAt).toLocaleDateString(locale.value, { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-  : '')
-
 const ready = ref(false)
 onMounted(() => { ready.value = true })
 const busy = ref(false)
 const failure = ref<string | null>(null)
 const declined = ref(false)
-const joined = ref<{ organizationName: string; role: string; destination: string } | null>(null)
+const joined = ref<{ organizationName: string; destination: string } | null>(null)
 const linking = ref<'apple' | 'google' | null>(null)
 
 async function step(operation: () => Promise<void>) {
@@ -116,14 +116,13 @@ async function step(operation: () => Promise<void>) {
 }
 
 const accept = () => step(async () => {
+  const action = invitation.value?.rows.find(row => row.id === 'accept')?.action
+  const destination = action?.kind === 'request' ? action.return_to : undefined
+  const organizationName = invitation.value?.organization_name
+  if (!destination || !organizationName) throw new Error(t('cms.invitation_accept_failed_period'))
   const result = await authClient.organization.acceptInvitation({ invitationId })
   if (result.error) throw new Error(result.error.message || t('cms.invitation_accept_failed_period'))
-  const member = result.data.member
-  const organizationName = invitation.value!.organizationName
-  const destination = member.role === 'member'
-    ? `/dashboard/account/profile/calendar/${encodeURIComponent(member.organizationId)}`
-    : '/dashboard/' + encodeURIComponent(invitation.value!.organizationSlug)
-  joined.value = { organizationName, role: member.role, destination }
+  joined.value = { organizationName, destination }
 })
 
 const decline = () => step(async () => {

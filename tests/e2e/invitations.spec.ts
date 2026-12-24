@@ -69,7 +69,7 @@ test('the email link returns through normal sign-in and only the invited account
     // A pending invitation is a row with its own •••, which resends or revokes it; the row opens nothing.
     const pending = team.locator('[data-testid^="catalog-"]').filter({ hasText: invitee.email }).first()
     // Its row says the role, when its email went and when it expires, and only an email that was not sent adds a line.
-    await expect(pending.getByText(/^Kitchen, Host, General Staff · Sent \w+ \d+, \d{4} · Expires \w+ \d+, \d{4}$/)).toBeVisible()
+    await expect(pending.getByText(/^Kitchen, Host, and General Staff · Sent \w+ \d+, \d{4} · Expires \w+ \d+, \d{4}$/)).toBeVisible()
     await pending.scrollIntoViewIfNeeded()
     await team.screenshot({ path: testInfo.outputPath('menu-parity-team-invitation-375.png'), animations: 'disabled' })
     await expect(pending).not.toContainText('The invitation email wasn’t sent.')
@@ -145,6 +145,7 @@ test('the email link returns through normal sign-in and only the invited account
   await expect(page).toHaveURL(path)
   await expect(page.getByRole('heading', { name: 'Join ' + restaurant.name })).toBeVisible()
 
+  await expect(page.getByText(`You've been invited to join ${restaurant.name} on Blawby as Kitchen, Host, and General Staff.`, { exact: false })).toBeVisible()
   await page.context().grantPermissions(['notifications'])
   await page.getByRole('button', { name: 'Accept invitation' }).click()
   await expect(page.getByRole('heading', { name: "You've joined " + restaurant.name })).toBeVisible()
@@ -156,10 +157,10 @@ test('the email link returns through normal sign-in and only the invited account
   const members = await request.get(teamScreenEndpoint(restaurant.slug, 'index'))
   expect(members.status(), await members.text()).toBe(200)
   const member = (await members.json() as CatalogScreenDocument).rows.find(row => row.summary === invitee.email)
-  expect(member?.lines).toEqual(['Kitchen, Host, General Staff'])
+  expect(member?.lines).toEqual(['Kitchen, Host, and General Staff'])
   const detail = await request.get(teamScreenEndpoint(restaurant.slug, 'member', { member_id: member!.id }))
   expect(detail.status(), await detail.text()).toBe(200)
-  expect((await detail.json() as CatalogScreenDocument).rows.find(row => row.id === 'role')?.summary).toBe('Kitchen, Host, General Staff')
+  expect((await detail.json() as CatalogScreenDocument).rows.find(row => row.id === 'role')?.summary).toBe('Kitchen, Host, and General Staff')
   const catalog = await page.request.get('/api/dashboard/catalog', { params: { org: restaurant.slug, location_id: restaurant.locations.brooklyn!.id } })
   expect(catalog.status(), await catalog.text()).toBe(200)
   expect(await catalog.json()).toMatchObject({

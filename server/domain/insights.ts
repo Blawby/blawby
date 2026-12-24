@@ -902,6 +902,8 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
           id: String(row.id), author: text(row.author_name)?.trim() ? firstName(String(row.author_name)) : platformText(locale, unnamedReviewerKey(context.business.vertical)),
           image_url: text(row.image_url), rating: num(row.rating),
           rating_label: platformText(locale, 'site.reviews.stars_aria', { rating: num(row.rating) }),
+          // Released apps require the field; every review Insights lists is published, which the contract writes as null.
+          status: null,
           line: [visitDates(row, locale) ?? formatCalendarDate(date, locale), text(row.subject)].filter(Boolean).join(' • '),
           categories: scores.map(score => `${reviewCategoryLabel(score.category, locale)} ${exact.format(score.rating)}`).join(' · ') || null,
           title: text(row.title), content: text(row.content), private_feedback: text(row.private_feedback),

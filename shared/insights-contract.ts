@@ -212,8 +212,6 @@ export const insightsPageSchema = z.object({
         rating: z.int().check(z.gte(1)).check(z.lte(5)),
         /** The stars in words: "4 out of 5 stars". */
         rating_label: text,
-        /** "Awaiting review", "Not published", "Private"; none once published. */
-        status: z.nullable(text),
         category_rating: z.optional(text),
         image_url: z.optional(z.nullable(text)),
         /** The visit's dates, or the day a review of no booking was written, and what was reviewed: "Dec 8 – 9, 2026 • Pottery class". */

@@ -1717,7 +1717,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     sql(`UPDATE product_publications SET published = 1 WHERE ${publication};
       INSERT INTO reviews (id, organization_id, product_id, location_id, google_review_id, author_name, rating, content, source, status, original_review_date)
       SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(providerId)}, 'Sample Guest', 4,
-        'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
+        'The cabin was spotless and check-in was easy.', 'airbnb', 'approved', '${day}'
       FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
     const after = await read('1')
@@ -1731,7 +1731,6 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const imported = page.getByTestId(`insights-review-${id}`)
     await expect(imported.getByText('Sample', { exact: true })).toBeVisible()
     await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toHaveText('★ 4')
-    await expect(imported.getByText('Not published yet', { exact: true })).toBeVisible()
     const text = imported.getByText('The cabin was spotless and check-in was easy.').first()
     await imported.getByRole('button', { name: 'Read more' }).click()
     await expect(imported.getByText(/Cleanliness 4/)).toBeVisible()

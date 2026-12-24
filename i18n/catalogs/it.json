@@ -3891,7 +3891,6 @@
   "cms_metadata.menu.platform_accounts": "Account della piattaforma",
   "cms_metadata.menu.platform_reports": "Report della piattaforma",
   "cms_metadata.menu.review_count": "{count} recensione | {count} recensioni",
-  "cms_metadata.menu.support_access": "Accesso dell’assistenza",
   "cms_metadata.menu.switch_organization": "Passa a un’organizzazione",
   "cms_metadata.menu.switch_personal": "Passa allo spazio personale",
   "cms_metadata.menu.switch_to": "Passa a {name}",

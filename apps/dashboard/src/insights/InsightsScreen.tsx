@@ -523,7 +523,6 @@ function ReviewCard({ review, title, readMore, privateFeedback, marked, target, 
       {scored ? <Text style={{ color: colors.text }}>{star} {review.category_rating}</Text>
         : <Text accessibilityRole="image" accessibilityLabel={review.rating_label} style={{ color: colors.text }}>{star} {review.rating}</Text>}
     </View>
-    {review.status ? <Text style={{ color: colors.secondary, fontSize: 12 }}>{review.status}</Text> : null}
     {review.title ? <Text style={{ color: colors.text, ...strongText }}>{review.title}</Text> : null}
     {review.content ? <Clamped text={review.content} lines={3} open={expanded} measured={setClipped} style={{ color: colors.text }} /> : null}
     {expanded ? <>

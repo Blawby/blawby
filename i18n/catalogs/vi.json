@@ -3925,7 +3925,6 @@
   "cms_metadata.menu.platform_accounts": "Tài khoản nền tảng",
   "cms_metadata.menu.platform_reports": "Báo cáo nền tảng",
   "cms_metadata.menu.review_count": "{count} đánh giá | {count} đánh giá",
-  "cms_metadata.menu.support_access": "Quyền truy cập của bộ phận hỗ trợ",
   "cms_metadata.menu.switch_organization": "Chuyển sang một tổ chức",
   "cms_metadata.menu.switch_personal": "Chuyển sang không gian cá nhân",
   "cms_metadata.menu.switch_to": "Chuyển sang {name}",

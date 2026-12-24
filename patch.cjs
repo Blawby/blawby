@@ -71,3 +71,14 @@ for (const file of fs.readdirSync('.output/server', { recursive: true })) {
   const escaped = escapeNonAscii(source);
   if (escaped !== source) fs.writeFileSync(path, escaped);
 }
+
+// Wrangler uploads the modules below .output/server, so the catalogs the Worker reads as data are copied there.
+fs.cpSync('i18n/catalogs', '.output/server/i18n/catalogs', { recursive: true });
+for (const file of fs.readdirSync('.output/server', { recursive: true })) {
+  if (!file.endsWith('.mjs')) continue;
+  const path = `.output/server/${file}`;
+  const source = fs.readFileSync(path, 'utf8');
+  const root = '../'.repeat(file.split(/[\\/]/).length - 1) || './';
+  const moved = source.replace(/(\bfrom ?["'])(?:\.\.\/)+(i18n\/catalogs\/[^"']+\.json["'])/g, `$1${root}$2`);
+  if (moved !== source) fs.writeFileSync(path, moved);
+}

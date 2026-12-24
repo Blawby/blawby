@@ -1,7 +1,7 @@
 name = "blawby"
 main = ".output/server/index.mjs"
 compatibility_date = "2024-11-01"
-compatibility_flags = ["nodejs_compat_v2", "nodejs_compat_populate_process_env", "global_fetch_strictly_public", "web_socket_auto_reply_to_close"]
+compatibility_flags = ["nodejs_compat_v2", "nodejs_compat_populate_process_env", "global_fetch_strictly_public", "web_socket_auto_reply_to_close", "new_module_registry", "enable_nodejs_http_modules", "enable_nodejs_http_server_modules", "enable_nodejs_fs_module", "enable_nodejs_os_module"]
 # V8 keeps the Worker's source in the isolate's 128 MB heap, two bytes a
 # character once any character is outside ASCII. Unminified, the 41M-character
 # bundle held 78.5 MB of a 122 MB idle heap, so a few page renders pushed the
@@ -14,6 +14,16 @@ minify = true
 upload_source_maps = false
 
 # The locale catalogs are uploaded beside the script as bytes (shared/platform-catalogs.workerd.ts).
+# Nitro's files are uploaded as they are, each its own module, and the module registry compiles one when it is first
+# imported. As a single script every new isolate read all of it, the public site's renderer included, before it could answer.
+find_additional_modules = true
+base_dir = ".output/server"
+
+[[rules]]
+type = "ESModule"
+globs = ["**/*.mjs"]
+fallthrough = false
+
 [[rules]]
 type = "Data"
 globs = ["**/i18n/catalogs/*.json"]

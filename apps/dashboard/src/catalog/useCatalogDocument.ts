@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { DashboardProps } from '../host'
@@ -21,14 +21,16 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   if (lastRead.current.endpoint !== endpoint) lastRead.current = { endpoint, value: initialDocument }
   const raw = active?.document
   const latest = useRef(0)
-  const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void>; left: AbortController }>(undefined)
+  const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
   const marks = useRef(0)
+  const visit = useMemo(() => new AbortController(), [endpoint])
 
   // A change announced during a read queues one more read. A save can join the read its own announcement has already begun.
   const reload = useCallback((after = Number.POSITIVE_INFINITY): Promise<void> => {
+    if (visit.signal.aborted) return Promise.resolve()
     const now = reading.current
     if (now?.endpoint === endpoint) { if (now.mark < after) now.again = true; return now.done }
-    const entry = { endpoint, mark: marks.current, again: false, done: Promise.resolve(), left: new AbortController() }
+    const entry = { endpoint, mark: marks.current, again: false, done: Promise.resolve() }
     reading.current = entry
     entry.done = (async () => {
       do {
@@ -36,7 +38,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
         entry.mark = marks.current
         const read = ++latest.current
         try {
-          const value = await currentHost.current.request(endpoint, undefined, undefined, entry.left.signal)
+          const value = await currentHost.current.request(endpoint, undefined, undefined, visit.signal)
           if (latest.current === read) {
             if (lastRead.current.value !== value) {
               const document = catalogScreenDocumentSchema.parse(value)
@@ -57,12 +59,12 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
       if (reading.current === entry) reading.current = undefined
     })()
     return entry.done
-  }, [endpoint, say])
+  }, [endpoint, say, visit])
   const saved = useCallback(async (change?: DocumentChange) => { const after = ++marks.current; currentHost.current.changed?.(change); await reload(after) }, [reload])
   /** A saved change this screen closes on: what it was reading may no longer exist, so it stops waiting for it. */
   const left = (change?: DocumentChange) => {
     latest.current++
-    reading.current?.left.abort()
+    visit.abort()
     reading.current = undefined
     host.changed?.(change)
   }
@@ -79,10 +81,19 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     rendered.current = false
     return () => { latest.current++; reading.current = undefined }
   }, [reload])
-  useEffect(() => subscribeRefresh(reason => {
-    if (reason === 'document') void reload(0)
-    else if (!threaded.current) void reload()
-  }), [subscribeRefresh, reload])
+  useEffect(() => {
+    const { signal } = visit
+    if (signal.aborted) return
+    const stop = subscribeRefresh(reason => {
+      if (reason === 'document') void reload(0)
+      else if (!threaded.current) void reload()
+    })
+    signal.addEventListener('abort', stop, { once: true })
+    return () => {
+      signal.removeEventListener('abort', stop)
+      if (!signal.aborted) stop()
+    }
+  }, [subscribeRefresh, reload, visit])
   useEffect(() => { setFailure(undefined) }, [endpoint])
   const refreshSeconds = raw?.refresh_interval_seconds ?? raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
   useEffect(() => {

@@ -90,35 +90,67 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
   const shown = useRef(levels)
   shown.current = levels
+  // A reader can choose another destination before the router reports pending navigation.
+  // That choice replaces this visit's permission to open a pane automatically.
+  const navigation = useRef(0)
+  const arrival = useRef({ url, navigation: navigation.current })
+  if (arrival.current.url !== url) arrival.current = { url, navigation: navigation.current }
+  const visit = arrival.current
   // A navigation reads its foreground document while the router commits the new pane.
-  // A conversation read ahead opens with its reservation, its own for good, so nothing moves under the reader's next click. A list's first row can change:
+  // A conversation opens with its reservation so the panes do not move under the reader's next click. A list's first row can change:
   // only the list's fresh read says which one opens (Panes).
-  const open = useCallback(async (chosen: Parameters<DashboardHost['openRoute']>[0]) => {
+  const open = useCallback<DashboardHost['openRoute']>(async (chosen, beforeOpen) => {
+    if (!beforeOpen && chosen.presentation !== 'external') navigation.current++
+    const intent = navigation.current
+    const from = arrival.current
     const chain = chosen.presentation === 'page' ? resolveDashboardLevels(chosen.to) : []
     const isShown = (path?: string) => shown.current.some(pane => pane.path === path)
     const chosenLevel = chain.at(-1)
-    const beside = chosenLevel?.autoOpenOnce && !chosen.draft && !chosen.replace && !isShown(chosenLevel.path)
-      ? opensNext(chosenLevel, store.held(chosenLevel.documentPath), chosen.to, isShown(chain.at(-2)?.path)) : undefined
+    const fromList = isShown(chain.at(-2)?.path)
+    let beside
+    if (chosenLevel?.autoOpenOnce && !chosen.draft && !chosen.replace && !isShown(chosenLevel.path) &&
+        widthNow('lg') && (widthNow('wide') || !fromList) && dashboardAutoOpens(chosenLevel, chosen.to)) {
+      const document = store.held(chosenLevel.documentPath) ?? await store.read(chosenLevel.documentPath)
+      if (navigation.current !== intent || arrival.current !== from) return
+      beside = opensNext(chosenLevel, document, chosen.to, fromList)
+    }
     const action = beside ? { ...chosen, to: beside.to } : chosen
     const level = beside?.level ?? chosenLevel
     const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
-    store.open(level?.documentPath, Boolean(startsRead))
-    await host.openRoute(action)
+    const read = () => store.open(level?.documentPath, Boolean(startsRead))
+    if (!beforeOpen) read()
+    await host.openRoute(action, beforeOpen && (() => {
+      if (!beforeOpen()) return false
+      read()
+      return true
+    }))
   }, [host, store, web])
-  const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
+  const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action, beforeOpen) {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
     if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting') && store.held(level.documentPath) === undefined) {
       const path = level.documentPath
       preparedNight.current = { path, generation: store.generation(path), preview: action.pendingDocument }
       void preloadScreen(level.screen).catch(error => host.reportError(error, 'Dashboard screen'))
     }
-    await open(action)
+    await open(action, beforeOpen)
+  }, dismiss(to, record) {
+    navigation.current++
+    return host.dismiss(to, record)
   }, changed(scope) {
     if (scope) changeDocuments(scope)
     host.changed?.(scope)
   } }), [host, open, store, web])
+  const openBeside = useCallback(async (to: string, prepare: () => void) => {
+    const current = () => arrival.current === visit && visit.navigation === navigation.current
+    if (!current()) return
+    await paneHost.openRoute({ to, presentation: 'page', replace: true }, () => {
+      if (!current()) return false
+      prepare()
+      return true
+    })
+  }, [paneHost, visit])
   // A flow that creates an organization has no tabs.
   const tabs = useMemo(() => dashboardTabs(workspace, levels, scopeKnown), [workspace, levels, scopeKnown])
   const active = levels.at(-1)?.tab
@@ -358,7 +390,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
-      <PaneSpace>{levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
+      <PaneSpace>{levels.length ? <Panes host={paneHost} openBeside={openBeside} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
         arrivingDocument={store.arriving} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}</PaneSpace>
     </View>

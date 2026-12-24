@@ -203,7 +203,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     },
     useNavigating: useIsNavigating,
     async dismiss(to, record) { if (await context.writing.leaves(to)) dismiss(context.stack.current, to, record) },
-    async openRoute(action) {
+    async openRoute(action, beforeOpen) {
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)
         if (url.protocol === 'tel:') await Linking.openURL(url.href)
@@ -213,6 +213,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       }
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
       if (!await context.writing.leaves(action.to)) return
+      if (beforeOpen && !beforeOpen()) return
       if (System.OS !== 'web' && action.replace && context.here.current.path.startsWith('/dashboard/account/invitations/')) {
         await platform.land(action.to)
         return

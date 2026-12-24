@@ -118,6 +118,7 @@ interface PaneProps {
   besideEditor: boolean
   head?: Head
   host: DashboardHost
+  openBeside(to: string, prepare: () => void): Promise<void>
   url: string
   /** The address this level's screen reads its own query from: the page's, or under a sheet the one it was opened from. */
   route: string
@@ -145,7 +146,7 @@ function OpensBeside({ host, to, open }: { host: DashboardHost; to: string; open
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, openBeside, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
   const say = useMessage()
   const at = useAt()
   const frameRef = useRef<React.ComponentRef<typeof View>>(null)
@@ -263,10 +264,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const openTarget = (target: string) => {
     if (query.has('editMode') || level.autoOpenOnce && been.current) return
     if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
-    const beside = resolveDashboardRoute(target)
-    if (beside?.thirdPane) store.openBeside(beside.documentPath)
-    openingFrom(level, target)
-    host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
+    openBeside(target, () => {
+      const beside = resolveDashboardRoute(target)
+      if (beside?.thirdPane) store.openBeside(beside.documentPath)
+      openingFrom(level, target)
+    }).catch(report)
   }
   // Focus goes only to a pane on screen: the width decides which panes those are.
   const focusTitle = () => {
@@ -503,8 +505,9 @@ const stepOf = (head: Pick<Head, 'back_to'> | undefined, exit: string | null) =>
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
+export const Panes = memo(function Panes({ host, openBeside, url, levels, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
+  openBeside: PaneProps['openBeside']
   url: string
   levels: readonly DashboardLevel[]
   ink: Ink
@@ -627,7 +630,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
       frame={modal ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } } : frameOf(index)} deepest={index === end}
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
-      besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? levels[end]!.over ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
+      besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} openBeside={openBeside} url={url} route={index < end ? levels[end]!.over ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}
       revalidate={served === undefined && (earlier !== undefined || pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }

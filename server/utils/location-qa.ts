@@ -285,9 +285,13 @@ export function qaEditQuery(organization: string | { sql: string }, qaId: string
   }
 }
 
-export async function updateQa(db: DbClient, scope: QaScope, qaId: string, input: UpdateQaInput, actor: AuthUserIdentity | null, snapshot?: QaEditRow) {
+/** A question's text and settings, and its place among its scope's authored questions, in one batch. */
+export async function updateQa(db: DbClient, scope: QaScope, qaId: string, input: UpdateQaInput & { place?: unknown }, actor: AuthUserIdentity | null, snapshot?: QaEditRow) {
   if (!snapshot) await assertQaScope(db, scope)
-  const updates = normalizeQaInput(input)
+  const { place, ...fieldsInput } = input
+  if (place !== undefined && (!Number.isSafeInteger(place) || (place as number) < 0)) badQaInput('sort_order must be a whole number from 0')
+  if (place !== undefined && fieldsInput.sort_order !== undefined) badQaInput('Send a place or a sort_order, not both')
+  const updates = normalizeQaInput(fieldsInput)
   if (actor !== null && (!actor || typeof actor.id !== 'string' || !actor.id.trim() || typeof actor.name !== 'string')) badQaInput('actor must be the authenticated identity or explicitly null')
   const actorId = actor?.id ?? null
   const actorName = actor?.name ?? null
@@ -299,11 +303,18 @@ export async function updateQa(db: DbClient, scope: QaScope, qaId: string, input
     throw new HTTPError({ statusCode: 404, statusMessage: 'Q&A not found' })
   }
   const fields = ['question', 'answer', 'question_author', 'is_owner_answer', 'status', 'sort_order'] as const
+  // A place puts it among the authored questions of its scope, the others moving along.
+  const siblings = place === undefined ? [] : (await listQa(db, scope.organizationId, scope.locationId, false, scope.pagePath)).filter(item => item.source === 'manual')
+  const others = siblings.filter(item => item.id !== qaId)
+  const placed = place === undefined ? [] : [...others.slice(0, place as number), { id: qaId }, ...others.slice(place as number)]
+  if (place !== undefined) updates.sort_order = placed.findIndex(item => item.id === qaId)
+  const moves = placed.flatMap((item, index) => item.id === qaId || siblings.find(row => row.id === item.id)?.sort_order === index ? [] : [{ id: item.id, sort_order: index }])
   if (!fields.some(field => updates[field] !== undefined)) badQaInput('No update fields provided')
   const metadata = JSON.parse(current.metadata_json) as Record<string, unknown>
   const changedFields = fields.filter(field => updates[field] !== undefined && updates[field] !== (
     field === 'question' ? current.title : field === 'answer' ? current.summary : field === 'is_owner_answer' ? metadata.is_owner_answer !== 0
       : field === 'question_author' ? metadata.question_author ?? null : current[field]))
+  if (moves.length && !changedFields.includes('sort_order')) changedFields.push('sort_order')
   if (!changedFields.length) return { updated: false, qa_id: qaId }
   const now = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()
   const sets = ['updated_at = ?', 'updated_by = ?']
@@ -332,7 +343,10 @@ export async function updateQa(db: DbClient, scope: QaScope, qaId: string, input
     beforeState: { updated_at: current.updated_at, status: current.status }, afterState: { updated_at: now, status: updates.status ?? current.status },
     metadata: { changed_fields: changedFields, evidence_basis: 'persisted_change', page_path: normalizePagePath(scope.pagePath) }, onlyIfPreviousChangedOneRow: true }),
   publicResourceCacheInvalidationQuery(scope.organizationId, 'qa-update', { query: 'changes() = 1', params: [] }),
-  qaListQuery(scope.organizationId, scope.locationId, { sql: 'root.locale' }, false, null, qaId)])
+  qaListQuery(scope.organizationId, scope.locationId, { sql: 'root.locale' }, false, null, qaId),
+  ...moves.map((move): BatchQuery => ({ query: `UPDATE content_documents SET sort_order = ?, updated_at = ?, updated_by = ?
+      WHERE row_role = 'root' AND kind = 'qa' AND source = 'manual' AND id = ? AND organization_id = ? AND ${scoped.clause}`,
+    params: [move.sort_order, now, actorId, move.id, scope.organizationId, ...scoped.params] }))])
   if (Number(result?.meta.changes ?? 0) !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Q&A changed concurrently. Reload and try again.' })
   const document = saved!.results[0] as QaDocument | undefined
   if (!document) throw new Error('Saved Q&A document was not found')

@@ -186,7 +186,7 @@ automatic captions spell the brand "Blobby", so always replace them.
    `get_blog_post` and its latest `expected_updated_at`. Use the correct `blog` or
    `docs` collection and a category from `list_article_categories`. Save and place real
    media using canonical media tools.
-3. **Publish when authorized:** Publish with `publish_blog_post` and the fresh concurrency
+3. **Publish when authorized:** Publish with `update_blog_post` (`status: published`) and the fresh concurrency
    token. Open the returned public URL and check the final content, images, mobile layout,
    links, and structured schema. Publication to the website is not social delivery.
 4. **Channel social posts:** Read `get_social_connections`; use its exact target IDs,

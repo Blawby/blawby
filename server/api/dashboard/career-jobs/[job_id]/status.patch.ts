@@ -3,7 +3,7 @@ import { getQuery, getRouterParam } from 'nitro/h3'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { setCareerJobStatus } from '~/server/domain/career-jobs'
+import { updateCareerJob } from '~/server/domain/career-jobs'
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import type { CareerJobStatus } from '~/shared/career-jobs'
 
@@ -15,7 +15,8 @@ export default defineHandler(async (event) => {
   await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['update'] } })
   const body = await readRequiredBody<{ updated_at?: unknown; status?: unknown }>(event)
   if (typeof body.updated_at !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'The job version is required' })
-  const job = await setCareerJobStatus(db, {
+  if (body.status !== 'published' && body.status !== 'closed') throw new HTTPError({ statusCode: 400, statusMessage: 'Status must be published or closed' })
+  const job = await updateCareerJob(db, {
     organizationId: organization.id, jobId: getRouterParam(event, 'job_id')!,
     updatedAt: body.updated_at, status: body.status as Extract<CareerJobStatus, 'published' | 'closed'>,
   })

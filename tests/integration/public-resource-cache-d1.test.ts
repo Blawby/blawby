@@ -75,7 +75,7 @@ test('article evidence attributes meaningful persisted changes and excludes unch
   const originalBlockRevision = await db.prepare("SELECT updated_at FROM content_blocks WHERE id = 'evidence-body'").first('updated_at')
   const unchanged = await updateBlogPost(db, document.id, { updated_at: document.updated_at, title: 'Original',
     excerpt: null, visibility: 'listed', seo_keywords: null, collection: 'blog', category_id: category.id,
-    content_blocks: [{ id: 'evidence-body', type: 'markdown', data: { editor_mode: 'rich', markdown: 'Useful copy' } }],
+    blocks: [{ id: 'evidence-body', type: 'markdown', data: { editor_mode: 'rich', markdown: 'Useful copy' } }],
   }, 'platform', 'editor', env)
   assert.equal(unchanged.changed, false)
   assert.equal(await db.prepare('SELECT updated_at FROM content_documents WHERE id = ?').bind(document.id).first('updated_at'), document.updated_at)

@@ -2,7 +2,7 @@ import type { McpToolDefinition } from './shared'
 import { articleCategoryObject, blogPostMutationResultObject, blogPostObject, blogPostSummaryObject, contentBlockMediaInputRef, contentBlockTypeBranches, contentBlockUpdatedAtInput, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
 import { PUBLICATION_CONTENT_BLOCK_TYPES, contentBlockDataSchema } from '~/shared/content-registries'
 import type { McpExecutorContext } from './execution'
-import { BLOG_UPDATE_MUTATION_FIELDS, createBlogPost, createSiteAuthor, deleteBlogPost, getBlogPost, listBlogPosts, listSiteAuthors, reorderArticles, updateBlogLifecycle, updateBlogPost } from '~/server/utils/content/publishing'
+import { BLOG_UPDATE_MUTATION_FIELDS, createBlogPost, createSiteAuthor, deleteBlogPost, getBlogPost, listBlogPosts, listSiteAuthors, updateBlogPost } from '~/server/utils/content/publishing'
 import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
 import { isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { mcpProtocolError, MCP_ERROR } from '~/server/utils/mcp-protocol'
@@ -10,7 +10,7 @@ import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { absolutizeOrganizationUrl, NOT_HANDLED, omit, optionalString, requiredString } from './execution'
 import { contentBlockTypes } from '~/server/utils/content/documents'
 import { sendArticleBroadcast } from '~/server/domain/article-broadcast'
-import { createArticleCategory, deleteArticleCategory, listArticleCategories, reorderArticleCategories, updateArticleCategory, type ArticleCategory } from '~/server/utils/content/article-categories'
+import { createArticleCategory, deleteArticleCategory, listArticleCategories, updateArticleCategory, type ArticleCategory } from '~/server/utils/content/article-categories'
 
 // A block's place is its index in the array; there is no position to state.
 // An image block carries exactly one media item, or it is refused.
@@ -47,21 +47,13 @@ const articleCategoryListResult = {
   additionalProperties: false,
 } as const
 
-const publicationFields = ['id', 'title', 'collection', 'visibility', 'status', 'published', 'published_at', 'updated_at', 'seo_keywords', 'public_url'] as const
-const articlePublicationResult = {
-  type: 'object',
-  properties: {
-    post: { type: 'object', properties: Object.fromEntries(publicationFields.map(field => [field, blogPostSummaryObject.properties[field]])), required: [...publicationFields], additionalProperties: false },
-    changed: { type: 'boolean' },
-  },
-  required: ['post', 'changed'],
-  additionalProperties: false,
-} as const
-
 const siteAuthorSchema = {
   type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, image: { type: ['string', 'null'] } },
   required: ['id', 'name', 'image'], additionalProperties: false,
 } as const
+
+// An article is edited, published and placed in one call; publishing and placing are the article's own fields.
+const BLOG_UPDATE_FIELDS = [...BLOG_UPDATE_MUTATION_FIELDS, 'status', 'sort_order'] as const
 
 export const BLOG_TOOLS: McpToolDefinition[] = [
   organizationTool({
@@ -124,16 +116,16 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         collection: { type: 'string', enum: ['blog', 'docs'], description: 'Defaults to the blog.' },
         site_author_id: { type: ['string', 'null'], description: 'From list_blog_authors. Omitted or null: no author.' },
         category_id: { type: 'string', description: 'From list_article_categories; publishing needs one.' },
-        content_blocks: { type: 'array', minItems: 1, description: 'In order.', items: blogContentBlockSchema },
+        blocks: { type: 'array', minItems: 1, description: 'In order.', items: blogContentBlockSchema },
         cover_asset_id: { type: ['string', 'null'], description: 'Cover from list_media_assets, above the text and on cards and shares. Without one, shares use the first picture.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'], description: 'unlisted: by direct URL only.' },
       },
-      required: ['idempotency_key', 'title', 'content_blocks'],
+      required: ['idempotency_key', 'title', 'blocks'],
       outputSchema: blogPostMutationResultObject,
     }),
   organizationTool({
       name: 'update_blog_post',
-      description: 'Edit an article. content_blocks replaces the whole body and needs the latest updated_at. A published article changes at once.',
+      description: 'Edit, publish or place an article. blocks replaces the whole body; blocks and status need the latest updated_at. A published article changes at once; publishing emails nobody and posts nothing to social media.',
       domain: 'blog',
       minimumRole: 'admin',
       inputSchema: {
@@ -144,13 +136,15 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         collection: { type: 'string', enum: ['blog', 'docs'], description: 'Moves it. Omit to keep.' },
         site_author_id: { type: ['string', 'null'], description: 'From list_blog_authors; null: none. Omit to keep.' },
         category_id: { type: 'string', description: 'From list_article_categories; publishing needs one.' },
-        content_blocks: { type: 'array', minItems: 1, description: 'Replaces every block; keep each id.', items: blogContentBlockSchema },
+        blocks: { type: 'array', minItems: 1, description: 'Replaces every block; keep each id.', items: blogContentBlockSchema },
         cover_asset_id: { type: ['string', 'null'], description: 'Cover from list_media_assets, above the text and on cards and shares; null removes, omit keeps.' },
-        updated_at: { type: 'string', description: 'Required with content_blocks; from get_blog_post.' },
+        updated_at: { type: 'string', description: 'Required with blocks; from get_blog_post.' },
         slug: { type: 'string', description: 'Old addresses redirect.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
-        anyOf: BLOG_UPDATE_MUTATION_FIELDS.map(field => ({ required: [field] })),
-        allOf: [{ if: { required: ['content_blocks'] }, then: { required: ['updated_at'] } }],
+        status: { type: 'string', enum: ['published'], description: 'Publishes a draft; it needs a category. A published article stays published.' },
+        sort_order: { type: 'integer', minimum: 0, description: 'Its place in its collection, 0 first; the others move along.' },
+        anyOf: BLOG_UPDATE_FIELDS.map(field => ({ required: [field] })),
+        allOf: [{ if: { required: ['blocks'] }, then: { required: ['updated_at'] } }, { if: { required: ['status'] }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],
       outputSchema: {
@@ -161,16 +155,6 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         },
         required: ['post', 'changed'],
       },
-    }),
-  organizationTool({
-      name: 'publish_blog_post',
-      description: 'Publish a draft article on the website. It emails nobody and posts nothing to social media.',
-      domain: 'blog', minimumRole: 'admin', inputSchema: {
-        post_id: { type: 'string', description: 'Post id or slug.' },
-        updated_at: { type: 'string', description: 'From the latest get_blog_post or change.' },
-      },
-      required: ['post_id', 'updated_at'],
-      outputSchema: articlePublicationResult,
     }),
   organizationTool({
       name: 'send_article_broadcast',
@@ -199,22 +183,6 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         },
         required: ['broadcast'],
         additionalProperties: false,
-      },
-    }),
-  organizationTool({
-      name: 'reorder_blog_posts',
-      description: 'Set the public order of all articles in the blog or documentation. Send every ID once, drafts included.',
-      domain: 'blog',
-      minimumRole: 'admin',
-      inputSchema: {
-        collection: { type: 'string', enum: ['blog', 'docs'] },
-        post_ids: { type: 'array', items: { type: 'string' }, minItems: 1 },
-      },
-      required: ['collection', 'post_ids'],
-      outputSchema: {
-        type: 'object',
-        properties: { posts: { type: 'array', items: blogPostSummaryObject } },
-        required: ['posts'],
       },
     }),
   organizationTool({
@@ -252,14 +220,15 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_article_category',
-      description: 'Rename or move a category or change its slug; the old URL redirects. parent_id null moves it to the top level.',
+      description: 'Rename, move or place a category, or change its slug; the old URL redirects. parent_id null moves it to the top level.',
       domain: 'blog', minimumRole: 'admin', inputSchema: {
         category_id: { type: 'string' },
         parent_id: { type: ['string', 'null'], description: 'Omit to keep; null: top level. Same collection, 3 levels at most.' },
         name: { type: 'string', minLength: 1, maxLength: 100 },
         slug: { type: 'string', minLength: 1, maxLength: 100, description: 'Old addresses redirect.' },
         description: { type: ['string', 'null'], maxLength: 500 },
-        anyOf: ['parent_id', 'name', 'slug', 'description'].map(field => ({ required: [field] })),
+        sort_order: { type: 'integer', minimum: 0, description: 'Its place among the categories under its parent, 0 first; the others move along.' },
+        anyOf: ['parent_id', 'name', 'slug', 'description', 'sort_order'].map(field => ({ required: [field] })),
       },
       required: ['category_id'],
       outputSchema: articleCategoryResult,
@@ -275,17 +244,6 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         required: ['category_id', 'deleted'],
         additionalProperties: false,
       },
-    }),
-  organizationTool({
-      name: 'reorder_article_categories',
-      description: 'Set the public order of categories under one parent (parent_id null for the top level). Send every ID once.',
-      domain: 'blog', minimumRole: 'admin', inputSchema: {
-        collection: { type: 'string', enum: ['blog', 'docs'] },
-        parent_id: { type: ['string', 'null'], description: 'null: the top level.' },
-        category_ids: { type: 'array', items: { type: 'string' }, minItems: 1 },
-      },
-      required: ['collection', 'category_ids'],
-      outputSchema: articleCategoryListResult,
     }),
 ]
 
@@ -449,7 +407,7 @@ export function projectBlogPostForMcp(post: Record<string, unknown>, organizatio
   if (!Array.isArray(contentDocument.blocks)) invalidBlogResponse('post.content_document.blocks', 'an array')
   return {
     ...toBlogPostSummary(post, organization),
-    content_blocks: contentDocument.blocks.map((block, index) => toContentBlockProjection(block, index)),
+    blocks: contentDocument.blocks.map((block, index) => toContentBlockProjection(block, index)),
   }
 }
 
@@ -497,7 +455,8 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
       )
     }
     case "update_blog_post": {
-      requireAtLeastOneField(args, BLOG_UPDATE_MUTATION_FIELDS, "At least one blog mutation field is required.")
+      requireAtLeastOneField(args, BLOG_UPDATE_FIELDS, "At least one blog mutation field is required.")
+      // Content, publication and place are one write: all of it saves, or none of it.
       const result = await updateBlogPost(
         organization.db,
         requiredString(args, "post_id"),
@@ -515,19 +474,6 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
           : withMcpLink(message, 'Preview article', post.preview_url),
       )
     }
-    case "publish_blog_post": {
-      const postId = requiredString(args, "post_id")
-      const lifecycle = await updateBlogLifecycle(organization.db, postId, {
-        updated_at: requiredString(args, 'updated_at'),
-      }, organization.organizationId, organization.userId)
-      const result = await getBlogPost(organization.db, postId, organization.organizationId, organization.env)
-      const summary = toBlogPostSummary(result, organization)
-      const message = lifecycle.changed ? `Published blog article "${summary.title}".` : `Blog article "${summary.title}" was already published.`
-      return renderStructuredResponse(
-        { post: Object.fromEntries(publicationFields.map(field => [field, summary[field]])), changed: lifecycle.changed },
-        withMcpLink(message, 'View article', summary.public_url),
-      )
-    }
     case "send_article_broadcast": {
       const broadcast = await sendArticleBroadcast(organization.db, organization.env, {
         organizationId: organization.organizationId,
@@ -537,22 +483,6 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
         ? `Sent "${broadcast.title}" to this business’s newsletter subscribers.`
         : `"${broadcast.title}" was recorded as sent; this environment does not deliver email, so nothing reached subscribers.`
       return renderStructuredResponse({ broadcast }, withMcpLink(message, 'View article', broadcast.public_url))
-    }
-    case "reorder_blog_posts": {
-      const collection = requiredArticleCollection(args)
-      if (!Array.isArray(args.post_ids) || args.post_ids.some(id => typeof id !== 'string' || !id.trim())) {
-        throw mcpProtocolError(MCP_ERROR.invalidParams, 'post_ids must contain non-empty post ids.')
-      }
-      await reorderArticles(organization.db, organization.organizationId, collection, args.post_ids.map(id => String(id).trim()))
-      // The order that was set, read back whole: every article in the collection, in it.
-      const posts: Awaited<ReturnType<typeof listBlogPosts>>['posts'] = []
-      const resource = { resource: `article-order:${organization.organizationId}:${collection}` }
-      for (let offset = 0, more = true; more; offset += 100) {
-        const page = await listBlogPosts(organization.db, organization.organizationId, null, organization.env, { limit: 100, offset }, resource, collection)
-        posts.push(...page.posts)
-        more = page.page_info.has_more
-      }
-      return { posts: posts.map(post => toBlogPostSummary(post, organization)) }
     }
     case "list_article_categories": {
       const categories = await listArticleCategories(organization.db, organization.organizationId, requiredArticleCollection(args))
@@ -564,19 +494,15 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
       return renderStructuredResponse({ category: toArticleCategory(category) }, `Created ${category.collection} category "${category.name}".`)
     }
     case "update_article_category": {
+      // Its details and its place are one write.
       const category = await updateArticleCategory(organization.db, { organizationId: organization.organizationId,
-        categoryId: requiredString(args, 'category_id'), name: args.name, slug: args.slug, description: args.description, parentId: args.parent_id, actorId: organization.userId })
+        categoryId: requiredString(args, 'category_id'), name: args.name, slug: args.slug, description: args.description, parentId: args.parent_id, sortOrder: args.sort_order, actorId: organization.userId })
       return renderStructuredResponse({ category: toArticleCategory(category) }, `Saved category "${category.name}".`)
     }
     case "delete_article_category": {
       const categoryId = requiredString(args, 'category_id')
       await deleteArticleCategory(organization.db, { organizationId: organization.organizationId, categoryId })
       return { category_id: categoryId, deleted: true }
-    }
-    case "reorder_article_categories": {
-      const categories = await reorderArticleCategories(organization.db, { organizationId: organization.organizationId,
-        collection: requiredArticleCollection(args), parentId: args.parent_id, categoryIds: args.category_ids, actorId: organization.userId })
-      return { categories: categories.map(toArticleCategory) }
     }
     case "delete_blog_post": {
       const postId = requiredString(args, "post_id");

@@ -82,11 +82,21 @@ const PRESENTATIONS: Readonly<Record<string, BlockPresentation>> = {
   'tenant:booking_cta': TenantCtaBlock,
   'tenant:contact_cta': TenantCtaBlock,
   'tenant:donation_choices': TenantDonationChoicesBlock,
+  'platform:donation_choices': TenantDonationChoicesBlock,
   'tenant:video_feature': TenantMediaTextBlock,
   'tenant:button_group': TenantButtonGroupBlock,
   'tenant:contact_form': TenantContactFormBlock,
   'tenant:subscribe': TenantSubscribeBlock,
   'tenant:social_posts': feedOrBlock(SocialPosts),
+}
+
+// These paint their own full-width band, so they draw the block's background
+// inside it, above the band; every other block's background is drawn by the
+// page renderer behind the block (components/tenant/TenantBlockBackground.vue).
+const OWN_BACKGROUND = new Set<unknown>([TenantFaqBlock, TenantServicesBlock, TenantFeatureGridBlock, TenantStatGridBlock, TenantContactFormBlock, SocialPosts])
+
+export function drawsOwnBackground(site: SiteSurface, type: TenantPageBlockType): boolean {
+  return OWN_BACKGROUND.has(tenantPageBlockPresentation(site, type))
 }
 
 /** The component this site draws this block with, or null for the default. */

@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { CAREER_JOB_SLUG_MAX_LENGTH, careerJobPath } from '~/shared/career-jobs'
-import { createCareerJob, getCareerJob, listCareerJobs, setCareerJobStatus, updateCareerJob } from '~/server/domain/career-jobs'
+import { createCareerJob, getCareerJob, listCareerJobs, updateCareerJob } from '~/server/domain/career-jobs'
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import type { McpExecutorContext } from './execution'
@@ -66,10 +66,9 @@ export async function handleCareersTools(ctx: McpExecutorContext): Promise<unkno
     const status = args.status
     if (status !== undefined && status !== 'published' && status !== 'closed') throw new HTTPError({ statusCode: 400, message: 'Status must be published or closed' })
     if (args.job === undefined && status === undefined) throw new HTTPError({ statusCode: 400, message: 'Send job, status or both' })
-    // The listing's text, then its status: each is its own write, and one that fails is the call's failure.
-    let job = args.job === undefined ? null : await updateCareerJob(db, { organizationId, jobId, updatedAt: requiredString(args, 'updated_at'), job: args.job })
-    if (status !== undefined) job = await setCareerJobStatus(db, { organizationId, jobId, updatedAt: job?.updated_at ?? requiredString(args, 'updated_at'), status })
-    if (status !== undefined || job!.status === 'published') await purgePublicResourceCacheNow(env, organizationId)
+    // The listing's text and its status are one write.
+    const job = await updateCareerJob(db, { organizationId, jobId, updatedAt: requiredString(args, 'updated_at'), job: args.job, status })
+    if (status !== undefined || job.status === 'published') await purgePublicResourceCacheNow(env, organizationId)
     return renderStructuredResponse({ success: true, job })
   }
   return NOT_HANDLED

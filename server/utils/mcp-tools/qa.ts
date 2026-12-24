@@ -4,9 +4,9 @@ import type { McpToolDefinition } from './shared'
 import { pageInfoObject, paginationInputSchema, qaItemObject, organizationTool } from './shared'
 import type { McpExecutorContext } from './execution'
 import { queryAll } from '~/server/db'
-import { listQa, createQa, updateQa, deleteQa, normalizePagePath, reorderQa } from '~/server/utils/location-qa'
+import { listQa, createQa, updateQa, deleteQa, normalizePagePath } from '~/server/utils/location-qa'
 import { paginateMcpCollection } from '~/server/utils/mcp-pagination'
-import { NOT_HANDLED, requiredString, assertDomainSuccess, placedAt } from './execution'
+import { NOT_HANDLED, requiredString, assertDomainSuccess } from './execution'
 
 const qaScope = {
   location_id: { type: ['string', 'null'], description: 'Not with page_path; null for site or page Q&A.' },
@@ -54,15 +54,10 @@ export async function handleQaTools(ctx: McpExecutorContext): Promise<unknown> {
       return result.data
     }
     case 'update_qa': {
-      const qaId = requiredString(args, 'qa_id')
+      // Its text and its place are one write; sort_order here is a place, the others moving along.
       const { sort_order: place, ...fields } = args
-      const edits = Object.keys(qaFields).some(field => field !== 'sort_order' && fields[field] !== undefined)
-      const saved = edits ? await updateQa(organization.db, scope, qaId, fields, actor) : { qa_id: qaId, updated: false }
-      if (place === undefined) return saved
-      // Placed among the authored questions of its scope; the others move along.
-      const siblings = (await listQa(organization.db, scope.organizationId, scope.locationId, false, scope.pagePath)).filter(item => item.source === 'manual').map(item => item.id)
-      const placed = await reorderQa(organization.db, scope, placedAt(siblings, qaId, place).map((id, index) => ({ id, sort_order: index })), actor)
-      return { qa_id: qaId, updated: saved.updated || placed.updated > 0 }
+      const saved = await updateQa(organization.db, scope, requiredString(args, 'qa_id'), { ...fields, ...(place === undefined ? {} : { place }) }, actor)
+      return saved
     }
     case 'delete_qa': {
       const result = await deleteQa(organization.db, scope, requiredString(args, 'qa_id'))

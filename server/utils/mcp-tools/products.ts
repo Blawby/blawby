@@ -2,9 +2,8 @@ import { readAgreementTemplate, saveAgreementTemplate } from '~/server/domain/ag
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
 import { HOME_PARTS_SCHEMA, AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
 import type { McpToolDefinition } from './shared'
-import { airbnbFinish, createStayPhotoRoom, moveStayPhotos, readStayHome, removeStayPhotoRoom, requireManager, stayAccessFor, updateStayHome, updateStayHomeAccessibility, updateStayPhotoRoom } from '~/server/domain/stays'
-import { setHomeCleaning } from '~/server/domain/home-cleaning'
-import { setListingAccess } from '~/server/domain/conversation-participants'
+import { airbnbFinish, airbnbUnsynced, planHomeArrivalGuide, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
+import { publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { HTTPError } from 'nitro'
 import type { AirbnbOnlyField } from '~/shared/catalog-screen'
 import { formQuestionsJsonSchema } from '~/shared/form-questions'
@@ -15,7 +14,7 @@ import { PRODUCT_LIMITS } from '~/server/utils/product-validation'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import { PRODUCT_KINDS, productDetailsSchema } from '~/shared/product-details'
 import { selectPrice, PRICE_RECURRING_INTERVALS, PRICE_TAX_BEHAVIORS, PRICE_TYPES, type PriceBilling } from '~/shared/prices'
-import { setProductBookingConfig, replaceWeeklySchedule, type ProductBookingSetupInput } from '~/server/utils/availability'
+import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { Collection, CreateProductInput, Product, SetCollectionProductsInput, UpdateProductInput } from '~/server/types/products'
 import {
   createCollection,
@@ -30,15 +29,12 @@ import {
   listCollections,
   listLocationProducts,
   listOrganizationProducts,
-  setCollectionProducts,
-  setProductLocation,
   setProductPublication,
   updateCollection,
   updateProduct,
   updateMenu,
   type MenuSectionInput,
   type ProductListResult,
-  reorderCollections,
 } from '~/server/utils/product-management'
 import { assertResourceAccess, assertProductAccess, roleAllows, memberAccessPrincipal } from '~/server/utils/member-access'
 import { mcpPageInfo, mcpPageWindow } from '~/server/utils/mcp-pagination'
@@ -46,7 +42,7 @@ import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { listOrganizationsForUser } from '~/server/utils/mcp-workflows'
 import type { McpExecutorContext } from './execution'
 import { executeBatch, queryFirst } from '~/server/db'
-import { NOT_HANDLED, omit, placedAt, requiredString, requiredStringArray } from './execution'
+import { NOT_HANDLED, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 
 /**
@@ -330,8 +326,6 @@ const productListResultObject = {
   additionalProperties: false,
 } as const
 
-
-
 const productWrite = {
   kind: { type: 'string', enum: [...PRODUCT_KINDS], description: 'dish: food or drink; experience: also classes; service: practice area or consultation; stay: a home; table: a location’s reservable tables; item: shipped or collected goods.' },
   name: { type: 'string' },
@@ -405,9 +399,12 @@ export const PRODUCTS_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { type: 'string' }, text: { type: ['string', 'null'], maxLength: MAX_AGREEMENT_TEMPLATE_LENGTH } }, required: ['product_id', 'text'],
     outputSchema: { type: 'object', properties: { text: { type: ['string', 'null'] } }, required: ['text'] },
   }),
-  organizationTool({ name: 'update_product', description: 'Edit a product. For a price, send the variant id, price id and unit_amount. Left-out variants and prices stay; details are replaced unless details_mode is merge. A connected home’s rules sync to Airbnb; airbnb_unsynced lists what the host must change there. Adding a live home is done in the dashboard.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, ...productPatch, booking: bookingChange, stay: { ...stayPatch, properties: { ...stayPatch.properties, ...HOME_PARTS_SCHEMA } },
-    published: { type: 'boolean', description: 'Publishes or withholds it on this site. A bookable one needs a host with an approved public profile, a price and available times.' },
-    locations: { type: 'array', minItems: 1, description: 'Whether each location listed offers it (active) and shows it (published); others stay.', items: { type: 'object', properties: { location_id: { type: 'string' }, active: { type: 'boolean' }, published: { type: 'boolean' } }, required: ['location_id'], additionalProperties: false } }, idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Required with booking; reuse only to retry.' } }, required: ['product_id'], outputSchema: productUpdateResult }),
+  organizationTool({ name: 'update_product', description: 'Edit a product. For a price, send the variant id, price id and unit_amount. Left-out variants and prices stay; details are replaced unless details_mode is merge. A connected home’s rules sync to Airbnb; airbnb_unsynced lists what the host must change there. Adding a live home is done in the dashboard.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, ...productPatch, booking: bookingChange, stay: { ...stayPatch, properties: { ...stayPatch.properties, arrival_guide: HOME_PARTS_SCHEMA.arrival_guide } }, idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Required with booking; reuse only to retry.' } }, required: ['product_id'], outputSchema: productUpdateResult }),
+  organizationTool({ name: 'set_product_publication', description: 'Publish or withhold a product on this site, and set whether each location listed offers it (active) and shows it (published), in one save. A bookable one needs a host with an approved public profile (update_member_public_profile), a price and available times. Adding a live home is done in the dashboard.', domain: 'products', minimumRole: 'admin', inputSchema: {
+    product_id: { type: 'string' }, published: { type: 'boolean' },
+    locations: { type: 'array', minItems: 1, description: 'Others stay.', items: { type: 'object', properties: { location_id: { type: 'string' }, active: { type: 'boolean' }, published: { type: 'boolean' } }, required: ['location_id'], additionalProperties: false } },
+    anyOf: [{ required: ['published'] }, { required: ['locations'] }],
+  }, required: ['product_id'], outputSchema: productUpdateResult }),
   organizationTool({ name: 'delete_product', description: 'Delete a product and its page. Refused when it has bookings; unpublish it to keep it.', domain: 'products', minimumRole: 'admin', inputSchema: { product_id: { type: 'string' } }, required: ['product_id'], outputSchema: { type: 'object', properties: { deleted: { type: 'boolean' } }, required: ['deleted'] } }),
 
   organizationTool({ name: 'list_collections', description: 'List product collections, such as menu sections, in display order.', domain: 'products', minimumRole: 'admin', inputSchema: { location_id: { type: ['string', 'null'] } }, required: [], outputSchema: { type: 'object', properties: { collections: { type: 'array', items: collectionObject } }, required: ['collections'] } }),
@@ -518,108 +515,8 @@ function productListItem(product: Product, locationId?: string, at = new Date().
   }
 }
 
-type AirbnbUnsynced = Awaited<ReturnType<typeof updateProduct>>['airbnb_unsynced']
-
-/** A saved booking's settings, then its weekly times at a location. */
-async function changeBooking(ctx: McpExecutorContext, productId: string, booking: Record<string, unknown>, managesCatalog: boolean) {
-  const { organization } = ctx
-  const { location_id: locationId, weekly_slots: weeklySlots, sessions, ...config } = booking
-  if (sessions !== undefined) throw new HTTPError({ statusCode: 400, message: 'Add a dated session to a saved booking with create_product_session', data: { code: 'INVALID_REQUEST', field: 'booking.sessions' } })
-  if (Object.keys(config).length) {
-    await setProductBookingConfig(organization.db, { organizationId: organization.organizationId, productId, actorId: organization.userId, env: organization.env, patch: config })
-  }
-  if (weeklySlots === undefined) return
-  if (typeof locationId !== 'string') throw new HTTPError({ statusCode: 400, message: 'Name the location these weekly times are at in booking.location_id', data: { code: 'INVALID_REQUEST', field: 'booking.location_id' } })
-  if (managesCatalog) await authorizeLocation(ctx, locationId)
-  await replaceWeeklySchedule(organization.db, { organizationId: organization.organizationId, productId, locationId, slots: weeklySlots, actorId: organization.userId })
-}
-
-/** Publishing on this site is no way in to a product another site carries: one carried by a site outside the caller's access stays outside it. */
-async function publishProduct(ctx: McpExecutorContext, productId: string, published: unknown) {
-  const { organization } = ctx
-  if (typeof published !== 'boolean') throw mcpProtocolError(MCP_ERROR.invalidParams, 'published must be a boolean')
-  const target = await getProduct(organization.db, organization.organizationId, productId)
-  if (target.publications.length > 0) {
-    const visible = new Set((await listOrganizationsForUser(organization.db, organization.env, organization.userId)).map(row => String(row.id)))
-    if (target.publications.some(entry => !visible.has(entry.organization_id))) {
-      throw mcpProtocolError(MCP_ERROR.invalidParams, 'That product is carried by a site you do not have access to')
-    }
-  }
-  await setProductPublication(organization.db, { organizationId: organization.organizationId, productId, published, actor: { actorId: organization.userId }, env: organization.env, allowHomeActivation: false })
-}
-
-/** A home's arrival guide, accessibility, photo rooms, team and cleaning, each through its own writer. */
-async function saveHomeParts(ctx: McpExecutorContext, productId: string, parts: Record<string, unknown>): Promise<{ unsynced: AirbnbUnsynced; channelPush: Awaited<ReturnType<typeof updateProduct>>['channel_push'] }> {
-  if (Object.values(parts).every(value => value === undefined)) return { unsynced: [], channelPush: null }
-  const { organization } = ctx, { db, env } = organization
-  const principal = memberAccessPrincipal(organization.membership, { env })
-  const access = await stayAccessFor(principal)
-  const unsynced: AirbnbUnsynced = []
-  if (parts.rooms !== undefined || parts.removed_room_ids !== undefined) await saveRooms(ctx, access, productId, (parts.rooms ?? []) as RoomEntry[], (parts.removed_room_ids ?? []) as string[], parts.rooms === undefined)
-  for (const answer of (parts.accessibility ?? []) as unknown[]) {
-    const home = await readStayHome(db, access, productId)
-    await updateStayHomeAccessibility(db, env, access, productId, { updated_at: home.updated_at, accessibility: answer })
-  }
-  let channelPush: Awaited<ReturnType<typeof updateProduct>>['channel_push'] = null
-  if (parts.arrival_guide !== undefined) {
-    const saved = await updateStayHome(env, db, access, productId, parts.arrival_guide as Record<string, unknown>)
-    unsynced.push(...saved.airbnb_unsynced)
-    channelPush = saved.channel_push
-  }
-  for (const member of (parts.team ?? []) as Array<{ member_id: string; access: never }>) {
-    await setListingAccess(db, env, principal, { listingId: productId, memberId: member.member_id, access: member.access })
-  }
-  if (parts.cleaning !== undefined) await setHomeCleaning(db, env, access, productId, parts.cleaning as Record<string, unknown>)
-  return { unsynced, channelPush }
-}
-
-type RoomEntry = { id?: string; type?: string; expected_details_version?: number; photo_ids?: string[] } & Record<string, unknown>
-
-/** The home's photo rooms written whole: removed, created, their details changed, then their photos moved in and out. */
-async function saveRooms(ctx: McpExecutorContext, access: Awaited<ReturnType<typeof stayAccessFor>>, productId: string, rooms: RoomEntry[], removed: string[], removalsOnly: boolean) {
-  const { db, env } = ctx.organization
-  const current = (await readStayHome(db, access, productId)).photo_rooms
-  const listed = new Set(rooms.flatMap(room => room.id ? [room.id] : []))
-  const unnamed = current.filter(room => !listed.has(room.id) && !removed.includes(room.id))
-  if (!removalsOnly && unnamed.length) throw new HTTPError({ statusCode: 400, message: `Send every room, or name the ones to delete in removed_room_ids: ${unnamed.map(room => room.id).join(', ')}`, data: { code: 'INVALID_REQUEST', field: 'stay.rooms' } })
-  for (const roomId of removed) await removeStayPhotoRoom(db, env, access, productId, roomId)
-  const details = ['sleeping_arrangements', 'private_attached_bathroom', 'amenities', 'accessibility'] as const
-  const saved: Array<{ id: string; entry: RoomEntry }> = []
-  for (const entry of rooms) {
-    let id = entry.id
-    let version = entry.expected_details_version
-    if (!id) {
-      const created = await createStayPhotoRoom(db, env, access, productId, { type: entry.type })
-      id = created.room.id
-      version = created.room.details_version
-    }
-    const changed = Object.fromEntries(details.filter(field => Object.hasOwn(entry, field)).map(field => [field, entry[field]]))
-    if (Object.keys(changed).length) await updateStayPhotoRoom(db, env, access, productId, id, { expected_details_version: version, ...changed })
-    saved.push({ id, entry })
-  }
-  // Photos leave a room before others arrive, so a photo can move between two listed rooms.
-  for (const step of ['out', 'in'] as const) {
-    const home = await readStayHome(db, access, productId)
-    for (const { id, entry } of saved) {
-      if (!entry.photo_ids) continue
-      const inRoom = home.photo_rooms.find(room => room.id === id)?.photo_ids ?? []
-      const roomOf = (photoId: string) => home.photo_rooms.find(room => room.photo_ids.includes(photoId))?.id ?? null
-      const moving = step === 'out' ? inRoom.filter(photoId => !entry.photo_ids!.includes(photoId)) : entry.photo_ids.filter(photoId => !inRoom.includes(photoId))
-      if (!moving.length) continue
-      await moveStayPhotos(db, env, access, productId, { room_id: step === 'out' ? null : id, photos: moving.map(photoId => ({ photo_id: photoId, expected_room_id: roomOf(photoId) })) })
-    }
-  }
-}
-
-async function setProductsOf(ctx: McpExecutorContext, collectionId: string) {
-  const { args, organization } = ctx
-  await setCollectionProducts(organization.db, {
-    organizationId: organization.organizationId, collectionId,
-    productIds: requiredStringArray(args.product_ids, 'product_ids'), actor: { actorId: organization.userId },
-    ...(Object.hasOwn(args, 'expected_product_ids') ? { expectedProductIds: requiredStringArray(args.expected_product_ids, 'expected_product_ids') } : {}),
-    ...(Object.hasOwn(args, 'move_to') ? { moveTo: args.move_to as SetCollectionProductsInput['move_to'] } : {}),
-  })
-  return (await listCollectionProducts(organization.db, { organizationId: organization.organizationId, collectionId })).map(product => productListItem(product))
+async function collectionProducts(ctx: McpExecutorContext, collectionId: string) {
+  return (await listCollectionProducts(ctx.organization.db, { organizationId: ctx.organization.organizationId, collectionId })).map(product => productListItem(product))
 }
 
 export async function handleProductsTools(ctx: McpExecutorContext) {
@@ -709,45 +606,57 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
     case 'update_product': {
       const productId = requiredString(args, 'product_id')
       await requireOrganizationProduct(organization.db, { ...scope, productId })
-      const { published, locations, booking: bookingArg, stay: stayArg, product_id: _productId, idempotency_key: _key, ...core } = args
-      const { arrival_guide, accessibility, rooms, removed_room_ids, team, cleaning, ...stayFields } = (stayArg ?? {}) as Record<string, unknown>
+      const { booking: bookingArg, stay: stayArg, product_id: _productId, idempotency_key: _key, ...core } = args
+      const { arrival_guide: arrivalGuide, ...stayFields } = (stayArg ?? {}) as Record<string, unknown>
       const booking = bookingArg as (ProductBookingSetupInput & Record<string, unknown>) | undefined
       // A saved booking is changed field by field; a product without one has it set up.
       const configured = booking !== undefined && Boolean(await queryFirst(organization.db, 'SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [organization.organizationId, productId]))
       const patch = { ...core, ...(Object.keys(stayFields).length ? { stay: stayFields } : {}) }
       await assertProductAccess(organization.db, { ...principal, productId, patch: configured ? { ...patch, ...booking } : { ...patch, ...(booking ? { booking } : {}) } })
-      // Each part is its own write, in this order; one that fails is the call's failure, with the parts before it saved.
-      const unsynced: AirbnbUnsynced = []
-      // A save that reached a connected channel says so once, from whichever part pushed.
-      let channelPush: Awaited<ReturnType<typeof updateProduct>>['channel_push'] = null
-      if (Object.keys(patch).length || (booking && !configured)) {
-        if (booking?.location_id && !configured) await authorizeLocation(ctx, booking.location_id)
-        const updated = await updateProduct(organization.db, {
-          ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false,
-          ...(booking && !configured ? { booking: { data: booking, env: organization.env } } : {}),
-          ...(args.idempotency_key ? { idempotencyKey: requiredString(args, 'idempotency_key') } : {}),
-        })
-        unsynced.push(...updated.airbnb_unsynced)
-        channelPush = updated.channel_push
-      }
-      if (booking && configured) await changeBooking(ctx, productId, booking, managesCatalog)
-      const home = await saveHomeParts(ctx, productId, { arrival_guide, accessibility, rooms, removed_room_ids, team, cleaning })
-      unsynced.push(...home.unsynced)
-      channelPush ??= home.channelPush
-      for (const entry of (locations ?? []) as Array<{ location_id: string; active?: boolean; published?: boolean }>) {
-        await authorizeLocation(ctx, entry.location_id)
-        await setProductLocation(organization.db, { organizationId: organization.organizationId, productId, locationId: entry.location_id, active: entry.active, published: entry.published, actor, env: organization.env })
-      }
-      if (published !== undefined) await publishProduct(ctx, productId, published)
-      const [presented] = await presentProducts(ctx, { ids: [productId] })
-      const response = { product: { ...presented!, channel_push: channelPush } }
+      if (booking?.location_id && (!configured || managesCatalog)) await authorizeLocation(ctx, booking.location_id)
+      const { location_id: weeklyAt, weekly_slots: weeklySlots, ...configPatch } = booking ?? {}
+      if (configured && weeklySlots !== undefined && typeof weeklyAt !== 'string') throw new HTTPError({ statusCode: 400, message: 'Name the location these weekly times are at in booking.location_id', data: { code: 'INVALID_REQUEST', field: 'booking.location_id' } })
+      // The arrival guide is the home's owners' and admins' to write; it joins the product's batch.
+      const stayAccess = arrivalGuide === undefined ? null : await stayAccessFor(principal)
+      if (stayAccess) requireManager(stayAccess)
+      const home = stayAccess ? await readStayHome(organization.db, stayAccess, productId) : null
+      const arrival = home ? planHomeArrivalGuide({ organizationId: organization.organizationId, actorId: organization.userId, locationId: home.location_id, productId, body: arrivalGuide as Record<string, unknown> }) : null
+      // The product, its booking and its arrival guide are one write: all of it saves, or none of it.
+      const updated = await updateProduct(organization.db, {
+        ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false,
+        ...(booking && !configured ? { booking: { data: booking, env: organization.env } } : {}),
+        ...(booking && configured ? { bookingChange: { patch: configPatch, ...(weeklySlots === undefined ? {} : { weekly: { locationId: weeklyAt as string, slots: weeklySlots } }) } } : {}),
+        ...(arrival ? { additionalWrites: arrival.writes } : {}),
+        ...(args.idempotency_key ? { idempotencyKey: requiredString(args, 'idempotency_key') } : {}),
+      })
+      const unsynced = [...updated.airbnb_unsynced, ...(arrival && home ? await airbnbUnsynced(organization.env, home, arrival.columns) : [])]
+      if (arrival && home) await publishStayInvalidation(organization.env, { type: 'stay.changed', organization_id: organization.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: arrival.at })
+      const response = await productResponse(ctx, updated)
       if (!unsynced.length) return { product: { ...response.product, airbnb_unsynced: unsynced } }
       // What the save left Airbnb without, ready for the assistant to finish there.
-      const access = await stayAccessFor(principal)
+      const access = stayAccess ?? await stayAccessFor(principal)
       // The save is committed: a member who is not an owner or admin gets it without the arrival guide's values, not a refusal.
       if (!access.manage || access.operationalOnly) return { product: { ...response.product, airbnb_unsynced: unsynced } }
       const finish = await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), [...new Set(unsynced.map(entry => entry.field))])
       return { product: { ...response.product, airbnb_unsynced: unsynced, airbnb_finish: finish } }
+    }
+    case 'set_product_publication': {
+      const productId = requiredString(args, 'product_id')
+      const target = await getProduct(organization.db, organization.organizationId, productId)
+      // Publishing on this site is no way in to a product another site carries: one carried by a site outside the caller's access stays outside it.
+      if (target.publications.length > 0) {
+        const visible = new Set((await listOrganizationsForUser(organization.db, organization.env, organization.userId)).map(row => String(row.id)))
+        if (target.publications.some(entry => !visible.has(entry.organization_id))) throw mcpProtocolError(MCP_ERROR.invalidParams, 'That product is carried by a site you do not have access to')
+      }
+      if (args.published !== undefined && typeof args.published !== 'boolean') throw mcpProtocolError(MCP_ERROR.invalidParams, 'published must be a boolean')
+      const locations = (args.locations ?? []) as Array<{ location_id: string; active?: boolean; published?: boolean }>
+      for (const entry of locations) await authorizeLocation(ctx, entry.location_id)
+      // The site's publication and each location's are one write.
+      await setProductPublication(organization.db, { organizationId: organization.organizationId, productId, actor, env: organization.env, allowHomeActivation: false,
+        ...(args.published === undefined ? {} : { published: args.published as boolean }),
+        locations: locations.map(entry => ({ locationId: entry.location_id, active: entry.active, published: entry.published })) })
+      const [presented] = await presentProducts(ctx, { ids: [productId] })
+      return { product: { ...presented!, channel_push: null, airbnb_unsynced: [] } }
     }
     case 'delete_product': {
       const productId = requiredString(args, 'product_id')
@@ -771,34 +680,31 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
           description: typeof args.description === 'string' ? args.description : null,
           sort_order: typeof args.sort_order === 'number' ? args.sort_order : undefined,
         },
+        ...(args.product_ids === undefined ? {} : { productIds: requiredStringArray(args.product_ids, 'product_ids') }),
         actor,
       })
-      if (args.product_ids === undefined) return { collection: mcpCollection(collection) }
-      return { collection: mcpCollection(collection), products: await setProductsOf(ctx, collection.id) }
+      return { collection: mcpCollection(collection), ...(args.product_ids === undefined ? {} : { products: await collectionProducts(ctx, collection.id) }) }
     }
     case 'update_collection': {
       const collectionId = requiredString(args, 'collection_id')
-      const patch = Object.fromEntries(['name', 'description'].filter(field => args[field] !== undefined).map(field => [field, args[field]]))
-      // Its details, its place, then its products: each is its own write, and one that fails is the call's failure.
-      let collection = Object.keys(patch).length
-        ? await updateCollection(organization.db, { organizationId: organization.organizationId, collectionId, patch, actor })
-        : (await listCollections(organization.db, { ...scope, collectionIds: [collectionId] }))[0]
-      if (!collection) throw new HTTPError({ statusCode: 404, statusMessage: 'Collection not found', data: { code: 'COLLECTION_NOT_FOUND', field: 'collection_id' } })
-      if (args.sort_order !== undefined) {
-        const locationId = collection.location_id ?? null
-        const siblings = (await listCollections(organization.db, { ...scope, locationId })).map(entry => entry.id)
-        await reorderCollections(organization.db, { ...scope, locationId, collectionIds: placedAt(siblings, collectionId, args.sort_order), actor })
-        collection = (await listCollections(organization.db, { ...scope, locationId })).find(entry => entry.id === collectionId) ?? collection
-      }
-      if (args.product_ids === undefined) return { collection: mcpCollection(collection) }
-      return { collection: mcpCollection(collection), products: await setProductsOf(ctx, collectionId) }
+      // Its details, its place and its products are one write.
+      const collection = await updateCollection(organization.db, {
+        organizationId: organization.organizationId, collectionId, actor,
+        patch: Object.fromEntries(['name', 'description'].filter(field => args[field] !== undefined).map(field => [field, args[field]])),
+        ...(args.sort_order === undefined ? {} : { sortOrder: args.sort_order as number }),
+        ...(args.product_ids === undefined ? {} : { products: {
+          productIds: requiredStringArray(args.product_ids, 'product_ids'),
+          ...(Object.hasOwn(args, 'expected_product_ids') ? { expectedProductIds: requiredStringArray(args.expected_product_ids, 'expected_product_ids') } : {}),
+          ...(Object.hasOwn(args, 'move_to') ? { moveTo: args.move_to as SetCollectionProductsInput['move_to'] } : {}),
+        } }),
+      })
+      return { collection: mcpCollection(collection), ...(args.product_ids === undefined ? {} : { products: await collectionProducts(ctx, collectionId) }) }
     }
     case 'delete_collection':
       await deleteCollection(organization.db, {
         organizationId: organization.organizationId, collectionId: requiredString(args, 'collection_id'),
       })
       return { deleted: true }
-
 
   }
   return NOT_HANDLED

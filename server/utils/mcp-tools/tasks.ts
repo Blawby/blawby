@@ -2,13 +2,14 @@ import { HTTPError } from 'nitro'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { closeTask, createTask, getTask, listTaskAssignees, listTasks, parseTaskListQuery, taskViewer, updateTask, TASK_KINDS } from '~/server/domain/tasks'
 import { readHomeChecklist, saveHomeChecklist } from '~/server/domain/home-checklists'
-import { readHomeTeam, readHomeTeams } from '~/server/domain/home-cleaning'
+import { readHomeTeam, readHomeTeams, saveHomeTeam } from '~/server/domain/home-cleaning'
 import { listTurnoverSubmissions, photoImage, readTurnoverSubmission } from '~/server/domain/turnover-submissions'
 import { stayAccessFor } from '~/server/domain/stays'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { CHECKLIST_LIMITS } from '~/shared/turnover-checklist'
 import { listOpportunities } from '~/server/domain/opportunities'
 import { organizationTool, type McpToolDefinition } from './shared'
+import { HOME_PARTS_SCHEMA } from './stays'
 import { NOT_HANDLED, optionalString, requiredString, requiredStringArray, type McpExecutorContext } from './execution'
 
 const text = { type: 'string' }, nullableText = { type: ['string', 'null'] }
@@ -116,6 +117,10 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { ...text, minLength: 1 }, product_ids: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { ...text, minLength: 1 }, description: 'Instead of product_id.' } },
     outputSchema: { type: 'object', properties: { team: homeTeam, teams: { type: 'array', items: homeTeam } } },
   }),
+  organizationTool({ name: 'update_home_team', domain: 'tasks', minimumRole: 'admin', description: 'Save a home’s team in one save: each listed member’s access (null removes one; owners only) and its cleaning. A cleaner with tasks access gets the home’s cleans, open ones included.',
+    inputSchema: { product_id: { ...text, minLength: 1 }, members: HOME_PARTS_SCHEMA.team, cleaning: HOME_PARTS_SCHEMA.cleaning, anyOf: [{ required: ['members'] }, { required: ['cleaning'] }] }, required: ['product_id'],
+    outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
+  }),
   organizationTool({ name: 'list_opportunities', domain: 'tasks', minimumRole: 'admin', description: 'List what Today suggests: unfinished setup, and booked guests nobody has welcomed yet.',
     inputSchema: { location_id: { ...text, minLength: 1 } },
     outputSchema: { type: 'object', properties: { opportunities: { type: 'array', items: opportunity } }, required: ['opportunities'] },
@@ -155,6 +160,10 @@ export async function handleTaskTools(ctx: McpExecutorContext): Promise<unknown>
       return args.product_ids === undefined
         ? { team: await readHomeTeam(db, access, requiredString(args, 'product_id')) }
         : { teams: await readHomeTeams(db, access, requiredStringArray(args.product_ids, 'product_ids')) }
+    }
+    case 'update_home_team': {
+      const productId = requiredString(args, 'product_id')
+      return { team: await saveHomeTeam(db, env, principal, await stayAccessFor(principal), productId, { members: args.members as never, cleaning: args.cleaning as Record<string, unknown> | undefined }) }
     }
     case 'get_turnover_requirements': {
       const view = await getTask(db, await taskViewer(principal), requiredString(args, 'task_id'))

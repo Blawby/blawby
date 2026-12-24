@@ -40,13 +40,13 @@ export function coverJoinSql(document: string) {
   return `LEFT JOIN media_placements cover_placement ON cover_placement.id = (
       SELECT pick.id FROM (
         SELECT 0 AS rank, mp.id, mp.asset_id, mp.organization_id, mp.sort_order FROM content_documents od
-          JOIN media_placements mp ON mp.owner_type = 'product' AND mp.owner_id = od.product_id AND mp.slot = 'image' AND mp.status = 'active'
+          JOIN media_placements mp ON mp.organization_id = od.organization_id AND mp.owner_type = 'product' AND mp.owner_id = od.product_id AND mp.slot = 'image' AND mp.status = 'active'
           WHERE od.id = ${owner}
         UNION ALL SELECT 1, mp.id, mp.asset_id, mp.organization_id, mp.sort_order FROM content_documents od
-          JOIN media_placements mp ON mp.owner_type = 'product' AND mp.owner_id = od.product_id AND mp.slot = 'gallery' AND mp.status = 'active'
+          JOIN media_placements mp ON mp.organization_id = od.organization_id AND mp.owner_type = 'product' AND mp.owner_id = od.product_id AND mp.slot = 'gallery' AND mp.status = 'active'
           WHERE od.id = ${owner}
         UNION ALL SELECT 2, mp.id, mp.asset_id, mp.organization_id, mp.sort_order FROM media_placements mp
-          WHERE mp.owner_type = 'content_document' AND mp.owner_id = ${owner} AND mp.slot = 'cover' AND mp.status = 'active'
+          WHERE mp.organization_id = ${document}.organization_id AND mp.owner_type = 'content_document' AND mp.owner_id = ${owner} AND mp.slot = 'cover' AND mp.status = 'active'
       ) pick JOIN media_assets picked ON picked.id = pick.asset_id AND picked.organization_id = pick.organization_id AND picked.status = 'active'
       ORDER BY pick.rank, pick.sort_order LIMIT 1)
     LEFT JOIN media_assets cover_asset ON cover_asset.id = cover_placement.asset_id`

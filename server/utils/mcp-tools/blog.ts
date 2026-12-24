@@ -2,15 +2,15 @@ import type { McpToolDefinition } from './shared'
 import { articleCategoryObject, blogPostMutationResultObject, blogPostObject, blogPostSummaryObject, contentBlockMediaInputRef, contentBlockTypeBranches, contentBlockUpdatedAtInput, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
 import { PUBLICATION_CONTENT_BLOCK_TYPES, contentBlockDataSchema } from '~/shared/content-registries'
 import type { McpExecutorContext } from './execution'
-import { BLOG_UPDATE_MUTATION_FIELDS, createBlogPost, createSiteAuthor, deleteBlogPost, getBlogPost, listBlogPosts, listSiteAuthors, reorderArticles, updateBlogLifecycle, updateBlogPost } from '~/server/utils/content/publishing'
+import { BLOG_UPDATE_MUTATION_FIELDS, createBlogPost, createSiteAuthor, deleteBlogPost, getBlogPost, listBlogPosts, listSiteAuthors, updateBlogPost } from '~/server/utils/content/publishing'
 import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
 import { isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { mcpProtocolError, MCP_ERROR } from '~/server/utils/mcp-protocol'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
-import { absolutizeOrganizationUrl, NOT_HANDLED, omit, optionalString, placedAt, requiredString } from './execution'
+import { absolutizeOrganizationUrl, NOT_HANDLED, omit, optionalString, requiredString } from './execution'
 import { CONTENT_BLOCK_TYPES } from '~/server/utils/content/documents'
 import { sendArticleBroadcast } from '~/server/domain/article-broadcast'
-import { createArticleCategory, deleteArticleCategory, getArticleCategory, listArticleCategories, reorderArticleCategories, updateArticleCategory, type ArticleCategory } from '~/server/utils/content/article-categories'
+import { createArticleCategory, deleteArticleCategory, listArticleCategories, updateArticleCategory, type ArticleCategory } from '~/server/utils/content/article-categories'
 
 // A block's place is its index in the array; there is no position to state.
 // An image block carries exactly one media item, or it is refused.
@@ -54,18 +54,6 @@ const siteAuthorSchema = {
 
 // An article is edited, published and placed in one call; publishing and placing are the article's own fields.
 const BLOG_UPDATE_FIELDS = [...BLOG_UPDATE_MUTATION_FIELDS, 'status', 'sort_order'] as const
-
-async function articlesInOrder(ctx: McpExecutorContext, collection: ArticleCollection) {
-  const { organization } = ctx
-  const posts: Awaited<ReturnType<typeof listBlogPosts>>['posts'] = []
-  const resource = { resource: `article-order:${organization.organizationId}:${collection}` }
-  for (let offset = 0, more = true; more; offset += 100) {
-    const page = await listBlogPosts(organization.db, organization.organizationId, null, organization.env, { limit: 100, offset }, resource, collection)
-    posts.push(...page.posts)
-    more = page.page_info.has_more
-  }
-  return posts.map(post => String(post.id))
-}
 
 export const BLOG_TOOLS: McpToolDefinition[] = [
   organizationTool({
@@ -468,35 +456,19 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
     }
     case "update_blog_post": {
       requireAtLeastOneField(args, BLOG_UPDATE_FIELDS, "At least one blog mutation field is required.")
-      if (args.status !== undefined && args.status !== 'published') throw mcpProtocolError(MCP_ERROR.invalidParams, 'status takes published: a published article stays published.')
-      const postId = requiredString(args, "post_id")
-      const { status: _status, sort_order: _sortOrder, ...fields } = omit(args, ["post_id", "organization_id"])
-      let changed = false
-      let updatedAt = optionalString(args, 'updated_at')
-      // Each part is its own write, in order; one that fails is the call's failure, with what came before it saved.
-      if (BLOG_UPDATE_MUTATION_FIELDS.some(field => args[field] !== undefined)) {
-        const result = await updateBlogPost(organization.db, postId, fields as never, organization.organizationId, organization.userId, organization.env)
-        changed = result.changed
-        updatedAt = String(result.post.updated_at)
-      }
-      if (args.status === 'published') {
-        const lifecycle = await updateBlogLifecycle(organization.db, postId, { updated_at: updatedAt! }, organization.organizationId, organization.userId)
-        changed ||= lifecycle.changed
-      }
-      if (args.sort_order !== undefined) {
-        const current = await getBlogPost(organization.db, postId, organization.organizationId, organization.env)
-        const collection = current.collection as ArticleCollection
-        const order = await articlesInOrder(ctx, collection)
-        const placed = placedAt(order, String(current.id), args.sort_order)
-        if (placed.some((id, index) => id !== order[index])) {
-          await reorderArticles(organization.db, organization.organizationId, collection, placed)
-          changed = true
-        }
-      }
-      const post = projectBlogPostForMcp(await getBlogPost(organization.db, postId, organization.organizationId, organization.env), organization)
-      const message = changed ? `Saved changes to blog article "${post.title}".` : `Blog article "${post.title}" is unchanged.`
+      // Content, publication and place are one write: all of it saves, or none of it.
+      const result = await updateBlogPost(
+        organization.db,
+        requiredString(args, "post_id"),
+        omit(args, ["post_id", "organization_id"]) as never,
+        organization.organizationId,
+        organization.userId,
+        organization.env,
+      );
+      const post = projectBlogPostForMcp(result.post, organization)
+      const message = result.changed ? `Saved changes to blog article "${post.title}".` : `Blog article "${post.title}" is unchanged.`
       return renderStructuredResponse(
-        { post, changed },
+        { post, changed: result.changed },
         post.public_url
           ? withMcpLink(message, 'View article', post.public_url)
           : withMcpLink(message, 'Preview article', post.preview_url),
@@ -522,21 +494,10 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
       return renderStructuredResponse({ category: toArticleCategory(category) }, `Created ${category.collection} category "${category.name}".`)
     }
     case "update_article_category": {
-      const categoryId = requiredString(args, 'category_id')
-      let category = ['parent_id', 'name', 'slug', 'description'].some(field => args[field] !== undefined)
-        ? await updateArticleCategory(organization.db, { organizationId: organization.organizationId,
-          categoryId, name: args.name, slug: args.slug, description: args.description, parentId: args.parent_id, actorId: organization.userId })
-        : null
-      if (args.sort_order !== undefined) {
-        const collection = (category ?? await getArticleCategory(organization.db, organization.organizationId, categoryId)).collection
-        const all = await listArticleCategories(organization.db, organization.organizationId, collection)
-        const parentId = all.find(entry => entry.id === categoryId)!.parent_id
-        const siblings = all.filter(entry => entry.parent_id === parentId).map(entry => entry.id)
-        const placed = await reorderArticleCategories(organization.db, { organizationId: organization.organizationId,
-          collection, parentId, categoryIds: placedAt(siblings, categoryId, args.sort_order), actorId: organization.userId })
-        category = placed.find(entry => entry.id === categoryId)!
-      }
-      return renderStructuredResponse({ category: toArticleCategory(category!) }, `Saved category "${category!.name}".`)
+      // Its details and its place are one write.
+      const category = await updateArticleCategory(organization.db, { organizationId: organization.organizationId,
+        categoryId: requiredString(args, 'category_id'), name: args.name, slug: args.slug, description: args.description, parentId: args.parent_id, sortOrder: args.sort_order, actorId: organization.userId })
+      return renderStructuredResponse({ category: toArticleCategory(category) }, `Saved category "${category.name}".`)
     }
     case "delete_article_category": {
       const categoryId = requiredString(args, 'category_id')

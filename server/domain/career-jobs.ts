@@ -98,58 +98,43 @@ export async function createCareerJob(db: DbClient, input: { organizationId: str
   return created
 }
 
+/** A listing's text, its status, or both, in one statement: all of it saves or none of it. */
 export async function updateCareerJob(db: DbClient, input: {
   organizationId: string
   jobId: string
   updatedAt: string
-  job: unknown
+  job?: unknown
+  status?: Extract<CareerJobStatus, 'published' | 'closed'>
 }): Promise<CareerJob> {
-  const job = parseJobInput(input.job)
+  if (input.job === undefined && input.status === undefined) invalid('Send job, status or both')
+  if (input.status !== undefined && input.status !== 'published' && input.status !== 'closed') invalid('status must be published or closed')
+  const job = input.job === undefined ? null : parseJobInput(input.job)
   const current = await getCareerJob(db, { organizationId: input.organizationId, jobId: input.jobId })
   if (!current) throw new HTTPError({ statusCode: 404, statusMessage: 'Job not found' })
   if (current.updated_at !== input.updatedAt) conflict('This job changed since it was read; reload before saving')
-  await assertCareerPathAvailable(db, input.organizationId, job.slug, input.jobId)
+  const status = input.status === undefined || input.status === current.status ? null : input.status
+  if (job === null && status === null) return current
+  if (status === 'closed' && current.status !== 'published') conflict('Only a published job can be closed')
+  const slug = job?.slug ?? current.slug
+  if (job || status === 'published') await assertCareerPathAvailable(db, input.organizationId, slug, input.jobId)
   const now = new Date().toISOString()
+  const text = job ? 'slug = ?, title = ?, summary = ?, location = ?, employment_type = ?, workplace_type = ?, description = ?,' : ''
+  const textParams = job ? [job.slug, job.title, job.summary, job.location, job.employment_type, job.workplace_type, job.description] : []
+  const state = status ? `status = ?, published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, ?) ELSE published_at END,
+      closed_at = CASE WHEN ? = 'closed' THEN ? ELSE NULL END,` : ''
+  const stateParams = status ? [status, status, now, status, now] : []
   try {
-    const result = await execute(db, `UPDATE career_jobs SET slug = ?, title = ?, summary = ?, location = ?, employment_type = ?, workplace_type = ?,
-        description = ?, updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
-      WHERE organization_id = ? AND id = ? AND updated_at = ?`,
-    [job.slug, job.title, job.summary, job.location, job.employment_type, job.workplace_type, job.description, now, now, input.organizationId, input.jobId, input.updatedAt])
-    if (result.meta.changes !== 1) conflict('This job changed while it was being saved')
+    const updated = await queryFirst<CareerJob>(db, `UPDATE career_jobs SET ${text} ${state}
+        updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
+      WHERE organization_id = ? AND id = ? AND updated_at = ?
+      RETURNING *`,
+    [...textParams, ...stateParams, now, now, input.organizationId, input.jobId, input.updatedAt])
+    return updated ?? conflict('This job changed while it was being saved')
   } catch (error) {
     if (error instanceof HTTPError) throw error
     if (/UNIQUE constraint failed: career_jobs\.organization_id, career_jobs\.slug/.test(String(error))) {
-      conflict(`A job already uses the slug "${job.slug}"`)
+      conflict(`A job already uses the slug "${slug}"`)
     }
     throw error
   }
-  const updated = await getCareerJob(db, { organizationId: input.organizationId, jobId: input.jobId })
-  if (!updated) throw new Error('Updated job could not be read back')
-  return updated
-}
-
-export async function setCareerJobStatus(db: DbClient, input: {
-  organizationId: string
-  jobId: string
-  updatedAt: string
-  status: Extract<CareerJobStatus, 'published' | 'closed'>
-}): Promise<CareerJob> {
-  if (input.status !== 'published' && input.status !== 'closed') invalid('status must be published or closed')
-  const current = await getCareerJob(db, { organizationId: input.organizationId, jobId: input.jobId })
-  if (!current) throw new HTTPError({ statusCode: 404, statusMessage: 'Job not found' })
-  if (current.updated_at !== input.updatedAt) conflict('This job changed since it was read; reload before changing its status')
-  if (input.status === current.status) return current
-  if (input.status === 'closed' && current.status !== 'published') conflict('Only a published job can be closed')
-  if (input.status === 'published') await assertCareerPathAvailable(db, input.organizationId, current.slug, input.jobId)
-
-  const now = new Date().toISOString()
-  const updated = await queryFirst<CareerJob>(db, `UPDATE career_jobs SET status = ?,
-      published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, ?) ELSE published_at END,
-      closed_at = CASE WHEN ? = 'closed' THEN ? ELSE NULL END,
-      updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
-    WHERE organization_id = ? AND id = ? AND updated_at = ?
-    RETURNING *`,
-  [input.status, input.status, now, input.status, now, now, now, input.organizationId, input.jobId, input.updatedAt])
-  if (updated === null) throw new HTTPError({ statusCode: 409, statusMessage: 'This job changed while its status was being updated' })
-  return updated
 }

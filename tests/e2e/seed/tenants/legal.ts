@@ -64,7 +64,7 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
           ],
         },
       })
-      await tool('update_product', { product_id: product.id, locations: [{ location_id: office.id, active: true, published: true }], published: true })
+      await tool('set_product_publication', { product_id: product.id, locations: [{ location_id: office.id, active: true, published: true }], published: true })
       return recordProduct(tenant, key, product)
     }
     const familyLaw = await practiceArea('family-law', 'Family Law', '/services/family', 'Custody, child support, divorce and protective orders.')

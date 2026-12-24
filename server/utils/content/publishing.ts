@@ -101,8 +101,15 @@ export interface PlatformBlogUpdateInput {
   slug?: string | null
   blocks?: Array<ContentBlockInput & { id?: string }>
   cover_asset_id?: string | null
+  /** Publishes a draft in the same write; a published article stays published. */
+  status?: 'published'
+  /** Its place in its collection, 0 first; the others move along. */
+  sort_order?: number
   updated_at?: string
 }
+
+/** What an update writes besides the article's own content: its publication and its place. */
+const BLOG_UPDATE_ONLY_FIELDS = ['status', 'sort_order'] as const
 
 export interface PlatformBlogLifecycleInput {
   updated_at: string
@@ -385,7 +392,7 @@ async function resolveTenantContext(db: DbClient, organizationId: string, env?: 
 }
 
 function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 'create' | 'update') {
-  const writable = new Set<string>([...BLOG_UPDATE_MUTATION_FIELDS, ...(operation === 'create' ? [] : ['updated_at'])])
+  const writable = new Set<string>([...BLOG_UPDATE_MUTATION_FIELDS, ...(operation === 'create' ? [] : ['updated_at', ...BLOG_UPDATE_ONLY_FIELDS])])
   const unknown = Object.keys(input).find(field => !writable.has(field))
   if (unknown) badRequest(unknown + ' is not writable through article ' + operation)
   if ('visibility' in input && input.visibility !== undefined && !['listed', 'unlisted'].includes(String(input.visibility))) badRequest('visibility must be listed or unlisted')
@@ -472,6 +479,28 @@ export async function getArticleCollectionIndex(db: DbClient, organizationId: st
  * is not an edit to any article, so no article's updated_at — its published
  * "modified" date — moves.
  */
+/**
+ * The collection's whole order in one statement, applied only while its articles are
+ * exactly these: an article added, deleted or moved since fails the batch it is in.
+ * Positions come from the JSON array, which keeps the bind count constant however long
+ * the collection is.
+ */
+function articleOrderQueries(organizationId: string, collection: ArticleCollection, postIds: string[]): BatchQuery[] {
+  const order = JSON.stringify(postIds)
+  const inCollection = `organization_id = ? AND kind = 'article' AND row_role = 'root' AND (metadata_json ->> '$.collection') = ?`
+  return [
+    // A failed check clears a required timestamp, so the whole batch rolls back.
+    { query: `UPDATE content_documents SET updated_at = NULL WHERE id = (SELECT value FROM json_each(?) LIMIT 1) AND (
+        (SELECT COUNT(*) FROM content_documents WHERE ${inCollection}) <> json_array_length(?)
+        OR (SELECT COUNT(*) FROM content_documents d JOIN json_each(?) j ON j.value = d.id
+             WHERE d.organization_id = ? AND d.kind = 'article' AND d.row_role = 'root' AND (d.metadata_json ->> '$.collection') = ?) <> json_array_length(?))`,
+      params: [order, organizationId, collection, order, order, organizationId, collection, order] },
+    { query: `UPDATE content_documents SET sort_order = (SELECT j.key + 1 FROM json_each(?) j WHERE j.value = content_documents.id) WHERE ${inCollection}`,
+      params: [order, organizationId, collection] },
+    publicResourceCacheInvalidationQuery(organizationId, 'articles-reordered'),
+  ]
+}
+
 export async function reorderArticles(db: DbClient, organizationId: string, collection: ArticleCollection, postIds: string[]) {
   const existing = await queryAll<{ id: string }>(db, `SELECT id FROM content_documents
     WHERE kind = 'article' AND row_role = 'root' AND organization_id = ? AND (metadata_json ->> '$.collection') = ?`, [organizationId, collection])
@@ -479,26 +508,13 @@ export async function reorderArticles(db: DbClient, organizationId: string, coll
   if (intended.size !== postIds.length || intended.size !== existing.length || existing.some(row => !intended.has(row.id))) {
     badRequest(`post_ids must list every ${collection} article exactly once`)
   }
-  // One statement, so the order is applied whole or not at all: it changes no
-  // row unless the ids are still exactly the collection's articles. An article
-  // deleted or moved to the other collection since the check above leaves every
-  // position as it was. Positions come from the JSON array, which keeps the bind
-  // count constant however long the collection is.
-  const order = JSON.stringify(postIds)
-  const inCollection = `organization_id = ? AND kind = 'article' AND row_role = 'root' AND (metadata_json ->> '$.collection') = ?`
-  const [result] = await executeBatch(db, [
-    {
-      query: `UPDATE content_documents SET sort_order = (SELECT j.key + 1 FROM json_each(?) j WHERE j.value = content_documents.id)
-        WHERE ${inCollection}
-          AND (SELECT COUNT(*) FROM content_documents WHERE ${inCollection}) = json_array_length(?)
-          AND (SELECT COUNT(*) FROM content_documents d JOIN json_each(?) j ON j.value = d.id
-                WHERE d.organization_id = ? AND d.kind = 'article' AND d.row_role = 'root' AND (d.metadata_json ->> '$.collection') = ?) = json_array_length(?)`,
-      params: [order, organizationId, collection, organizationId, collection, order, order, organizationId, collection, order],
-    },
-    publicResourceCacheInvalidationQuery(organizationId, 'articles-reordered'),
-  ])
-  if (Number(result?.meta.changes ?? 0) !== postIds.length) {
-    throw new HTTPError({ statusCode: 409, statusMessage: `The ${collection} changed while it was being reordered; reload and try again` })
+  try {
+    await executeBatch(db, articleOrderQueries(organizationId, collection, postIds))
+  } catch (error) {
+    if (/NOT NULL constraint failed: content_documents\.updated_at/.test(String(error))) {
+      throw new HTTPError({ statusCode: 409, statusMessage: `The ${collection} changed while it was being reordered; reload and try again`, cause: error })
+    }
+    throw error
   }
 }
 
@@ -907,8 +923,10 @@ export async function updateBlogPost(
   organizationId: string, actorId: string | null, env?: CloudflareEnv, snapshot?: ReturnType<typeof readBlogSnapshot>,
 ) {
   if (actorId !== null && (typeof actorId !== 'string' || !actorId.trim())) badRequest('actorId must identify the authenticated actor or explicitly be null')
-  if (!BLOG_UPDATE_MUTATION_FIELDS.some(field => input[field] !== undefined)) badRequest('At least one blog mutation field is required')
+  if (![...BLOG_UPDATE_MUTATION_FIELDS, ...BLOG_UPDATE_ONLY_FIELDS].some(field => input[field] !== undefined)) badRequest('At least one blog mutation field is required')
   validateBlogCommon(input, 'update')
+  if (input.status !== undefined && input.status !== 'published') badRequest('status takes published: a published article stays published')
+  if (input.sort_order !== undefined && (!Number.isSafeInteger(input.sort_order) || input.sort_order < 0)) badRequest('sort_order must be a whole number from 0')
   if (!snapshot) {
     const plan = prepareBlogPost(postIdOrSlug, organizationId)
     snapshot = plan.snapshot(await executeBatch(db, plan.queries, { operation: 'Read the article being saved' }))
@@ -921,6 +939,7 @@ export async function updateBlogPost(
   const nextSlug = input.slug !== undefined ? normalizeBlogSlug(input.slug, '') : current.slug
   if (!nextSlug) badRequest('slug cannot be blank')
   if (input.blocks !== undefined && !input.updated_at) badRequest('updated_at is required with blocks')
+  if (input.status !== undefined && !input.updated_at) badRequest('updated_at is required with status')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer' })
   }
@@ -967,6 +986,31 @@ export async function updateBlogPost(
   }
   if (blocksChanged) changedFields.push('blocks')
   if (coverQueries.length) changedFields.push('cover_asset_id')
+  // Publishing and placing are written with the content, in its batch: the publication is of the revision this call writes.
+  const publishing = input.status === 'published' && current.status === 'draft'
+  // A published article is always in a category: its index, sidebar and breadcrumb are built from them.
+  if (publishing && !(input.category_id ?? current.category_id)) badRequest('Choose a category before publishing (category_id)')
+  const publicationQueries: BatchQuery[] = publishing ? [{
+    query: `UPDATE content_documents SET published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?), status = 'published'
+      WHERE id = ? AND kind = 'article' AND row_role = 'root' AND status = 'draft'`,
+    params: [now, now, postId],
+  }, organizationEventQuery({ organizationId, actorId, eventType: 'article.published', entityType: 'article', entityId: postId,
+    beforeState: { status: current.status, updated_at: current.updated_at }, afterState: { status: 'published', published_at: now, updated_at: now },
+    metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' } }),
+  publicResourceCacheInvalidationQuery(organizationId, 'article-publication')] : []
+  if (publishing) changedFields.push('status')
+  let orderQueries: BatchQuery[] = []
+  if (input.sort_order !== undefined) {
+    const others = (await queryAll<{ id: string }>(db, `SELECT p.id FROM content_documents p
+      WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
+      ORDER BY ${ARTICLE_ORDER_SQL('p')}`, [organizationId, effectiveCollection])).map(row => row.id)
+    const rest = others.filter(id => id !== postId)
+    const placed = [...rest.slice(0, input.sort_order), postId, ...rest.slice(input.sort_order)]
+    if (placed.some((id, index) => id !== others[index]) || placed.length !== others.length) {
+      orderQueries = articleOrderQueries(organizationId, effectiveCollection, placed)
+      changedFields.push('sort_order')
+    }
+  }
   const changed = changedFields.length > 0
   const pathChanged = nextSlug !== current.slug || effectiveCollection !== articleCollectionOf(current.collection)
   const routeQueries: BatchQuery[] = []
@@ -999,6 +1043,8 @@ export async function updateBlogPost(
         additionalQueriesAfter: [...placementQueries, ...coverQueries,
           ...(changedFields.includes('category_id') ? categoryMembership : []),
           ...routeQueries,
+          ...publicationQueries,
+          ...orderQueries,
           organizationEventQuery({ organizationId, actorId, eventType: 'article.updated', entityType: 'article', entityId: postId,
             beforeState: { updated_at: current.updated_at },
             metadata: { changed_fields: changedFields, evidence_basis: 'persisted_change', public_visibility: 'unverified' } })],
@@ -1021,6 +1067,9 @@ export async function updateBlogPost(
       public_path: post.public_path, public_url: post.public_url, preview_url: post.preview_url, post }
   } catch (error) {
     if (isUniqueConstraintError(error)) badRequest('Slug already in use')
+    if (orderQueries.length && /NOT NULL constraint failed: content_documents\.updated_at/.test(String(error))) {
+      throw new HTTPError({ statusCode: 409, statusMessage: `The ${effectiveCollection} changed while this article was being placed; reload and try again`, cause: error })
+    }
     throw error
   }
 }

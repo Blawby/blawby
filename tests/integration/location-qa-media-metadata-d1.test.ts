@@ -157,7 +157,7 @@ test('organization Q&A route finds a page record by id without widening tenant a
       organization: { db, env, organizationId: ORG, userId: 'qa-owner', role: 'owner', isPlatformAdmin: false, scopes: ['tenant'],
         membership: { id: 'qa-member', organizationId: ORG, userId: 'qa-owner', role: 'owner' } },
     } as McpExecutorContext)
-    assert.deepEqual(mcpOrder, { qa_id: pricingId, updated: true })
+    assert.deepEqual({ qa_id: (mcpOrder as { qa_id: string }).qa_id, updated: (mcpOrder as { updated: boolean }).updated }, { qa_id: pricingId, updated: true })
     assert.equal((await listQa(db, ORG, null, false, '/pricing')).findIndex(item => item.id === pricingId), place)
     const mcpActor = await db.prepare("SELECT actor_user_id FROM activity_entries WHERE event_name='content.updated' AND json_extract(payload_json,'$.entityId')=? ORDER BY occurred_at DESC,id DESC LIMIT 1").bind(pricingId).first('actor_user_id')
     assert.equal(mcpActor, 'qa-owner')

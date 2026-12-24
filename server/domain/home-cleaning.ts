@@ -1,5 +1,8 @@
 import { HTTPError } from 'nitro'
-import { d1JsonStringSet, executeBatch, type DbClient } from '~/server/db'
+import { d1JsonStringSet, executeBatch, type BatchQuery, type DbClient } from '~/server/db'
+import { planListingAccess } from '~/server/domain/conversation-participants'
+import { publishAccessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import type { MemberAccessPrincipal } from '~/server/utils/member-access'
 import { requireManager, visibleHomes, type StayAccess } from '~/server/domain/stays'
 import { homeCleanerRowsSql, jobAssigneeSql, rehomeTurnoversQuery } from '~/server/domain/tasks'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
@@ -87,22 +90,29 @@ export async function readHomeTeams(db: DbClient, access: StayAccess, productIds
  */
 export async function setHomeCleaning(db: DbClient, env: EventsEnv, access: StayAccess, productId: string, body: Record<string, unknown>): Promise<HomeTeam> {
   requireManager(access)
+  const team = await readHomeTeam(db, access, productId)
+  const now = new Date().toISOString()
+  const results = await executeBatch(db, [...planHomeCleaning(access, productId, body, team.cleaner_ids, now), rehomeTurnoversQuery(access.organizationId, productId, now)], { operation: 'Set home cleaning' })
+  await publishChangedJobs(env, access.organizationId, changedTaskIds(results))
+  return readHomeTeam(db, access, productId)
+}
+
+/** A home's cleaning order and offers as writes for the caller's batch, checked against the cleaners it has once the batch's other writes land. */
+function planHomeCleaning(access: StayAccess, productId: string, body: Record<string, unknown>, cleanerIds: string[], now: string): BatchQuery[] {
   const settings = ['offer_cleans_to_all', 'offer_cleans_on_decline'] as const
   const unknown = Object.keys(body).find(key => key !== 'cleaner_ids' && key !== 'offer_cleans_to_all' && key !== 'offer_cleans_on_decline')
   if (unknown) fail(422, 'INVALID_HOME_CLEANING', `${unknown} is not part of a home's cleaning`, unknown)
   for (const field of settings) {
     if (body[field] !== undefined && typeof body[field] !== 'boolean') fail(422, 'INVALID_HOME_CLEANING', `${field} must be true or false`, field)
   }
-  const team = await readHomeTeam(db, access, productId)
   const order = body.cleaner_ids
   if (order !== undefined) {
     if (!Array.isArray(order) || order.some(id => typeof id !== 'string') || new Set(order).size !== order.length
-      || order.length !== team.cleaner_ids.length || order.some(id => !team.cleaner_ids.includes(id as string))) {
-      fail(422, 'INVALID_HOME_CLEANING', `cleaner_ids must list each of the home's cleaners once: ${team.cleaner_ids.join(', ') || 'it has none'}. Add a cleaner to the home's team first.`, 'cleaner_ids')
+      || order.length !== cleanerIds.length || order.some(id => !cleanerIds.includes(id as string))) {
+      fail(422, 'INVALID_HOME_CLEANING', `cleaner_ids must list each of the home's cleaners once: ${cleanerIds.join(', ') || 'it has none'}. Add a cleaner to the home's team first.`, 'cleaner_ids')
     }
   }
-  const now = new Date().toISOString()
-  const results = await executeBatch(db, [
+  return [
     ...(order !== undefined ? [{
       query: `UPDATE listing_message_members SET cleaning_order = (SELECT ordered.key FROM json_each(?) ordered WHERE ordered.value = listing_message_members.member_id)
         WHERE organization_id = ? AND listing_id = ? AND member_id IN (SELECT value FROM json_each(?))`,
@@ -112,8 +122,34 @@ export async function setHomeCleaning(db: DbClient, env: EventsEnv, access: Stay
       query: 'UPDATE product_stay_configs SET offer_cleans_to_all = COALESCE(?, offer_cleans_to_all), offer_cleans_on_decline = COALESCE(?, offer_cleans_on_decline), updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?',
       params: [...settings.map(field => body[field] === undefined ? null : Number(body[field])), now, access.actorId, access.organizationId, productId],
     }] : []),
-    rehomeTurnoversQuery(access.organizationId, productId, now),
-  ], { operation: 'Set home cleaning' })
+  ]
+}
+
+/**
+ * A home's team written together: each listed member's access (null removes one; owners only) and its cleaning,
+ * checked against the cleaners the home has once those members land. One batch: all of it or none.
+ */
+export async function saveHomeTeam(db: DbClient, env: EventsEnv & GuestInboxPublicationEnv, principal: MemberAccessPrincipal, access: StayAccess, productId: string,
+  body: { members?: Array<{ member_id: string; access: StoredListingAccess | null }>; cleaning?: Record<string, unknown> }): Promise<HomeTeam> {
+  requireManager(access)
+  if (!body.members?.length && body.cleaning === undefined) fail(422, 'INVALID_HOME_TEAM', 'Send members, cleaning or both', 'members')
+  if (body.members && new Set(body.members.map(member => member.member_id)).size !== body.members.length) fail(422, 'INVALID_HOME_TEAM', 'List each member once', 'members')
+  const team = await readHomeTeam(db, access, productId)
+  const queries: BatchQuery[] = []
+  const cleaners = [...team.cleaner_ids]
+  for (const member of body.members ?? []) {
+    const plan = await planListingAccess(db, principal, { listingId: productId, memberId: member.member_id, access: member.access })
+    queries.push(...plan.queries)
+    const cleans = (member.access === 'tasks' || member.access === 'operations') && plan.role.split(',').map(role => role.trim()).includes('cleaner')
+    const at = cleaners.indexOf(member.member_id)
+    if (cleans && at === -1) cleaners.push(member.member_id)
+    if (!cleans && at !== -1) cleaners.splice(at, 1)
+  }
+  const now = new Date().toISOString()
+  if (body.cleaning) queries.push(...planHomeCleaning(access, productId, body.cleaning, cleaners, now))
+  // Its open cleans that have not started go to whoever cleans it now (#2091).
+  const results = await executeBatch(db, [...queries, rehomeTurnoversQuery(access.organizationId, productId, now)], { operation: 'Save home team' })
   await publishChangedJobs(env, access.organizationId, changedTaskIds(results))
+  if (body.members?.length) await publishAccessInvalidation(env, { organizationId: access.organizationId })
   return readHomeTeam(db, access, productId)
 }

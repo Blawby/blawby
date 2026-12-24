@@ -353,9 +353,9 @@ async function detachMany(ids: string[]) {
   } catch (error) {
     detachError.value = error instanceof Error ? error.message : t('cms.failed_to_remove_media')
   } finally {
-    galleryMutating.value = false
-    // Reload whatever the outcome, so the grid is the saved list.
+    // Reload whatever the outcome, so the grid is the saved list before another change is built from it.
     await loadPhotos()
+    galleryMutating.value = false
   }
 }
 

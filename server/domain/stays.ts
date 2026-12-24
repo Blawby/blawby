@@ -40,7 +40,7 @@ import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CAN
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import { addLocalDays, formatTime, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
-import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, stayWeekendPriceSql, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
+import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, stayWeekendPriceSql, updateProduct, type StayRoomsWrite, type StayImportWrite } from '~/server/utils/product-management'
 import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/types/products'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -59,7 +59,7 @@ import { listingCalendar, minorUnits, lockedListingAttributes } from '~/server/i
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
 import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
-import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
+import { deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
 import { mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
@@ -998,6 +998,24 @@ const EDITABLE_HOME_FIELDS = ['internal_name', 'name', 'description', 'published
   'assigned_member_id', 'questions', 'expected_questions_revision', ...LISTING_FIELDS, ...Object.values(STAY_ALARM_DETAIL_KEYS), ...ARRIVAL_FIELDS, ...LOCATION_FIELDS] as const
 
 /** The arrival guide fields a request names, checked; each problem names its field. */
+/** A home's arrival guide as writes for the product batch that saves it, or null when the body changes none of it. */
+export function planHomeArrivalGuide(input: { organizationId: string; actorId: string; locationId: string | null; productId: string; body: Record<string, unknown> }) {
+  const arrival = arrivalPatch(input.body)
+  const columns = Object.keys(arrival)
+  if (!columns.length) return null
+  const at = new Date().toISOString()
+  const writes: BatchQuery[] = [{
+    query: `UPDATE product_stay_configs SET ${columns.map(column => `${column} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?`,
+    params: [...columns.map(column => arrival[column]!), at, input.actorId, input.organizationId, input.productId],
+    ...('check_in_instructions' in arrival ? { event: { type: 'stay.guide_changed' as const, organization_id: input.organizationId, product_id: input.productId } } : {}),
+  }, organizationEventQuery({ organizationId: input.organizationId, locationId: input.locationId, actorId: input.actorId, eventType: 'stay.instructions_updated', entityType: 'stay_home', entityId: input.productId,
+    metadata: { fields: [...columns].sort().join(',') }, onlyIfPreviousChangedOneRow: true }),
+  // A home without its stay settings refuses the whole batch.
+  { query: `UPDATE products SET updated_at = NULL WHERE organization_id = ? AND id = ? AND NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ? AND product_id = ?)`,
+    params: [input.organizationId, input.productId, input.organizationId, input.productId] }]
+  return { columns, at, writes }
+}
+
 function arrivalPatch(body: Record<string, unknown>): Record<string, string | null> {
   const patch: Record<string, string | null> = {}
   for (const [key, max] of Object.entries(STAY_ARRIVAL_TEXT_LIMITS)) {
@@ -1212,7 +1230,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   const nights = minNights(false)
   if (nights !== null) stay.min_nights = nights
   if ('calendar_rules' in body) stay.calendar_rules = homeCalendarRules(body.calendar_rules)
-  const arrival = arrivalPatch(body)
+  const arrival = planHomeArrivalGuide({ organizationId: access.organizationId, actorId: access.actorId, locationId: home.location_id, productId, body })
   const location = locationPatch(body)
   if ('published' in body && typeof body.published !== 'boolean') fail(422, 'INVALID_DETAIL', 'published must be true or false', 'published')
   // Publication is refused until the home can take bookings; on its own, a refusal leaves nothing else half-saved.
@@ -1245,7 +1263,10 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   // Clearing an already absent base price still asks for channel completion,
   // but creates no product pricing patch for updateProduct to preflight.
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
-  const saved = Object.keys(patch).length ? await updateProduct(db, { organizationId: access.organizationId, productId, patch, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport }) : null
+  // The arrival guide is written in the product's batch: both save, or neither does. An import writes its guide on its own, with its edit guard.
+  const withProduct = arrival !== null && !stayImport
+  const saved = Object.keys(patch).length || withProduct ? await updateProduct(db, { organizationId: access.organizationId, productId, patch, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport,
+    ...(withProduct ? { additionalWrites: arrival.writes } : {}) }) : null
   const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false } : null) : touched
@@ -1257,17 +1278,11 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if ('published' in body && body.published !== home.published) {
     await setProductPublication(db, { organizationId: access.organizationId, productId, published: body.published as boolean, actor: { actorId: access.actorId }, env })
   }
-  const columns = Object.keys(arrival)
-  const instructionsAt = columns.length ? new Date().toISOString() : null
-  if (instructionsAt !== null) {
-    const writes: BatchQuery[] = [{
-      query: `UPDATE product_stay_configs SET ${columns.map(column => `${column} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?`,
-      params: [...columns.map(column => arrival[column]!), instructionsAt, access.actorId, access.organizationId, productId],
-      ...('check_in_instructions' in arrival ? { event: { type: 'stay.guide_changed', organization_id: access.organizationId, product_id: productId } } : {}),
-    }, organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.instructions_updated', entityType: 'stay_home', entityId: productId,
-      metadata: { fields: columns.sort().join(',') }, onlyIfPreviousChangedOneRow: true })]
+  const instructionsAt = arrival?.at ?? null
+  if (arrival && stayImport) {
+    const writes: BatchQuery[] = [...arrival.writes]
     const importWrittenIndex = writes.length
-    if (stayImport) writes.push(stayImportWrittenQuery(access.organizationId, productId, stayImport, columns))
+    writes.push(stayImportWrittenQuery(access.organizationId, productId, stayImport, arrival.columns))
     const results = await executeBatch(db, writes, { operation: 'Update home arrival guide' })
     if (results[0]?.meta.changes !== 1) fail(409, 'HOME_CHANGED', 'The home changed before its arrival guide was saved; reload it', 'product_id')
     if (stayImport && (!results[importWrittenIndex] || results[importWrittenIndex].meta.changes !== 1)) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.', undefined, { committed: true, product_id: productId })
@@ -1465,13 +1480,6 @@ export async function removeStayHomePhoto(db: DbClient, env: CloudflareEnv & Gue
   return await arrangeHomePhotos(db, env, access, principal, home, home.photos.map(photo => photo.id).filter(id => id !== photoId))
 }
 
-function stayPhotoRoomInsert(access: StayAccess, productId: string, roomId: string, type: StayPhotoRoomType): BatchQuery {
-  return {
-    query: `INSERT INTO product_stay_photo_rooms (id, organization_id, product_id, type, sort_order, created_at, created_by)
-      VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ?), ?, ?)`,
-    params: [roomId, access.organizationId, productId, type, access.organizationId, productId, new Date().toISOString(), access.actorId],
-  }
-}
 
 async function changedStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, home: StayHome): Promise<StayHome> {
   await purgePublicResourceCacheNow(env, access.organizationId)
@@ -1488,14 +1496,97 @@ export async function createStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
   if (unknown) fail(422, 'INVALID_PHOTO_ROOM', `${unknown} cannot be changed here`, unknown)
   if (!isStayPhotoRoomType(body.type)) fail(422, 'INVALID_PHOTO_ROOM', 'Choose a room or space type from the catalog', 'type')
   const id = crypto.randomUUID()
-  await executeBatch(db, [
-    stayPhotoRoomInsert(access, productId, id, body.type),
-    publicResourceCacheInvalidationQuery(access.organizationId, 'stay-photo-room-create'),
-  ], { operation: 'Create stay photo room' })
-  const updated = await changedStayPhotoRooms(db, env, access, home)
+  const updated = await writeStayPhotoRooms(db, env, access, home, { removed: [], created: [{ id, type: body.type }], details: [], photos: [] })
   const room = updated.photo_rooms.find(entry => entry.id === id)
   if (!room) throw new Error('The created photo room could not be read')
   return { home: updated, room }
+}
+
+/** Every room change goes through the product writer, in one batch with its guards; then the home announces it. */
+async function writeStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, home: StayHome, rooms: StayRoomsWrite): Promise<StayHome> {
+  await updateProduct(db, { organizationId: access.organizationId, productId: home.product_id, patch: {}, actor: { actorId: access.actorId }, env, stayRooms: rooms })
+  return await changedStayPhotoRooms(db, env, access, home)
+}
+
+/** A room's details as sent, checked against the room they are for. */
+function roomDetailsFrom(body: Record<string, unknown>, room: { id: string; type: string; details_version: number | null }): StayRoomsWrite['details'][number] | null {
+  const sleeping = Object.hasOwn(body, 'sleeping_arrangements')
+  const privacy = Object.hasOwn(body, 'private_attached_bathroom')
+  const amenities = Object.hasOwn(body, 'amenities')
+  const accessibility = Object.hasOwn(body, 'accessibility')
+  if (!sleeping && !privacy && !amenities && !accessibility) return null
+  if (sleeping && !isStaySleepingArrangements(body.sleeping_arrangements)) fail(422, 'INVALID_ROOM_DETAILS', `Sleeping arrangements must be null or a list of unique bed types with whole counts from 1 to ${MAX_STAY_BEDS_PER_TYPE}`, 'sleeping_arrangements')
+  if (privacy && (room.type !== 'bedroom' || (body.private_attached_bathroom !== null && typeof body.private_attached_bathroom !== 'boolean'))) fail(422, 'INVALID_ROOM_DETAILS', 'Only a bedroom can state whether it has a private attached bathroom: true, false or null', 'private_attached_bathroom')
+  if (amenities && (!Array.isArray(body.amenities) || !body.amenities.every(isStayAmenity) || new Set(body.amenities).size !== body.amenities.length)) fail(422, 'INVALID_ROOM_DETAILS', 'Room amenities must list amenity codes from the catalog, each once', 'amenities')
+  if (accessibility && (room.type !== 'bedroom' || !isStayRoomAccessibility(body.accessibility))) fail(422, 'INVALID_ROOM_DETAILS', 'Choose a bedroom accessibility feature and true, false or null. A true answer needs unique photo IDs; false or null needs an empty photo list', 'accessibility')
+  return {
+    roomId: room.id, expectedDetailsVersion: room.details_version,
+    ...(sleeping ? { sleeping_arrangements: body.sleeping_arrangements as StayPhotoRoom['sleeping_arrangements'] } : {}),
+    ...(privacy ? { private_attached_bathroom: body.private_attached_bathroom as boolean | null } : {}),
+    ...(amenities ? { amenities: body.amenities as StayAmenity[] } : {}),
+    ...(accessibility ? { accessibility: body.accessibility as StayRoomAccessibility } : {}),
+  }
+}
+
+/**
+ * A home's photo rooms written whole: those listed are kept, created (no id) or changed, a room left out must be
+ * named in removed_room_ids, and each room's photo_ids, when sent, are all its photos. One batch: all of it or none.
+ */
+export async function saveStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, body: unknown): Promise<StayHome> {
+  const home = await managedHome(db, access, productId)
+  if (!isRecord(body) || !Array.isArray(body.rooms ?? []) || !Array.isArray(body.removed_room_ids ?? [])) fail(422, 'INVALID_PHOTO_ROOMS', 'Send rooms and removed_room_ids as lists', 'rooms')
+  const listed = (body.rooms ?? []) as unknown[]
+  const removed = (body.removed_room_ids ?? []) as unknown[]
+  if (body.rooms === undefined && !removed.length) fail(422, 'INVALID_PHOTO_ROOMS', 'Send the rooms, or the ones to remove', 'rooms')
+  if (removed.some(id => typeof id !== 'string' || !home.photo_rooms.some(room => room.id === id))) fail(404, 'PHOTO_ROOM_NOT_FOUND', 'A room in removed_room_ids is not on this home', 'removed_room_ids')
+  const write: StayRoomsWrite = { removed: removed as string[], created: [], details: [], photos: [] }
+  const placed = new Map<string, string | null>()
+  const seen = new Set<string>()
+  for (const [index, entry] of listed.entries()) {
+    if (!isRecord(entry)) fail(422, 'INVALID_PHOTO_ROOMS', `rooms[${index}] must be a room`, 'rooms')
+    const unknown = Object.keys(entry).find(key => !['id', 'type', 'expected_details_version', 'sleeping_arrangements', 'private_attached_bathroom', 'amenities', 'accessibility', 'photo_ids'].includes(key))
+    if (unknown) fail(422, 'INVALID_PHOTO_ROOMS', `rooms[${index}].${unknown} cannot be changed here`, unknown)
+    let room: { id: string; type: string; details_version: number | null }
+    if (entry.id === undefined) {
+      if (!isStayPhotoRoomType(entry.type)) fail(422, 'INVALID_PHOTO_ROOMS', `rooms[${index}] is new: choose its type from the catalog`, 'type')
+      room = { id: crypto.randomUUID(), type: entry.type, details_version: null }
+      write.created.push({ id: room.id, type: entry.type })
+    } else {
+      const current = home.photo_rooms.find(existing => existing.id === entry.id)
+      if (!current) fail(404, 'PHOTO_ROOM_NOT_FOUND', `rooms[${index}] is not on this home`, 'id')
+      if (removed.includes(current.id) || seen.has(current.id)) fail(422, 'INVALID_PHOTO_ROOMS', `Room ${current.id} is listed twice or also removed`, 'rooms')
+      room = { id: current.id, type: current.type, details_version: null }
+      const details = roomDetailsFrom(entry, current)
+      if (details) {
+        if (!Number.isInteger(entry.expected_details_version) || (entry.expected_details_version as number) < 1) fail(422, 'INVALID_PHOTO_ROOMS', `rooms[${index}] changes details: send its details_version from the latest read as expected_details_version`, 'expected_details_version')
+        if (current.details_version !== entry.expected_details_version) fail(409, 'ROOM_DETAILS_CHANGED', 'The room details changed while you were editing. Reload the room and try again.', 'expected_details_version')
+        write.details.push(details)
+      }
+    }
+    seen.add(room.id)
+    // A new room's details are written with it, without a version: it has none until it exists.
+    if (entry.id === undefined) {
+      const details = roomDetailsFrom(entry, room)
+      if (details) write.details.push(details)
+    }
+    if (entry.photo_ids !== undefined) {
+      if (!Array.isArray(entry.photo_ids) || entry.photo_ids.some(id => typeof id !== 'string')) fail(422, 'INVALID_PHOTO_ROOMS', `rooms[${index}].photo_ids must be photo IDs`, 'photo_ids')
+      for (const photoId of entry.photo_ids as string[]) {
+        if (placed.has(photoId) && placed.get(photoId) !== null) fail(422, 'INVALID_PHOTO_ROOMS', `Photo ${photoId} is in two rooms`, 'photo_ids')
+        homePhoto(home, photoId)
+        placed.set(photoId, room.id)
+      }
+      // A photo it held that is not listed goes to Additional photos, unless another room takes it.
+      for (const photoId of home.photo_rooms.find(existing => existing.id === room.id)?.photo_ids ?? []) if (!placed.has(photoId)) placed.set(photoId, null)
+    }
+  }
+  const unnamed = home.photo_rooms.filter(room => !seen.has(room.id) && !removed.includes(room.id))
+  if (body.rooms !== undefined && unnamed.length) fail(422, 'INVALID_PHOTO_ROOMS', `Send every room, or name the ones to delete in removed_room_ids: ${unnamed.map(room => room.id).join(', ')}`, 'rooms')
+  for (const [photoId, to] of placed) {
+    const from = home.photo_rooms.find(room => room.photo_ids.includes(photoId))?.id ?? null
+    if (from !== to) write.photos.push({ photo_id: photoId, from, to })
+  }
+  return await writeStayPhotoRooms(db, env, access, home, write)
 }
 
 /** Listing-level answers belong to the Product; no authored room is created or inferred. */
@@ -1505,11 +1596,12 @@ export async function updateStayHomeAccessibility(db: DbClient, env: CloudflareE
   const unknown = Object.keys(body).find(key => !['updated_at', 'accessibility'].includes(key))
   if (unknown) fail(422, 'INVALID_STAY_ACCESSIBILITY', `${unknown} cannot be changed here`, unknown)
   if (typeof body.updated_at !== 'string' || !Number.isFinite(Date.parse(body.updated_at))) fail(422, 'INVALID_STAY_ACCESSIBILITY', 'Provide the Product updated_at value from the latest read', 'updated_at')
-  if (!isStayHomeAccessibility(body.accessibility)) fail(422, 'INVALID_STAY_ACCESSIBILITY', 'Choose a listing accessibility feature and true, false or null. A true answer needs unique photo IDs; false or null needs an empty photo list.', 'accessibility')
+  const answers = Array.isArray(body.accessibility) ? body.accessibility : [body.accessibility]
+  if (!answers.length || !answers.every(isStayHomeAccessibility)) fail(422, 'INVALID_STAY_ACCESSIBILITY', 'Choose a listing accessibility feature and true, false or null. A true answer needs unique photo IDs; false or null needs an empty photo list.', 'accessibility')
   if (body.updated_at !== home.updated_at) fail(409, 'STAY_ACCESSIBILITY_CHANGED', 'The listing changed while you were editing. Reload the accessibility information and try again.', 'updated_at')
   await updateProduct(db, {
     organizationId: access.organizationId, productId, patch: {}, actor: { actorId: access.actorId }, env,
-    stayAccessibilityUpdate: { expectedUpdatedAt: body.updated_at, accessibility: body.accessibility },
+    stayAccessibilityUpdate: { expectedUpdatedAt: body.updated_at, answers: answers as StayHomeAccessibility[] },
   })
   return { home: await readStayHome(db, access, productId) }
 }
@@ -1523,26 +1615,11 @@ export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
   const unknown = Object.keys(body).find(key => !['expected_details_version', 'sleeping_arrangements', 'private_attached_bathroom', 'amenities', 'accessibility'].includes(key))
   if (unknown) fail(422, 'INVALID_ROOM_DETAILS', `${unknown} cannot be changed here`, unknown)
   if (!Number.isInteger(body.expected_details_version) || (body.expected_details_version as number) < 1) fail(422, 'INVALID_ROOM_DETAILS', 'Provide the room details_version from the latest read', 'expected_details_version')
-  const sleeping = Object.hasOwn(body, 'sleeping_arrangements')
-  const privacy = Object.hasOwn(body, 'private_attached_bathroom')
-  const amenities = Object.hasOwn(body, 'amenities')
-  const accessibility = Object.hasOwn(body, 'accessibility')
-  if (!sleeping && !privacy && !amenities && !accessibility) fail(422, 'INVALID_ROOM_DETAILS', 'Provide room details to change', 'room')
-  if (sleeping && !isStaySleepingArrangements(body.sleeping_arrangements)) fail(422, 'INVALID_ROOM_DETAILS', `Sleeping arrangements must be null or a list of unique bed types with whole counts from 1 to ${MAX_STAY_BEDS_PER_TYPE}`, 'sleeping_arrangements')
-  if (privacy && (current.type !== 'bedroom' || (body.private_attached_bathroom !== null && typeof body.private_attached_bathroom !== 'boolean'))) fail(422, 'INVALID_ROOM_DETAILS', 'Only a bedroom can state whether it has a private attached bathroom, as true, false or null', 'private_attached_bathroom')
-  if (amenities && (!Array.isArray(body.amenities) || !body.amenities.every(isStayAmenity) || new Set(body.amenities).size !== body.amenities.length)) fail(422, 'INVALID_ROOM_DETAILS', 'Room amenities must list amenity codes from the catalog, each once', 'amenities')
-  if (accessibility && (current.type !== 'bedroom' || !isStayRoomAccessibility(body.accessibility))) fail(422, 'INVALID_ROOM_DETAILS', 'Choose a bedroom accessibility feature and true, false or null. A true answer needs unique photo IDs; false or null needs an empty photo list.', 'accessibility')
+  const details = roomDetailsFrom(body, current)
+  if (!details) fail(422, 'INVALID_ROOM_DETAILS', 'Provide room details to change', 'room')
   if (current.details_version !== body.expected_details_version) fail(409, 'ROOM_DETAILS_CHANGED', 'The room details changed while you were editing. Reload the room and try again.', 'expected_details_version')
-  await updateProduct(db, {
-    organizationId: access.organizationId, productId, patch: {}, actor: { actorId: access.actorId }, env,
-    stayRoomUpdate: {
-      roomId, expectedDetailsVersion: body.expected_details_version as number,
-      ...(sleeping ? { sleeping_arrangements: body.sleeping_arrangements as StayPhotoRoom['sleeping_arrangements'] } : {}),
-      ...(privacy ? { private_attached_bathroom: body.private_attached_bathroom as boolean | null } : {}),
-      ...(amenities ? { amenities: body.amenities as StayAmenity[] } : {}),
-      ...(accessibility ? { accessibility: body.accessibility as StayRoomAccessibility } : {}),
-    },
-  })
+  await updateProduct(db, { organizationId: access.organizationId, productId, patch: {}, actor: { actorId: access.actorId }, env,
+    stayRooms: { removed: [], created: [], details: [details], photos: [] } })
   const updated = await readStayHome(db, access, productId)
   const room = updated.photo_rooms.find(entry => entry.id === roomId)
   if (!room) fail(409, 'ROOM_DETAILS_CHANGED', 'The room was removed after its details were saved; reload the photo tour', 'room_id')
@@ -1553,15 +1630,7 @@ export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
 export async function removeStayPhotoRoom(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, roomId: string): Promise<StayHome> {
   const home = await managedHome(db, access, productId)
   if (!home.photo_rooms.some(room => room.id === roomId)) fail(404, 'PHOTO_ROOM_NOT_FOUND', 'That room is not on this home', 'room_id')
-  const [removed] = await executeBatch(db, [
-    { query: 'DELETE FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ? RETURNING id', params: [access.organizationId, productId, roomId] },
-    buildDeleteOwnerPlacementsQuery({ organizationId: access.organizationId, ownerType: 'stay_photo_room', ownerId: roomId }),
-    buildDeleteOwnerPlacementsQuery({ organizationId: access.organizationId, ownerType: 'stay_room_accessibility', ownerId: roomId }),
-    publicResourceCacheInvalidationQuery(access.organizationId, 'stay-photo-room-delete'),
-  ], { operation: 'Delete stay photo room' })
-  const deleted = removed?.results[0]
-  if (removed?.results.length !== 1 || !isRecord(deleted) || deleted.id !== roomId) fail(409, 'PHOTOS_CHANGED', 'The room changed while deleting; reload the photo tour', 'room_id')
-  return await changedStayPhotoRooms(db, env, access, home)
+  return await writeStayPhotoRooms(db, env, access, home, { removed: [roomId], created: [], details: [], photos: [] })
 }
 
 /** Move explicit photos together, refusing a changed source or a photo removed in the meantime. */
@@ -1591,43 +1660,9 @@ export async function moveStayPhotos(db: DbClient, env: CloudflareEnv & GuestInb
     const currentRoom = home.photo_rooms.find(room => room.photo_ids.includes(photo.photo_id))?.id ?? null
     if (currentRoom !== photo.expected_room_id) fail(409, 'PHOTOS_CHANGED', 'A selected photo moved to another room; reload the photo tour', 'photos')
   }
-  const selected = JSON.stringify(photos)
-  // A failed predicate violates the existing home's required timestamp and
-  // rolls back the entire batch, including a new destination room. This
-  // repeats presence and per-photo source checks at the actual commit.
-  const guard: BatchQuery = {
-    query: `UPDATE product_stay_configs SET updated_at = NULL WHERE organization_id = ? AND product_id = ? AND (
-      (? IS NOT NULL AND ? = 0 AND NOT EXISTS (SELECT 1 FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ? AND id = ?))
-      OR EXISTS (SELECT 1 FROM json_each(?) selected WHERE NOT EXISTS (
-        SELECT 1 FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
-        WHERE mp.organization_id = ? AND mp.owner_type = 'product' AND mp.owner_id = ? AND mp.slot IN ('image', 'gallery') AND mp.status = 'active'
-          AND mp.asset_id = json_extract(selected.value, '$.photo_id'))
-        OR (SELECT r.id FROM product_stay_photo_rooms r JOIN media_placements m ON m.organization_id = r.organization_id
-          AND m.owner_type = 'stay_photo_room' AND m.owner_id = r.id AND m.status = 'active' WHERE r.organization_id = ? AND r.product_id = ?
-          AND m.asset_id = json_extract(selected.value, '$.photo_id')) IS NOT json_extract(selected.value, '$.expected_room_id'))
-      )`,
-    params: [access.organizationId, productId, roomId, creating ? 1 : 0, access.organizationId, productId, roomId, selected, access.organizationId, productId, access.organizationId, productId],
-  }
-  const assignments: BatchQuery[] = [{
-    query: `DELETE FROM media_placements WHERE organization_id = ? AND owner_type = 'stay_photo_room'
-      AND owner_id IN (SELECT id FROM product_stay_photo_rooms WHERE organization_id = ? AND product_id = ?)
-      AND asset_id IN (SELECT json_extract(value, '$.photo_id') FROM json_each(?))`,
-    params: [access.organizationId, access.organizationId, productId, selected],
-  }, ...(roomId === null ? [] : [addStayPhotoRoomPlacementsQuery(access.organizationId, productId, roomId, photos.map(photo => photo.photo_id))])]
-  try {
-    await executeBatch(db, [
-      guard,
-      ...(creating ? [stayPhotoRoomInsert(access, productId, roomId!, body.new_room_type as StayPhotoRoomType)] : []),
-      ...assignments,
-      publicResourceCacheInvalidationQuery(access.organizationId, 'stay-photo-move'),
-    ], { operation: 'Move stay photos' })
-  } catch (error) {
-    if (/NOT NULL constraint failed: product_stay_configs\.updated_at|media_placements_sort_order_check|FOREIGN KEY constraint failed/i.test(error instanceof Error ? error.message : String(error))) {
-      fail(409, 'PHOTOS_CHANGED', 'The photos or destination room changed while saving; reload the photo tour', 'photos')
-    }
-    throw error
-  }
-  return { home: await changedStayPhotoRooms(db, env, access, home), destination_room_id: roomId, created_room_id: creating ? roomId : null, moved_photo_ids: photos.map(photo => photo.photo_id) }
+  const write: StayRoomsWrite = { removed: [], created: creating ? [{ id: roomId!, type: body.new_room_type as StayPhotoRoomType }] : [], details: [],
+    photos: photos.map(photo => ({ photo_id: photo.photo_id, from: photo.expected_room_id, to: roomId })) }
+  return { home: await writeStayPhotoRooms(db, env, access, home, write), destination_room_id: roomId, created_room_id: creating ? roomId : null, moved_photo_ids: photos.map(photo => photo.photo_id) }
 }
 
 /** What this caller reads of a stay: the whole stay for managers, its turnover for members. */

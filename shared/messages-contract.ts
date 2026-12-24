@@ -57,6 +57,8 @@ export function bookingConversationOrRecordPath(orgSlug: string, bookingId: stri
   return readableConversationId === null ? bookingEditorPath(orgSlug, bookingId) : guestConversationPath(orgSlug, readableConversationId)
 }
 
+export interface MessageLink { label: string; url: string }
+
 export interface ConversationDelivery {
   id: string
   channel: GuestThreadDeliveryChannel
@@ -93,6 +95,8 @@ interface ConversationMessageFields {
   assigned_user_id?: string
   /** An Instagram or Facebook comment: what it is, and the post it is under. */
   comment?: { label: string; permalink: string | null }
+  /** Blawby's own links in `body`, each written there as `label:` and the address under it: a thread that draws links shows the label alone. */
+  links?: MessageLink[]
   sent_at: string
   body: string | null
   photos: InboxPhoto[]

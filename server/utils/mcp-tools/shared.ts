@@ -47,8 +47,8 @@ export const MCP_TOOL_SECURITY_SCHEMES: McpToolSecurityScheme[] = [
 ]
 
 export const paginationInputSchema = {
-  limit: { type: 'number', minimum: 1, maximum: 100, description: 'Page size. Defaults to 50; maximum 100.' },
-  cursor: { type: 'string', description: 'Opaque next_cursor from the previous page.' },
+  limit: { type: 'number', minimum: 1, maximum: 100, description: 'Default 50.' },
+  cursor: { type: 'string', description: 'From next_cursor.' },
 }
 
 export const pageInfoObject = {
@@ -765,6 +765,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   assign_home_photos_to_room: { ...D, openWorldHint: true },
   // Overwrites the stay's paid amount and payment status.
   record_stay_payment: { ...D, idempotentHint: true },
+  // Messages the guest a page to pay on, closing an unpaid request before it.
+  request_money: { ...D, openWorldHint: true, idempotentHint: true },
   // Pushes availability for both homes to their channels.
   move_stay: { ...D, openWorldHint: true },
   delete_stay_payment: D,

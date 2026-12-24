@@ -554,6 +554,12 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     if (field.at_most && own && other(field.at_most.field) && Number(own) > Number(other(field.at_most.field))) return field.at_most.label
     return undefined
   }
+  // An amount the field refuses between its bounds, with what to enter instead.
+  const refusedAmount = (field: CatalogField, text = draft[field.key] ?? '') => {
+    const amount = field.excluded_ranges || field.amount_step ? minorAmount(text.trim(), field.minor_digits ?? 2) : null
+    if (amount === null) return undefined
+    return field.amount_step && amount % field.amount_step.minor ? field.amount_step : field.excluded_ranges?.find(range => amount >= range.from && amount <= range.to)
+  }
   const fieldValid = (field: CatalogField, draftValues = draft, listValues = lists) => {
     if (!field.disabled && unmet(field, draftValues)) return false
     const text = field.slug_preview ? slugifyTitle(draftValues[field.key] ?? '') : draftValues[field.key] ?? ''
@@ -577,7 +583,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     if (field.kind === 'money') {
       const amount = minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0)
       return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || amount !== null
-        && (field.min === undefined || amount >= field.min) && (field.max === undefined || amount <= field.max)
+        && (field.min === undefined || amount >= field.min) && (field.max === undefined || amount <= field.max) && !refusedAmount(field, text)
     }
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || (field.video_url ? Boolean(youTubeVideoId(text.trim())) : field.allow_internal_path ? isSiteLink(text.trim()) : httpsUrl(text.trim()))) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
   }
@@ -698,6 +704,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     if (!checked.has(field.key) && (empty || field.accepted_value !== undefined || doc.creates_record || step?.controls)) return undefined
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
     if (field.excluded_numbers?.values.includes(Number(draft[field.key]))) return field.excluded_numbers.label
+    const amount = refusedAmount(field)
+    if (amount) return amount.label
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
@@ -1257,7 +1265,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.slug_preview ? undefined : field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoComplete={field.kind === 'email' ? 'email' : undefined} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined}
             value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
-            onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
+            onChangeText={next => change(field, next)} prefix={field.prefix} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'lead' ? { fontSize: 18, lineHeight: 26, color: ink.secondary } : {}) } : undefined} />)}
       {/* Under a boxed field, what its choice means or what it is for; a pair's line runs under both halves. */}
@@ -1279,10 +1287,11 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
             style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
             <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{preset.label}</Text></Pressable> })}
       </View> : null}
-      {field.character_count && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, alignSelf: 'flex-end' }}>
-        {field.character_count.label.replace('{length}', length.toLocaleString(field.character_count.locale)).replace('{limit}', limit.toLocaleString(field.character_count.locale))}
+      {field.character_count && Number.isFinite(limit) ? <Text style={{ color: ink.secondary, alignSelf: field.character_count.label.includes('{remaining}') ? 'flex-start' : 'flex-end' }}>
+        {field.character_count.label.replace('{remaining}', Math.max(limit - length, 0).toLocaleString(field.character_count.locale)).replace('{length}', length.toLocaleString(field.character_count.locale)).replace('{limit}', limit.toLocaleString(field.character_count.locale))}
       </Text> : null}
       {choiceNote ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choiceNote}</Text> : null}
+      {field.amount_note && fieldValid(field) && minorAmount((draft[field.key] ?? '').trim(), field.minor_digits ?? 2)! >= field.amount_note.from ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.amount_note.label}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
       </Pressable> : null}

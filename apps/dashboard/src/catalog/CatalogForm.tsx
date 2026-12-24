@@ -433,7 +433,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const [introduced, setIntroduced] = useState<string[]>([])
   const introduction = step?.introduction && !introduced.includes(step.id) ? step.introduction : undefined
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
-  const stepBackLabel = stepIndex > 0 ? doc.back_step_label : undefined
+  const stepBackLabel = step?.back_label
   // A second tap on a footer button lands on whatever the next step puts in its place, so a step's footer waits out a double tap before it can be pressed.
   // A setup step is a document of its own, which can open under the second tap of the step before, so its form opens waiting.
   const stage = introduction ? `${step!.id}:introduction` : step?.id

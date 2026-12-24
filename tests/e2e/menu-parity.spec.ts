@@ -714,9 +714,12 @@ test('Hostaway starts quietly and Back returns from a blocked review to the sele
     `1,101,Example Guest A,${start},${end},direct,new,600,${tenant.currency},1`,
     `2,101,Example Guest B,${start},${end},direct,new,600,${tenant.currency},1`,
   ].join('\n')
-  const choosing = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Choose a CSV file', exact: true }).click()
-  await (await choosing).setFiles({ name: 'reservations.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+  const choose = async (contents: string) => {
+    const choosing = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Choose a CSV file', exact: true }).click()
+    await (await choosing).setFiles({ name: 'reservations.csv', mimeType: 'text/csv', buffer: Buffer.from(contents) })
+  }
+  await choose(csv)
   await page.getByRole('switch', { name: 'I’ve paused the affected Airbnb listings.' }).click()
   const next = page.getByRole('button', { name: 'Next', exact: true })
   await next.click()
@@ -740,6 +743,29 @@ test('Hostaway starts quietly and Back returns from a blocked review to the sele
   }
   await expect(page.getByText('reservations.csv', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Choose a CSV file', exact: true })).toBeEnabled()
+  await choose(csv.split('\n').slice(0, 2).join('\n'))
+  await next.click()
+  await expect(page.getByText('Step 2 of 6', { exact: true })).toBeVisible()
+  await next.click()
+  await expect(page.getByText('Step 3 of 6', { exact: true })).toBeVisible()
+  await next.click()
+  await page.getByRole('button', { name: 'Import reviewed stays', exact: true }).click()
+  await expect(page.getByText('Step 5 of 6', { exact: true })).toBeVisible()
+  await expect(back).toHaveCount(0)
+  // The seeded home has no live Airbnb connection. Use the server's step plan and simulate a successful calendar check.
+  await page.route('**/api/dashboard/stays/migration/preview?**', async route => {
+    expect(route.request().postDataJSON().step).toBe('verify')
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    const plan = await response.json()
+    expect(plan.next).toBe('verify')
+    await route.fulfill({ response, json: { ...plan, next: 'handover' } })
+  }, { times: 1 })
+  await page.getByRole('button', { name: 'Check Airbnb calendars', exact: true }).click()
+  await expect(page.getByText('Step 6 of 6', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Complete the handover', exact: true })).toBeVisible()
+  await expect(back).toHaveCount(0)
+  await picture(page, info, 'hostaway-handover')
 })
 
 test('a workspace adds a reservation webhook, is told its signing secret once, and removes it', async ({ page, baseURL }, info) => {

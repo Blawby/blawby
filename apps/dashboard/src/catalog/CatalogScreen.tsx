@@ -229,10 +229,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       }
     }
   }
-  /** What a saved change leaves to do before opening `to`: this document is read again only when it is still open there. One being left may no longer exist, as a cancelled stay's Cancel. */
+  /** What a saved change leaves to do before opening `to`: this document is read again when it is still open there, or `to` opens outside the dashboard. One being left may no longer exist, as a cancelled stay's Cancel. */
   const savedBefore = async (to: string | undefined, change?: DocumentChange) => {
-    if (!to || resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) await saved(change)
-    else host.changed?.(change)
+    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) host.changed?.(change)
+    else await saved(change)
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
   const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()

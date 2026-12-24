@@ -740,19 +740,18 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
   }), priceAt) }
 }
 
-/** The viewer's homes by name with their cover photos, for a screen that lists them and nothing more of them. */
+/** The viewer's homes by name with their cover photos, for a screen that lists them and nothing more of them: the same homes, and the same refusals, as every other home read. */
 export function prepareStayHomeNames() {
   const organization = { query: BATCH_VIEWER.organization, params: [] }
-  const scope = viewerHomes()
-  const names = { query: `SELECT c.product_id, p.name, ${homeDisplayNameSql} AS internal_name FROM product_stay_configs c
-    JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
-    WHERE c.organization_id = ${organization.query} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}
-    ORDER BY ${homeDisplayNameSql}, c.product_id`, params: scope.params }
+  const [names] = stayHomeQueries(organization, null, viewerHomes(), 'name')
   return { queries: [names, mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product',
     owners: stayCoverPlacementIds(organization, { query: `SELECT product_id FROM (${names.query})`, params: names.params }) })],
   read([homes, photoRows]: D1Result[]) {
     const photos = productPhotosFromPlacements(groupMediaPlacements(photoRows!.results))
-    return (homes!.results as Array<{ product_id: string; name: string; internal_name: string }>).map(home => ({ ...home, photo: photos.get(home.product_id)?.map(stayPhoto)[0] ?? null }))
+    return (homes!.results as Array<Record<string, unknown>>).map((row) => {
+      const { product_id, name, internal_name } = stayHomeIdentity(row)
+      return { product_id, name, internal_name, photo: photos.get(product_id)?.map(stayPhoto)[0] ?? null }
+    })
   } }
 }
 
@@ -839,7 +838,7 @@ function stayHomeQueries(
   organization: BatchQuery,
   product: string | BatchQuery | null,
   scope: { sql: string; params: unknown[] },
-  projection: 'full' | 'calendar' | 'card' = 'full',
+  projection: 'full' | 'calendar' | 'card' | 'name' = 'full',
   paged = false,
   priceAt?: string,
   viewer = BATCH_VIEWER,
@@ -858,8 +857,8 @@ function stayHomeQueries(
   return [{
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
-           p.name, ${includeRemovedWithStays === true ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
-           b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
+           p.name, ${includeRemovedWithStays === true ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency
+           ${projection === 'name' ? '' : `, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -878,7 +877,7 @@ function stayHomeQueries(
                     WHERE mp.owner_type = 'product' AND mp.owner_id = c.product_id AND mp.organization_id = c.organization_id AND mp.slot IN ('image', 'gallery') AND mp.status = 'active') AS photo_count,
                   b.assigned_member_id, EXISTS(SELECT 1 FROM member_scheduling ms WHERE ms.organization_id = c.organization_id
                     AND ms.member_id = b.assigned_member_id AND ${PUBLISHED_PROFILE_SQL}) AS host_profile_published` : calendarStatus}
-                ${card ? '' : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}`}
+                ${card ? '' : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}`}`}
       FROM ${selected ? `(${selected.query}) selected CROSS JOIN product_stay_configs c ON c.product_id = selected.product_id` : 'product_stay_configs c'}
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
@@ -907,6 +906,15 @@ function stayHomeQueries(
   }]
 }
 
+/** What every read of a home needs to be true of it: a name, its one variant, and a currency Blawby takes. */
+function stayHomeIdentity(row: Record<string, unknown>) {
+  if (typeof row.internal_name !== 'string' || !row.internal_name.trim()) throw new Error(`Home ${row.product_id} has no display name`)
+  const variants = JSON.parse(String(row.variant_ids)) as string[]
+  if (variants.length !== 1) fail(409, 'HOME_PRICE_INVALID', `Home ${String(row.product_id)} has ${variants.length} variants; a home has exactly one`, 'variants')
+  if (!isCurrencyCode(row.default_currency)) throw new Error(`The organization of home ${String(row.product_id)} has an unsupported default currency`)
+  return { product_id: String(row.product_id), name: String(row.name), internal_name: row.internal_name, variant_id: variants[0]!, currency: row.default_currency }
+}
+
 /** Decode the home and its effective price for both calendar and listing reads. */
 function stayHomesFrom<T extends StayHomeSelection>(
   rows: D1Result,
@@ -916,15 +924,12 @@ function stayHomesFrom<T extends StayHomeSelection>(
 ): T[] {
   const pricesByHome = Map.groupBy(prices.results as Array<Price & { product_id: string }>, price => price.product_id)
   return (rows.results as Array<Record<string, unknown>>).map((row) => {
-    if (typeof row.internal_name !== 'string' || !row.internal_name.trim()) throw new Error(`Home ${row.product_id} has no display name`)
-    const variants = JSON.parse(String(row.variant_ids)) as string[]
-    if (variants.length !== 1) fail(409, 'HOME_PRICE_INVALID', `Home ${String(row.product_id)} has ${variants.length} variants; a home has exactly one`, 'variants')
-    if (!isCurrencyCode(row.default_currency)) throw new Error(`The organization of home ${String(row.product_id)} has an unsupported default currency`)
-    const own = (pricesByHome.get(String(row.product_id)) ?? []).map(price => ({ ...price, active: Number(price.active) === 1 }))
-    const base = selectPrice(own, { currency: row.default_currency, location_id: String(row.location_id), at: priceAt })
+    const { product_id, name, internal_name, variant_id, currency } = stayHomeIdentity(row)
+    const own = (pricesByHome.get(product_id) ?? []).map(price => ({ ...price, active: Number(price.active) === 1 }))
+    const base = selectPrice(own, { currency, location_id: String(row.location_id), at: priceAt })
     return project({
-      ...row.can_manage_unit === undefined ? {} : { can_manage_unit: Number(row.can_manage_unit) === 1, removed_at: nullableText(row.removed_at) }, unit_id: nullableText(row.unit_id), product_id: String(row.product_id), variant_id: variants[0]!, name: String(row.name), internal_name: row.internal_name, location_id: String(row.location_id), timezone: String(row.timezone),
-      currency: row.default_currency, base_price_minor: base ? base.unit_amount : null, base_price_tax_behavior: base ? base.tax_behavior : null,
+      ...row.can_manage_unit === undefined ? {} : { can_manage_unit: Number(row.can_manage_unit) === 1, removed_at: nullableText(row.removed_at) }, unit_id: nullableText(row.unit_id), product_id, variant_id, name, internal_name, location_id: String(row.location_id), timezone: String(row.timezone),
+      currency, base_price_minor: base ? base.unit_amount : null, base_price_tax_behavior: base ? base.tax_behavior : null,
       min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent, row.confirmation_mode),
       ...readStayRestrictedWeekdays(row),
       address: stayAddress(row.address),

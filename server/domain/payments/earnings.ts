@@ -18,6 +18,7 @@ import { channelReservationAmountQuery, channelReservationAmounts, staySegmentSh
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { searchFieldsMatchSql } from '~/server/domain/search'
+import { mediaStillUrl, OWNER_PICTURE_SLOT, resolveOwnerPicture } from '~/shared/media-placement-contract'
 import { authorizePayments, ONGOING_RENT_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
 
 /**
@@ -62,6 +63,17 @@ function paymentSnapshot(payment: Pick<Payment, 'id' | 'price_snapshot_json'>) {
   return snapshot as { title: string; stay?: unknown }
 }
 
+/** The one picture a payment's line draws of what it paid for: the slot an owner's picture comes from, and only what names its file. A home's other photos are not read. */
+function paymentPictureQuery(organizationId: string | { sql: string }, ownerType: 'product' | 'business_location', owners: { sql: string; params: unknown[] }): BatchQuery {
+  const placed = mediaPlacementsQuery({ organizationId, ownerType, owners, slot: OWNER_PICTURE_SLOT[ownerType]! })
+  return { query: `SELECT owner_id, slot, kind, public_url, thumbnail_url FROM (${placed.query})`, params: placed.params }
+}
+function paymentPictureUrls(ownerType: 'product' | 'business_location', rows: D1Result) {
+  const placed = rows.results as Array<{ owner_id: string; slot: string; kind: string; public_url: string | null; thumbnail_url: string | null }>
+  for (const { owner_id, public_url } of placed) if (!public_url) throw new Error(`The picture of ${ownerType} ${owner_id} has no public URL`)
+  return new Map([...Map.groupBy(placed, row => row.owner_id)].map(([id, own]) => [id, mediaStillUrl(resolveOwnerPicture(ownerType, own, []))]))
+}
+
 /** The payment's immutable title, its subject's picture and dates, and who paid when the list presents them. */
 function preparePaymentPictures(organizationId: string | { sql: string }, selection: { from?: string; sql: string; params: unknown[] }, includeBuyer: boolean) {
   const from = `${selection.from ?? 'payments p'} ${paymentBookingJoin}`
@@ -73,16 +85,11 @@ function preparePaymentPictures(organizationId: string | { sql: string }, select
       LEFT JOIN products pr ON pr.id = ${paymentProductSql} AND pr.organization_id = p.organization_id
      WHERE ${selection.sql}`, params: selection.params
   }
-  const media = (ownerType: 'product' | 'business_location', sql: string) => mediaPlacementsQuery({
-    organizationId, ownerType, includeOrganizationFallback: false,
-    owners: { sql, params: selection.params }
-  })
+  const media = (ownerType: 'product' | 'business_location', sql: string) => paymentPictureQuery(organizationId, ownerType, { sql, params: selection.params })
   const products = media('product', `SELECT ${paymentProductSql} FROM ${from} WHERE ${selection.sql}`)
   const locations = media('business_location', `SELECT p.location_id FROM ${from} WHERE ${selection.sql} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`)
   return {
-    queries: [subjects, products, locations], read(payments: readonly Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json'>[], [subjectRows, productMedia, locationMedia]: D1Result[], resolvedId?: string) {
-      const id = resolvedId ?? (typeof organizationId === 'string' ? organizationId : null)
-      if (!id) throw new Error('Payment pictures require a resolved organization')
+    queries: [subjects, products, locations], read(payments: readonly Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json'>[], [subjectRows, productMedia, locationMedia]: D1Result[]) {
       const subjects = subjectRows!.results as PaymentSubject[]
       const byId = new Map(subjects.map(row => [row.id, row]))
       const entries = payments.map(payment => {
@@ -91,14 +98,12 @@ function preparePaymentPictures(organizationId: string | { sql: string }, select
         if (!subject) throw new Error(`Payment ${payment.id} is missing from its business`)
         return { id: payment.id, title: snapshot.title, subject, locationId: !subject.booking_id && 'stay' in snapshot ? payment.location_id : null }
       })
-      const productIds = entries.flatMap(({ subject }) => subject.product_id ? [subject.product_id] : [])
-      const locationIds = entries.flatMap(({ locationId }) => locationId ? [locationId] : [])
-      const products = ownerPicturesFromRows(id, 'product', productIds, productMedia!.results, false)
-      const locations = ownerPicturesFromRows(id, 'business_location', locationIds, locationMedia!.results, false)
+      const products = paymentPictureUrls('product', productMedia!)
+      const locations = paymentPictureUrls('business_location', locationMedia!)
       return new Map(entries.map(({ id, title, subject, locationId }) => {
         const { product_id, booking_id, buyer_name, guest_name, name, starts_at, ends_at, timezone } = subject
         const image = product_id ? products.get(product_id) : locationId ? locations.get(locationId) : null
-        return [id, { title, image_url: image?.imageUrl ?? null, booking_id, buyer_name, guest_name, name, starts_at, ends_at, timezone }]
+        return [id, { title, image_url: image ?? null, booking_id, buyer_name, guest_name, name, starts_at, ends_at, timezone }]
       }))
     }
   }
@@ -467,7 +472,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const costs = !input.all ? null : { query: `SELECT payment_id,currency,SUM(amount) AS amount FROM payment_cost_snapshots
     WHERE payment_id IN (${cards.sql}) AND billing_basis_json IS NOT NULL GROUP BY payment_id,currency`, params: cards.params }
   const queries = [...shown, ...merged ? [merged.query] : drawn, ...costs ? [costs] : [], totals]
-  return { queries, read(rows: D1Result[], organizationId: string, organizationSlug: string, days: { timezone: string; from: string; through: string }) {
+  return { queries, read(rows: D1Result[], organizationSlug: string, days: { timezone: string; from: string; through: string }) {
     const { timezone } = days
     if (days.from < input.from || days.from > fromLatest || days.through < throughEarliest || days.through > input.through) throw new Error('The days read are not a period the statements cover')
     const dayOf = (entry: Pick<TransactionEntry, 'day' | 'sort_at'>) => entry.day ?? localDateAt(new Date(entry.sort_at), timezone)
@@ -480,8 +485,8 @@ export function preparePaymentTransactions(organization: string | { sql: string 
     const next_cursor = following && last && within(following) ? `${last.sort_at}~${last.id}` : null
     const drawnRows = merged ? merged.read(rows[shown.length]!) : rows.slice(shown.length, shown.length + drawn.length)
     const cardEntries = listed.filter(entry => entry.source === 'payment') as Array<TransactionEntry & { price_snapshot_json: string }>
-    const cardPictures = pictures.read(cardEntries.map(entry => ({ id: entry.id, location_id: entry.location_id, price_snapshot_json: entry.price_snapshot_json })), drawnRows.slice(0, pictures.queries.length), organizationId)
-    const offlinePictures = offline.read(listed.filter(entry => entry.source === 'offline').map(entry => entry.id), drawnRows.slice(pictures.queries.length), organizationId)
+    const cardPictures = pictures.read(cardEntries.map(entry => ({ id: entry.id, location_id: entry.location_id, price_snapshot_json: entry.price_snapshot_json })), drawnRows.slice(0, pictures.queries.length))
+    const offlinePictures = offline.read(listed.filter(entry => entry.source === 'offline').map(entry => entry.id), drawnRows.slice(pictures.queries.length))
     // What the period's rows add up to per currency: paid, refunded, and what the business receives of it.
     const sums = new Map<string, { paid: number; refunded: number; net: number }>()
     for (const row of rows.at(-1)!.results as Array<{ currency: string; at: string | null; paid: number; refunded: number; net: number }>) {
@@ -518,17 +523,16 @@ function prepareOfflinePictures(organization: string | { sql: string }, selectio
   const subjects: BatchQuery = { query: `SELECT op.id, b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, b.starts_at, b.ends_at, b.timezone, ${BOOKED_NAME_SQL},
       (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking') AS buyer_name
       ${selected}`, params: [...orgParams, ...selection.params] }
-  const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', includeOrganizationFallback: false,
-    owners: { sql: `SELECT b.product_id ${selected}`, params: [...orgParams, ...selection.params] } })
-  return { queries: [subjects, media], read(ids: string[], [subjectRows, productMedia]: D1Result[], organizationId: string) {
+  const media = paymentPictureQuery(organization, 'product', { sql: `SELECT b.product_id ${selected}`, params: [...orgParams, ...selection.params] })
+  return { queries: [subjects, media], read(ids: string[], [subjectRows, productMedia]: D1Result[]) {
     const rows = subjectRows!.results as Array<{ id: string; booking_id: string; product_id: string; title: string; booked_name: string | null; starts_at: string; ends_at: string; timezone: string; buyer_name: string | null }>
-    const products = ownerPicturesFromRows(organizationId, 'product', rows.map(row => row.product_id), productMedia!.results, false)
+    const products = paymentPictureUrls('product', productMedia!)
     const byId = new Map(rows.map(row => [row.id, row]))
     return new Map(ids.map(id => {
       const row = byId.get(id)
       if (!row) throw new Error(`Recorded payment ${id} is missing from its business`)
       const title = row.booked_name ?? row.title
-      return [id, { title, image_url: products.get(row.product_id)?.imageUrl ?? null, booking_id: row.booking_id, buyer_name: row.buyer_name, guest_name: row.buyer_name, name: title,
+      return [id, { title, image_url: products.get(row.product_id) ?? null, booking_id: row.booking_id, buyer_name: row.buyer_name, guest_name: row.buyer_name, name: title,
         starts_at: row.starts_at, ends_at: row.ends_at, timezone: row.timezone } satisfies PaymentPicture]
     }))
   } }

@@ -24,6 +24,6 @@ export default defineHandler(async event => {
   const settings = readNewsletterSettings(saved.newsletter_json)
   if (!settings || settings.revision !== input.revision) throw new HTTPError({ statusCode: 409, message: 'Newsletter settings changed. Reload before verifying.', data: { code: 'NEWSLETTER_CHANGED' } })
   if ((await newsletterDomain(env, settings)).status === 'verified') await activateNewsletter(env, db, saved, settings)
-  else await resendData('domains.verify', () => getResendClient(env).domains.verify(settings.domain_id))
+  else await resendData('domains.verify', async () => (await getResendClient(env)).domains.verify(settings.domain_id))
   return jsonResponse({ verification_requested: true })
 })

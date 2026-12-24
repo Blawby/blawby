@@ -6,7 +6,6 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { publishPaymentNotification } from './notifications'
 import { paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
@@ -339,6 +338,7 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
   ...owedAgain,
 
  ])
+ const { publishPaymentNotification } = await import('./notifications')
  await publishPaymentNotification(env,payment,{kind,nativeId:refund.id,status:refund.status!,amount:refund.amount})
  // The refund that cancelled an unshipped order also tells the buyer and the business the order is off.
  // Its notices are keyed by order and recipient, so publishing again on a retry sends nothing twice.

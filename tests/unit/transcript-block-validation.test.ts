@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validateContentBlockData } from '../../utils/tenant-page-blocks.ts'
+import { validateContentBlockData } from '../../utils/tenant-page-block-validation.ts'
 
 test('a stored transcript carries its text; an empty one is refused', () => {
   for (const data of [{}, { markdown: '' }, { markdown: '   ' }, { markdown: null }, { label: 'Read it', markdown: '\n' }]) {

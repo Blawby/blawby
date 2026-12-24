@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validateContentBlockData } from '../../utils/tenant-page-blocks.ts'
+import { validateContentBlockData } from '../../utils/tenant-page-block-validation.ts'
 
 test('a stored HowTo has at least one named step; text cannot substitute for its name', () => {
   for (const data of [{}, { steps: [] }, { steps: [{ text: 'Only instructions' }] }, { steps: [{ name: ' ' }] }, { steps: [{ name: null }] }]) {

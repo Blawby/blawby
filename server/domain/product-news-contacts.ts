@@ -57,11 +57,17 @@ function zeroCounts(): ProductNewsSyncCounts {
   return { created: 0, segment_added: 0, segment_removed: 0, topic_subscribed: 0, topic_unsubscribed: 0, local_opted_out: 0 }
 }
 
-export function productNewsProvider(env: ProductNewsEnv): ProductNewsProvider {
+/** The segment and topic Product News is sent to. */
+export function productNewsAudience(env: ProductNewsEnv) {
   const segmentId = env.RESEND_PRODUCT_NEWS_SEGMENT_ID?.trim()
   const topicId = env.RESEND_PRODUCT_NEWS_TOPIC_ID?.trim()
   if (!segmentId || !topicId) throw new HTTPError({ statusCode: 503, message: 'The platform Product News audience is not configured', data: { code: 'PRODUCT_NEWS_CONFIGURATION_REQUIRED' } })
-  return { resend: getResendClient(env), segmentId, topicId }
+  return { segmentId, topicId }
+}
+
+async function productNewsProvider(env: ProductNewsEnv): Promise<ProductNewsProvider> {
+  const audience = productNewsAudience(env)
+  return { resend: await getResendClient(env), ...audience }
 }
 
 /**
@@ -220,7 +226,7 @@ export async function syncProductNewsContact(
   const select = userSelectSql('WHERE u.id = ?')
   const user = await queryFirst<ProductNewsUser>(db, select.sql, [...select.params, userId])
   if (!user) throw new Error(`User ${userId} not found for Product News sync`)
-  await syncUser(db, productNewsProvider(env), user, reason, counts)
+  await syncUser(db, await productNewsProvider(env), user, reason, counts)
   return counts
 }
 
@@ -231,7 +237,7 @@ export async function syncProductNewsContact(
  */
 export async function removeProductNewsContact(env: ProductNewsEnv, email: string): Promise<void> {
   if (!shouldSendRealEmail(env)) return
-  const provider = productNewsProvider(env)
+  const provider = await productNewsProvider(env)
   const contact = await resendData('contacts.get', () => provider.resend.contacts.get({ email }), { notFound: 'null' })
   if (contact) await leaveSegment(provider, email, zeroCounts())
 }
@@ -255,7 +261,7 @@ export interface ProductNewsReconciliation {
 export async function reconcileProductNewsContacts(db: DbClient, env: ProductNewsEnv): Promise<ProductNewsReconciliation> {
   const counts = zeroCounts()
   if (!shouldSendRealEmail(env)) return { mode: 'log_only', users: 0, counts, failures: [] }
-  const provider = productNewsProvider(env)
+  const provider = await productNewsProvider(env)
   const select = userSelectSql('ORDER BY u.createdAt ASC')
   const users = await queryAll<ProductNewsUser>(db, select.sql, select.params)
   const failures: ProductNewsReconciliation['failures'] = []
@@ -287,7 +293,7 @@ export async function reconcileProductNewsFromProvider(db: DbClient, env: Produc
   const email = eventEmail.trim().toLowerCase()
   const user = await queryFirst<{ id: string }>(db, 'SELECT id FROM user WHERE email = ? AND emailVerified = 1', [email])
   if (!user) return 'no_user'
-  const provider = productNewsProvider(env)
+  const provider = await productNewsProvider(env)
   const contact = await resendData('contacts.get', () => provider.resend.contacts.get({ email }), { notFound: 'null' })
   if (!contact) return 'no_contact'
   if (!(await wantsNotification(db, user.id, 'product_news', 'email'))) return 'already_off'

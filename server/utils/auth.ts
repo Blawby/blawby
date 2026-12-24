@@ -430,6 +430,16 @@ export function dashboardSessionUserQuery(token: string): BatchQuery {
 }
 
 const dashboardAuthRead = new AsyncLocalStorage<DashboardAuthRead>()
+/** The tables Better Auth joins, through Drizzle's relational queries. Drizzle walks every table named here when the client is made, so the rest of the schema is not. */
+const AUTH_RELATIONS = {
+  account: schema.account, accountRelations: schema.accountRelations,
+  invitation: schema.invitation, invitationRelations: schema.invitationRelations,
+  member: schema.member, memberRelations: schema.memberRelations,
+  organization: schema.organization, organizationRelations: schema.organizationRelations,
+  session: schema.session, sessionRelations: schema.sessionRelations,
+  user: schema.user, userRelations: schema.userRelations,
+}
+
 /** What the session lookup joins. */
 const SESSION_SCHEMA = { session: schema.session, user: schema.user, sessionRelations: schema.sessionRelations }
 
@@ -747,8 +757,7 @@ function buildAuth(env: CloudflareEnv) {
           : currentRule,
       },
     },
-    // Better Auth joins through Drizzle's relational queries, which read the schema.
-    database: drizzleAdapter(drizzle(d1, { schema }), {
+    database: drizzleAdapter(drizzle(d1, { schema: AUTH_RELATIONS }), {
       provider: 'sqlite',
       schema,
     }),

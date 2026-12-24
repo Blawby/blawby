@@ -130,7 +130,8 @@ import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
-import { transcriptLabel, tenantPageBlockRegistry, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+import { transcriptLabel, tenantPageBlockRegistry, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+import { normalizeTenantPageBlocks } from '~/utils/tenant-page-block-validation'
 
 interface BlogEditorBlock {
   id?: string

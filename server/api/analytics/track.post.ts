@@ -8,13 +8,13 @@ import {
   hashIp,
   isCanonicalEventId,
   isKnownBot,
-  isTrackablePath,
   recordTenantPageview,
   boundedOccurrence,
-  resolvePublicPageIdentity,
   updateTenantPageviewDuration,
   SESSION_COOKIE,
 } from '~/server/utils/pageview-tracking'
+import { resolvePublicPageIdentity } from '~/server/utils/public-page-identity'
+import { isTrackablePath } from '~/utils/pageview-path'
 import { normalizeLocale } from '~/server/utils/organization-i18n'
 import { TENANT_TYPES } from '~/utils/tenant-routing'
 import { normalizeReferrerHost, sanitizeAttributionParams } from '~/utils/analytics-attribution'

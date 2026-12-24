@@ -489,10 +489,11 @@ export const moneyRequestRefusalText = (refusal: MoneyRequestRefusal, locale: st
  * The one rule for requesting money, read by Today, the reservation and the
  * send: a stay the business entered can be asked for what it still owes at any
  * time, due or not, once payments are on and its guest can receive the request.
+ * `unpaid` is the booking's dues at `now`, for a caller that has them.
  */
-export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolean, env: EmailDeliveryEnv, now = new Date()): { ask: RequestableMoney; refusal: null } | { ask: null; refusal: MoneyRequestRefusal } {
+export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolean, env: EmailDeliveryEnv, now = new Date(), unpaid?: Due[]): { ask: RequestableMoney; refusal: null } | { ask: null; refusal: MoneyRequestRefusal } {
   if (!row) return { ask: null, refusal: 'stay' }
-  const ask = requestableMoney(row, now)
+  const ask = requestableMoney(row, now, unpaid ?? bookingDues(row, row, now))
   if (typeof ask === 'string') return { ask: null, refusal: ask }
   if (!payments) return { ask: null, refusal: 'payments' }
   // A guest with no email reads the request in their own Blawby account. Authorizing later rent needs an email, so they are asked for the money alone.
@@ -500,12 +501,12 @@ export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolea
   return guestEmailRefusal(env, row.guest_email) ? { ask: null, refusal: 'guest_email' } : { ask, refusal: null }
 }
 
-function requestableMoney(row: UnpaidRow, now: Date): RequestableMoney | 'stay' | 'checkout' | 'paid' | 'autopay' {
+function requestableMoney(row: UnpaidRow, now: Date, unpaid: Due[]): RequestableMoney | 'stay' | 'checkout' | 'paid' | 'autopay' {
   if (row.unit !== 'nights' || !isCurrencyCode(row.currency)) return 'stay'
   if (row.installments_json) return 'checkout'
   const today = localDateAt(now, row.timezone)
   const { autopay, rent_schedule: schedule } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
-  const dues = bookingDues(row, row, now).filter(due => due.reason !== 'deposit')
+  const dues = unpaid.filter(due => due.reason !== 'deposit')
   // Money requested pays the oldest month first, so it stops before the first month autopay still has to charge.
   const charged = autopay?.activated_at ? dues.findIndex(due => due.period_start !== null && due.period_start >= autopay.period_start && rentChargedAt(due.due_on, row.timezone) > now.getTime()) : -1
   const owed = charged < 0 ? dues : dues.slice(0, charged)

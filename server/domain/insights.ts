@@ -30,7 +30,7 @@ import { addLocalDays, formatCalendarDate, formatCalendarRange, localDateAt } fr
 import { paymentMoney } from '~/shared/payment-display'
 import { reviewCategoryLabel, type ReviewCategory } from '~/shared/review-questions'
 import {
-  INSIGHTS_CATEGORY_PAGES, INSIGHTS_CLICKS, INSIGHTS_KINDS, insightsKindLabels, INSIGHTS_PAGES, emptyChart, clickKey, insightsWording, mixedHeadlineLabels, insightsIndexSchema, insightsOverviewSchema, insightsPage, insightsPageSchema, offeringsWord, pageKinds, pageShown, pageTitle, sectionTitle,
+  INSIGHTS_CATEGORY_PAGES, INSIGHTS_CLICKS, INSIGHTS_KINDS, insightsKindLabels, INSIGHTS_PAGES, emptyChart, clickKey, insightsWording, mixedHeadlineLabels, insightsOverviewSchema, insightsPage, insightsPageSchema, offeringsWord, pageKinds, pageShown, pageTitle, sectionTitle,
   type InsightsIndex, type InsightsKind, type InsightsKindFilter, type InsightsPage, type InsightsPageDefinition, type InsightsStoredPageId,
 } from '~/shared/insights'
 
@@ -131,14 +131,14 @@ function insightsIndex(reader: InsightsReader, { booked, takesOrders, vertical }
   const pages = INSIGHTS_PAGES.filter(page => !('category' in page)
     && (vertical !== 'agency' || page.id === 'conversion/page-views' || page.id === 'conversion/top-pages')
     && (reader.analytics || page.id === 'quality/overall-rating') && pageShown(page, booked, takesOrders))
-  return insightsIndexSchema.parse({
+  return {
     sections: [...new Set(pages.map(page => page.section))].map(section => ({
       id: section,
       ...(section === 'quality' && categoryPages.length ? { category_pages: categoryPages } : {}),
       title: sectionTitle(section, booked, 'all', reader.locale),
       pages: pages.filter(page => page.section === section).map(page => ({ id: page.id, title: pageTitle(page.id, covered(page, booked), 'all', reader.locale) })),
     })),
-  })
+  }
 }
 
 export type InsightsQuery = Partial<Record<typeof INSIGHTS_QUERY_KEYS[number], string>>
@@ -171,6 +171,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
   let resolvedReader: InsightsReader | undefined
   const queries = [businessQuery(scope.organization), ...setup, reviewCategoryQuery(scope.organization)]
   const positions = new Map<string, number>()
+  const window = { from: localDateBounds(broadRange.startDate, 'UTC').start, until: localDateBounds(broadRange.endDate, 'UTC').end }
   const plans = INSIGHTS_PAGES.filter(page => page.section !== 'marketing'
     && !('category' in page) && !['conversion/top-pages', 'conversion/sources', 'rates/income-by-channel', 'rates/orders'].includes(page.id)).map(definition => {
       const context: PageContext = {
@@ -178,7 +179,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         get reader() { if (!resolvedReader) throw new Error('Insights must resolve its authorized reader before decoding'); return resolvedReader },
         organization: definition.section === 'quality' ? scope.organization : scope.analyticsOrganization, reviewScope: scope.reviewScope,
         definition, kind: 'all', locationId: null, currency: null, dates: queryRange.dates, range: broadRange,
-        window: { from: localDateBounds(broadRange.startDate, 'UTC').start, until: localDateBounds(broadRange.endDate, 'UTC').end }, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] }
+        window, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] }
       }
       const plan = pageReadPlan(context, true)
       const indices = plan.queries.map(query => {
@@ -201,12 +202,13 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       const current = business(rows[0]![0]!)
       const opportunities = showOpportunities ? setupViews(rows[1]!, rows[2]!, rows[3]!, { locale: reader.locale, from: requestedDays ? `insights?days=${requestedDays}` : 'insights', billing: showBilling }) : null
       if (showOpportunities && !opportunities) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
+      const shownWindow = { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }
       const reads = plans.flatMap(({ definition, context, plan, indices }) => {
         const values = indices.map(index => rows[index]!)
         context.business = current
         context.range = range
         context.dates = range.dates
-        context.window = { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }
+        context.window = shownWindow
         return (reader.analytics || definition.section === 'quality') && pageShown(definition, current.booked, current.takesOrders) ? [{ definition, read: plan.read(values) }] : []
       })
       // An amount here is written short, as "฿31,300", so three numbers share a phone's width.

@@ -119,7 +119,7 @@ export function createWriting() {
 type StackRoute = { key: string; name: string; params?: object; state?: object }
 type StackState = { key: string; index: number; routes: readonly StackRoute[] }
 /** The navigation a dashboard screen draws in: the apps' stack of screens, and the browser's visits, whose one screen stands above their navigator. */
-interface Stack { getState(): StackState | undefined; dispatch(action: { type: 'POP'; payload: { count: number }; target: string }): void }
+interface Stack { getState(): StackState | undefined; dispatch(action: { type: 'POP'; payload: { count: number }; target: string; source: string }): void }
 
 const addressOf = (route: StackRoute) => route.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined
 function visits(stack: Stack): StackState {
@@ -154,7 +154,8 @@ export function dismiss(stack: Stack, to: string, record?: string) {
   const under = routes.slice(0, index)
   const opener = record === undefined ? -1 : openedOver(under, record)
   const at = opener >= 0 ? opener : under.findLastIndex(route => { const address = addressOf(route); return address !== undefined && isScreen(address, to) })
-  if (at >= 0) stack.dispatch({ type: 'POP', payload: { count: index - at }, target: key })
+  // The browser's screen is in none of its visits, so the visit to leave is named; the router ignores a step back from a route it does not hold.
+  if (at >= 0) stack.dispatch({ type: 'POP', payload: { count: index - at }, target: key, source: routes[index]!.key })
   else router.replace(to as Href)
 }
 

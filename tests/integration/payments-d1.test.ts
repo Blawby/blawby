@@ -50,7 +50,9 @@ import { createReplayableReservationCancelToken, hashReservationCancelToken } fr
 import { getStripe } from '../../server/utils/billing.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { moveBooking } from '../../server/domain/guest-threads/booking-changes.ts'
-import { approveRefundAuthorization, executeRefund, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
+import { approveRefundAuthorization, executeRefund, readPaymentDetails, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
+import { canRetryGuestVisitRefund } from '../../server/domain/payments/visit-refund.ts'
+import { paymentDisplay, paymentDisplayLines, paymentRefundsDisplay } from '../../shared/payment-display.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
@@ -303,7 +305,14 @@ test('guest table cancellation refunds until 24 hours before the start, through 
     })
     try {
      assert.equal(await seatingRemaining(db), 0)
-     if (replay) await assert.rejects(() => cancelBookingRequest(db, input), /Stripe refund response unavailable/u)
+     if (replay) {
+      await assert.rejects(() => cancelBookingRequest(db, input), /Stripe refund response unavailable/u)
+      // Stripe refused it, so the payment page says it failed, and it can be asked for again.
+      const { payment, refunds } = await readPaymentDetails(db, ORG, key)
+      assert.deepEqual(refunds.map(refund => refund.status), ['failed'])
+      assert.deepEqual(paymentDisplayLines(paymentDisplay(payment), paymentRefundsDisplay(refunds), 'en', 'UTC').map(line => line.label), ['Amount paid', 'Refund failed'])
+      assert.equal(await canRetryGuestVisitRefund(db, { organizationId: ORG, bookingId: paid.bookingId, requestId: paid.id }), true)
+     }
      assert.equal((await cancelBookingRequest(db, input))?.changed, !replay)
      assert.deepEqual(await db.prepare('SELECT status,cancellation_reason FROM bookings WHERE id=?').bind(paid.bookingId).first(), { status: 'cancelled', cancellation_reason: 'guest_cancelled' })
      assert.equal(await db.prepare("SELECT json_extract(payload_json,'$.cancellation.used_at') used_at FROM conversations WHERE id=?").bind(paid.id).first('used_at'), policy.now)

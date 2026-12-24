@@ -24,11 +24,14 @@ export default defineHandler(async (event) => {
   const pane = insightsPane(slug, env.DB, applicationLocale(event), `/api/dashboard/insights/${pageId}`, event.url.searchParams, providerValues)!
   const page = await readMemberPane(event, pane)
   // The released app's filter knows only kinds and locations, and refuses a page with any other: it reads the page's own currency, which the note names.
-  const currency = releasedApp(event) ? page.filters.offering?.choices.find(choice => choice.param === 'currency') : undefined
-  if (currency) {
-    const choices = page.filters.offering!.choices.filter(choice => choice !== currency)
-    page.filters.offering = choices.length ? { ...page.filters.offering!, choices } : null
-    page.note = [page.note, `${currency.legend}: ${currency.selected}`].filter(Boolean).join(' ')
+  if (releasedApp(event) && 'filters' in page) {
+    const { offering } = page.filters
+    const currency = offering?.choices.find(choice => choice.param === 'currency')
+    if (offering && currency) {
+      const choices = offering.choices.filter(choice => choice !== currency)
+      page.filters.offering = choices.length ? { ...offering, choices } : null
+      page.note = [page.note, `${currency.legend}: ${currency.selected}`].filter(Boolean).join(' ')
+    }
   }
   return jsonResponse(page, { headers: { 'cache-control': 'private, no-store' } })
 })

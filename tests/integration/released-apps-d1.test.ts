@@ -739,6 +739,7 @@ test('Swift DashboardDestination: Today’s rent and payments cards open their o
   const payments = await open(links.find(link => link.startsWith(`/dashboard/${ORG}/billing/payments`)))
   assert.equal(payments.redirect_to, undefined)
   assert.ok(payments.pinned_action.to)
+})
 
 test('Swift InboxRowView: a clean’s row, drawn from its dates, home and preview and never its title, still names the job', { timeout: 120_000 }, async (t) => {
   const { db, env, queue, call, home } = await boot(t)

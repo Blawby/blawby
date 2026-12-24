@@ -83,14 +83,15 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
   return ordered.flatMap(group => groups.filter(entry => entry.group === group).flatMap(entry => entry.fields)
     .map((field, at) => at === 0 && headed.length >= 2 && GROUP_HEADINGS[group] ? { ...field, section_heading: platformText(locale, GROUP_HEADINGS[group]!) } : field))
 
-  function control(name: string, field: TenantPageField): CatalogField[] {
+  // A record's parts are controls of their own kinds, under the record's key; unset, they take no default and are not sent.
+  function control(name: string, field: TenantPageField, stored: unknown = block.data[name], defaults = true): CatalogField[] {
     if (field.platformOnly && !platform) return []
     const optional = !field.required
     const visible = field.availableWhen ? { visible_when: [{ field: key(field.availableWhen.field), values: [...field.availableWhen.equals] }] } : {}
     const hint = field.description
     const canvas = written[name]
     if (canvas && field.kind === 'text') {
-      return [{ key: key(name), label: field.label, placeholder: field.label, kind: canvas === 'lead' ? 'textarea' : 'text', canvas, value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...visible }]
+      return [{ key: key(name), label: field.label, placeholder: field.label, kind: canvas === 'lead' ? 'textarea' : 'text', canvas, value: String(stored ?? ''), optional, trim: true, ...omitWhenUnset(stored), ...visible }]
     }
     if (field.kind === 'media') {
       const media = (block.media ?? []).filter(item => item.slot === field.slot)
@@ -106,54 +107,51 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     if (block.type === 'markdown' && name === 'editor_mode') return []
     // The documentation's tool reference is a directive, not prose: it is kept as its source.
     if (field.kind === 'markdown' && hasMcpToolReference([block])) {
-      return [{ key: key(name), label: field.label, kind: 'textarea', value: String(block.data[name] ?? ''), optional, ...(hint ? { hint } : {}), ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'textarea', value: String(stored ?? ''), optional, ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'markdown') {
       const registry = tenantPageBlockRegistry(locale)
-      return [{ key: key(name), label: field.label, kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing'), ...(hint ? { hint } : {}), ...visible,
+      return [{ key: key(name), label: field.label, kind: 'rich_text', value: String(stored ?? ''), optional, placeholder: t('start_writing'), ...(hint ? { hint } : {}), ...visible,
         rich_text: { labels: richTextLabels(locale), ...options.sectionChoices && block.type === 'markdown' ? { section_choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: options.sectionChoices!(type) })) } : {} } }]
     }
     // A video's date is a day on the calendar and its length is written as a clock, whatever form each was stored in. Their descriptions name the stored formats for assistants, not the host.
     if (name === 'upload_date') {
-      return [{ key: key(name), label: field.label, kind: 'date', value: String(block.data[name] ?? '').trim().slice(0, 10), keep_stored: true, optional, today: options.today, ...omitWhenUnset(block.data[name]), hint: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'date', value: String(stored ?? '').trim().slice(0, 10), keep_stored: true, optional, today: options.today, ...omitWhenUnset(stored), hint: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), ...visible }]
     }
     if (name === 'duration') {
-      return [{ key: key(name), label: field.label, kind: 'text', value: videoClock(block.data[name]), placeholder: '12:30', optional, trim: true, ...omitWhenUnset(block.data[name]), ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'text', value: videoClock(stored), placeholder: '12:30', optional, trim: true, ...omitWhenUnset(stored), ...visible }]
     }
     if (field.kind === 'text') {
-      return [{ key: key(name), label: field.label, kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
+      return [{ key: key(name), label: field.label, kind: field.multiline ? 'textarea' : 'text', value: String(stored ?? ''), optional, trim: true, ...omitWhenUnset(stored), ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'url') {
       const video = name === 'video_url' || block.type === 'video' && name === 'url'
-      return [{ key: key(name), label: field.label, kind: 'url', value: String(block.data[name] ?? ''), optional, trim: true,
+      return [{ key: key(name), label: field.label, kind: 'url', value: String(stored ?? ''), optional, trim: true,
         ...(video ? { video_url: true as const } : { allow_internal_path: true as const }), invalid_label: t(video ? 'enter_a_valid_video_link' : 'enter_a_valid_site_link'),
-        ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
+        ...omitWhenUnset(stored), ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'enum') {
-      return [{ key: key(name), label: field.label, kind: 'select', value: String(block.data[name] ?? field.default ?? ''), placeholder: t('not_set'), optional, ...omitWhenUnset(block.data[name]),
+      return [{ key: key(name), label: field.label, kind: 'select', value: String(stored ?? (defaults ? field.default : undefined) ?? ''), placeholder: t('not_set'), optional, ...omitWhenUnset(stored),
         choices: (field.options ?? []).filter(option => platform || !option.platformOnly).map(option => ({ value: option.value, label: option.label })), ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'number') {
-      return [{ key: key(name), label: field.label, kind: 'number', value: String(block.data[name] ?? field.default ?? ''), optional, min: field.min, max: field.max, ...(hint ? { hint } : {}), ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'number', value: String(stored ?? (defaults ? field.default : undefined) ?? ''), optional, min: field.min, max: field.max, ...(defaults ? {} : omitWhenUnset(stored)), ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'reference') {
       const choices = options.references?.[field.reference!]
       if (!choices) throw new Error(`${block.type}.${name} points at ${field.reference}, which this form was not given.`)
       if (name.endsWith('_ids')) {
-        return [{ key: key(name), label: field.label, kind: 'tags', value: '', values: Array.isArray(block.data[name]) ? block.data[name] as string[] : [], choices, optional, ...visible }]
+        return [{ key: key(name), label: field.label, kind: 'tags', value: '', values: Array.isArray(stored) ? stored as string[] : [], choices, optional, ...visible }]
       }
-      return [{ key: key(name), label: field.label, kind: 'select', value: String(block.data[name] ?? ''), optional: true,
+      return [{ key: key(name), label: field.label, kind: 'select', value: String(stored ?? ''), optional: true,
         choices: [{ value: '', label: field.reference === 'location' ? t('all_locations') : t('none') }, ...choices], ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'record') {
-      return Object.entries(field.of!).map(([column, columnField]): CatalogField => {
-        const value = block.data[name]
-        const current = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[column] : ''
-        return { key: `${key(name)}.${column}`, label: columnField.label, kind: columnField.kind === 'url' ? 'url' : 'text', value: String(current ?? ''), optional: true, trim: true, ...(columnField.kind === 'url' ? { ...omitWhenUnset(current), allow_internal_path: true as const, invalid_label: t('enter_a_valid_site_link') } : {}), ...visible }
-      })
+      const record = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored as Record<string, unknown> : {}
+      return Object.entries(field.of!).flatMap(([column, columnField]) => control(`${name}.${column}`, columnField, record[column], false))
     }
     if (field.kind === 'calculator') {
-      const config = pricingCalculatorConfig(block.data[name])
+      const config = pricingCalculatorConfig(stored)
       const columns = pricingCalculatorColumns(locale).map((title, at) => ({ key: String(at), label: title, kind: at === 0 ? 'integer' as const : 'text' as const, optional: false }))
       const rows = pricingCalculatorRows(config).map(row => Object.fromEntries(columns.map((column, at) => [column.key, String(row[at] ?? '')])))
       return [
@@ -163,7 +161,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
       ]
     }
     if (field.kind === 'list' && !field.of) {
-      return [{ key: key(name), label: field.label, kind: 'tags', value: '', values: Array.isArray(block.data[name]) ? block.data[name] as string[] : [], optional, ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'tags', value: '', values: Array.isArray(stored) ? stored as string[] : [], optional, ...visible }]
     }
     if (field.kind === 'list' && options.recordScreens) return []
     if (field.kind === 'list') {
@@ -171,7 +169,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
         if (columnField.kind !== 'text' && columnField.kind !== 'markdown' && columnField.kind !== 'url') throw new Error(`${block.type}.${name}.${column} cannot be edited as a record column.`)
         return { key: column, label: columnField.label, kind: 'text' as const, optional: !columnField.required }
       })
-      return [{ key: key(name), label: field.label, kind: 'records', value: JSON.stringify(Array.isArray(block.data[name]) ? block.data[name] : []), optional,
+      return [{ key: key(name), label: field.label, kind: 'records', value: JSON.stringify(Array.isArray(stored) ? stored : []), optional,
         records: { item_label: `${field.label} {value_1}`, remove_label: t('remove_value_1', { value_1: '{value_1}' }), add_label: t('add_value_1', { value_1: field.label }), columns }, ...visible }]
     }
     throw new Error(`${block.type}.${name} (${field.kind}) cannot be edited in a form.`)

@@ -28,7 +28,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
         data: { title: heading },
       }],
     })
-    await tool('set_organization_language_status', { locale, status: 'published' })
+    await tool('update_organization_language', { locale, status: 'published' })
   }
 
   const { category } = await tool<{ category: { id: string } }>('create_article_category', { collection: 'docs', name: 'MCP tools' })
@@ -37,7 +37,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
     collection: 'docs', category_id: category.id, slug: 'mcp-tool-reference', title: 'MCP tool reference',
     blocks: [{ type: 'markdown', data: { markdown: '<!-- blawby:mcp-tool-reference -->', editor_mode: 'source' } }],
   })
-  await tool('publish_blog_post', { post_id: reference.id, updated_at: reference.updated_at })
+  await tool('update_blog_post', { post_id: reference.id, updated_at: reference.updated_at, status: 'published' })
 
   for (const [path, title] of [['/plugin', 'Blawby for your AI assistant'], ['/products', 'Your website is just the beginning']]) {
     await tool('create_site_page', { path, title, page_type: 'custom', locale: 'en', blocks: [{ type: 'hero', data: { title } }] })

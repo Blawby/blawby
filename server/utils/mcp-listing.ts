@@ -232,24 +232,6 @@ const withoutNull = (schema: JsonSchema): JsonSchema => {
   return Array.isArray(schema.type) && schema.type.includes('null') ? { ...schema, type: schema.type.length === 2 ? schema.type[0] : schema.type.filter(type => type !== 'null') } : schema
 }
 
-// Codex drops every note of create_product, which cannot fit its limit, and empties its deepest fields.
-// The update tool spells out the ones a price change needs, as their names alone don't say how to fill them.
-const SPELLED_OUT: Record<string, string[]> = { stay: ['calendar_rules.weekend_price_minor', 'calendar_rules.pricing_rules'] }
-
-function fieldAt(schema: JsonSchema, path: string, root: JsonSchema): JsonSchema {
-  return path.split('.').reduce((node, name) => {
-    const resolved = resolveSchema(node, root)
-    const field = (resolveSchema((resolved.items as JsonSchema | undefined) ?? resolved, root).properties as Record<string, JsonSchema> | undefined)?.[name]
-    if (!field) throw new Error(`MCP listing names a missing field: ${path}`)
-    return field
-  }, schema)
-}
-
-const noted = (name: string, field: JsonSchema, root: JsonSchema) => {
-  const note = field.description ?? resolveSchema(field, root).description
-  return `${name}: ${schemaLine(field, root)}${note ? ` (${note})` : ''}`
-}
-
 // An update takes what its create tool takes, so only what differs is said.
 function asInCreate(name: string, field: JsonSchema, created: JsonSchema | undefined, createTool: string, root: JsonSchema): string | null {
   const [fields, known] = [field, created].map(schema => ((schema?.items as JsonSchema | undefined) ?? schema)?.properties as Record<string, JsonSchema> | undefined)
@@ -258,48 +240,25 @@ function asInCreate(name: string, field: JsonSchema, created: JsonSchema | undef
   const missing = Object.keys(known).filter(key => !fields[key])
   const nullable = Object.entries(fields).some(([key, value]) => known[key] && size(value) !== size(known[key]))
   return [`As ${name} in ${createTool}, with only the fields you change`, ...(missing.length ? [`without ${missing.join(', ')}`] : []), ...(nullable ? ['null clears one'] : []),
-    ...(own.length ? [`plus ${schemaLine({ type: 'object', properties: Object.fromEntries(own) }, root)}`] : []),
-    ...(createTool === 'create_product' ? (SPELLED_OUT[name] ?? []).map(path => noted(path, fieldAt(field, path, root), root)) : [])].join('; ')
+    ...(own.length ? [`plus ${schemaLine({ type: 'object', properties: Object.fromEntries(own) }, root)}`] : [])].join('; ')
 }
 
-// The fields of a list's items that another tool already explains, each pointing there.
-const ITEMS_EXPLAINED_IN: Record<string, [field: string, tool: string]> = { batch_create_products: ['products', 'create_product'], replace_resource_localizations: ['items', 'put_resource_localization'] }
 
 // OpenAI's Codex deletes every note of a tool whose inputs are longer than this, but keeps field names in the schema itself.
 const NOTES_LIMIT = 5000
 
-// The same long list of values twice in one tool is written once.
-function withValuesOnce(value: unknown, seen = new Map<string, string>(), name = ''): unknown {
-  if (Array.isArray(value)) return value.map(item => withValuesOnce(item, seen, name))
-  if (!value || typeof value !== 'object') return value
-  const schema = value as JsonSchema
-  if (schema.enum && size(schema.enum) > 200) {
-    const key = JSON.stringify(schema.enum), first = seen.get(key)
-    if (first) return { type: schema.type, description: `${schema.description ? `${schema.description} ` : ''}Values as ${first}.` }
-    seen.set(key, name)
-  }
-  return Object.fromEntries(Object.entries(schema).map(([key, nested]) => [key, key === 'properties'
-    ? Object.fromEntries(Object.entries(nested as object).map(([field, inner]) => [field, withValuesOnce(inner, seen, field)])) : withValuesOnce(nested, seen, name)]))
-}
-
-function listedInput(tool: McpCatalogToolSnapshot, explained: Map<string, JsonSchema>, written: Written): JsonSchema {
+function listedInput(tool: McpCatalogToolSnapshot, explained: Map<string, JsonSchema>, written: Written): { schema: JsonSchema; described?: string } {
   const isTranslation = (tool.inputSchema.allOf as { if?: JsonSchema }[] | undefined)?.every(rule => (rule.if?.properties as JsonSchema | undefined)?.resource_type)
   const listed = listedInputSchema(isTranslation ? listedTranslationInput(tool.inputSchema) : tool.inputSchema, tool.inputSchema) as JsonSchema
   const root = pointToBlocks(listed) as JsonSchema
   const { $defs, ...whole } = root
   const schema = structuredClone(whole) as JsonSchema
   const fields = schema.properties as Record<string, JsonSchema> | undefined
-  if (!fields) return schema
+  if (!fields) return { schema }
   // The selected business and its ID are explained once, in the server's instructions.
   if (fields.organization_id) fields.organization_id = { type: 'string' }
   const createTool = tool.name.replace(/^update_/, 'create_')
   const created = createTool === tool.name ? undefined : explained.get(createTool)?.properties as Record<string, JsonSchema> | undefined
-  const [list, source] = ITEMS_EXPLAINED_IN[tool.name] ?? []
-  if (list) {
-    const items = (fields[list]!.items as JsonSchema).properties as Record<string, JsonSchema>
-    const known = explained.get(source!)!.properties as Record<string, JsonSchema>
-    for (const [name, item] of Object.entries(items)) if (known[name] && size(item) > 200) items[name] = { type: item.type, description: `as ${name} in ${source}` }
-  }
   for (const [name, field] of Object.entries(fields)) {
     const values = (field.enum ?? (field.items as JsonSchema | undefined)?.enum) as unknown[] | undefined
     const listedIn = values && once(enumLine(values), name, written)
@@ -311,9 +270,21 @@ function listedInput(tool: McpCatalogToolSnapshot, explained: Map<string, JsonSc
     const line = describedField(resolved, note ? `${note} ${contents}` : contents)
     if (size(line) < size(field) || JSON.stringify(field).includes('"$ref"')) fields[name] = line
   }
-  if (size(schema) <= NOTES_LIMIT) return schema
-  return withValuesOnce({ ...whole, properties: { ...whole.properties as object, organization_id: { type: 'string' } } }) as JsonSchema
+  if (size(schema) <= NOTES_LIMIT) return { schema }
+  // Too long for Codex to keep its notes: the inputs are written out in the description, which it keeps whole,
+  // and the schema keeps only each field's name and type, so nothing is cut from either.
+  return { schema: namesAndTypes(schema), described: `Inputs: ${schemaLine(schema, root, written)}.` }
 }
+
+function namesAndTypes(schema: JsonSchema): JsonSchema {
+  const fields = schema.properties as Record<string, JsonSchema>
+  return { type: 'object', properties: Object.fromEntries(Object.entries(fields).map(([name, field]) => {
+    const kind = resolveType(field)
+    return [name, { type: kind, ...([kind].flat().includes('array') ? { items: { type: (field.items as JsonSchema | undefined)?.type ?? 'object' } } : {}) }]
+  })), ...(schema.required ? { required: schema.required } : {}) }
+}
+
+const resolveType = (field: JsonSchema) => field.type ?? ((field.anyOf ?? field.oneOf) as JsonSchema[] | undefined)?.map(branch => branch.type).filter(Boolean).flat() ?? 'object'
 
 // The tool that explains a value comes first, whatever order the catalog is in.
 const explains = (name: string) => name === 'create_product' ? 0 : name === 'update_product' ? 1 : name.startsWith('create_') ? 2 : 3
@@ -417,11 +388,13 @@ export function listedMcpTools(tools: (McpCatalogToolSnapshot & { fileParams?: s
   const explained = new Map(tools.map(tool => [tool.name, listedInputSchema(tool.inputSchema, tool.inputSchema) as JsonSchema]))
   const first = nowhere().first
   const inputs = new Map([...tools].sort(byExplaining).map(tool => [tool.name, listedInput(tool, explained, { tool: tool.name, first })]))
+  const describe = (tool: { name: string; description: string }) => [tool.description, inputs.get(tool.name)!.described,
+    tool.name === BLOCKS_EXPLAINED_IN ? blocksExplained(explained.get(tool.name)!) : undefined].filter(Boolean).join(' ')
   return withSharedFields(tools.map((tool) => {
     const { title: _title, idempotentHint, ...hints } = (tool.annotations ?? {}) as Record<string, unknown>
     return {
-      name: tool.name, title: tool.title, description: tool.name === BLOCKS_EXPLAINED_IN ? `${tool.description} ${blocksExplained(explained.get(tool.name)!)}` : tool.description,
-      inputSchema: inputs.get(tool.name)!,
+      name: tool.name, title: tool.title, description: describe(tool),
+      inputSchema: inputs.get(tool.name)!.schema,
       // The result carries its own field names; the full contract is in the docs.
       outputSchema: { type: 'object' as const },
       annotations: { ...hints, ...(idempotentHint ? { idempotentHint } : {}) }, securitySchemes: tool.securitySchemes,

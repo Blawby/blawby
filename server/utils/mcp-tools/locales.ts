@@ -11,7 +11,6 @@ import {
   getProductCatalogLocalization,
   getLocalizationForAuthoring,
   putLocalizationForAuthoring,
-  replaceResourceLocalizations,
 } from '~/server/utils/localization'
 import { listOrganizationLocales } from '~/server/utils/organization-locales'
 import { addOrganizationLanguage, publishOrganizationLanguage, disableOrganizationLanguage, deleteDisabledOrganizationLanguageContent } from '~/server/utils/organization-languages'
@@ -59,7 +58,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { locales: { type: 'array', items: organizationLocaleObject } }, required: ['locales'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'set_organization_language_status',
+    name: 'update_organization_language',
     description: 'Publish a website language, or disable it to take its pages offline and keep the translations. Publishing needs a translated homepage, and for law firms a translated name and consultation button.',
     domain: 'locales', minimumRole: 'admin', inputSchema: { locale: { type: 'string', enum: PLATFORM_LOCALES.map(item => item.locale) }, status: { type: 'string', enum: ['published', 'disabled'] } },
     required: ['locale', 'status'],
@@ -149,37 +148,6 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
         localization: { type: ['object', 'null'], properties: { values: localizedResourceValuesSchema('collection') }, required: ['values'], additionalProperties: false } }, required: ['id', 'location_id', 'source', 'localization'], additionalProperties: false } },
     }, required: ['locale', 'products', 'collections'], additionalProperties: false },
   }),
-  organizationTool({
-    name: 'replace_resource_localizations',
-    description: 'Replace 1–250 translations of one kind in one language, all or none. Others stay.',
-    domain: 'locales',
-    minimumRole: 'admin',
-    inputSchema: {
-      resource_type: { type: 'string', enum: [...LOCALIZED_RESOURCE_TYPES] },
-      locale: { type: 'string' },
-      items: {
-        type: 'array',
-        minItems: 1,
-        maxItems: 250,
-        items: {
-          type: 'object',
-          properties: {
-            resource_id: { type: 'string' },
-            values: resourceValuesInput,
-            route_path: { type: 'null' },
-          },
-          required: ['resource_id', 'values'],
-          additionalProperties: false,
-        },
-      },
-      allOf: LOCALIZED_RESOURCE_TYPES.map(resourceType => ({
-        if: { properties: { resource_type: { const: resourceType } } },
-        then: { properties: { items: { type: 'array', items: { properties: { values: localizedResourceValuesSchema(resourceType) } } } } },
-      })),
-    },
-    required: ['resource_type', 'locale', 'items'],
-    outputSchema: { type: 'object', properties: { locale: { type: 'string' }, resource_type: { type: 'string', enum: [...LOCALIZED_RESOURCE_TYPES] }, updated_resource_ids: { type: 'array', items: { type: 'string' } }, context: workspaceContextObject }, required: ['locale', 'resource_type', 'updated_resource_ids', 'context'], additionalProperties: false },
-  }),
 ]
 
 export async function handleLocalesTools(ctx: McpExecutorContext): Promise<unknown> {
@@ -188,7 +156,7 @@ export async function handleLocalesTools(ctx: McpExecutorContext): Promise<unkno
     await addOrganizationLanguage(organization.db, organization.env, { organizationId: organization.organizationId, locale: requiredString(args, 'locale') })
     return await listOrganizationLocales(organization.db, organization.organizationId)
   }
-  if (toolName === 'set_organization_language_status') {
+  if (toolName === 'update_organization_language') {
     const input = { organizationId: organization.organizationId, locale: requiredString(args, 'locale') }
     if (args.status === 'published') await publishOrganizationLanguage(organization.db, organization.env, input)
     else await disableOrganizationLanguage(organization.db, input)
@@ -229,16 +197,6 @@ export async function handleLocalesTools(ctx: McpExecutorContext): Promise<unkno
   if (toolName === 'get_product_catalog_localization') {
     const catalog = await getProductCatalogLocalization(organization.env as CloudflareEnv, organization.db, organization.organizationId, requiredString(args, 'locale'))
     return catalog
-  }
-  if (toolName === 'replace_resource_localizations') {
-    const result = await replaceResourceLocalizations(organization.env as CloudflareEnv, organization.db, {
-      organizationId: organization.organizationId,
-      resourceType: requiredString(args, 'resource_type'),
-      locale: requiredString(args, 'locale'),
-      items: args.items,
-      userId: organization.userId,
-    })
-    return { ...result, context: await mutationContextPayload(organization) }
   }
   return NOT_HANDLED
 }

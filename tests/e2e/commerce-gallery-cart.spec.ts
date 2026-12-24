@@ -187,7 +187,7 @@ test('an owner enables dish pickup and the cart keeps the location and reviewed 
     await expect(page.getByLabel('Your name', { exact: true })).toHaveValue('Pickup Guest')
     await expect(page).toHaveURL(/\/cart$/)
 
-    await tool('set_product_location', { product_id: special.id, location_id: brooklyn.id, published: false })
+    await tool('update_product', { product_id: special.id, locations: [{ location_id: brooklyn.id, published: false }] })
     try {
       const staleLocation = page.waitForResponse(response => response.url().endsWith('/api/public/orders'))
       await page.getByRole('button', { name: 'Continue to payment', exact: true }).click()
@@ -197,7 +197,7 @@ test('an owner enables dish pickup and the cart keeps the location and reviewed 
       await expect(page.getByText('These items cannot be collected there', { exact: true })).toBeVisible()
       await expect(page).toHaveURL(/\/cart$/)
     } finally {
-      await tool('set_product_location', { product_id: special.id, location_id: brooklyn.id, published: true })
+      await tool('update_product', { product_id: special.id, locations: [{ location_id: brooklyn.id, published: true }] })
     }
 
     await page.context().addCookies([{ name: 'kc_analytics_consent', value: encodeURIComponent(JSON.stringify({ kc_analytics: true })), url: base }])

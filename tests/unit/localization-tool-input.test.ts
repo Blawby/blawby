@@ -31,10 +31,4 @@ test('resource translation inputs reject fields and document options belonging t
   assert((await put.validate({ ...category, blocks: [] })).issues?.length)
   assert((await put.validate({ ...category, updated_at: null })).issues?.length)
 
-  const replace = input('replace_resource_localizations')
-  const batch = { organization_id: 'site', resource_type: 'article_category', locale: 'de', items: [{ resource_id: 'guides', values: category.values }] }
-  const saved = await replace.validate(batch)
-  assert.equal(saved.issues, undefined)
-  assert.deepEqual(saved.value, batch)
-  assert((await replace.validate({ ...batch, items: [{ resource_id: 'guides', values: { brand_description: 'Nicht für Kategorien' } }] })).issues?.length)
 })

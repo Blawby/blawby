@@ -1839,11 +1839,9 @@ async function prepareProductPageCreate(db: DbClient, input: {
 /**
  * Plan the writes that create these products, without running them.
  *
- * The only reason this is separate from `createProductsBatch` is callers that
- * must commit product creation together with other statements in one D1 batch
- * — onboarding commit replaces a site's whole catalogue and its content in a
- * single atomic batch. They get the same planning, validation and SQL as every
- * other create; there is no second product writer.
+ * Onboarding commits product creation together with a site's whole catalogue
+ * and content in one D1 batch, with the same planning, validation and SQL as
+ * every other create; there is no second product writer.
  */
 export async function planProductCreateWrites(db: DbClient, input: {
   organizationId: string
@@ -1908,17 +1906,6 @@ export async function planProductCreateWrites(db: DbClient, input: {
   return { ids, queries, pages }
 }
 
-async function readProductBatch(db: DbClient, organizationId: string, ids: string[]): Promise<Product[]> {
-  const plan = prepareProductRead(organizationId, {
-    query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id=? AND p.id IN (SELECT value FROM json_each(?))`,
-    params: [organizationId, d1JsonArray(ids)],
-  })
-  const products = plan.read(await executeBatch(db, plan.queries, { operation: 'Read catalog products' }))
-  if (products.length !== ids.length) throw new HTTPError({ statusCode: 410, statusMessage: 'A product from this completed catalog operation has been removed' })
-  const byId = new Map(products.map(product => [product.id, product]))
-  return ids.map(id => byId.get(id)!)
-}
-
 /** The channel work planned before the Product commit, retained for completion retries. */
 function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id' | 'updated_at'>): Parameters<typeof pushStayHomeChannel>[4] {
   const invalidPlan = new HTTPError({ statusCode: 503, message: 'The home was saved, but its channel completion plan is missing or invalid. Its saved receipt requires repair before completion.',
@@ -1933,44 +1920,6 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   const sections = ['booking', 'cancellation', 'availability', 'discounts', 'listing'] as const
   if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
   return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing: settings.listing === true } }
-}
-
-async function replayCatalogWrite(db: DbClient, organizationId: string, dedupeKey: string | null, requestHash: string | null): Promise<{ products: Product[]; metadata: Record<string, unknown> } | null> {
-  if (!dedupeKey) return null
-  const record = await readCreationRecord(db, dedupeKey)
-  if (!record) return null
-  if (record.requestHash !== requestHash || record.entityId !== organizationId) conflict('This idempotency key belongs to a different catalog update')
-  const ids = record.metadata.product_ids
-  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) throw new Error('Catalog audit record has invalid product IDs')
-  return { products: await readProductBatch(db, organizationId, ids as string[]), metadata: record.metadata }
-}
-
-export async function createProductsBatch(db: DbClient, input: {
-  organizationId: string; products: CreateProductInput[]; actor: Actor; env: CloudflareEnv; publication?: { published: boolean }; idempotencyKey?: string
-}): Promise<Product[]> {
-  const complete = async (products: Product[], replay = false): Promise<Product[]> => {
-    if (replay && products.some(product => product.kind === 'stay')) await reportBillingUsage(input.env, db, input.organizationId, { committed: true })
-    for (const product of products) if (product.page) {
-      await refreshTenantPageCard(db, input.env, { variantId: product.page.id, path: product.page.path }, input.actor.actorId)
-    }
-    await publishStayProducts(input.env, products)
-    return products
-  }
-  const dedupeKey = input.idempotencyKey ? `catalog-create:${input.organizationId}:${input.idempotencyKey}` : null
-  const requestHash = dedupeKey ? await creationRequestHash({ products: input.products, publication: input.publication ?? null }) : null
-  const replay = await replayCatalogWrite(db, input.organizationId, dedupeKey, requestHash)
-  if (replay) return complete(replay.products, true)
-  const { ids, queries } = await planProductCreateWrites(db, { ...input, now: new Date().toISOString() })
-  queries.push(organizationEventQuery({ organizationId: input.organizationId, actorId: input.actor.actorId, eventType: 'product.created', entityType: 'catalog', entityId: input.organizationId, ...(dedupeKey ? { dedupeKey } : {}), metadata: { request_hash: requestHash, product_ids: ids, product_count: ids.length } }))
-  if (queries.length > MAX_D1_BATCH_STATEMENTS) invalid('This catalog exceeds one atomic write; submit smaller batches')
-  try { await executeProductWrites(db, input.env, input.organizationId, queries, { operation: 'Create products', action: 'create them', stay: input.products.some(product => product.kind === 'stay') }) } catch (error) {
-    if (isUniqueDedupeConflict(error)) {
-      const concurrent = await replayCatalogWrite(db, input.organizationId, dedupeKey, requestHash)
-      if (concurrent) return complete(concurrent.products, true)
-    }
-    throw error
-  }
-  return complete(await readProductBatch(db, input.organizationId, ids))
 }
 
 /**

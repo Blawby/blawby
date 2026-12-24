@@ -66,5 +66,5 @@ export async function seedArticle(tool: Tool, categoryId: string, title: string,
     idempotency_key: `seed-article-${categoryId}`, title, category_id: categoryId,
     blocks: [{ type: 'markdown', data: { markdown: body, editor_mode: 'rich' } }],
   })
-  await tool('publish_blog_post', { post_id: post.id, updated_at: post.updated_at })
+  await tool('update_blog_post', { post_id: post.id, updated_at: post.updated_at, status: 'published' })
 }

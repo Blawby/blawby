@@ -41,9 +41,8 @@ async function main() {
 
   // Publication and location membership are separate states; neither implies
   // the other, and a read must show both.
-  expectSuccess('set_product_publication succeeds', await mcp(headers, 'set_product_publication', { organization_id: organizationId, product_id: productId, published: true }))
-  expectSuccess('set_product_location succeeds', await mcp(headers, 'set_product_location', { organization_id: organizationId, product_id: productId, location_id: locationId, active: true, published: true }))
-  expectSuccess('set_collection_products succeeds', await mcp(headers, 'set_collection_products', { organization_id: organizationId, collection_id: collectionIds.get('Mains'), product_ids: [productId] }))
+  expectSuccess('update_product publishes and offers it at a location', await mcp(headers, 'update_product', { organization_id: organizationId, product_id: productId, published: true, locations: [{ location_id: locationId, active: true, published: true }] }))
+  expectSuccess('update_collection sets its products', await mcp(headers, 'update_collection', { organization_id: organizationId, collection_id: collectionIds.get('Mains'), product_ids: [productId] }))
 
   const initialRead = await mcp(headers, 'get_product', { organization_id: organizationId, product_id: productId })
   expectSuccess('get_product succeeds after create', initialRead)
@@ -54,16 +53,6 @@ async function main() {
     throw new Error('get_product must return the created variant and price identities before editing them')
   }
   expectValue('created Product has initial Price on its variant', initialPrice.unit_amount === 1250, initialRead.body)
-
-  const batch = await mcp(headers, 'batch_create_products', {
-    organization_id: organizationId,
-    products: [
-      { kind: 'dish', name: 'B-52', variants: [{ name: 'Standard', prices: [{ unit_amount: 700, currency: 'USD' }] }] },
-      { kind: 'dish', name: 'Lemon Drop', variants: [{ name: 'Standard', prices: [{ unit_amount: 800, currency: 'USD' }] }] },
-    ],
-  })
-  expectSuccess('batch_create_products succeeds', batch)
-  expectValue('batch_create_products adds two Products atomically', toolData(batch.body)?.products?.length === 2, batch.body)
 
   const productUpdate = await mcp(headers, 'update_product', {
     organization_id: organizationId,

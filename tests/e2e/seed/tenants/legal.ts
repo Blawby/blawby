@@ -37,7 +37,7 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
         description: 'Represent clients and support the legal team.',
       },
     })
-    const { job: staffAttorney } = await tool<{ job: { id: string; slug: string; title: string; status: string; updated_at: string } }>('set_career_job_status', {
+    const { job: staffAttorney } = await tool<{ job: { id: string; slug: string; title: string; status: string; updated_at: string } }>('update_career_job', {
       job_id: staffAttorneyDraft.id, updated_at: staffAttorneyDraft.updated_at, status: 'published',
     })
     if (staffAttorney.status !== 'published') throw new Error('The seeded staff attorney role was not published')
@@ -64,8 +64,7 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
           ],
         },
       })
-      await tool('set_product_location', { product_id: product.id, location_id: office.id, active: true, published: true })
-      await tool('set_product_publication', { product_id: product.id, published: true })
+      await tool('update_product', { product_id: product.id, locations: [{ location_id: office.id, active: true, published: true }], published: true })
       return recordProduct(tenant, key, product)
     }
     const familyLaw = await practiceArea('family-law', 'Family Law', '/services/family', 'Custody, child support, divorce and protective orders.')

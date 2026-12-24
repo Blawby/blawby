@@ -106,8 +106,8 @@ async function main() {
   const listBytes = Buffer.byteLength(JSON.stringify(listed))
   // Claude's directory takes 250 KB for the tool list and the listing text together.
   if (listBytes > LISTED_BYTES_LIMIT) throw new Error(`MCP tool list is ${listBytes} bytes, over ${LISTED_BYTES_LIMIT}; Claude's directory takes 250 KB with the listing text.`)
-  // Codex deletes every note of a tool whose inputs are longer; only create_product cannot fit.
-  const unnoted = listed.filter(tool => tool.name !== 'create_product' && Buffer.byteLength(JSON.stringify(tool.inputSchema)) > CODEX_NOTES_LIMIT).map(tool => tool.name)
+  // Codex deletes every note of a tool whose inputs are longer; the list writes a longer tool's inputs into its description instead.
+  const unnoted = listed.filter(tool => Buffer.byteLength(JSON.stringify(tool.inputSchema)) > CODEX_NOTES_LIMIT).map(tool => tool.name)
   if (unnoted.length) throw new Error(`MCP tool inputs over ${CODEX_NOTES_LIMIT} bytes lose every note in Codex: ${unnoted.join(', ')}`)
   console.log(`MCP tool catalog check passed. ${MCP_PUBLIC_TOOLS.length} tools, ${Math.round(listBytes / 1000)} KB listed.`)
 }

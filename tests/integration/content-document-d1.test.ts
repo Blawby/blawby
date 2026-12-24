@@ -272,7 +272,7 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
     const { post } = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
     assert.equal(post.seo_keywords, null, 'omitting keywords on creation keeps the stored default')
     assert.equal(post.slug, 'shopify-store-optimization-tips', 'the slug is the one given, not one derived from the title')
-    const published = await mcp('publish_blog_post', { post_id: post.id, updated_at: post.updated_at })
+    const published = await mcp('update_blog_post', { post_id: post.id, updated_at: post.updated_at, status: 'published' })
     assert.equal(published.post.status, 'published')
     assert.deepEqual(await db.prepare('SELECT slug, status, seo_keywords FROM content_documents WHERE id = ?').bind(post.id).first(), { slug: 'shopify-store-optimization-tips', status: 'published', seo_keywords: null }, 'the published article is stored under the given slug, the one /blog/<slug> reads')
 
@@ -335,7 +335,7 @@ test('blog and docs MCP keywords use the stored metadata through mutations, read
       assert.equal(unchanged.post.seo_keywords, updated.post.seo_keywords)
       assert.equal((await mcp('get_blog_post', { post_id: id })).post.seo_keywords, updated.post.seo_keywords)
       assert.equal((await mcp('list_blog_posts', { collection })).posts.find(post => post.id === id)?.seo_keywords, updated.post.seo_keywords)
-      assert.equal((await mcp('publish_blog_post', { post_id: id, updated_at: updated.post.updated_at })).post.seo_keywords, updated.post.seo_keywords)
+      assert.equal((await mcp('update_blog_post', { post_id: id, updated_at: updated.post.updated_at, status: 'published' })).post.seo_keywords, updated.post.seo_keywords)
       const cleared = await mcp('update_blog_post', { post_id: id, seo_keywords: null })
       assert.equal(cleared.changed, true)
       assert.equal(cleared.post.seo_keywords, null)

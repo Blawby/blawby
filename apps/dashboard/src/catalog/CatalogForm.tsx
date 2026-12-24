@@ -500,6 +500,10 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   // What the server said of a field it refused, with the values it refused, shown until the reader changes any of them: another stay holding these nights
   // stops being true of the form once its home or either date changes.
   const [refused, setRefused] = useState<Record<string, { message: string; sent: string }>>({})
+  // The field the server refused last is brought into view: the reader pressed a button that may be far below it.
+  const fieldViews = useRef(new Map<string, React.ComponentRef<typeof View>>())
+  const refusedLast = useRef<string>(undefined)
+  useEffect(() => { const view = refusedLast.current && fieldViews.current.get(refusedLast.current); if (view) reveal(view) }, [refused, reveal])
   // Fields the reader changed or tried to submit keep their validation feedback.
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
   const [refusedBlock, setRefusedBlock] = useState<{ key: string; sent: string; message: string }>()
@@ -1027,6 +1031,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         ?? ([400, 409, 422].includes(responseStatus(cause) ?? 0) ? doc.save_status?.refused : undefined)
       const key = refusedField(cause)
       const field = key ? doc.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
+      if (field) refusedLast.current = field.key
       if (field) setRefused(previous => ({ ...previous, [field.key]: { message: catalogMessage ?? say(cause), sent: submission() } }))
       else setFailure(catalogMessage ?? say(cause))
       return false
@@ -1166,7 +1171,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         <ToggleRow label={field.label} hint={field.hint} last disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
       </View>
       const focus = { onFocus: () => trackFocus(field.key, true), onBlur: () => trackFocus(field.key, false) }
-      return <View key={field.key} {...Platform.OS === 'web' && focus} style={{ gap: 4, flexGrow: pinFrame(field).fills ? 1 : 0, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
+      return <View key={field.key} ref={view => { if (view) fieldViews.current.set(field.key, view); else fieldViews.current.delete(field.key) }} {...Platform.OS === 'web' && focus} style={{ gap: 4, flexGrow: pinFrame(field).fills ? 1 : 0, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       {/* The sample page a choice makes, above the choices. */}
       {example && 'document' in example ? <View style={{ height: 235, overflow: 'hidden', borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
         <WebsitePreview staticDocument interactive testID="choice-document-preview" url={new URL(example.document, host.apiBaseUrl).href}
@@ -1377,7 +1382,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       </View>}
       <OutlineButton icon={Plus} ink={ink} label={photoParts.add_label} disabled={busy || pendingPhotos.length >= photoParts.max_files} onPress={() => void pickPhotos()} />
     </> : null}
-    {!!failure && !doc.save_status && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {!!failure && !doc.save_status && !(saveLabel && !headerSave) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {remedies ? <View testID="catalog-remedies" style={{ gap: 8 }}>
       <Text accessibilityRole="alert" style={{ color: ink.accent }}>{remedies.message}</Text>
       {remedies.links.map(remedy => <Pressable key={remedy.to + remedy.label} {...link(remedy.to, () => go(remedy.to))} style={{ alignSelf: 'flex-start' }}>
@@ -1392,7 +1397,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(done => { if (done) { setUnfinishedRefresh(''); return saved() } }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} blocked={doc.save_blocked} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} blocked={doc.save_blocked} refused={doc.save_status ? undefined : failure} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={saveLabel} />}>

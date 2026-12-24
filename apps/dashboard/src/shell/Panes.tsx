@@ -429,7 +429,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         </View>
         {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
         {backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
-          onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
+          onPress={() => void host.dismiss(backTo).catch(report)}><X size={20} color={ink.text} /></Round> : null}
       </View>
       : backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
         <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>

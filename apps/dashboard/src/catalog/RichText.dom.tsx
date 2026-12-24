@@ -4,6 +4,7 @@ import { dashboardFontFamily } from '../../../../shared/dashboard-presentation'
 import React, { useEffect, useId, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
 import { followCaret, type Caret } from './caret'
+import { editorFontCss } from './editor-fonts'
 import { Editor, Extension } from '@tiptap/core'
 import { Suggestion } from '@tiptap/suggestion'
 import { isTextShape, type ArticleInsert } from '../../../../shared/article-blocks'
@@ -55,7 +56,7 @@ const MENU_WIDTH = 216, MENU_HEIGHT = 276
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, run, onMarks, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, fontCss, onCaret }: {
+export default function RichText({ label, canvas, run, onMarks, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, onCaret }: {
   label: string
   /** Drawn as the text it is, with no frame or toolbar: "/" on an empty line lists `inserts`, and the formatting is run from outside. */
   canvas?: boolean
@@ -85,7 +86,6 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   onSource(): Promise<void>
   /** The editor could not start: the field says so and cannot be saved. */
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
-  fontCss?: string
   /** The apps': their scroll follows the caret. The browser scrolls to it itself. */
   onCaret?(caret: Caret | null): Promise<void>
   dom?: DOMProps
@@ -242,8 +242,9 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   const overhang = 'ReactNativeWebView' in window && (slash || canvas && linkForm) ? MENU_HEIGHT : undefined
   const cursor = canvas && linkForm && editor && element.current ? { at: editor.view.coordsAtPos(editor.state.selection.from), frame: element.current.getBoundingClientRect() } : undefined
 
-  return <div style={{ paddingBottom: overhang, position: 'relative', border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: dashboardFontFamily }}>
-    <style>{`${fontCss ?? ''}
+  // Expo's page is a flex row, which would draw the editor only as wide as its words and leave the rest of the line dead to a tap.
+  return <div style={{ width: '100%', boxSizing: 'border-box', paddingBottom: overhang, position: 'relative', border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: dashboardFontFamily }}>
+    <style>{`${editorFontCss}
       .rich-text .ProseMirror { outline: none; min-height: ${canvas ? '28px' : '128px'}; padding: ${canvas ? 0 : '12px 16px'}; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
       .rich-text .ProseMirror > * + * { margin-top: 0.75em; }
       .rich-text .ProseMirror p { margin: 0; }

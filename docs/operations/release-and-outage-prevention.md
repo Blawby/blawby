@@ -352,7 +352,7 @@ the following before resuming ordinary operations:
 
 | Writer | What to check in the window |
 | --- | --- |
-| Outbox alarm | It claims and sends pending guest and team messages. Use the due-time check above and confirm delivery outcomes before the deadline. |
+| Outbox alarm | It reads due rows in `scheduled_guest_messages`. The alarm does not drain immediate delivery receipts. Use the due-time check above and confirm delivery outcomes before the deadline. |
 | Checkout alarm | It expires requests and advances installment work. Check bookings, holds and payment outcomes together. Keeping a live row does not undo a second provider operation. |
 | Review alarm | It sends invitations and records delivery. Check invitation and delivery state before reissuing anything. |
 | Retention alarm | It removes old telemetry, Stripe attribution intents and cache invalidations. Check reviewed inserts for expired rows. |

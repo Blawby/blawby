@@ -420,7 +420,7 @@ export function compareSnapshots(expectedPath, actualPath) {
 
 /**
  * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null> }[]} entries
- * @param {(sql: string, params: Array<string | number | null>) => Promise<{ rows: object[], error?: string }>} execute
+ * @param {(sql: string, params: string[]) => Promise<{ rows: object[], error?: string }>} execute
  * @param {(row: { table: string, key: Array<string | number | null>, status: string, sql?: string }) => void} report
  */
 export async function applyFinalInserts(entries, execute, report) {
@@ -428,13 +428,16 @@ export async function applyFinalInserts(entries, execute, report) {
     const fields = names.map(qi).join(', ')
     const values = names.map(name => row[name])
     const prefix = `INSERT INTO ${qi(table)} (${fields}) VALUES `
-    const result = await execute(prefix + `(${names.map(() => '?').join(', ')});`, values)
+    // The REST API declares string parameters. Keep numeric and NULL literals typed.
+    const bind = values => values.map(value => typeof value === 'string' ? '?' : sqlLiteral(value))
+    const strings = values => values.filter(value => typeof value === 'string')
+    const result = await execute(prefix + `(${bind(values).join(', ')});`, strings(values))
     const id = key.map(name => row[name])
     if (!result.error) {
       report({ table, key: id, status: 'inserted', ...(['bookings', 'stay_nights'].includes(table) ? { product_id: row.product_id, date: row.date } : {}) })
       continue
     }
-    const existing = await execute(`SELECT ${fields} FROM ${qi(table)} WHERE ${key.map(name => `${qi(name)} IS ?`).join(' AND ')}`, id)
+    const existing = await execute(`SELECT ${fields} FROM ${qi(table)} WHERE ${bind(id).map((value, index) => `${qi(key[index])} IS ${value}`).join(' AND ')}`, strings(id))
     if (!existing.error && existing.rows.some(live => JSON.stringify(names.map(name => live[name])) === JSON.stringify(values))) {
       report({ table, key: id, status: 'already applied' })
     } else {

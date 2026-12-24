@@ -365,7 +365,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
         catch (error) { return { rows: [], error: String(error) } }
       }
       const inserts = JSON.parse(readFileSync(delta.payload!.files[0]!, 'utf8'))
-      type Report = { table: string; key: string[]; status: string; error?: string }
+      type Report = { table: string; key: Array<string | number | null>; status: string; error?: string }
       const run = async () => {
         const results: Report[] = []
         await applyFinalInserts(inserts, execute, (record: Report) => results.push(record))
@@ -378,6 +378,13 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       assert.match(result(first, 'bookings', 'source-booking').error!, /UNIQUE/)
       assert.match(result(first, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)
       assert.match(result(first, 'guest_thread_deliveries', 'source-delivery').error!, /FOREIGN KEY/)
+      assert.deepEqual(await d1.prepare("SELECT organization_id, product_id, starts_at, ends_at, party_size FROM bookings WHERE id = 'late'").first(),
+        { organization_id: 'org', product_id: 'b', starts_at: '2099-02-05', ends_at: '2099-02-06', party_size: 1 })
+      assert.deepEqual(await d1.prepare("SELECT organization_id, title, path FROM content_documents WHERE id = 'late-page'").first(),
+        { organization_id: 'org', title: 'Late page', path: '/late' })
+      assert.equal(await d1.prepare("SELECT id FROM bookings WHERE id = 'source-booking'").first('id'), null)
+      assert.equal(await d1.prepare("SELECT booking_id FROM stay_nights WHERE booking_id = 'source-booking'").first('booking_id'), null)
+      assert.equal(await d1.prepare("SELECT id FROM guest_thread_deliveries WHERE id = 'source-delivery'").first('id'), null)
       assert.equal(await d1.prepare("SELECT count(*) AS n FROM stay_nights WHERE date = '2099-05-01'").first('n'), 2)
       assert.equal(await d1.prepare("SELECT count(*) AS n FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").first('n'), 2)
       assert.equal(await d1.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").first('count'), 2)

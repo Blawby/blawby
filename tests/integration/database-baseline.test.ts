@@ -151,7 +151,7 @@ test('transfers keep the recorded order of existing night claims and each member
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
 
-test('a transfer from production runs the data-changing migrations on its rows and records no event for them', async () => {
+test('a transfer from production runs the data-changing migrations on its rows, and no copied booking records an event', async () => {
   const { transferDatabaseExport, printTransferReport } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
   const list = (path: string) => readdirSync(path).filter(name => name.endsWith('.sql')).sort().map(name => `${path}/${name}`)
@@ -210,6 +210,13 @@ test('a transfer from production runs the data-changing migrations on its rows a
 
     source.exec(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
       VALUES ('late', 'org', 'b', 'night-b', 'location', '2099-02-05', '2099-02-06', 'UTC', 1, '{}', 1000, 'USD')`)
+    const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.sql'), deltaFrom: initialPath })
+    load(delta.payload!.files)
+    const booked = (database: InstanceType<typeof Database>) => database.prepare("SELECT * FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all()
+    assert.equal(booked(source).length, 1)
+    assert.deepEqual(booked(live), booked(source), 'a booking the delta carries brings only the event the source recorded')
+    live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'late'")
+    assert.equal(booked(live).length, 2, 'and the triggers are back after it')
     const staging = await transferDatabaseExport(sourcePath, join(directory, 'staging.sqlite'), { payloadPath: join(directory, 'staging.sql'), omitWebhooks: true })
     load(staging.payload!.files)
     assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 0, 'staging holds no endpoint of a business')

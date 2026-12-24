@@ -419,7 +419,8 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   const tables = tableNames(target).filter(table => !(preserveDestinationAuth && table === 'jwks'))
   const order = childFirstOrder(target, tables)
   const fks = foreignKeys(target, tables)
-  const triggers = earlier ? [] : businessTriggers(target)
+  // A booking a delta carries brings the event the source recorded; the live replacement must not record a second one.
+  const triggers = businessTriggers(target).filter(({ name }) => !earlier || name.startsWith('reservation_webhook_'))
   const selfKeys = table => fks.filter(fk => fk.child === table && fk.parent === table)
   const files = []
   let lines = []

@@ -23,7 +23,8 @@ import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
 import { viewerClock } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { connectStatus, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { connectStatusPresentation } from '~/shared/payment-display'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom } from '~/server/domain/stays'
@@ -455,7 +456,8 @@ async function presentToday(
   // in the amounts its stored payments leave owing. The writes that cancel a booking or settle a debt close its tasks.
   const paymentsEnv = (input.presentation ?? native)?.env
   const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
-  const takesPayments = Boolean(paymentsEnv && seller && (await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller)).missing.length === 0)
+  const setup = paymentsEnv && seller ? await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller) : null
+  const takesPayments = setup?.missing.length === 0
   // Setting payments up starts at their introduction, for a kind of business that is offered them.
   const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
   const owing = new Map((unpaidResult!.results as UnpaidRow[]).map(row => [row.id, row]))
@@ -492,7 +494,7 @@ async function presentToday(
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to })
     const askFor = ask && rentPeriod ? toCollect(shown(ask.due_minor)) : ''
     const collect = !ask || !takesPayments && !setUpPayments ? null
-      : setUpPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, offerPath({ path: 'billing/payments' }, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
+      : setUpPayments ? pays(connectStatusPresentation(setup?.missing.includes('payments.entitlement') ? undefined : connectStatus(setup?.connected), locale).action, askFor, offerPath({ path: 'billing/payments' }, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
           : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,

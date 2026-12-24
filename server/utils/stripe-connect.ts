@@ -98,7 +98,7 @@ export interface StripeConnectProjection {
   financialContractSupported?: boolean
 }
 
-function parseRequirements(value: string): StripeConnectRequirement[] {
+export function parseRequirements(value: string): StripeConnectRequirement[] {
   const parsed = JSON.parse(value) as unknown
   if (!Array.isArray(parsed)) throw new Error('Stored Stripe Connect requirements are invalid')
   for (const item of parsed) {
@@ -258,7 +258,7 @@ export async function getStripeConnectedAccount(
  * What setup shows for a stored account. Stripe is reviewing it only once Stripe has answered about its card payments and asks the business for
  * nothing; before that setup is still the business's to finish.
  */
-export function connectStatus(account: StripeConnectedAccount | null | undefined): StripeConnectStatus | undefined {
+export function connectStatus(account: Pick<StripeConnectedAccount, 'status' | 'card_payments_status' | 'requirements' | 'stripe_refreshed_at'> | null | undefined): StripeConnectStatus | undefined {
   if (account?.status !== 'pending_review') return account?.status
   if (!account.stripe_refreshed_at || !account.card_payments_status) return 'creating'
   return account.requirements.some(requirement => requirement.awaiting_action_from === 'user') ? 'action_required' : 'pending_review'

@@ -932,6 +932,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
         const replaces = !opens || opens.includes('{id}')
         await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
+        // A form that leads out of the app, to Stripe, is under it on the way back as the record now stands: read from its top, not where the button was.
+        if (to && !to.startsWith('/dashboard/')) toTop()
         if (!announce(response, () => { if (to) go(to, replaces) }) && to) go(to, replaces)
         return true
       }

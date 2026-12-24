@@ -136,7 +136,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const help = paymentsHelp(locale)
     const form: Partial<CatalogScreenDocument> = !canManage || ready || reviewing || enrollmentUnavailable || paid || setup === 'none' ? {}
       : setup === 'upgrade' ? { pinned_action: { id: 'next', label: t('cms_metadata.today.set_up_payments'), to: introduction } }
-      : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.verify_your_business'),
+      : { save_label: account ? status.action : t('cms.verify_your_business'),
         commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url', 
           // Opened from the iPhone app: Stripe hands the host back there.
           base: { ...(!account ? { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } : {}), ...(opened.return_to === 'app' ? { return_to: 'app' } : {}), ...(from ? { from } : {}) } } }

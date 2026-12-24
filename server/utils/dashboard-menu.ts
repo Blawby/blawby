@@ -22,7 +22,7 @@ import { paymentMoney } from '~/shared/payment-display'
 import { hasPayments, nextOffer, offerCard, planUpgradeDestination } from '~/shared/offers'
 import { BUSINESS_PLAN_ID } from '~/shared/billing-model'
 import { prepareServices } from '~/server/utils/organization-services'
-import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
+import { connectStatus, stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -117,7 +117,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const vertical = normalizeVertical(organization.vertical) as OrganizationVertical
   const account = stripeConnectedAccountFromRow(rows.at(-3)!.results[0])
   const offered = nextOffer({
-    vertical, payments_entitled: paymentsEntitled, payments_status: account?.status ?? null,
+    vertical, payments_entitled: paymentsEntitled, payments_status: connectStatus(account) ?? null,
     services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy') },
     can: { update_billing: await roleAllows({ ...principal, permissions: { billing: ['update'] } }), connect_payments: connectsPayments },
   }, locale)

@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
+import { localSql } from './test-env'
 
 // Plan and billing (#1504): its own Menu destination at O/billing. A legal
 // practice made for the Starter case has no subscription, so it is what an
@@ -312,12 +313,12 @@ test.describe('Plan and billing', () => {
     const ember = `/dashboard/${restaurant.slug}`
     await open(page, `${ember}/insights?days=30`)
     const opportunity = page.getByRole('link', { name: /Blawby Payments/ })
-    await expect(opportunity).toContainText('Set up payments')
+    await expect(opportunity).toContainText('Stripe is reviewing the submitted business information.')
     await picture(page, info, 'opportunity-375')
     await opportunity.click()
     await expect(page).toHaveURL(at(`${ember}/billing/payments?from=insights%3Fdays%3D30`))
     await expect(sheet.getByText('Part of Business, $149 per month.', { exact: true })).toBeVisible()
-    await sheet.getByRole('link', { name: 'Set up payments', exact: true }).click()
+    await sheet.getByRole('link', { name: 'How you get paid', exact: true }).click()
     await expect(sheet.getByText('Stripe is reviewing the submitted business information.', { exact: true })).toBeVisible()
     await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toHaveCount(0)
     await picture(page, info, 'review-375')
@@ -331,8 +332,29 @@ test.describe('Plan and billing', () => {
       await picture(page, info, `return-${viewport.width}`)
       await sheet.getByRole('button', { name: 'Done', exact: true }).click()
       await expect(page).toHaveURL(at(`${ember}/menu`))
-      await expect(payments).toContainText('Guests pay on your website when they book or buy.')
+      await expect(payments).toContainText('Stripe is reviewing the submitted business information.')
     }
+    // Setup left unfinished on Stripe: the Menu's card, the introduction and the payout screen say the same thing about it, and name the same next step.
+    const unfinished = 'Stripe needs more information from the business before card payments can be enabled.'
+    const stored = (status: string, requirements: unknown[]) => localSql(baseURL!, `UPDATE stripe_connected_accounts SET status = '${status}', requirements_json = '${JSON.stringify(requirements)}' WHERE id = 'seed-restaurant-connect'`)
+    stored('action_required', [{ awaiting_action_from: 'user', deadline_status: 'currently_due', description: 'Provide a bank account for payouts', errors: [] }])
+    try {
+      for (const viewport of [{ width: 1280, height: 1100 }, { width: 375, height: 1200 }]) {
+        await page.setViewportSize(viewport)
+        await open(page, `${ember}/menu`)
+        await expect(payments).toContainText(unfinished)
+        await picture(page, info, `unfinished-menu-${viewport.width}`)
+        await payments.click()
+        await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
+        await expect(sheet.getByTestId('catalog-artwork').locator('img')).toHaveJSProperty('naturalWidth', 1024)
+        await picture(page, info, `unfinished-intro-${viewport.width}`)
+        await sheet.getByRole('link', { name: 'Continue Stripe setup', exact: true }).click()
+        await expect(sheet.getByText('Stripe needs more information', { exact: true })).toBeVisible()
+        await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
+        await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toBeEnabled()
+        await picture(page, info, `unfinished-payout-${viewport.width}`)
+      }
+    } finally { stored('pending_review', []) }
 
     // An agency takes no payment on its website, so managed ads is its first offer.
     await loginAs(page.request, baseURL!, undefined, agency.organizationId)

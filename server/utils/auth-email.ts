@@ -22,10 +22,7 @@ function platformDomain(env: AuthEmailEnv): string {
 
 async function sendAuthEmail(
   env: AuthEmailEnv,
-  opts: RenderedNotificationEmail & {
-    to: string
-    subject: string
-  },
+  opts: RenderedNotificationEmail & { to: string },
 ) {
   const result = await sendEmail(env, opts)
   if (result.status !== 'sent') {
@@ -45,11 +42,7 @@ export async function sendPasswordResetEmail(
   const currentPlatformDomain = platformDomain(env)
   const email = await (await loadEmailRender()).renderNotificationEmail(resetPasswordMessage({ resetUrl: opts.resetUrl }), { platformDomain: currentPlatformDomain })
 
-  await sendAuthEmail(env, {
-    to: opts.email,
-    subject: 'Reset your Blawby password',
-    ...email,
-  })
+  await sendAuthEmail(env, { to: opts.email, ...email })
 }
 
 export async function sendVerificationEmail(
@@ -59,9 +52,5 @@ export async function sendVerificationEmail(
   const currentPlatformDomain = platformDomain(env)
   const email = await (await loadEmailRender()).renderNotificationEmail(verifyEmailMessage({ verificationUrl: opts.verificationUrl }), { platformDomain: currentPlatformDomain })
 
-  await sendAuthEmail(env, {
-    to: opts.email,
-    subject: 'Verify your Blawby email',
-    ...email,
-  })
+  await sendAuthEmail(env, { to: opts.email, ...email })
 }

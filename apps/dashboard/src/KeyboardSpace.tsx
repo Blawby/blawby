@@ -19,18 +19,44 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   children: React.ReactNode
 }) {
   const window = useWindowDimensions()
-  // Where the surface starts on the screen the keyboard is measured on.
   const [top, setTop] = useState(0)
+  const [surfaceBottom, setSurfaceBottom] = useState(0)
+  const [keyboardTop, setKeyboardTop] = useState(() => Platform.OS === 'ios' ? Keyboard.metrics()?.screenY || undefined : undefined)
   const content = useRef<React.ComponentRef<typeof View>>(null)
   const moved = useRef(new Set<() => void>()).current
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'ios') return
+    const shown = Keyboard.addListener('keyboardWillShow', event => {
+      Keyboard.scheduleLayoutAnimation(event)
+      // With Prefer Cross-Fade Transitions, a keyboard moving away can report zero.
+      setKeyboardTop(event.endCoordinates.screenY || undefined)
+    })
+    const hidden = Keyboard.addListener('keyboardWillHide', event => {
+      Keyboard.scheduleLayoutAnimation(event)
+      setKeyboardTop(undefined)
+    })
+    return () => { shown.remove(); hidden.remove() }
+  }, [])
   if (Platform.OS === 'web') return children
+  const body = <View ref={content} collapsable={Platform.OS === 'ios' ? false : undefined} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}>
+    <Moved.Provider value={moved}>{children}</Moved.Provider>
+  </View>
+  if (Platform.OS === 'ios') {
+    // Autofocus can show the keyboard before the safe area moves this surface. Either change recomputes the overlap.
+    const bottom = pageSheet ? window.height : surfaceBottom
+    const paddingBottom = idle || keyboardTop === undefined ? 0 : Math.max(0, bottom - keyboardTop)
+    return <View style={{ flex: 1, minHeight: 0, paddingBottom }}
+      onLayout={({ nativeEvent: { layout } }) => {
+        if (!pageSheet) content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setSurfaceBottom(pageY + layout.height))
+      }}>
+      {body}
+    </View>
+  }
   return <KeyboardAvoidingView behavior="padding" enabled={!idle} keyboardVerticalOffset={top} style={{ flex: 1, minHeight: 0 }}
     onLayout={({ nativeEvent: { layout } }) => {
-      if (pageSheet && Platform.OS === 'ios') setTop(window.height - layout.height)
-      else if (Platform.OS === 'ios') content.current?.measureInWindow((_x, y) => setTop(y - layout.y))
-      else content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
+      content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
     }}>
-    <View ref={content} collapsable={false} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}><Moved.Provider value={moved}>{children}</Moved.Provider></View>
+    {body}
   </KeyboardAvoidingView>
 }
 

@@ -28,6 +28,8 @@ import { isCurrencyCode } from '../../../../shared/currencies'
 import { useAt, useBreakpoints } from '../shell/breakpoints'
 import { ChoiceCards } from './ChoiceCards'
 import { GroupedFields } from './GroupedFields'
+import RichText from './RichText'
+import TokenText from './TokenText'
 import { ColorField } from '../ColorField'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 import { PhotosControl } from './Photos'
@@ -54,10 +56,7 @@ import { useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
 import { articleBlocksRequest, articleOf, blockProblem, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
 
-// TipTap is its own chunk: only a screen with a rich text field loads it.
-const RichText = lazy(() => import('./RichText'))
 const ArticleCanvas = lazy(() => import('./ArticleCanvas'))
-const TokenText = lazy(() => import('./TokenText'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 const sectionDraftSchema = z.object({ before: z.string(), after: z.string(), revision: z.string() })

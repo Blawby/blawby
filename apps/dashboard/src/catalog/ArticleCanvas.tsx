@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, View, type TextStyle } from 'react-native'
 import { Text } from '../Typography'
 import { Picture } from '../Picture'
@@ -18,9 +18,8 @@ import { useAt } from '../shell/breakpoints'
 import { EditorBoundary } from './EditorBoundary'
 import type { CatalogInk } from './ink'
 import { LibraryButton, uploadChoice, VideoMark, type LibraryChoice } from './MediaLibrary'
+import RichText from './RichText'
 import type { TextCommand, TextMarks } from './RichText.dom'
-
-const RichText = lazy(() => import('./RichText'))
 
 const web = Platform.OS === 'web'
 const keyOf = (block: ArticleBlock) => block.key ?? block.id!

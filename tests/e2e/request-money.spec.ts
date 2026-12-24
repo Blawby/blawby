@@ -65,6 +65,32 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await card.click()
     await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?from=today`)
     await expect(page.getByRole('link', { name: 'Continue Stripe setup', exact: true })).toBeVisible()
+
+    const dashboard = `/dashboard/${tenant.slug}`
+    const sheet = page.getByRole('dialog')
+    const unfinished = 'Stripe needs more information from the business before card payments can be enabled.'
+    const payoutHeading = sheet.getByText('Stripe needs more information', { exact: true })
+    for (const viewport of [{ width: 1280, height: 1100 }, { width: 375, height: 812 }]) {
+      const frame = (name: string) => page.screenshot({ animations: 'disabled', path: info.outputPath(`upsell-unfinished-${name}-${viewport.width}.png`) })
+      await page.setViewportSize(viewport)
+      await page.goto(`${dashboard}/menu`)
+      const payments = page.getByTestId('dashboard-menu-payments')
+      await expect(payments).toContainText(unfinished)
+      await frame('menu')
+      await payments.click()
+      await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
+      await frame('intro')
+      await sheet.getByRole('link', { name: 'Continue Stripe setup', exact: true }).click()
+      await expect(payoutHeading).toBeVisible()
+      await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
+      await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toBeEnabled()
+      await frame('payout')
+      await page.goto(`${dashboard}/payments?tab=payouts&stripe_connect=returned&from=menu`)
+      await expect(payoutHeading).toBeInViewport({ ratio: 1 })
+      await frame('return')
+      await sheet.getByTestId('dashboard-navbar-close').click()
+      await expect(page).toHaveURL(url => url.pathname === `${dashboard}/menu`)
+    }
     localSql(baseURL!, `UPDATE stripe_connected_accounts SET status = 'ready', card_payments_status = 'active' WHERE id = '${fixture}'`)
 
     // A guest the request could not reach: the card asks for their email, and saving it brings Request money.

@@ -1,15 +1,15 @@
 import { HTTPError } from 'nitro'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { closeTask, createTask, getTask, listTaskAssignees, listTasks, parseTaskListQuery, taskViewer, updateTask, TASK_KINDS, type TaskView } from '~/server/domain/tasks'
-import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist } from '~/server/domain/home-checklists'
-import { readHomeTeam, readHomeTeams, setHomeCleaning } from '~/server/domain/home-cleaning'
-import { setListingAccess } from '~/server/domain/conversation-participants'
+import { readHomeChecklist, saveHomeChecklist } from '~/server/domain/home-checklists'
+import { readHomeTeam, readHomeTeams, saveHomeTeam } from '~/server/domain/home-cleaning'
 import { listTurnoverSubmissions, photoImage, readTurnoverSubmission } from '~/server/domain/turnover-submissions'
 import { stayAccessFor } from '~/server/domain/stays'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { CHECKLIST_LIMITS } from '~/shared/turnover-checklist'
 import { listOpportunities } from '~/server/domain/opportunities'
 import { organizationTool, type McpToolDefinition } from './shared'
+import { HOME_PARTS_SCHEMA } from './stays'
 import { NOT_HANDLED, optionalString, requiredString, requiredStringArray, type McpExecutorContext } from './execution'
 
 const text = { type: 'string' }, nullableText = { type: ['string', 'null'] }
@@ -106,10 +106,6 @@ export const TASK_TOOLS: McpToolDefinition[] = [
       required: ['title', 'type', 'photo_required'], additionalProperties: false } }, expected_revision: { ...text, minLength: 1 } }, required: ['product_id', 'items', 'expected_revision'],
     outputSchema: { type: 'object', properties: { checklist: homeChecklist }, required: ['checklist'] },
   }),
-  organizationTool({ name: 'copy_home_turnover_checklist', domain: 'tasks', minimumRole: 'admin', description: 'Copy one home’s turnover checklist to other homes, replacing theirs.',
-    inputSchema: { product_id: { ...text, minLength: 1, description: 'The home to copy from.' }, to_product_ids: { type: 'array', minItems: 1, items: { ...text, minLength: 1 }, description: 'The homes to copy to.' } }, required: ['product_id', 'to_product_ids'],
-    outputSchema: { type: 'object', properties: { product_ids: { type: 'array', items: text }, checklist: homeChecklist }, required: ['product_ids', 'checklist'] },
-  }),
   organizationTool({ name: 'get_turnover_requirements', domain: 'tasks', minimumRole: 'member', description: 'Read what a cleaner must confirm, count or photograph to finish an open turnover. checklist is null when the home has none.',
     inputSchema: { task_id: { ...text, minLength: 1 } }, required: ['task_id'],
     outputSchema: { type: 'object', properties: { task_id: text, checklist: taskChecklist }, required: ['task_id', 'checklist'] },
@@ -126,12 +122,8 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { ...text, minLength: 1 }, product_ids: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { ...text, minLength: 1 }, description: 'Instead of product_id.' } },
     outputSchema: { type: 'object', properties: { team: homeTeam, teams: { type: 'array', items: homeTeam } } },
   }),
-  organizationTool({ name: 'set_home_team_member', domain: 'tasks', minimumRole: 'admin', description: 'Add a member to a home’s team with an access level, or remove them (access null). Owners only. A cleaner with tasks access gets the home’s cleans, open ones included. Invite new people with invite_organization_member first.',
-    inputSchema: { product_id: { ...text, minLength: 1 }, member_id: { ...text, minLength: 1, description: 'From list_organization_members.' }, access: { type: ['string', 'null'], enum: ['messaging', 'tasks', 'calendar', 'calendar_and_messaging', 'operations', null] } }, required: ['product_id', 'member_id', 'access'],
-    outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
-  }),
-  organizationTool({ name: 'set_home_cleaning', domain: 'tasks', minimumRole: 'admin', description: 'Set the order of a home’s cleaners, and whether a declined clean is offered to the others.',
-    inputSchema: { product_id: { ...text, minLength: 1 }, cleaner_ids: { type: 'array', items: { ...text, minLength: 1 }, description: 'All of them, first choice first; from get_home_team.' }, offer_cleans_to_all: { type: 'boolean' }, offer_cleans_on_decline: { type: 'boolean' } }, required: ['product_id'],
+  organizationTool({ name: 'update_home_team', domain: 'tasks', minimumRole: 'admin', description: 'Save a home’s team in one save: each listed member’s access (null removes one; owners only) and its cleaning. A cleaner with tasks access gets the home’s cleans, open ones included.',
+    inputSchema: { product_id: { ...text, minLength: 1 }, members: HOME_PARTS_SCHEMA.team, cleaning: HOME_PARTS_SCHEMA.cleaning, anyOf: [{ required: ['members'] }, { required: ['cleaning'] }] }, required: ['product_id'],
     outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
   }),
   organizationTool({ name: 'list_opportunities', domain: 'tasks', minimumRole: 'admin', description: 'List what Today suggests: unfinished setup, and booked guests nobody has welcomed yet.',
@@ -167,8 +159,6 @@ export async function handleTaskTools(ctx: McpExecutorContext): Promise<unknown>
       return { checklist: await readHomeChecklist(db, env, await stayAccessFor(principal), requiredString(args, 'product_id')) }
     case 'set_home_turnover_checklist':
       return { checklist: await saveHomeChecklist(db, env, await stayAccessFor(principal), requiredString(args, 'product_id'), { items: args.items, expected_revision: args.expected_revision }) }
-    case 'copy_home_turnover_checklist':
-      return await copyHomeChecklist(db, env, await stayAccessFor(principal), requiredString(args, 'product_id'), { product_ids: args.to_product_ids })
     case 'get_home_team': {
       if ((args.product_id === undefined) === (args.product_ids === undefined)) throw new HTTPError({ statusCode: 400, message: 'Send product_id or product_ids, not both', data: { code: 'INVALID_REQUEST', field: 'product_ids' } })
       const access = await stayAccessFor(principal)
@@ -176,13 +166,10 @@ export async function handleTaskTools(ctx: McpExecutorContext): Promise<unknown>
         ? { team: await readHomeTeam(db, access, requiredString(args, 'product_id')) }
         : { teams: await readHomeTeams(db, access, requiredStringArray(args.product_ids, 'product_ids')) }
     }
-    case 'set_home_team_member': {
+    case 'update_home_team': {
       const productId = requiredString(args, 'product_id')
-      await setListingAccess(db, env, principal, { listingId: productId, memberId: requiredString(args, 'member_id'), access: args.access as never })
-      return { team: await readHomeTeam(db, await stayAccessFor(principal), productId) }
+      return { team: await saveHomeTeam(db, env, principal, await stayAccessFor(principal), productId, { members: args.members as never, cleaning: args.cleaning as Record<string, unknown> | undefined }) }
     }
-    case 'set_home_cleaning':
-      return { team: await setHomeCleaning(db, env, await stayAccessFor(principal), requiredString(args, 'product_id'), { cleaner_ids: args.cleaner_ids, offer_cleans_to_all: args.offer_cleans_to_all, offer_cleans_on_decline: args.offer_cleans_on_decline }) }
     case 'get_turnover_requirements': {
       const view = await getTask(db, await taskViewer(principal), requiredString(args, 'task_id'))
       return { task_id: view.id, checklist: view.checklist }

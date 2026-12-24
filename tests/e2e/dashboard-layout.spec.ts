@@ -2104,7 +2104,7 @@ test('Today renders daily cleaning assignments from the workspace document', asy
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     const { team } = await call<{ team: { host: { name: string }; offer_cleans_on_decline: boolean } }>('get_home_team', { product_id: home.id })
     previous = team.offer_cleans_on_decline
-    await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: true })
+    await call('update_home_team', { product_id: home.id, cleaning: { offer_cleans_on_decline: true } })
     stay = await call('create_product_booking', { product_id: home.id, check_in_date: addLocalDays(today, -1), check_out_date: today,
       guest_name: 'Taylor Day', adults: 1, total_minor: 230_000, idempotency_key: `daily-cleaning-${today}` })
     const sheet = page.getByTestId('notification-offer')
@@ -2119,7 +2119,7 @@ test('Today renders daily cleaning assignments from the workspace document', asy
   } finally {
     try {
       if (stay) await call('cancel_product_booking', { booking_id: stay.booking_id, version: stay.version, idempotency_key: `cancel-daily-cleaning-${today}` })
-      if (previous !== undefined) await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: previous })
+      if (previous !== undefined) await call('update_home_team', { product_id: home.id, cleaning: { offer_cleans_on_decline: previous } })
     } finally { await release() }
   }
 })

@@ -98,7 +98,8 @@ export interface MediaPlacementInsertInput {
   ownerId: string
   slot: string
   assetId: string
-  sortOrder: number
+  /** A position, or 'end': after the slot's last picture, worked out in the write itself. */
+  sortOrder: number | 'end'
   status?: 'pending' | 'active' | 'rejected'
   /** A logo placement's shape and focal point; only logo slots carry one. */
   presentation?: LogoPresentation | null
@@ -160,28 +161,22 @@ export function buildMediaPlacementInsertQuery(input: MediaPlacementInsertInput)
   }
   const createdAt = input.createdAt ?? new Date().toISOString()
   const owner = mediaPlacementOwnerQuery(input)
+  const end = input.sortOrder === 'end'
   return {
     query: `INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order, status, presentation_json, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, CASE WHEN EXISTS (${owner.query})
         AND EXISTS (SELECT 1 FROM media_assets WHERE id = ? AND organization_id = ? AND (status = 'active' OR (status = 'pending' AND ? = 'review_request' AND ? = 'pending')))
-        THEN ? ELSE NULL END, ?, ?, ?, ?, ?)`,
+        THEN ? ELSE NULL END, ${end ? '(SELECT COALESCE(MAX(sort_order) + 1, 0) FROM media_placements WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ?)' : '?'}, ?, ?, ?, ?)`,
     params: [input.id ?? crypto.randomUUID(), input.organizationId, input.ownerType, input.ownerId, input.slot,
       ...owner.params!, input.assetId, input.organizationId, input.ownerType, input.status ?? 'active',
       input.assetId,
-      input.sortOrder, input.status ?? 'active', input.presentation ? JSON.stringify(input.presentation) : null, createdAt, input.updatedAt ?? createdAt],
+      ...end ? [input.organizationId, input.ownerType, input.ownerId, input.slot] : [input.sortOrder], input.status ?? 'active', input.presentation ? JSON.stringify(input.presentation) : null, createdAt, input.updatedAt ?? createdAt],
   }
 }
 
-// A bare "delete everything, insert the given array" is only ever safe for a single-value slot (cardinality <= 1, so there is nothing
-// to resurrect) or for seeding an ordered collection at true creation time
-// (nothing existed before, so nothing can be stale). Any update path on an
-// existing ordered collection must go through attachMediaPlacement /
-// removeMediaPlacement / reorderMediaPlacements in media-placement.ts
-// instead — a client holding a stale read of the list otherwise silently
-// resurrects assets someone else already removed. See setSingleMediaPlacement
-// and insertInitialMediaPlacements below, and arrangeProductPhotos in
-// media-placement.ts, which guards the membership it read in the same batch,
-// for the sanctioned callers.
+// A slot's whole ordered list: delete it and insert the given array. Every
+// placement write is this, in one batch with what it belongs to
+// (setMediaPlacements, a document or block save, a product's photos).
 export function buildMediaPlacementReplacementQueries(input: {
   organizationId: string
   placement: { owner_type: string; owner_id: string; slot: string }
@@ -212,40 +207,6 @@ export function buildMediaPlacementReplacementQueries(input: {
       updatedAt: now,
     })),
   ]
-}
-
-// For a single-value slot only (logo, cover, hero, featured, thumbnail, ...).
-// Cardinality is always <= 1, so a plain replace is the correct semantic —
-// there is no ordering and nothing to resurrect. Throws if placement is an
-// ordered collection; use attach/remove/reorder for those instead.
-export function buildSingleMediaPlacementQueries(input: {
-  organizationId: string
-  placement: { owner_type: string; owner_id: string; slot: string }
-  media: Array<{ asset_id: string; presentation?: LogoPresentation | null }>
-  now?: string
-}): BatchQuery[] {
-  if (!isSingleMediaPlacement(input.placement)) {
-    throw new HTTPError({ statusCode: 400, statusMessage: 'This placement is an ordered collection; use attach/remove/reorder instead of a full replace' })
-  }
-  if (input.media.length > 1) {
-    throw new HTTPError({ statusCode: 400, statusMessage: 'This media placement accepts at most one asset' })
-  }
-  return buildMediaPlacementReplacementQueries(input)
-}
-
-// For seeding an ordered collection's initial members in the SAME atomic
-// batch that creates the owning row. Safe only when the owner cannot already
-// exist (a brand-new id, inserted in this same batch) — never call this from
-// an update path, and never let a retry of a create request turn into an
-// update of an existing owner's placements. Use attach/remove/reorder for
-// every other write to an ordered collection.
-export function insertInitialMediaPlacements(input: {
-  organizationId: string
-  placement: { owner_type: string; owner_id: string; slot: string }
-  media: Array<{ asset_id: string; presentation?: LogoPresentation | null }>
-  now?: string
-}): BatchQuery[] {
-  return buildMediaPlacementReplacementQueries(input)
 }
 
 // media_placements.owner_id is polymorphic with no owner foreign key, so every

@@ -148,7 +148,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
 
   const fields: CatalogField[] = [
     { key: 'title', label: t('title'), kind: 'text', value: post?.title ?? '', trim: true },
-    { key: 'content_blocks', label: t('article_body'), kind: 'article_blocks', value: JSON.stringify(blocks.map(({ id, parent_block_id, type, level, data, media }): ArticleBlock => ({ id, ...parent_block_id ? { parent_block_id } : {}, type, level, data, ...media ? { media } : {} }))), optional: true,
+    { key: 'blocks', label: t('article_body'), kind: 'article_blocks', value: JSON.stringify(blocks.map(({ id, parent_block_id, type, level, data, media }): ArticleBlock => ({ id, ...parent_block_id ? { parent_block_id } : {}, type, level, data, ...media ? { media } : {} }))), optional: true,
       upload: { ...photoUpload(locale, organization.id), choose_label: t('add_photo') },
       article_blocks: {
         title_field: 'title', title_label: t('authoring_post_title'), title_placeholder: t('add_title'),

@@ -8,7 +8,7 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { normalizePostSlug, postPublicPath } from '~/utils/post-slugs'
-import { buildMediaPlacementReplacementQueries, insertInitialMediaPlacements, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { refreshSocialCard } from '~/server/utils/social-card'
 import { publicSocialMediaFromPlacements, type SocialImageSource } from '~/utils/social-metadata'
 import { resourceLocationScopeSql, type ViewerTerms } from '~/server/utils/member-access'
@@ -453,8 +453,8 @@ export async function createPost(
           status: 'draft', visibility: data.visibility ?? 'listed', createdBy, updatedBy: createdBy,
           metadata: data.call_to_action ? { call_to_action: data.call_to_action } : {},
         }, [], { additionalQueriesAfter: [
-          ...insertInitialMediaPlacements({ organizationId, placement: { owner_type: 'content_document', owner_id: id, slot: 'cover' }, media: cover, now }),
-          ...insertInitialMediaPlacements({ organizationId, placement: { owner_type: 'content_document', owner_id: id, slot: 'gallery' }, media: gallery, now }),
+          ...buildMediaPlacementReplacementQueries({ organizationId, placement: { owner_type: 'content_document', owner_id: id, slot: 'cover' }, media: cover, now }),
+          ...buildMediaPlacementReplacementQueries({ organizationId, placement: { owner_type: 'content_document', owner_id: id, slot: 'gallery' }, media: gallery, now }),
           organizationEventQuery({
             organizationId, locationId: data.location_id ?? null, actorId: createdBy, eventType: 'post.created',
             entityType: 'post', entityId: id, metadata: { request_hash: requestHash }, dedupeKey,

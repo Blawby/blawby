@@ -680,38 +680,6 @@ async function saveMovedStay(homes: [Home, Home], q: string) {
   console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/calendar: ${stay.guest_name}'s stay is drawn on both homes it was slept at`)
 }
 
-/**
- * The home page's Hero keeps Blawby's product image and its proportions, which a business's Hero editor does not draw, so a save from that
- * editor can be checked to send them back as they were. Only the run that finds them missing adds them; the business's site does not draw them.
- */
-async function saveHiddenHeroMedia(organizationId: string) {
-  type Block = { id: string; type: string; position: number; data: Record<string, unknown>; media?: Array<{ asset_id: string; slot: string; sort_order?: number }> }
-  type Page = { id: string; page_id: string; product_id: string | null; locale: string; path: string; title: string; summary: string | null; page_type: string; recipe: string | null; sort_order: number; blocks: Block[]; document: { updated_at: string } }
-  const pages = `/api/editor/organizations/${organizationId}/pages`
-  const { pages: listed } = (await call<{ pages: Array<{ id: string; path: string; locale: string }> }>('GET', pages)).data
-  const home = listed.find(page => page.path === '/' && page.locale === DEMO.sourceLocale)
-  if (!home) throw new StepError('Saltleaf has no home page')
-  const read = async () => (await call<{ page: Page }>('GET', `${pages}/${home.id}`)).data.page
-  const page = await read()
-  const hero = page.blocks.find(block => block.type === 'hero')
-  if (!hero) throw new StepError(`${home.path} has no Hero section`)
-  if (!hero.media?.some(item => item.slot === 'featured')) {
-    const { media } = (await call<{ media: Array<{ id: string; file_name: string }> }>('GET', `/api/editor/organizations/${organizationId}/media?limit=100&kind=image`)).data
-    const image = media.find(asset => asset.file_name === 'ao-nang-pool-villa-pool.jpg')
-    if (!image) throw new StepError('The villa pool photo is not in the media library')
-    const own = (block: Block) => ({ id: block.id, type: block.type, position: block.position, data: block.data,
-      media: (block.media ?? []).map(({ asset_id, slot, sort_order }) => ({ asset_id, slot, ...(sort_order === undefined ? {} : { sort_order }) })) })
-    const blocks = page.blocks.map(block => block.id !== hero.id ? own(block) : {
-      ...own(block), data: { ...block.data, image_ratio: 'portrait', image_position: 'top' }, media: [...own(block).media, { asset_id: image.id, slot: 'featured', sort_order: 0 }],
-    })
-    await call('PATCH', `${pages}/${home.id}`, { id: page.id, page_id: page.page_id, ...(page.id === page.page_id ? { product_id: page.product_id } : {}), locale: page.locale, path: page.path,
-      title: page.title, summary: page.summary ?? '', page_type: page.page_type, recipe: page.recipe || null, sort_order: page.sort_order, blocks, updated_at: page.document.updated_at })
-  }
-  const saved = (await read()).blocks.find(block => block.id === hero.id)
-  if (!saved?.media?.some(item => item.slot === 'featured') || saved.data.image_ratio !== 'portrait') throw new StepError(`${home.path}'s Hero did not keep its product image and proportions`)
-  console.log(`Verified ${BASE}/dashboard/${DEMO.slug}/website/pages/${home.id}/sections/${hero.id}: the Hero stores a product image and proportions its editor does not draw`)
-}
-
 /** A guest's review kept private reads "Private" on Website › Reviews; the guest reviews below are submitted that way. */
 async function verifyPrivateReview() {
   const path = `/dashboard/${DEMO.slug}/website/reviews`
@@ -869,7 +837,6 @@ async function main() {
     await saveRequiredPhotoChecklist(home, org.id, cleaner, q)
     await saveEarningsHistory(home, q)
     await saveMovedStay([homes.get(studio.name)!, homes.get(villa.name)!], q)
-    await saveHiddenHeroMedia(org.id)
     await saveFirstMenuWorkspace()
     await renameWalkLeftovers(org.id)
   }

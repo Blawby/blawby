@@ -7,6 +7,7 @@ import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import { addLocalDays } from '../../utils/timezone'
 import { localSql } from './test-env'
 
 test.use({ viewport: { width: 375, height: 900 } })
@@ -697,7 +698,7 @@ test('Sent and upcoming reads the cancellation reason from the cancelled message
   }
 })
 
-test('Hostaway starts without validation errors before the host supplies the export', async ({ page, baseURL }, info) => {
+test('Hostaway starts quietly and Back returns from a blocked review to the selected export', async ({ page, baseURL }, info) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.goto(`/dashboard/${tenant.slug}/integrations/hostaway-migration`)
@@ -706,6 +707,38 @@ test('Hostaway starts without validation errors before the host supplies the exp
   await expect(page.getByText('This field is required', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Check the value in this field.', { exact: true })).toHaveCount(0)
   await captureWholePage(page, info.outputPath('menu-parity-hostaway-pristine-375.png'))
+  const start = addLocalDays(tenant.seedDay, 180)
+  const end = addLocalDays(start, 2)
+  const csv = [
+    'Reservation ID,Listing ID,Guest Name,Arrival Date,Departure Date,Channel,Status,Total Price,Currency,Adults',
+    `1,101,Example Guest A,${start},${end},direct,new,600,USD,1`,
+    `2,101,Example Guest B,${start},${end},direct,new,600,USD,1`,
+  ].join('\n')
+  const choosing = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose a CSV file', exact: true }).click()
+  await (await choosing).setFiles({ name: 'reservations.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+  await page.getByRole('switch', { name: 'I’ve paused the affected Airbnb listings.' }).click()
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await next.click()
+  await expect(page.getByText('Step 2 of 6', { exact: true })).toBeVisible()
+  await next.click()
+  await expect(page.getByText('Step 3 of 6', { exact: true })).toBeVisible()
+  await page.getByRole('combobox', { name: 'Blawby home for 101', exact: true }).click()
+  await page.getByRole('option', { name: 'Cabin 01', exact: true }).click()
+  await page.getByRole('switch', { name: 'I’ve checked every affected calendar for manually blocked dates.' }).click()
+  await next.click()
+  await expect(page.getByText('Resolve the marked stays in Hostaway, then upload the corrected export.', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('catalog-save')).toHaveCount(0)
+  const back = page.getByTestId('catalog-back')
+  await expect(back).toHaveText('Back')
+  await expect(back).toBeInViewport()
+  await picture(page, info, 'hostaway-review-back')
+  for (const step of [3, 2, 1]) {
+    await back.click()
+    await expect(page.getByText(`Step ${step} of 6`, { exact: true })).toBeVisible()
+  }
+  await expect(page.getByText('reservations.csv', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Choose a CSV file', exact: true })).toBeEnabled()
 })
 
 test('a workspace adds a reservation webhook, is told its signing secret once, and removes it', async ({ page, baseURL }, info) => {

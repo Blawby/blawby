@@ -433,7 +433,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const [introduced, setIntroduced] = useState<string[]>([])
   const introduction = step?.introduction && !introduced.includes(step.id) ? step.introduction : undefined
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
-  const stepsBack = Boolean(step && stepIndex > 0 && doc.back_step_label)
+  const stepBackLabel = stepIndex > 0 ? doc.back_step_label : undefined
   // A second tap on a footer button lands on whatever the next step puts in its place, so a step's footer waits out a double tap before it can be pressed.
   // A setup step is a document of its own, which can open under the second tap of the step before, so its form opens waiting.
   const stage = introduction ? `${step!.id}:introduction` : step?.id
@@ -635,6 +635,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     (!publish?.targets || Boolean(lists[publish.targets.field]?.length)) &&
     formFields.every(field => { const count = countField(field); return !count.invalid && count.length <= count.limit })
   const headerSave = doc.save_in_header ? host.formCommit : undefined
+  const footerSaveLabel = headerSave ? undefined : saveLabel
   // The number of each variable editor's last change, drawn back with the value it set, so the editor tells its own text from a value set elsewhere.
   // It is state set with the draft, so a render never pairs a value with the number of a later change.
   const [echoes, setEchoes] = useState<Record<string, number>>({})
@@ -1395,13 +1396,13 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(done => { if (done) { setUnfinishedRefresh(''); return saved() } }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} blocked={doc.save_blocked} refused={doc.save_status ? undefined : failure} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+  </View>, stepBackLabel || footerSaveLabel ? <SheetFooter ink={ink} blocked={doc.save_blocked} refused={doc.save_status ? undefined : failure} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={!stepBackLabel && doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
-    save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
-      label={saveLabel} />}>
+    save={footerSaveLabel ? <Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
+      label={footerSaveLabel} /> : null}>
       {beside ? null : addDetails}
       {/* Back alone: a form in steps is left from its header, on every step. */}
-      {stepsBack ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_step_label!} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
+      {stepBackLabel ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={stepBackLabel} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
       {doc.cancel_label && !(steps && doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
       {footAction && footerAction ? <TextStep testID={`catalog-${footAction.id}`} ink={ink} disabled={busy || settling || Boolean(waiting)} label={footAction.label} onPress={() => footerAction(footAction)} /> : null}

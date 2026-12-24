@@ -779,6 +779,7 @@ const catalogScreenSchema = z.object({
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),
   active_step: z.optional(z.string()),
+  /** Back belongs to each step with a predecessor, including a step without a next action. */
   back_step_label: z.optional(z.string()),
   /** A screen with nothing to show opens this dashboard path in its place. */
   redirect_to: z.optional(z.string().check(z.startsWith('/dashboard/'))),

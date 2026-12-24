@@ -17,7 +17,7 @@ import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } fr
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
-import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStay, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, requestStayMoney, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail, type StayExtension } from '~/server/domain/stays'
+import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
 import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
@@ -151,14 +151,33 @@ const accessibilityAnswerReadSchema = (answer: ReturnType<typeof accessibilityAn
   available: { type: ['boolean', 'null'], description: 'The host’s answer; null is unanswered. No review or approval is implied.' },
   photo_ids: { type: 'array', items: text, uniqueItems: true, maxItems: MAX_ORDERED_MEDIA_ASSETS, description: 'Evidence image IDs in the home’s Product photo order. Empty for false or unknown answers.' },
 } })
+/** The parts of a home update_product writes beside its stay settings, each through its own writer. Not sent to Airbnb. */
+export const HOME_PARTS_SCHEMA = {
+  arrival_guide: { type: 'object', additionalProperties: false, description: 'The private arrival guide; fields left out stay.', properties: { ...STAY_ARRIVAL_SCHEMA,
+    check_in_photo_ids: { type: ['array', 'null'], items: text, maxItems: MAX_ORDERED_MEDIA_ASSETS, uniqueItems: true, description: 'In order, saved with check_in_product_id; replaces all, null removes them. Only confirmed direct guests see them.' } } },
+  accessibility: { type: 'array', minItems: 1, items: homeAccessibilityAnswer, description: 'Answers to change. true needs photos as evidence, which join the home’s photos.' },
+  rooms: { type: 'array', description: 'Every photo room, as get_product product.stay.photo_rooms reads them; one left out must be in removed_room_ids.', items: { type: 'object', properties: {
+    id: { ...text, description: 'Omit for a new room.' },
+    type: { ...roomType, description: 'A new room’s type.' },
+    expected_details_version: { ...expectedRoomDetailsVersion, description: 'With a changed room’s details.' },
+    sleeping_arrangements: sleepingArrangements, private_attached_bathroom: privateBathroom, amenities: roomAmenitiesWrite,
+    accessibility: { ...accessibilityAnswer, description: 'One answer to change.' },
+    photo_ids: { type: 'array', items: text, uniqueItems: true, maxItems: MAX_ORDERED_MEDIA_ASSETS, description: 'All its photos; one left out goes to Additional photos. Omit to keep.' },
+  }, additionalProperties: false } },
+  removed_room_ids: { type: 'array', items: text, uniqueItems: true, description: 'Rooms left out on purpose; their photos go to Additional photos.' },
+  team: { type: 'array', minItems: 1, description: 'The access of each member listed; null removes one. Owners only. A cleaner with tasks access gets the home’s cleans.', items: { type: 'object', properties: {
+    member_id: { ...text, description: 'From list_organization_members.' },
+    access: { type: ['string', 'null'], enum: ['messaging', 'tasks', 'calendar', 'calendar_and_messaging', 'operations', null] },
+  }, required: ['member_id', 'access'], additionalProperties: false } },
+  cleaning: { type: 'object', description: 'The order of its cleaners, and whether a declined clean is offered to the others.', properties: {
+    cleaner_ids: { type: 'array', items: text, description: 'All of them, first choice first; from get_home_team.' }, offer_cleans_to_all: { type: 'boolean' }, offer_cleans_on_decline: { type: 'boolean' },
+  }, additionalProperties: false },
+}
+
 export const STAY_HOME_ACCESSIBILITY_SCHEMA = { type: 'array', minItems: Object.keys(stayHomeAccessibilityDefinitions()).length, maxItems: Object.keys(stayHomeAccessibilityDefinitions()).length, items: accessibilityAnswerReadSchema(homeAccessibilityAnswer), description: 'All six home accessibility features in catalog order, including unanswered null rows.' }
 const roomIdentityProperties = { id: text, type: roomType, photo_ids: { type: 'array', items: text, uniqueItems: true }, details_version: roomDetailsVersion }
-const roomIdentity = { type: 'object', properties: roomIdentityProperties, required: Object.keys(roomIdentityProperties), additionalProperties: false }
 export const STAY_PHOTO_ROOM_SCHEMA = {
   type: 'object', properties: { ...roomIdentityProperties, sleeping_arrangements: { ...sleepingArrangements, description: 'This room’s allocated beds. Null is unanswered; [] explicitly states none.' }, private_attached_bathroom: privateBathroom, amenities: roomAmenities, accessibility: { type: 'array', maxItems: Object.keys(stayRoomAccessibilityDefinitions()).length, items: accessibilityAnswerReadSchema(accessibilityAnswer), description: 'Both bedroom features in catalog order, including unanswered null rows; [] for other room types.' } }, required: ['id', 'type', 'photo_ids', 'details_version', 'sleeping_arrangements', 'private_attached_bathroom', 'amenities', 'accessibility'], additionalProperties: false }
-const movePhotos = { type: 'array', minItems: 1, maxItems: MAX_ORDERED_MEDIA_ASSETS, items: { type: 'object', properties: {
-  photo_id: { ...text, description: 'Asset ID from this home’s get_product image or gallery.' }, expected_room_id: { ...nullableText, description: 'The room it is in now, or null.' },
-}, required: ['photo_id', 'expected_room_id'], additionalProperties: false } }
 export const AIRBNB_UNSYNCED_SCHEMA = {
   type: 'array', description: 'Fields saved in Blawby that Airbnb does not receive, each with its page in the listing’s Airbnb editor, for the host to make the same change in Airbnb. Empty when none were saved or the home is not syncing with Airbnb.', items: { type: 'object', properties: { field: text, airbnb_url: { type: 'string', format: 'uri', description: 'The field’s page in the Airbnb listing editor; the listing’s Preferences when locked.' }, locked: { type: 'boolean', description: 'Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.' }, help_url: { type: 'string', format: 'uri', description: 'Blawby’s help article on making this change on Airbnb yourself.' } }, required: ['field', 'airbnb_url', 'locked', 'help_url'], additionalProperties: false } }
 /** The Airbnb-only fields an assistant asks get_product to finish, by the names airbnb_unsynced reports. */
@@ -180,7 +199,7 @@ export const stayHomeObject = {
   carbon_monoxide_detector_details: { ...nullableText, maxLength: 300, description: 'Where each carbon monoxide alarm is located; a projection of Product.details, present only while the amenity is true.' },
   assigned_member_id: { ...nullableText, description: 'Better Auth organization membership ID of the home’s assigned host, not a user ID. The assignment also grants access to its stays.' },
   channel: { type: ['object', 'null'], description: 'The channel this home is connected to; null when it is kept only in Blawby and its night changes go nowhere else.', properties: { provider: { type: 'string', enum: ['channex'] }, status: { type: 'string', enum: ['importing', 'connected', 'disconnected'] } }, required: ['provider', 'status'] },
-  photos: { type: 'array', description: "The home's photos in order, the cover first: its product's image, then its gallery. id is the media asset id; set_media, attach_media, reorder_media, remove_media and update_media_asset change them.", items: photo },
+  photos: { type: 'array', description: "The home's photos in order, the cover first: its product's image, then its gallery. id is the media asset id; set_media and update_media_asset change them.", items: photo },
   photo_rooms: { type: 'array', description: 'Authored photo-tour rooms and spaces. photo_ids follow the Product photo order; unassigned photos are Additional photos. Counts and amenities never create rooms.', items: STAY_PHOTO_ROOM_SCHEMA }, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA },
   required: ['product_id', 'updated_at', 'name', 'internal_name', 'location_id', 'timezone', 'currency', 'airbnb_listings', 'airbnb_listing_id', 'airbnb_editor_url', 'base_price_minor', 'base_price_tax_behavior', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'confirmation_mode', 'calendar_rules',
     'description', 'published', 'address', 'latitude', 'longitude', 'stay_map_sharing', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(STAY_ARRIVAL_SCHEMA), 'smoke_detector_details', 'carbon_monoxide_detector_details', 'assigned_member_id', 'channel', 'photos', 'photo_rooms', 'accessibility'] }
@@ -226,10 +245,6 @@ export const nightBookingReceipt = { type: 'object', properties: { ...nightRecei
   monthly_rate_minor: { type: ['integer', 'null'], description: 'The saved monthly rate, or null for a stay priced by its total; present with extension.' } }, required: Object.keys(nightReceiptProperties) }
 const paymentBalanceProperties = { booking_id: text, currency: text, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status }
 const paymentReceiptProperties = { id: text, booking_id: text, amount_minor: { type: 'integer' }, currency: text, method: payment.properties.method, paid_on: day, reference: nullableText, note: nullableText, period_start: nullableText, created_at: text }
-const roomResult = { type: 'object', properties: { product_id: text, room: roomIdentity }, required: ['product_id', 'room'], additionalProperties: false }
-const roomDetailsResult = { type: 'object', properties: { product_id: text, updated_at: text, room: STAY_PHOTO_ROOM_SCHEMA }, required: ['product_id', 'updated_at', 'room'], additionalProperties: false }
-const roomDeletionResult = { type: 'object', properties: { product_id: text, deleted_room_id: text, photo_memberships: { type: 'array', description: 'Every photo retained on this home in Product photo order, with its current room assignment. Null means Additional photos.', items: { type: 'object', properties: { photo_id: text, room_id: nullableText }, required: ['photo_id', 'room_id'], additionalProperties: false } } }, required: ['product_id', 'deleted_room_id', 'photo_memberships'], additionalProperties: false }
-const photoAssignmentResult = { type: 'object', properties: { product_id: text, destination_room_id: { ...nullableText, description: 'The saved destination room; null means Additional photos.' }, created_room_id: { ...nullableText, description: 'The newly created room’s ID when new_room_type was supplied; otherwise null.' }, moved_photo_ids: { type: 'array', items: text, minItems: 1, uniqueItems: true, description: 'The selected photo IDs whose assignment was saved.' } }, required: ['product_id', 'destination_room_id', 'created_room_id', 'moved_photo_ids'], additionalProperties: false }
 export const nightBookingFields = {
   check_in_date: day, check_out_date: { ...day, description: 'Departure morning.' }, arrival_time: { ...time, description: 'If they gave one; null: the home’s check-in time.' },
   adults: { type: 'integer', minimum: 1, maximum: 99 }, children: { type: 'integer', minimum: 0, maximum: 99 }, infants: { type: 'integer', minimum: 0, maximum: 99 },
@@ -240,9 +255,6 @@ export const nightBookingFields = {
 
 
 
-function roomIdentityResult(room: StayHome['photo_rooms'][number]) {
-  return { id: room.id, type: room.type, photo_ids: room.photo_ids, details_version: room.details_version }
-}
 
 export function nightBookingMutation(stay: StayDetail, extension?: StayExtension) {
   return { booking_id: stay.id, unit: 'nights', product_id: stay.product_id, conversation_id: stay.conversation_id, status: stay.status, version: stay.version,
@@ -266,28 +278,20 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: productId }, required: ['product_id'], outputSchema: { type: 'object', properties: { calendar_export_url: text }, required: ['calendar_export_url'] } }),
   organizationTool({ name: 'get_stay_calendar', domain: 'stays', minimumRole: 'member', description: 'Read a home’s nights in a date range: availability, price, stay rules and the stays holding them. sibling_closure means another home in the same unit holds the night.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive.' } }, required: ['product_id', 'from', 'to'], outputSchema: calendar }),
-  organizationTool({ name: 'create_home_room', domain: 'stays', minimumRole: 'admin', description: 'Create an empty room group for a home’s photos; fill it with assign_home_photos_to_room. Every call creates another room. Not sent to Airbnb.',
-    inputSchema: { product_id: productId, type: { ...roomType, description: 'Type of the empty room or space to create.' } }, required: ['product_id', 'type'], outputSchema: roomResult }),
-  organizationTool({ name: 'update_home_accessibility', domain: 'stays', minimumRole: 'admin', description: 'Answer one accessibility feature of a home; get_product has the current answers. true needs photos as evidence, which join the home’s gallery. Not sent to Airbnb.',
-    inputSchema: { product_id: productId, updated_at: { ...text, description: 'From get_product.' }, accessibility: homeAccessibilityAnswer }, required: ['product_id', 'updated_at', 'accessibility'],
-    outputSchema: { type: 'object', properties: { product_id: text, updated_at: text, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA }, required: ['product_id', 'updated_at', 'accessibility'], additionalProperties: false } }),
-  organizationTool({ name: 'update_home_room', domain: 'stays', minimumRole: 'admin', description: 'Change a room’s beds, private bathroom, amenities or one accessibility answer, with details_version from get_product. Beds can’t exceed the home’s total. Not sent to Airbnb.',
-    inputSchema: { product_id: productId, room_id: { ...text, description: 'From get_product product.stay.photo_rooms.' }, expected_details_version: expectedRoomDetailsVersion, sleeping_arrangements: sleepingArrangements, private_attached_bathroom: privateBathroom, amenities: roomAmenitiesWrite, accessibility: accessibilityAnswer,
-      anyOf: [{ required: ['sleeping_arrangements'] }, { required: ['private_attached_bathroom'] }, { required: ['amenities'] }, { required: ['accessibility'] }] }, required: ['product_id', 'room_id', 'expected_details_version'],
-    outputSchema: roomDetailsResult }),
-  organizationTool({ name: 'delete_home_room', domain: 'stays', minimumRole: 'admin', description: 'Delete a home’s room group. Its photos move to Additional photos. Not sent to Airbnb.',
-    inputSchema: { product_id: productId, room_id: { ...text, description: 'From get_product product.stay.photo_rooms.' } }, required: ['product_id', 'room_id'], outputSchema: roomDeletionResult }),
-  organizationTool({ name: 'assign_home_photos_to_room', domain: 'stays', minimumRole: 'admin', description: 'Move home photos into a room (room_id), a new room (new_room_type), or Additional photos (room_id: null): exactly one of these. Photo IDs and their current rooms come from get_product. Blawby only; not sent to Airbnb.',
-    inputSchema: { product_id: productId, room_id: { ...nullableText, minLength: 1, description: 'From get_product product.stay.photo_rooms; null for Additional photos. Not with new_room_type.' }, new_room_type: { ...roomType, description: 'Creates this room for the photos. Not with room_id.' }, photos: movePhotos,
-      oneOf: [{ required: ['room_id'], not: { required: ['new_room_type'] } }, { required: ['new_room_type'], not: { required: ['room_id'] } }] }, required: ['product_id', 'photos'], outputSchema: photoAssignmentResult }),
   organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.',
     inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', not: { const: 0 }, description: 'In the stay’s minor units; negative is an offline refund.' }, method: { type: 'string', enum: [...STAY_PAYMENT_METHODS] }, paid_on: day, reference: { type: 'string', maxLength: 200 }, note: { type: 'string', maxLength: 1000 }, period_start: { ...day, description: 'Monthly stays: a period_start from record.installments.' }, idempotency_key: { ...key, description: 'Reuse only to retry the identical payment.' } },
     required: ['booking_id', 'amount_minor', 'method', 'paid_on', 'idempotency_key'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, payment: { type: 'object', properties: paymentReceiptProperties, required: Object.keys(paymentReceiptProperties), additionalProperties: false } }, required: [...Object.keys(paymentBalanceProperties), 'payment'], additionalProperties: false } }),
   organizationTool({ name: 'request_money', domain: 'stays', minimumRole: 'admin', description: 'Message the guest of a host-entered stay a Stripe page to pay on, oldest month first. For everything due on a lease, also asks to charge later rent.',
-    inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', minimum: 1, description: 'Omit for everything due.' }, note: { type: 'string', maxLength: 1000 }, idempotency_key: key },
+    inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', minimum: 1, description: 'Omit for everything due, or what falls due next.' }, note: { type: 'string', maxLength: 1000 }, idempotency_key: key },
     required: ['booking_id', 'idempotency_key'], outputSchema: { type: 'object', properties: { booking_id: text, money_requested: { type: 'boolean' }, amount_minor: { type: 'integer' }, currency: text, covers: { type: 'array', items: text }, autopay_requested: { type: 'boolean' } }, required: ['booking_id', 'money_requested', 'amount_minor', 'currency', 'covers', 'autopay_requested'], additionalProperties: false } }),
   organizationTool({ name: 'delete_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Remove an offline payment recorded by mistake; its ID is in get_product_booking. Refunds nothing.',
     inputSchema: { booking_id: stayId, payment_id: { ...text, description: 'From get_product_booking record.payments. Removes the offline record, not money.' } }, required: ['booking_id', 'payment_id'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, deleted_payment_id: text }, required: [...Object.keys(paymentBalanceProperties), 'deleted_payment_id'], additionalProperties: false } }),
+  organizationTool({ name: 'update_home_rooms', domain: 'stays', minimumRole: 'admin', description: 'Save a home’s photo rooms whole, in one save: each room listed is kept, changed, or created when it has no id; one left out must be in removed_room_ids. photo_ids, when sent, are all of that room’s photos; one left out goes to Additional photos. Beds can’t exceed the home’s total. Not sent to Airbnb.',
+    inputSchema: { product_id: productId, rooms: HOME_PARTS_SCHEMA.rooms, removed_room_ids: HOME_PARTS_SCHEMA.removed_room_ids, anyOf: [{ required: ['rooms'] }, { required: ['removed_room_ids'] }] }, required: ['product_id'],
+    outputSchema: { type: 'object', properties: { product_id: text, updated_at: text, photo_rooms: { type: 'array', items: STAY_PHOTO_ROOM_SCHEMA } }, required: ['product_id', 'updated_at', 'photo_rooms'] } }),
+  organizationTool({ name: 'update_home_accessibility', domain: 'stays', minimumRole: 'admin', description: 'Answer a home’s accessibility features in one save; get_product has the current answers. true needs photos as evidence, which join the home’s photos. Not sent to Airbnb.',
+    inputSchema: { product_id: productId, updated_at: { ...text, description: 'From get_product.' }, accessibility: HOME_PARTS_SCHEMA.accessibility }, required: ['product_id', 'updated_at', 'accessibility'],
+    outputSchema: { type: 'object', properties: { product_id: text, updated_at: text, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA }, required: ['product_id', 'updated_at', 'accessibility'], additionalProperties: false } }),
   organizationTool({ name: 'set_stay_nights', domain: 'stays', minimumRole: 'admin', description: 'Change a range of a home’s nights: open or close, price, stay rules; weekdays picks days, reset clears the changes. price_change_percent adds up if sent twice. Sent to a connected Airbnb listing; after CHANNEL_PUSH_FAILED read the calendar before retrying.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive; at most 500 days after from.' }, weekdays: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, minItems: 1, maxItems: 7, uniqueItems: true, description: '0 is Sunday; omit for every night.' },
       closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'], minimum: 0 },
@@ -316,32 +320,13 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
     case 'remove_connected_calendar': return removeConnectedCalendar(db, env, access, requiredString(args, 'product_id'), requiredString(args, 'id'))
     case 'replace_stay_calendar_address': return { calendar_export_url: await replaceStayCalendarExportAddress(db, env, access, requiredString(args, 'product_id')) }
     case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to })
-    case 'create_home_room': {
-      const { home, room } = await createStayPhotoRoom(db, env, access, requiredString(args, 'product_id'), { type: args.type })
-      return { product_id: home.product_id, room: roomIdentityResult(room) }
+    case 'update_home_rooms': {
+      const home = await saveStayPhotoRooms(db, env, access, requiredString(args, 'product_id'), { rooms: args.rooms, removed_room_ids: args.removed_room_ids })
+      return { product_id: home.product_id, updated_at: home.updated_at, photo_rooms: home.photo_rooms }
     }
     case 'update_home_accessibility': {
       const { home } = await updateStayHomeAccessibility(db, env, access, requiredString(args, 'product_id'), { updated_at: args.updated_at, accessibility: args.accessibility })
       return { product_id: home.product_id, updated_at: home.updated_at, accessibility: home.accessibility }
-    }
-    case 'update_home_room': {
-      const { home, room } = await updateStayPhotoRoom(db, env, access, requiredString(args, 'product_id'), requiredString(args, 'room_id'), {
-        expected_details_version: args.expected_details_version,
-        ...(Object.hasOwn(args, 'sleeping_arrangements') ? { sleeping_arrangements: args.sleeping_arrangements } : {}),
-        ...(Object.hasOwn(args, 'private_attached_bathroom') ? { private_attached_bathroom: args.private_attached_bathroom } : {}),
-        ...(Object.hasOwn(args, 'amenities') ? { amenities: args.amenities } : {}),
-        ...(Object.hasOwn(args, 'accessibility') ? { accessibility: args.accessibility } : {}),
-      })
-      return { product_id: home.product_id, updated_at: home.updated_at, room }
-    }
-    case 'delete_home_room': {
-      const roomId = requiredString(args, 'room_id')
-      const home = await removeStayPhotoRoom(db, env, access, requiredString(args, 'product_id'), roomId)
-      return { product_id: home.product_id, deleted_room_id: roomId, photo_memberships: home.photos.map(photo => ({ photo_id: photo.id, room_id: home.photo_rooms.find(room => room.photo_ids.includes(photo.id))?.id ?? null })) }
-    }
-    case 'assign_home_photos_to_room': {
-      const { home, ...assignment } = await moveStayPhotos(db, env, access, requiredString(args, 'product_id'), { ...(Object.hasOwn(args, 'room_id') ? { room_id: args.room_id } : {}), ...(Object.hasOwn(args, 'new_room_type') ? { new_room_type: args.new_room_type } : {}), photos: args.photos })
-      return { product_id: home.product_id, ...assignment }
     }
     case 'record_stay_payment': {
       const bookingId = requiredString(args, 'booking_id')

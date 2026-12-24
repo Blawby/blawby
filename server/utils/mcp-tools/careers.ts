@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { CAREER_JOB_SLUG_MAX_LENGTH, careerJobPath } from '~/shared/career-jobs'
-import { createCareerJob, getCareerJob, listCareerJobs, setCareerJobStatus, updateCareerJob } from '~/server/domain/career-jobs'
+import { createCareerJob, getCareerJob, listCareerJobs, updateCareerJob } from '~/server/domain/career-jobs'
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import type { McpExecutorContext } from './execution'
@@ -39,11 +39,12 @@ export const CAREERS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'create_career_job', domain: 'careers', minimumRole: 'admin', description: 'Create a draft career listing.',
     inputSchema: { job: jobSchema }, required: ['job'],
     outputSchema: { type: 'object', properties: { success: { const: true }, job: outputJobSchema }, required: ['success', 'job'] } }),
-  organizationTool({ name: 'update_career_job', domain: 'careers', minimumRole: 'admin', description: 'Edit a career listing.',
-    inputSchema: { job_id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', minLength: 1 }, job: jobSchema }, required: ['job_id', 'updated_at', 'job'],
-    outputSchema: { type: 'object', properties: { success: { const: true }, job: outputJobSchema }, required: ['success', 'job'] } }),
-  organizationTool({ name: 'set_career_job_status', domain: 'careers', minimumRole: 'admin', description: 'Publish, close or reopen a career listing.',
-    inputSchema: { job_id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', minLength: 1 }, status: { type: 'string', enum: ['published', 'closed'] } }, required: ['job_id', 'updated_at', 'status'],
+  organizationTool({ name: 'update_career_job', domain: 'careers', minimumRole: 'admin', description: 'Edit, publish, close or reopen a career listing.',
+    inputSchema: {
+      job_id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', minLength: 1 }, job: jobSchema,
+      status: { type: 'string', enum: ['published', 'closed'], description: 'Omit to keep.' },
+      anyOf: [{ required: ['job'] }, { required: ['status'] }],
+    }, required: ['job_id', 'updated_at'],
     outputSchema: { type: 'object', properties: { success: { const: true }, job: outputJobSchema }, required: ['success', 'job'] } }),
 ]
 
@@ -62,15 +63,13 @@ export async function handleCareersTools(ctx: McpExecutorContext): Promise<unkno
     return renderStructuredResponse({ success: true, job: await createCareerJob(db, { organizationId, job: args.job }) })
   }
   if (toolName === 'update_career_job') {
-    const job = await updateCareerJob(db, { organizationId, jobId: requiredString(args, 'job_id'), updatedAt: requiredString(args, 'updated_at'), job: args.job })
-    if (job.status === 'published') await purgePublicResourceCacheNow(env, organizationId)
-    return renderStructuredResponse({ success: true, job })
-  }
-  if (toolName === 'set_career_job_status') {
-    const status = requiredString(args, 'status')
-    if (status !== 'published' && status !== 'closed') throw new HTTPError({ statusCode: 400, message: 'Status must be published or closed' })
-    const job = await setCareerJobStatus(db, { organizationId, jobId: requiredString(args, 'job_id'), updatedAt: requiredString(args, 'updated_at'), status })
-    await purgePublicResourceCacheNow(env, organizationId)
+    const jobId = requiredString(args, 'job_id')
+    const status = args.status
+    if (status !== undefined && status !== 'published' && status !== 'closed') throw new HTTPError({ statusCode: 400, message: 'Status must be published or closed' })
+    if (args.job === undefined && status === undefined) throw new HTTPError({ statusCode: 400, message: 'Send job, status or both' })
+    // The listing's text and its status are one write.
+    const job = await updateCareerJob(db, { organizationId, jobId, updatedAt: requiredString(args, 'updated_at'), job: args.job, status })
+    if (status !== undefined || job.status === 'published') await purgePublicResourceCacheNow(env, organizationId)
     return renderStructuredResponse({ success: true, job })
   }
   return NOT_HANDLED

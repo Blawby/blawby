@@ -6,7 +6,7 @@ import { isEmailAddress } from '~/shared/email-address'
 
 export type EmailDeliveryMode = 'provider' | 'log_only'
 
-type EmailDeliveryEnv = {
+export type EmailDeliveryEnv = {
   EMAIL_DELIVERY_MODE?: string
   RESEND_API_KEY?: string
   EMAIL_FROM?: string

@@ -29,8 +29,8 @@ import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server
 import { assertExactCanonicalLocale, getPersistedSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
-import { buildSingleMediaPlacementQueries, groupMediaPlacements, insertInitialMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
-import { isSingleMediaPlacement, mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-contract'
+import { buildMediaPlacementReplacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
+import { mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-contract'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries, type CoverMedia } from '~/server/utils/content/cover'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { assertLocationGridSupported, loadOrganizationSite } from '~/server/utils/content/publishing'
@@ -208,17 +208,14 @@ async function tenantPagePlacementQueries(
         const current = currentBySlot.get(slot) ?? []
         const requested = (bySlot.get(slot) ?? []).map(item => item.asset_id)
         if (current.length === requested.length && current.every((assetId, index) => assetId === requested[index])) continue
-        if (current.length && !isSingleMediaPlacement({ owner_type: 'content_block', slot })) {
-          badRequest(`Block ${block.id} already has ${current.length} picture${current.length === 1 ? '' : 's'} in its ${slot}; send them back as read, or change them with attach_media, remove_media and reorder_media on owner_type content_block, owner_id ${block.id}, slot ${slot}`)
-        }
         const media = await hydrateMediaAssetRefs(db, {
           organizationId,
           refs: (bySlot.get(slot) ?? []).map(item => ({ asset_id: item.asset_id })),
           allowedKinds: ['image', 'video'],
           fieldName: `blocks.${block.id}.media`,
         })
-        // An empty gallery takes its first pictures as a new one does.
-        queries.push(...(isSingleMediaPlacement({ owner_type: 'content_block', slot }) ? buildSingleMediaPlacementQueries : insertInitialMediaPlacements)({
+        // The block's pictures in each slot are the list it was saved with.
+        queries.push(...buildMediaPlacementReplacementQueries({
           organizationId,
           placement: { owner_type: 'content_block', owner_id: block.id, slot },
           media,
@@ -237,7 +234,7 @@ async function tenantPagePlacementQueries(
         allowedKinds: ['image', 'video'],
         fieldName: `blocks.${block.id}.media`,
       })
-      queries.push(...insertInitialMediaPlacements({
+      queries.push(...buildMediaPlacementReplacementQueries({
         organizationId,
         placement: { owner_type: 'content_block', owner_id: block.id, slot },
         media,
@@ -890,7 +887,7 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
   return { variantId, path, queries: [...prepared.queries,
     organizationEventQuery({ organizationId: input.organizationId, actorId: input.userId, eventType: 'content.updated', entityType: 'page', entityId: variantId,
       afterState: { updated_at: prepared.document.updated_at },
-      metadata: { operation: 'created', changed_fields: ['title', 'summary', 'content_blocks'], evidence_basis: 'persisted_change', locale, page_id: pageId } }),
+      metadata: { operation: 'created', changed_fields: ['title', 'summary', 'blocks'], evidence_basis: 'persisted_change', locale, page_id: pageId } }),
     publicResourceCacheInvalidationQuery(input.organizationId, 'tenant-page-create')] }
 }
 
@@ -1114,7 +1111,7 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
     ...(metadata.recipe !== row.recipe ? ['recipe'] : []),
     ...(sortOrder !== row.sort_order ? ['sort_order'] : []),
     ...(bindingQueries.length ? ['product_id'] : []),
-    ...(blocksChanged ? ['content_blocks'] : []),
+    ...(blocksChanged ? ['blocks'] : []),
     ...(coverQueries.length ? ['cover_asset_id'] : []),
   ]
   if (!changedFields.length) {

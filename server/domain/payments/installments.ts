@@ -11,12 +11,11 @@ import { isChannelManagedStay } from '~/shared/bookings'
 import { captureBalanceJson, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { quotePaymentsBillingFx } from './fx'
 import type { Payment } from './index'
-import { MONEY_REQUEST_MESSAGE, moneyWithRequest, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, requestableMoney, stayDues, stayMoney, stayMoneyTaskQueries, ledgerStay, type StayMoneyFacts } from '~/server/domain/unpaid'
+import { MONEY_REQUEST_MESSAGE, moneyWithRequest, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, moneyRequest, moneyRequestRefusalText, stayDues, stayMoney, stayMoneyTaskQueries, ledgerStay, type StayMoneyFacts } from '~/server/domain/unpaid'
 import { rentState, rentBooking, rentSettings, rentSettingQuery, rentReviewKey, writeRentSetting, type RentBooking, type RentSettings } from '~/server/domain/rent-settings'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
-import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply, type MessageFacts } from '~/server/domain/guest-threads/operations'
+import { operationDedupeKey, sendScheduledGuestReply, type MessageFacts } from '~/server/domain/guest-threads/operations'
 import { findMessageByDedupeKey } from '~/server/domain/conversations'
-import { getGuestRequest } from '~/server/domain/requests'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import { chargeableMinor, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
@@ -884,7 +883,8 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
 
 /**
  * Request money from the guest of a stay the business entered, in one message
- * in their conversation. `amountMinor` is everything due to date unless the
+ * in their conversation. `amountMinor` is everything due to date, or before
+ * anything is due the next to fall due, unless the
  * host names another amount, up to all the stay still owes. A lease with later
  * months at a monthly rate also asks for the authorization to collect them,
  * when the amount covers everything due.
@@ -897,7 +897,7 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   // The reservation's version is read before its money, so a change to either since then stops the write.
   const booking = await rentBooking(db, organizationId, bookingId)
   const [row, setup] = await Promise.all([readUnpaidRow(db, organizationId, bookingId), readStripeCheckoutSetup(db, organizationId, env)])
-  if (!row || row.total_minor === null || !booking || !isCurrencyCode(row.currency)) throw new HTTPError({ statusCode: 409, message: 'This reservation has nothing due that you can request.' })
+  if (!row || row.total_minor === null || !booking || !isCurrencyCode(row.currency)) throw new HTTPError({ statusCode: 409, message: moneyRequestRefusalText('stay', 'en'), data: { code: 'MONEY_NOT_REQUESTABLE', field: 'booking_id' } })
   const { currency } = row
   const stay: StayMoneyFacts = { ...row, ...ledgerStay(row), currency }
   const { autopay } = rentSettings(booking.rent_settings_json)
@@ -917,9 +917,9 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
     return result(amountMinor, covers, !payment)
   }
 
-  const ask = requestableMoney(row, now)
-  if (!ask) throw new HTTPError({ statusCode: 409, message: 'This reservation has nothing due that you can request.' })
-  if (setup.missing.length) throw new HTTPError({ statusCode: 409, message: 'Set up payments with Stripe before you request money.' })
+  // Everything that can refuse the request is asked before anything is closed or created.
+  const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, now)
+  if (refusal) throw new HTTPError({ statusCode: 409, message: moneyRequestRefusalText(refusal, 'en'), data: { code: refusal === 'guest_email' ? 'GUEST_UNREACHABLE' : 'MONEY_NOT_REQUESTABLE', field: refusal === 'guest_email' ? 'guest_email' : 'booking_id' } })
   const amountMinor = input.amountMinor ?? ask.due_minor
   const money = (minor: number) => formatMinorAmount(minor, currency, 'en')
   const refuse = (text: string): never => { throw new HTTPError({ statusCode: 422, message: text, data: { code: 'INVALID_STAY_FIELD', field: 'amount_minor' } }) }
@@ -930,11 +930,6 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   if (gap) refuse(`Request ${gap.below ? `up to ${money(gap.below)}, or ` : ''}at least ${money(gap.above)}. Stripe cannot charge what is left otherwise.`)
   const ledger = stayMoney(stay, stay, now)
   const lease = ask.autopay && amountMinor >= ask.due_minor ? ledger.installments : null
-  // Everything that can refuse the request is asked before anything is closed or created.
-  const thread = await getGuestRequest(db, booking.conversation_id, organizationId)
-  const destination = thread && await guestReplyDestination(db, thread)
-  if (!destination?.channel) throw new HTTPError({ statusCode: 409, message: destination?.reason ?? 'The booking conversation is missing', data: { code: 'GUEST_UNREACHABLE', field: 'conversation_id' } })
-  if (lease && (!booking.guest_email || guestEmailRefusal(env, booking.guest_email))) throw new HTTPError({ statusCode: 422, message: 'Add the tenant’s email address first.' })
   // What the amount pays, by the ledger's own order: the oldest unpaid month first.
   const after = new Map(stayDues(stay, moneyWithRequest(stay, stay, amountMinor, now), now).map(due => [due.key, due.owed_minor]))
   const covered = stayDues(stay, ledger, now).filter(due => (after.get(due.key) ?? 0) < due.owed_minor)

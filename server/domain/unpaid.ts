@@ -2,7 +2,8 @@ import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/serv
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { depositReceivedSql } from '~/server/domain/deposits'
-import { bookingDay } from '~/server/domain/requests'
+import { bookingDay, GUEST_ACCOUNT_READABLE_SQL } from '~/server/domain/requests'
+import { guestEmailRefusal, type EmailDeliveryEnv } from '~/server/utils/email-delivery'
 import type { StayLedgerPeriod, StayOnlinePayment, StayPayment } from '~/server/domain/stays'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
 import { isCurrencyCode, stripeAmountStep, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
@@ -10,6 +11,7 @@ import { depositLabel } from '~/shared/deposits'
 import type { ProductKind } from '~/shared/product-details'
 import { contractualRentPeriods, enteredStayInstallments, rentDueOn, rentProjectionEnd, rentScheduleSchema, type RentSchedule, type StayInstallment } from '~/shared/stay-installments'
 import type { UnpaidBooking, UnpaidReason } from '~/shared/unpaid'
+import { platformText } from '~/shared/platform-locales'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 
 /*
@@ -412,6 +414,7 @@ const bookingPaymentsSql = (organization: string, bookings?: string) => `(SELECT
 export type UnpaidRow = DueBooking & StayMoneyRow & {
   product_id: string; product_name: string; location_id: string | null; location_title: string | null
   currency: string | null; guest_name: string | null; guest_image_url: string | null; conversation_id: string | null
+  guest_email: string | null; guest_account_readable: number | null
   rent_settings_json: string | null; money_request_sent_at: string | null; money_request_note: string | null; money_request_open_minor: number | null
 }
 
@@ -428,6 +431,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
         json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = b.user_id) AS guest_image_url, r.id AS conversation_id, b.rent_settings_json,
+        NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
         pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1')}
       FROM bookings b
@@ -451,7 +455,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
 /** What the guest of a stay the business entered can be asked to pay through Stripe. */
 export interface RequestableMoney {
   reason: 'rent' | 'balance'
-  /** The rent or balance due to date, oldest first, and its sum: what a request asks for unless the host changes it. */
+  /** The rent or balance due to date, oldest first, or before anything is due the next to fall due; and its sum: what a request asks for unless the host changes it. */
   due: Due[]
   due_minor: number
   /** Everything still owed that Stripe does not already charge on the authorized payment method, due or not: the most a request may ask for. */
@@ -472,17 +476,42 @@ type RequestSettings = { autopay?: { activated_at?: string; period_start: string
 /** When Stripe charges an authorized payment method for a month: 9:00 on its due date, in the home's clock. */
 export const rentChargedAt = (dueOn: string, timezone: string) => localDateTimeToInstant(dueOn, '09:00', timezone, 'compatible').getTime()
 
-/** Null for a stay paid through its own checkout, and when nothing is due. */
-export function requestableMoney(row: UnpaidRow, now = new Date()): RequestableMoney | null {
-  if (row.unit !== 'nights' || row.installments_json || !isCurrencyCode(row.currency)) return null
+/**
+ * Why money cannot be requested: the booking is not a confirmed stay the business entered (`stay`), it is paid through its own checkout, nothing is
+ * left to pay, Stripe already charges the rest, payments are not set up, or the guest has nowhere to receive the request.
+ */
+export type MoneyRequestRefusal = 'stay' | 'checkout' | 'paid' | 'autopay' | 'payments' | 'guest_email'
+
+/** What a refusal says to the host. */
+export const moneyRequestRefusalText = (refusal: MoneyRequestRefusal, locale: string) => platformText(locale, `cms.request_money_refused_${refusal}`)
+
+/**
+ * The one rule for requesting money, read by Today, the reservation and the
+ * send: a stay the business entered can be asked for what it still owes at any
+ * time, due or not, once payments are on and its guest can receive the request.
+ */
+export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolean, env: EmailDeliveryEnv, now = new Date()): { ask: RequestableMoney; refusal: null } | { ask: null; refusal: MoneyRequestRefusal } {
+  if (!row) return { ask: null, refusal: 'stay' }
+  const ask = requestableMoney(row, now)
+  if (typeof ask === 'string') return { ask: null, refusal: ask }
+  if (!payments) return { ask: null, refusal: 'payments' }
+  // A guest with no email can still read a request in their own Blawby account; authorizing later rent needs an email.
+  const reached = row.guest_email ? !guestEmailRefusal(env, row.guest_email) : Boolean(row.guest_account_readable) && !ask.autopay
+  return reached ? { ask, refusal: null } : { ask: null, refusal: 'guest_email' }
+}
+
+function requestableMoney(row: UnpaidRow, now: Date): RequestableMoney | 'stay' | 'checkout' | 'paid' | 'autopay' {
+  if (row.unit !== 'nights' || !isCurrencyCode(row.currency)) return 'stay'
+  if (row.installments_json) return 'checkout'
   const today = localDateAt(now, row.timezone)
   const { autopay, rent_schedule: schedule } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
   const dues = bookingDues(row, row, now).filter(due => due.reason !== 'deposit')
   // Money requested pays the oldest month first, so it stops before the first month autopay still has to charge.
   const charged = autopay?.activated_at ? dues.findIndex(due => due.period_start !== null && due.period_start >= autopay.period_start && rentChargedAt(due.due_on, row.timezone) > now.getTime()) : -1
   const owed = charged < 0 ? dues : dues.slice(0, charged)
-  const due = owed.filter(entry => entry.due_on <= today)
-  if (!due.length) return null
+  if (!owed.length) return dues.length ? 'autopay' : 'paid'
+  const fallen = owed.filter(entry => entry.due_on <= today)
+  const due = fallen.length ? fallen : owed.slice(0, 1)
   const step = stripeAmountStep(row.currency)
   const sum = (entries: Due[]) => Math.floor(entries.reduce((total, entry) => total + entry.owed_minor, 0) / step) * step
   const minimum = Math.max(stripeMinimumCharge(row.currency), step)
@@ -498,7 +527,7 @@ export function requestableMoney(row: UnpaidRow, now = new Date()): RequestableM
   return {
     reason: due[0]!.reason === 'rent' ? 'rent' : 'balance', due, due_minor: sum(due), owed_minor: sum(owed), currency: row.currency,
     minimum_minor: minimum, step_minor: step, gaps,
-    autopay: Boolean(row.monthly_rate_minor && !autopay?.activated_at && !schedule?.stopped_on && owed.some(entry => entry.reason === 'rent' && entry.due_on > today)),
+    autopay: Boolean(row.monthly_rate_minor && !autopay?.activated_at && !schedule?.stopped_on && owed.some(entry => entry.reason === 'rent' && !due.includes(entry))),
   }
 }
 

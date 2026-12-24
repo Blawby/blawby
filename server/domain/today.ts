@@ -18,7 +18,7 @@ import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, t
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { initial } from '~/server/domain/guest-threads/presentation'
-import { bookingDues, ledgerStay, moneyRequested, PAYMENT_TASK_KIND, requestableMoney, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import { bookingDues, ledgerStay, moneyRequested, PAYMENT_TASK_KIND, moneyRequest, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
 import { viewerClock } from '~/server/utils/request-scope'
@@ -478,18 +478,21 @@ async function presentToday(
     const place = [row.product_name, row.unit === 'nights' ? null : row.location_id === null ? platformText(locale, 'cms.online') : row.location_title].filter(Boolean).join(' · ')
     const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
     const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
-    // A stay the business entered is paid through Stripe on request: the card opens the request, then says it was sent.
-    const ask = requestableMoney(row, now)
+    // A stay the business entered is paid through Stripe on request: the card opens the request, or what it waits for, then says it was sent.
+    const { ask, refusal } = moneyRequest(row, takesPayments, paymentsEnv!, now)
     const asked = moneyRequested(row, now)
     const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
     // Rent's line is its period; every other card's line already ends in the amount.
     const toCollect = (money: string) => platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: money })
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to })
-    const askFor = ask && rentPeriod ? toCollect(shown(ask.due_minor)) : ''
-    const collect = !ask || !takesPayments && !setUpPayments ? null
-      : setUpPayments ? pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, offerPath(setUpPayments, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
+    const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor) : amount) : ''
+    // A deposit is not paid through a request, so a card about nothing else does not offer one.
+    const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(platformText(locale, 'cms_metadata.today.set_up_payments'), askFor, offerPath(setUpPayments, `/dashboard/${encodeURIComponent(viewer.slug)}`, 'today'))
+      : !ask && refusal !== 'guest_email' ? null
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
-          : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
+          : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
+              to: `${bookingEditorPath(viewer.slug, bookingId)}/guest?${new URLSearchParams({ back: `/dashboard/${encodeURIComponent(viewer.slug)}` })}` }
+            : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, work.guest_image_url), icon: 'i-lucide-credit-card', headline,

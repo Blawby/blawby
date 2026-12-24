@@ -10,7 +10,7 @@ import { seededTenant } from './seed/manifest'
 import { localSql } from './test-env'
 
 test('a host requests money for a hand-entered stay from Today, and the guest pays it through Stripe', async ({ page, context, baseURL }, info) => {
-  test.setTimeout(180_000)
+  test.setTimeout(240_000)
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
@@ -23,6 +23,8 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     }
   }
   let bookingId: string | undefined
+  let upcomingId: string | undefined
+  const guestEmail = (id: string, email: string | null) => localSql(baseURL!, `UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.email', ${email ? `'${email}'` : 'NULL'}) WHERE booking_id = '${id}'`)
   try {
     await mkdir(directory, { recursive: true })
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -61,6 +63,57 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await page.goto(`/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Request money')
     await picture('today-before')
+
+    // A guest the request could not reach: the card asks for their email, and saving it brings Request money.
+    guestEmail(bookingId, null)
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(card).toContainText('Add guest email')
+    await picture('today-add-guest-email')
+    await card.click()
+    const email = page.getByRole('textbox', { name: /^Email/ })
+    await expect(email).toBeVisible()
+    await picture('guest-details')
+    await email.fill('rent-guest@e2e.example.test')
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
+    await expect(card).toContainText('Request money')
+
+    // A stay still to come, with no email: its reservation says the same, and can be asked for its balance once it has one.
+    const later = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
+      product_id: tenant.products['cabin-41']!.id, check_in_date: firstOfMonth(4), check_out_date: firstOfMonth(4).replace(/01$/, '03'), guest_name: 'Later Guest', guest_email: null,
+      adults: 1, children: 0, infants: 0, total_minor: 1_500_000, idempotency_key: crypto.randomUUID(),
+    } })
+    expect(later.status(), await later.text()).toBe(201)
+    upcomingId = (await later.json()).booking.booking_id as string
+    const reservation = bookingEditorPath(tenant.slug, upcomingId)
+    await page.goto(`${reservation}/payment?rent_action=request`)
+    await expect(page.getByText('Add an email address that can receive your request to this guest’s details.', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('catalog-intro')).toContainText('Later')
+    await picture('sheet-no-email')
+    await page.goto(`${reservation}/manage`)
+    await expect(page.getByTestId('catalog-add-guest-email')).toBeVisible()
+    await picture('manage-no-email')
+    await page.getByTestId('catalog-add-guest-email').click()
+    await email.fill('later-guest@e2e.example.test')
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(url => url.pathname === reservation)
+    await page.goto(`${reservation}/manage`)
+    await expect(page.getByTestId('catalog-request-money')).toBeVisible()
+    await picture('manage')
+    await page.getByTestId('catalog-request-money').click()
+    await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
+    // Refused once the sheet is open: the reason is in view, over the button that was pressed.
+    guestEmail(upcomingId, null)
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    const refusal = page.getByRole('alert').filter({ hasText: 'Add an email address that can receive your request' })
+    await expect(refusal).toBeInViewport({ ratio: 1 })
+    const [said, button] = [(await refusal.boundingBox())!, (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!]
+    expect(said.y + said.height).toBeLessThanOrEqual(button.y)
+    await page.screenshot({ path: `${directory}/request-money-refused-1024.png` })
+
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(`/dashboard/${tenant.slug}`)
     await card.click()
     await expect(page.getByTestId('catalog-intro').getByRole('heading', { name: 'Request money', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Request money', exact: true })).toHaveCount(1)
@@ -95,8 +148,8 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('today-after')
 
     // The guest opens the link of the message they were sent.
-    const reservation = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
-    const conversationId = (await reservation.json()).booking.conversation_id as string
+    const booked = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+    const conversationId = (await booked.json()).booking.conversation_id as string
     await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
     await expect(page.getByText(/Thank you for staying with us\./).first()).toBeVisible()
     // Stripe's address is drawn as what it does.
@@ -160,7 +213,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
   } finally {
     try {
       localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
-        bookingId ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${bookingId}'; DELETE FROM tasks WHERE subject_id = '${bookingId}'` : ''}`)
+        [bookingId, upcomingId].map(id => id ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${id}'; DELETE FROM tasks WHERE subject_id = '${id}'` : '').join('')}`)
     } finally { await release() }
   }
 })

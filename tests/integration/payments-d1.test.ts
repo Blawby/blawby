@@ -1744,6 +1744,11 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   assert.deepEqual(await card(), { title: 'Set up payments', detail: '$3,000 to collect', to: '/dashboard/payments/billing/payments?from=today' })
   await connectStripe()
   assert.deepEqual(await card(), { title: 'Request money', detail: '$3,000 to collect', to: `${editor}?rent_action=request` })
+  // A guest the request could not reach: the card asks for their email first.
+  const email = (value: string | null) => db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email',?) WHERE id='ask-conversation'").bind(value).run()
+  await email(null)
+  assert.deepEqual(await card(), { title: 'Add guest email', detail: '$3,000 to collect', to: `/dashboard/payments/bookings/${bookingId}/guest?back=%2Fdashboard%2Fpayments` })
+  await email('tenant@mail-fixture.blawby.com')
 
   await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'too-much', amount_minor: 500001 }), /at most \$5,000\.00/)
   await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'too-little', amount_minor: 49 }), /minimum charge amount is \$0\.50/)
@@ -1787,6 +1792,25 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
  } finally { await runtime.dispose() }
 })
 
+test('money can be requested before anything is due, and a later month is asked for with the authorization to collect the rest', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, pay, access, owed } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  const upcoming = (ends: string, total: number, monthly: number | null) => db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=?,monthly_rate_minor=? WHERE id=?').bind(day(1), ends, total, monthly, bookingId).run()
+  await upcoming(day(1).replace(/01$/, '05'), 15000, null)
+  assert.deepEqual(await owed(), [])
+  const stay = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'early' })
+  assert.deepEqual([stay.amount_minor, stay.covers, stay.autopay_requested], [15000, ['Balance'], false])
+  assert.deepEqual([...invoices.values()].map(invoice => [invoice.status, invoice.amount]), [['open', 15000]])
+  await pay('in_1')
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'again' }), /Nothing is left to pay/)
+  // The same stay as a lease: its first month, less what was paid, and the later ones once the tenant authorizes them.
+  await upcoming(day(4), 300000, 100000)
+  const lease = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'lease' })
+  assert.deepEqual([lease.amount_minor, lease.covers.length, lease.autopay_requested], [85000, 1, true])
+ } finally { await runtime.dispose() }
+})
+
 test('a month of a stay has one open way to pay it at a time', { timeout: 120_000 }, async t => {
  const { db, runtime, env, day, bookingId, connectStripe, invoices, refusal, pay, authorize, access, owed, months, messages } = await handEnteredLease(t)
  try {
@@ -1812,7 +1836,7 @@ test('a month of a stay has one open way to pay it at a time', { timeout: 120_00
   const [[link] = []] = open()
   // A guest who cannot be reached: the link they already have stays open.
   await db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email',NULL) WHERE id='ask-conversation'").run()
-  await assert.rejects(ask('unreachable', 150000), /no email or Blawby account/)
+  await assert.rejects(ask('unreachable', 150000), (error: { status: number; data: { code: string } }) => error.status === 409 && error.data.code === 'GUEST_UNREACHABLE')
   assert.deepEqual(open(), [[link, 100000]])
   await db.prepare("UPDATE conversations SET payload_json=json_set(payload_json,'$.guest.email','tenant@mail-fixture.blawby.com') WHERE id='ask-conversation'").run()
   await ask('both', 150000)

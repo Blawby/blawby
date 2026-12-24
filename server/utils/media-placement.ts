@@ -177,7 +177,7 @@ export async function setMediaPlacements(db: DbClient, input: {
   })
   const current = await canonicalPlacementState(db, input)
   const presentation = input.presentation ?? null
-  if (input.append && current.asset_ids.length >= MAX_ORDERED_MEDIA_ASSETS) {
+  if (input.append && !current.asset_ids.includes(assetIds[0]!) && current.asset_ids.length >= MAX_ORDERED_MEDIA_ASSETS) {
     throw new HTTPError({ statusCode: 422, statusMessage: `A placement holds at most ${MAX_ORDERED_MEDIA_ASSETS} assets`, data: { code: 'PHOTO_LIMIT', field: 'asset_ids' } })
   }
   const after = input.append ? [...current.asset_ids.filter(id => id !== assetIds[0]), assetIds[0]!] : media.map(item => item.asset_id)

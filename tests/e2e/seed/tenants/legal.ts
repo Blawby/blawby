@@ -1,6 +1,6 @@
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
-import { seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, setWorkingHours, toolFor } from './common.ts'
+import { editPage, seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, setWorkingHours, toolFor } from './common.ts'
 
 const ATTORNEY_ID = 'user-e2e-ncls-owner'
 
@@ -94,17 +94,15 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
     const { pages } = await tool<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
     const home = pages.find(page => page.path === '/')
     if (!home) throw new Error('Harbor Legal Aid has no home page')
-    const { page } = await tool<{ page: { document: { id: string }; blocks: Array<{ id: string; type: string; updated_at: string; data: { title?: string } }> } }>('get_site_page', { variant_id: home.id })
-    const hero = page.blocks.find(block => block.type === 'hero')
-    if (!hero) throw new Error('Harbor Legal Aid\'s home page has no hero')
-    await tool('replace_content_block', {
-      block_id: hero.id, updated_at: hero.updated_at,
-      data: { title: hero.data.title ?? 'Harbor Legal Aid', subtitle: 'Free legal help for families in Wake County.', cta_label: 'Request a consultation', cta_url: '/schedule' },
-    })
-    await tool('append_content_block', {
-      document_id: page.document.id, type: 'contact_cta',
-      data: { title: 'Talk to an attorney', description: 'Request a free consultation about your situation.', label: 'Request a consultation', url: '/schedule' },
-      media: [{ asset_id: officeImage.id, slot: 'gallery' }],
+    await editPage(tool, home.id, (blocks) => {
+      if (!blocks.some(block => block.type === 'hero')) throw new Error('Harbor Legal Aid\'s home page has no hero')
+      return [...blocks.map(block => block.type === 'hero'
+        ? { ...block, data: { title: block.data.title ?? 'Harbor Legal Aid', subtitle: 'Free legal help for families in Wake County.', cta_label: 'Request a consultation', cta_url: '/schedule' } }
+        : block), {
+        type: 'contact_cta',
+        data: { title: 'Talk to an attorney', description: 'Request a free consultation about your situation.', label: 'Request a consultation', url: '/schedule' },
+        media: [{ asset_id: officeImage.id, slot: 'gallery' }],
+      }]
     })
     const { category } = await tool<{ category: { id: string } }>('create_article_category', { collection: 'blog', name: 'Client guides' })
     await tool('create_site_page', { path: '/blog', title: 'Legal guides', summary: 'Practical information from our legal team.', blocks: [] })

@@ -6,7 +6,6 @@ import { executeBatch } from '../../server/db/index.ts'
 import { buildMediaPlacementInsertQuery } from '../../server/utils/media-asset-manager.ts'
 import { createArticleCategory, updateArticleCategory } from '../../server/utils/content/article-categories.ts'
 import {
-  appendContentBlock, replaceContentBlock, deleteContentBlock,
   createContentDocumentWithBlocks, getContentDocumentById, listBlocksForDocument,
   prepareContentDocumentUpdate, prepareContentDocumentDeletion, updateContentDocument,
 } from '../../server/utils/content/documents.ts'
@@ -80,30 +79,6 @@ test('document scopes, translations, block ownership and concurrent edits persis
       { id: 'translated-link-image', parent_block_id: 'link-a-th', type: 'image', data: {} }])
     await assert.rejects(updateContentDocument(db, translatedLinks.document.id, { updated_at: translatedLinks.document.updated_at,
       blocks: [{ id: 'link-a-th', source_block_id: 'body', type: 'cta', data: { label: 'Wrong root' } }] }))
-    const appended = await appendContentBlock(db, translatedLinks.document.id, {
-      source_block_id: 'link-b', type: 'cta', data: { label: 'Translated B' },
-    }, { actorId: null })
-    const appendedLink = (await listBlocksForDocument(db, translatedLinks.document.id)).find(block => block.id === appended.id)
-    assert.ok(appendedLink)
-    assert.equal(appendedLink.source_block_id, 'link-b')
-    let translatedBlocks = await listBlocksForDocument(db, translatedLinks.document.id)
-    let firstLink = translatedBlocks.find(block => block.id === 'link-a-th')!
-    assert.equal(firstLink.source_block_id, 'link-a')
-    await replaceContentBlock(db, firstLink.id, { updated_at: firstLink.updated_at, data: { label: 'Edited A' } }, { actorId: null })
-    translatedBlocks = await listBlocksForDocument(db, translatedLinks.document.id)
-    firstLink = translatedBlocks.find(block => block.id === 'link-a-th')!
-    assert.equal(firstLink.source_block_id, 'link-a')
-    const afterBlockEdit = await getContentDocumentById(db, translatedLinks.document.id)
-    await replaceContentBlock(db, firstLink.id, { updated_at: firstLink.updated_at, data: { label: 'Edited A' } }, { actorId: null })
-    assert.deepEqual(await getContentDocumentById(db, translatedLinks.document.id), afterBlockEdit, 'an unchanged block is not a document edit')
-    const blockReceipts = await db.prepare("SELECT actor_kind, payload_json FROM activity_entries WHERE event_name = 'content.updated' AND json_extract(payload_json, '$.entityId') = ? ORDER BY occurred_at, id").bind(translatedLinks.document.id).all<{ actor_kind: string; payload_json: string }>()
-    assert.equal(blockReceipts.results.length, 2)
-    assert.equal(JSON.parse(blockReceipts.results[1]!.payload_json).afterState.updated_at, afterBlockEdit!.updated_at)
-    assert.ok(blockReceipts.results.every(row => row.actor_kind === 'system' && JSON.parse(row.payload_json).metadata.changed_fields[0] === 'content_blocks'))
-    const secondLink = translatedBlocks.find(block => block.id === appendedLink.id)!
-    assert.equal(secondLink.source_block_id, 'link-b')
-    await deleteContentBlock(db, secondLink.id, { updated_at: secondLink.updated_at, actorId: null })
-    assert.equal((await listBlocksForDocument(db, translatedLinks.document.id)).find(block => block.id === firstLink.id)?.source_block_id, 'link-a')
     await executeBatch(db, [buildMediaPlacementInsertQuery({ id: 'translated-descendant-image', organizationId: 'one',
       ownerType: 'content_block', ownerId: 'translated-link-image', slot: 'media', assetId: 'shared-image', sortOrder: 0 })])
     const beforeTypeChange = await listBlocksForDocument(db, sourceLinks.document.id)
@@ -292,7 +267,7 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
       return (isMcpRenderResponse(result) ? result.structuredContent : result) as { post: { id: string; slug: string; updated_at: string; status: string; seo_keywords: string | null } }
     }
     const article = (key: string, title: string) => ({ idempotency_key: key, slug: 'shopify-store-optimization-tips', title, category_id: category.id,
-      content_blocks: [{ type: 'markdown', data: { markdown: 'Body', editor_mode: 'rich' } }] })
+      blocks: [{ type: 'markdown', data: { markdown: 'Body', editor_mode: 'rich' } }] })
 
     const { post } = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
     assert.equal(post.seo_keywords, null, 'omitting keywords on creation keeps the stored default')
@@ -346,7 +321,7 @@ test('blog and docs MCP keywords use the stored metadata through mutations, read
       const category = await createArticleCategory(db, { organizationId: organization.organizationId, collection, name: 'Guides', actorId: organization.userId })
       const created = await mcp('create_blog_post', { idempotency_key: collection, title: `${collection} keywords`, collection,
         category_id: category.id, seo_keywords: 'School law, IEP & 504',
-        content_blocks: [{ type: 'markdown', data: { markdown: 'Article body', editor_mode: 'rich' } }] })
+        blocks: [{ type: 'markdown', data: { markdown: 'Article body', editor_mode: 'rich' } }] })
       const id = created.post.id
       assert.equal(created.post.seo_keywords, 'School law, IEP & 504')
       assert.deepEqual(await stored(id), { seo_keywords: created.post.seo_keywords })
@@ -368,7 +343,7 @@ test('blog and docs MCP keywords use the stored metadata through mutations, read
       assert.equal((await mcp('list_blog_posts', { collection })).posts.find(post => post.id === id)?.seo_keywords, null)
       for (const toolName of ['create_blog_post', 'update_blog_post']) {
         const args = toolName === 'create_blog_post'
-          ? { idempotency_key: `invalid-${collection}`, title: 'Invalid', content_blocks: [{ type: 'markdown', data: { markdown: 'Body' } }] }
+          ? { idempotency_key: `invalid-${collection}`, title: 'Invalid', blocks: [{ type: 'markdown', data: { markdown: 'Body' } }] }
           : { post_id: id }
         assert.equal(ajv.validate(BLOG_TOOLS.find(tool => tool.name === toolName)!.inputSchema,
           { organization_id: organization.organizationId, ...args, seo_keywords: 'Valid', seo_keyword: 'Unknown' }), false)

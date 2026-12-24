@@ -400,8 +400,8 @@
               <span>{{ priceLabel }}</span>
             </div>
             <p v-if="product.description && product.kind !== 'item'" class="mt-6 whitespace-pre-line text-base sm:text-lg leading-relaxed text-muted">{{ product.description }}</p>
-            <!-- A page that gives its own way to get in touch is not unavailable; a paused offering is. -->
-            <p v-if="!product.active || (!isAvailable && !$slots.actions)" class="mt-6 font-semibold text-muted">{{ t('site.common.temporarily_unavailable') }}</p>
+            <!-- A page that gives its own way to get in touch is not unavailable; a paused offering, or one paused at this location, is. -->
+            <p v-if="!product.active || pausedHere || (!isAvailable && !$slots.actions)" class="mt-6 font-semibold text-muted">{{ t('site.common.temporarily_unavailable') }}</p>
             <ProductBuyPanel v-if="canBuy" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8" @variant="value => chosenVariantId = value" />
             <p v-if="product.description && product.kind === 'item'" class="mt-8 whitespace-pre-line text-base leading-relaxed text-muted">{{ product.description }}</p>
             <MembershipJoinPanel v-if="isMembership && isAvailable && !scopeRequired && (location || !product.locations.length)" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8 max-w-md" />
@@ -743,6 +743,7 @@ const isAvailable = computed(() =>
   // Every option retired is the merchant having nothing left to sell here. The
   // booking form otherwise asked for an option it had none to offer.
   && (Boolean(props.product.order_url) || sellableVariants.value.length > 0))
+const pausedHere = computed(() => Boolean(props.location) && !props.product.locations.some(entry => entry.location_id === props.location?.id && entry.active))
 const canBuy = computed(() => isAvailable.value && !props.product.order_url && (props.product.kind === 'item'
   || (props.product.kind === 'dish' && props.location?.pickup_enabled && props.product.publications.some(entry => entry.organization_id === props.organizationId && entry.published)
     && props.product.locations.some(entry => entry.location_id === props.location?.id && entry.published)

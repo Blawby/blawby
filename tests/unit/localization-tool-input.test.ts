@@ -13,7 +13,7 @@ test('document translation input retains its target, blocks and concurrency time
   const args = {
     organization_id: 'site', resource_type: 'content_document', resource_id: 'about', locale: 'de',
     values: { title: 'Über uns', summary: 'Unser Unternehmen' },
-    content_blocks: [{ id: 'heading', source_block_id: 'source-heading', type: 'heading', data: { text: 'Über uns' } }],
+    blocks: [{ id: 'heading', source_block_id: 'source-heading', type: 'heading', data: { text: 'Über uns' } }],
     updated_at: '2026-12-02T00:00:00.000Z',
   }
   const result = await input('put_resource_localization').validate(args)
@@ -28,7 +28,7 @@ test('resource translation inputs reject fields and document options belonging t
   assert.equal(result.issues, undefined)
   assert.deepEqual(result.value, category)
   assert((await put.validate({ ...category, values: { brand_description: 'Nicht für Kategorien' } })).issues?.length)
-  assert((await put.validate({ ...category, content_blocks: [] })).issues?.length)
+  assert((await put.validate({ ...category, blocks: [] })).issues?.length)
   assert((await put.validate({ ...category, updated_at: null })).issues?.length)
 
   const replace = input('replace_resource_localizations')

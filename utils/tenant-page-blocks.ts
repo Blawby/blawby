@@ -300,12 +300,12 @@ const backgroundFields = useMemoize((locale: string = 'en') => ({
   } },
 } satisfies Record<string, TenantPageField>), { getKey: (locale: string = 'en') => locale })
 
+// The sections that draw a background picture: their own band takes it, or the page draws it behind them.
+// A section that paints an opaque band of its own declares no background, as a Shopify section declares only the settings it draws.
+export const BACKGROUND_BLOCK_TYPES = ['faq', 'page_grid', 'feature_grid', 'stat_grid', 'contact_form', 'social_posts'] as const satisfies readonly TenantPageBlockType[]
+
 function withBackgrounds(locale: string, registry: Record<TenantPageBlockType, TenantPageBlockDefinition>): Record<TenantPageBlockType, TenantPageBlockDefinition> {
-  for (const definition of Object.values(registry)) {
-    if (!Object.values(definition.fields).some(field => field.kind === 'media' && field.slot === 'media')) {
-      definition.fields = { ...definition.fields, ...backgroundFields(locale) }
-    }
-  }
+  for (const type of BACKGROUND_BLOCK_TYPES) registry[type].fields = { ...registry[type].fields, ...backgroundFields(locale) }
   return registry
 }
 
@@ -548,7 +548,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
         title: text(platformText(locale, 'cms.title'), { required: true }),
         prompt: prose(platformText(locale, 'cms_metadata.registry.what_to_ask_9f87c0')),
         description: prose(platformText(locale, 'cms_metadata.registry.what_happens_70fbb5')),
-        icon: { kind: 'enum', label: platformText(locale, 'cms.icon'), translatable: false, section: 'icon' },
+        icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon' }),
       },
     },
   }),
@@ -714,7 +714,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
         description: prose(platformText(locale, 'cms.description')),
         // A tier with a badge ("Most popular") is the one the page highlights.
         badge: text(platformText(locale, 'cms_metadata.registry.badge_002474')),
-        icon: { kind: 'enum', label: platformText(locale, 'cms.icon'), translatable: false, section: 'icon' },
+        icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon' }),
       },
     },
     // A donate page is a recipe the template guarantees, and NCLS's is stored

@@ -325,7 +325,7 @@ async function saveArticle(): Promise<BlogPost | null> {
     if (!post.value) draft.value.submitted = true
     const updated = post.value
       ? await props.repository.update(persistedPostId.value, { ...payload, updated_at: serverPostUpdatedAt })
-      : await props.repository.create({ ...payload, title: form.title.trim(), content_blocks: payload.content_blocks ?? [], idempotency_key: draft.value.idempotency_key })
+      : await props.repository.create({ ...payload, title: form.title.trim(), blocks: payload.blocks ?? [], idempotency_key: draft.value.idempotency_key })
     syncServerVersion(updated)
     // A new article gets its slug from the server; later saves send it back, so the form takes it now.
     const created = !post.value
@@ -335,7 +335,7 @@ async function saveArticle(): Promise<BlogPost | null> {
     }
     post.value = updated
     if (!updated.content_document) throw new Error(t('cms.the_saved_article_content_document_is_missing'))
-    adoptServerBlockIds(payload.content_blocks ?? [], updated.content_document.blocks)
+    adoptServerBlockIds(payload.blocks ?? [], updated.content_document.blocks)
     savedSignature.value = JSON.stringify(created ? { title: payload.title, slug: updated.slug, ...payload } : payload)
     saveState.value = 'saved'
     return updated
@@ -432,7 +432,7 @@ function savedBlocks() {
   return cloneEditorBlocks(blocks.value).filter(isSavable)
 }
 function buildSavePayload(): BlogPostUpdateInput {
-  return { title: form.title, ...(post.value ? { slug: form.slug } : {}), collection: form.collection, category_id: form.category_id || undefined, site_author_id: form.site_author_id === noAuthor ? null : form.site_author_id, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks(), cover_asset_id: cover.value?.asset_id ?? null }
+  return { title: form.title, ...(post.value ? { slug: form.slug } : {}), collection: form.collection, category_id: form.category_id || undefined, site_author_id: form.site_author_id === noAuthor ? null : form.site_author_id, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, blocks: savedBlocks(), cover_asset_id: cover.value?.asset_id ?? null }
 }
 function lifecycleVersionInput() {
   if (!serverPostUpdatedAt) throw new Error(t('cms.blog_lifecycle_version_is_unavailable_reload_the_editor'))

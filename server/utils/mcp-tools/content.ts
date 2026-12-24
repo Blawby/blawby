@@ -5,7 +5,7 @@ import { loadExactPublicLocalizations, resolveLocalizedRouteResourceId } from '~
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { pageEditorPath } from '~/server/utils/dashboard-links'
 import type { McpToolDefinition } from './shared'
-import { contentBlockDataInputSchema, contentBlockMediaInputRef, contentBlockObject, contentBlockTypeBranches, contentBlockUpdatedAtInput, coverObject, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
+import { contentBlockMediaInputRef, contentBlockObject, contentBlockTypeBranches, contentBlockUpdatedAtInput, coverObject, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
 import { HTTPError } from 'nitro';
 import type { McpExecutorContext } from './execution'
 import {
@@ -17,21 +17,9 @@ import {
   type TenantPageDto,
   updateTenantPage,
 } from '~/server/utils/content/pages'
-import {
-  appendContentBlock,
-  deleteContentBlock,
-  getContentBlock,
-  getContentDocumentById,
-  getContentOutline,
-  replaceContentBlock,
-  type ContentBlockMedia,
-  type ContentBlockType,
-} from '~/server/utils/content/documents'
-import { prepareTenantBlogContentBlocks } from '~/server/utils/content/publishing'
-import { executeBatch, queryFirst } from '~/server/db'
+import type { ContentBlockType } from '~/server/utils/content/documents'
+import { queryFirst } from '~/server/db'
 import { hasPublicLocationPages, isPublicLocationPath, resolvePublicSite } from '~/utils/site-routing'
-import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { refreshSocialCard } from '~/server/utils/social-card'
 import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
 import { paginateMcpCollection } from '~/server/utils/mcp-pagination'
 import { NOT_HANDLED, optionalString, requiredString, rethrowAsInvalidParams } from './execution'
@@ -78,36 +66,6 @@ export const TENANT_PAGE_BLOCKS_SCHEMA = blockArraySchema(PAGE_CONTENT_BLOCK_TYP
 /** Any content document's blocks: a translation may be of an article or a page. */
 export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(CONTENT_BLOCK_TYPES)
 
-// One block, addressed by id, on any content document: a blog article, a tenant
-// page variant, a doc. Where it sits is a relationship to a neighbour, so an
-// insert names the block it follows and nothing states a position. The whole
-// document write (update_blog_post, update_site_page) is for rewriting an
-// article; these are for changing one thing in it.
-const CONTENT_BLOCK_WRITE_SCHEMA = {
-  type: { type: 'string', enum: [...CONTENT_BLOCK_TYPES] },
-  data: contentBlockDataInputSchema,
-  media: { type: 'array', items: contentBlockMediaInputRef, description: 'Image blocks need one item. Send media back as read.' },
-  level: { type: ['integer', 'null'], minimum: 1, maximum: 6, description: 'Heading blocks only.' },
-}
-
-const APPEND_CONTENT_BLOCK_PROPERTIES = {
-  document_id: { type: 'string', description: 'The blog post id or site page variant id.' },
-  after_block_id: { type: ['string', 'null'], description: 'Omit to append at the end.' },
-  ...CONTENT_BLOCK_WRITE_SCHEMA,
-}
-const APPEND_CONTENT_BLOCK_REQUIRED = ['document_id', 'type', 'data']
-
-const CONTENT_BLOCKS_OUTPUT = {
-  type: 'object',
-  properties: {
-    document_id: { type: 'string' },
-    updated_at: { type: 'string', description: 'The document\'s new concurrency token.' },
-    blocks: { type: 'array', items: contentBlockObject, description: 'Changed blocks with IDs and timestamps; empty after deletion.' },
-  },
-  required: ['document_id', 'updated_at', 'blocks'],
-  additionalProperties: false,
-}
-
 const TENANT_PAGE_LIFECYCLE_OUTPUT = {
   type: 'object',
   properties: {
@@ -149,46 +107,6 @@ const REDIRECT_OBJECT = {
 } as const
 
 export const CONTENT_TOOLS: McpToolDefinition[] = [
-  organizationTool({
-      name: 'append_content_block',
-      description: 'Add a block to an article or site page.',
-      domain: 'content',
-      minimumRole: 'admin',
-      inputSchema: {
-        ...APPEND_CONTENT_BLOCK_PROPERTIES,
-        anyOf: contentBlockTypeBranches({ properties: APPEND_CONTENT_BLOCK_PROPERTIES, required: APPEND_CONTENT_BLOCK_REQUIRED }).map(branch => branch.properties.type.const === 'image'
-          ? { ...branch, properties: { ...branch.properties, media: { ...CONTENT_BLOCK_WRITE_SCHEMA.media, minItems: 1, maxItems: 1 } }, required: [...branch.required, 'media'] }
-          : branch),
-      },
-      required: APPEND_CONTENT_BLOCK_REQUIRED,
-      outputSchema: CONTENT_BLOCKS_OUTPUT,
-    }),
-  organizationTool({
-      name: 'replace_content_block',
-      description: 'Replace a block’s whole data. Published content changes at once, so read it first and keep the rest.',
-      domain: 'content',
-      minimumRole: 'admin',
-      inputSchema: {
-        block_id: { type: 'string' },
-        updated_at: { type: 'string', description: 'The block\'s updated_at from the last read.' },
-        data: { ...CONTENT_BLOCK_WRITE_SCHEMA.data, description: 'Complete replacement data; omitted fields are removed.' },
-        media: { ...CONTENT_BLOCK_WRITE_SCHEMA.media, description: 'Omit to keep; otherwise send all.' },
-      },
-      required: ['block_id', 'updated_at', 'data'],
-      outputSchema: CONTENT_BLOCKS_OUTPUT,
-    }),
-  organizationTool({
-      name: 'delete_content_block',
-      description: 'Permanently delete a block and the blocks inside it. Published content changes at once.',
-      domain: 'content',
-      minimumRole: 'admin',
-      inputSchema: {
-        block_id: { type: 'string' },
-        updated_at: { type: 'string', description: 'The block\'s updated_at from the last read.' },
-      },
-      required: ['block_id', 'updated_at'],
-      outputSchema: CONTENT_BLOCKS_OUTPUT,
-    }),
   organizationTool({
       name: 'list_site_pages',
       description: 'List the site’s pages, built-in ones included. Product pages exist without creating a page.',
@@ -440,45 +358,6 @@ function assertTenantPageRemovedBlockIds(
   }
 }
 
-/**
- * The document a block operation addresses, and only if it is this site's. A
- * block id from another site is not found here rather than forbidden: the
- * caller learns nothing about what exists elsewhere.
- */
-async function requireOrganizationDocument(ctx: McpExecutorContext, documentId: string) {
-  const document = await getContentDocumentById(ctx.organization.db, documentId)
-  if (!document || document.organization_id !== ctx.organization.organizationId) {
-    throw new HTTPError({
-      statusCode: 404,
-      statusMessage: `Content document '${documentId}' not found in this organization. Call list_site_pages or list_articles to inspect valid document IDs.`,
-      data: { code: 'CONTENT_DOCUMENT_NOT_FOUND', document_id: documentId, hint: 'Call list_site_pages or list_articles to inspect valid document IDs.' },
-    })
-  }
-  return document
-}
-
-/**
- * After a block changed: the public copy is stale, an article's social card may
- * be, and the receipt contains only the changed block and document timestamp.
- */
-async function contentBlocksChanged(ctx: McpExecutorContext, document: { id: string; kind: string }, changedBlockId: string | null, message: string) {
-  const { organization } = ctx
-  await executeBatch(organization.db, [publicResourceCacheInvalidationQuery(organization.organizationId, `${document.kind}-block-write`)])
-  if (document.kind === 'article' && organization.env) {
-    await refreshSocialCard({ db: organization.db, env: organization.env, owner: { owner_type: 'content_document', owner_id: document.id } })
-  }
-  const current = await getContentDocumentById(organization.db, document.id)
-  if (!current) throw new HTTPError({ statusCode: 500, statusMessage: 'Content document disappeared after write' })
-  const blocks = changedBlockId
-    ? (await getContentOutline(organization.db, document.id)).filter(block => block.id === changedBlockId).map(withoutPosition)
-    : []
-  if (changedBlockId && blocks.length !== 1) throw new HTTPError({ statusCode: 500, statusMessage: 'Changed content block is missing after write' })
-  return renderStructuredResponse(
-    { document_id: document.id, updated_at: current.updated_at, blocks },
-    message,
-  )
-}
-
 export async function handleContentTools(ctx: McpExecutorContext): Promise<unknown> {
   const { toolName, args, organization } = ctx
   switch (toolName) {
@@ -587,39 +466,6 @@ export async function handleContentTools(ctx: McpExecutorContext): Promise<unkno
       } catch (error) {
         return rethrowAsInvalidParams(error);
       }
-    case "append_content_block": {
-      const document = await requireOrganizationDocument(ctx, requiredString(args, "document_id"))
-      const afterBlockId = optionalString(args, "after_block_id")
-      const id = crypto.randomUUID()
-      // The same normalisation every whole-document write goes through: the
-      // asset must be this site's, an image block must carry its picture.
-      const { blocks, placementQueries } = await prepareTenantBlogContentBlocks(
-        organization.db, [{ id, type: args.type as ContentBlockType, data: args.data as Record<string, unknown>, media: args.media as ContentBlockMedia[] | undefined, level: typeof args.level === 'number' ? args.level : null }],
-        organization.organizationId,
-      )
-      const block = blocks[0]!
-      // One batch: the block and its media land together or not at all.
-      await appendContentBlock(organization.db, document.id, { id, type: block.type, data: block.data, level: block.level ?? null, after_block_id: afterBlockId ?? null }, { additionalQueriesAfter: placementQueries, actorId: organization.userId })
-      return await contentBlocksChanged(ctx, document, id, `Added a ${block.type} block.`)
-    }
-    case "replace_content_block": {
-      const blockId = requiredString(args, "block_id")
-      const existing = await getContentBlock(organization.db, blockId)
-      const document = await requireOrganizationDocument(ctx, existing.document_id)
-      const { blocks, placementQueries } = await prepareTenantBlogContentBlocks(
-        organization.db, [{ id: blockId, type: existing.type, data: args.data as Record<string, unknown>, media: (args.media ?? existing.media) as ContentBlockMedia[], level: existing.level }],
-        organization.organizationId,
-      )
-      await replaceContentBlock(organization.db, blockId, { data: blocks[0]!.data, updated_at: requiredString(args, "updated_at") }, { additionalQueriesAfter: placementQueries, actorId: organization.userId })
-      return await contentBlocksChanged(ctx, document, blockId, `Replaced the ${existing.type} block.`)
-    }
-    case "delete_content_block": {
-      const blockId = requiredString(args, "block_id")
-      const existing = await getContentBlock(organization.db, blockId)
-      const document = await requireOrganizationDocument(ctx, existing.document_id)
-      await deleteContentBlock(organization.db, blockId, { updated_at: requiredString(args, "updated_at"), actorId: organization.userId })
-      return await contentBlocksChanged(ctx, document, null, `Deleted the ${existing.type} block.`)
-    }
     case "list_redirects": {
       const redirects = await listRedirects(organization.db, organization.organizationId)
       const page = paginateMcpCollection(redirects, args, { resource: `redirects:${organization.organizationId}` })

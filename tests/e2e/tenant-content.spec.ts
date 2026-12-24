@@ -114,7 +114,7 @@ test('MCP publication makes a listed legal article without a cover public', asyn
   const transcript = 'Start with the letter the school sent you.'
   const draftArgs = {
     category_id: category!.id, title, idempotency_key: key, visibility: 'listed',
-    content_blocks: [
+    blocks: [
       { type: 'markdown', data: { markdown: body, editor_mode: 'rich' } },
       { type: 'transcript', data: { markdown: transcript } },
     ],
@@ -394,7 +394,7 @@ test('the article editor and MCP share tenant-scoped public author attribution',
   const title = 'Preparing documents for a legal consultation'
   const post = readPost(await call('create_blog_post', {
     title, category_id: category!.id, idempotency_key: crypto.randomUUID(),
-    content_blocks: [{ type: 'markdown', data: { markdown: 'Bring your letters and related documents.', editor_mode: 'rich' } }],
+    blocks: [{ type: 'markdown', data: { markdown: 'Bring your letters and related documents.', editor_mode: 'rich' } }],
   }))
   expect(post).toMatchObject({ status: 'draft', site_author_id: null, author_name: null })
   const editPath = `/dashboard/${tenant.slug}/website/blog/${post.id}`

@@ -50,7 +50,7 @@ export interface BlogEditorBlock {
 export interface BlogPostCreateInput {
   title: string
   slug?: string | null
-  content_blocks: BlogEditorBlock[]
+  blocks: BlogEditorBlock[]
   excerpt?: string | null
   collection?: ArticleCollection | null
   category_id?: string
@@ -70,7 +70,7 @@ export interface BlogPostUpdateInput {
   site_author_id?: string | null
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
-  content_blocks?: BlogEditorBlock[]
+  blocks?: BlogEditorBlock[]
   cover_asset_id?: string | null
   updated_at?: string
 }

@@ -73,8 +73,8 @@ test('a new article publishes its composed body directly and retries publication
     await expect(page).toHaveURL(`/dashboard/${orgSlug}/website/blog/new`)
     const draftRead = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
     expect(draftRead.status()).toBe(200)
-    expect(mcpData<{ post: { title: string; status: string; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await draftRead.json()).post)
-      .toMatchObject({ title, status: 'draft', content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
+    expect(mcpData<{ post: { title: string; status: string; blocks: Array<{ type: string; data: { markdown: string } }> } }>(await draftRead.json()).post)
+      .toMatchObject({ title, status: 'draft', blocks: [{ type: 'markdown', data: { markdown: body } }] })
     const published = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/${articleId}/publish` && response.request().method() === 'POST')
     await publish.click()
     const publishResponse = await published
@@ -83,8 +83,8 @@ test('a new article publishes its composed body directly and retries publication
     expect(creates).toEqual([`${editor}/blog/posts`])
     const read = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
     expect(read.status()).toBe(200)
-    const article = mcpData<{ post: { title: string; status: string; public_path: string; category: { id: string; name: string }; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await read.json()).post
-    expect(article).toMatchObject({ title, status: 'published', category: { id: kitchen[0]!.id, name: kitchen[0]!.name }, content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
+    const article = mcpData<{ post: { title: string; status: string; public_path: string; category: { id: string; name: string }; blocks: Array<{ type: string; data: { markdown: string } }> } }>(await read.json()).post
+    expect(article).toMatchObject({ title, status: 'published', category: { id: kitchen[0]!.id, name: kitchen[0]!.name }, blocks: [{ type: 'markdown', data: { markdown: body } }] })
     const listRead = await page.request.get(`${editor}/blog/posts`, { params: { collection: 'blog' } })
     expect(listRead.status(), await listRead.text()).toBe(200)
     expect((await listRead.json() as { posts: Array<{ id: string; title: string }> }).posts.filter(post => post.title === title).map(post => post.id)).toEqual([articleId])

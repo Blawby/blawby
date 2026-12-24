@@ -124,16 +124,16 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         collection: { type: 'string', enum: ['blog', 'docs'], description: 'Defaults to the blog.' },
         site_author_id: { type: ['string', 'null'], description: 'From list_blog_authors. Omitted or null: no author.' },
         category_id: { type: 'string', description: 'From list_article_categories; publishing needs one.' },
-        content_blocks: { type: 'array', minItems: 1, description: 'In order.', items: blogContentBlockSchema },
+        blocks: { type: 'array', minItems: 1, description: 'In order.', items: blogContentBlockSchema },
         cover_asset_id: { type: ['string', 'null'], description: 'Cover from list_media_assets, above the text and on cards and shares. Without one, shares use the first picture.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'], description: 'unlisted: by direct URL only.' },
       },
-      required: ['idempotency_key', 'title', 'content_blocks'],
+      required: ['idempotency_key', 'title', 'blocks'],
       outputSchema: blogPostMutationResultObject,
     }),
   organizationTool({
       name: 'update_blog_post',
-      description: 'Edit an article. content_blocks replaces the whole body and needs the latest updated_at. A published article changes at once.',
+      description: 'Edit an article. blocks replaces the whole body and needs the latest updated_at. A published article changes at once.',
       domain: 'blog',
       minimumRole: 'admin',
       inputSchema: {
@@ -144,13 +144,13 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         collection: { type: 'string', enum: ['blog', 'docs'], description: 'Moves it. Omit to keep.' },
         site_author_id: { type: ['string', 'null'], description: 'From list_blog_authors; null: none. Omit to keep.' },
         category_id: { type: 'string', description: 'From list_article_categories; publishing needs one.' },
-        content_blocks: { type: 'array', minItems: 1, description: 'Replaces every block; keep each id.', items: blogContentBlockSchema },
+        blocks: { type: 'array', minItems: 1, description: 'Replaces every block; keep each id.', items: blogContentBlockSchema },
         cover_asset_id: { type: ['string', 'null'], description: 'Cover from list_media_assets, above the text and on cards and shares; null removes, omit keeps.' },
-        updated_at: { type: 'string', description: 'Required with content_blocks; from get_blog_post.' },
+        updated_at: { type: 'string', description: 'Required with blocks; from get_blog_post.' },
         slug: { type: 'string', description: 'Old addresses redirect.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
         anyOf: BLOG_UPDATE_MUTATION_FIELDS.map(field => ({ required: [field] })),
-        allOf: [{ if: { required: ['content_blocks'] }, then: { required: ['updated_at'] } }],
+        allOf: [{ if: { required: ['blocks'] }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],
       outputSchema: {
@@ -449,7 +449,7 @@ export function projectBlogPostForMcp(post: Record<string, unknown>, organizatio
   if (!Array.isArray(contentDocument.blocks)) invalidBlogResponse('post.content_document.blocks', 'an array')
   return {
     ...toBlogPostSummary(post, organization),
-    content_blocks: contentDocument.blocks.map((block, index) => toContentBlockProjection(block, index)),
+    blocks: contentDocument.blocks.map((block, index) => toContentBlockProjection(block, index)),
   }
 }
 

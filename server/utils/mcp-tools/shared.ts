@@ -226,10 +226,6 @@ const contentBlockKnownDefinitions = { content_block_media: contentBlockMediaInp
 /** A block's own timestamp as a read returns it. Accepted on a whole-document write so a read can be sent back verbatim; the document's updated_at is the concurrency token there. */
 export const contentBlockUpdatedAtInput = { type: ['string', 'null'], description: 'As read.' }
 
-export const contentBlockDataInputSchema = {
-  anyOf: CONTENT_BLOCK_TYPES.map(type => ({ ...contentBlockDataSchema(type), title: type })),
-}
-
 /** The cover: the document's `cover` picture, or null when it has none. */
 export const coverObject = {
   type: ['object', 'null'],
@@ -255,7 +251,7 @@ const contentBlockProperties = {
   level: { type: ['number', 'null'] },
   data: { type: 'object' },
   media: { type: 'array', items: contentBlockMediaInputRef },
-  updated_at: { type: 'string', description: 'The block\'s own concurrency token, for replace_content_block and delete_content_block.' },
+  updated_at: { type: 'string', description: 'The block\'s own timestamp, as read.' },
 }
 const contentBlockRequired = ['id', 'parent_block_id', 'type', 'level', 'data', 'media', 'updated_at']
 
@@ -319,7 +315,7 @@ export const blogPostObject = {
     public_url: { type: ['string', 'null'] },
     preview_url: { type: ['string', 'null'] },
     view_url: { type: ['string', 'null'] },
-    content_blocks: { type: 'array', items: contentBlockObject },
+    blocks: { type: 'array', items: contentBlockObject },
   },
   required: [
     'id', 'title', 'slug', 'excerpt', 'collection', 'category', 'sort_order',
@@ -327,7 +323,7 @@ export const blogPostObject = {
     'published', 'published_at', 'status', 'visibility',
     'created_at', 'updated_at', 'cover', 'admin_edit_url', 'edit_url',
     'public_path', 'public_url', 'preview_url', 'view_url',
-    'content_blocks',
+    'blocks',
   ],
   additionalProperties: false,
 }
@@ -779,7 +775,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_scheduled_guest_messages: R,
   cancel_scheduled_guest_message: D,
   schedule_guest_reply: { ...D, openWorldHint: true },
-  append_content_block: { ...W, openWorldHint: true },
   update_menu: { ...D, openWorldHint: true, idempotentHint: true },
   // Creating a home reports the live-home count to the business's Stripe subscription.
   batch_create_products: { ...W, openWorldHint: true, idempotentHint: true },
@@ -789,7 +784,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   create_product: { ...W, openWorldHint: true, idempotentHint: true },
   create_site_page: { ...W, openWorldHint: true },
   delete_blog_post: { ...D, openWorldHint: true },
-  delete_content_block: { ...D, openWorldHint: true },
   delete_media_asset: { ...D, openWorldHint: true },
   delete_post: { ...D, openWorldHint: true },
   delete_product: { ...D, openWorldHint: true },
@@ -847,7 +841,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   send_article_broadcast: { ...D, openWorldHint: true },
   publish_post: { ...D, openWorldHint: true },
   put_resource_localization: { ...D, openWorldHint: true },
-  replace_content_block: { ...D, openWorldHint: true },
   set_consultation_mode: { ...D, openWorldHint: true },
   set_media: { ...D, openWorldHint: true },
   set_workspace_context: D,

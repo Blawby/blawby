@@ -96,7 +96,7 @@ const loadError = computed(() => (postError.value && !isNotFoundError(postError.
   : null))
 
 const dashboardApi = useDashboardApi()
-type BlogTranslationResponse = { localization: Record<string, unknown> & { metadata: Record<string, unknown>; updated_at: string; content_blocks: BlogEditorBlock[] } }
+type BlogTranslationResponse = { localization: Record<string, unknown> & { metadata: Record<string, unknown>; updated_at: string; blocks: BlogEditorBlock[] } }
 interface BlogLocalizationState {
   locale: string
   blocks: BlogEditorBlock[]
@@ -108,7 +108,7 @@ let blogLocalizationLoadGeneration = 0
 
 function isBlogTranslationResponse(value: unknown): value is BlogTranslationResponse {
   return isRecord(value) && isRecord(value.localization) && typeof value.localization.updated_at === 'string'
-    && isRecord(value.localization.metadata) && Array.isArray(value.localization.content_blocks)
+    && isRecord(value.localization.metadata) && Array.isArray(value.localization.blocks)
 }
 
 function blogBlockFieldKey(blockIndex: number, path: BlogLocalizedFieldPath): string {
@@ -150,7 +150,7 @@ async function loadBlogLocalization(locale: string, sourcePost: BlogPost): Promi
       { validate: isBlogTranslationResponse },
     )
     values = { ...response.localization }
-    blocks = structuredClone(response.localization.content_blocks)
+    blocks = structuredClone(response.localization.blocks)
     documentUpdatedAt = response.localization.updated_at
   } catch (cause) {
     const statusCode = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : null
@@ -193,7 +193,7 @@ async function saveBlogLocalization(locale: string, submitted: Record<string, un
       method: 'PUT',
       body: {
         values,
-        content_blocks: blocks,
+        blocks: blocks,
         ...(state.documentUpdatedAt ? { updated_at: state.documentUpdatedAt } : {}),
       },
       validate: isBlogTranslationResponse,
@@ -201,7 +201,7 @@ async function saveBlogLocalization(locale: string, submitted: Record<string, un
   )
   blogLocalizationState = {
     locale,
-    blocks: structuredClone(response.localization.content_blocks),
+    blocks: structuredClone(response.localization.blocks),
     documentUpdatedAt: response.localization.updated_at,
     values: Object.fromEntries(['title', 'summary', 'seo_keywords', 'metadata'].map(key => [key, structuredClone(response.localization[key])])),
   }

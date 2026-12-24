@@ -161,14 +161,14 @@ export interface PublishedArticleDetail {
   author?: { id: string; name: string | null; image: string | null } | null
   cover?: PublishedArticle['cover']
   social_image: SocialImageSource | null
-  content_blocks: ContentBlockSnapshot[]
+  blocks: ContentBlockSnapshot[]
   locale_representations: PublicLocaleRepresentation[]
 }
 
 const isArticleResponse = (value: unknown): value is { post: PublishedArticleDetail } =>
   isRecord(value) && isRecord(value.post)
   && typeof value.post.id === 'string' && typeof value.post.title === 'string' && typeof value.post.slug === 'string'
-  && Array.isArray(value.post.content_blocks) && Array.isArray(value.post.locale_representations)
+  && Array.isArray(value.post.blocks) && Array.isArray(value.post.locale_representations)
 
 /**
  * One published article of a collection, in the page's language — the read
@@ -208,7 +208,7 @@ export async function usePublishedArticle(collection: ArticleCollection, slug: M
   )
   if (error.value) throw error.value
   if (!data.value) throw createError({ statusCode: 404, statusMessage: 'Article not found', fatal: true })
-  if (!data.value.content_blocks.length) throw createError({ statusCode: 500, statusMessage: 'Published article content is missing its canonical blocks' })
+  if (!data.value.blocks.length) throw createError({ statusCode: 500, statusMessage: 'Published article content is missing its canonical blocks' })
   // The language switcher offers this article's own translations.
   locale_representations.value = data.value.locale_representations
   return computed(() => data.value!)

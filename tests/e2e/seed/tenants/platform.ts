@@ -1,4 +1,5 @@
 import type { SeedClient } from '../client.ts'
+import { editPage } from './common.ts'
 
 export async function seedPlatform(owner: SeedClient, platformOrganizationId: string) {
   const tool = <T>(name: string, args: Record<string, unknown>) => owner.tool<T>(platformOrganizationId, name, args)
@@ -6,12 +7,11 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   const { pages } = await tool<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
   const home = pages.find(page => page.path === '/')
   if (!home) throw new Error('The platform site has no home page')
-  const { page } = await tool<{ page: { blocks: Array<{ id: string; type: string; updated_at: string }> } }>('get_site_page', { variant_id: home.id })
-  const hero = page.blocks.find(block => block.type === 'hero')
-  if (!hero) throw new Error('The platform home page has no hero')
-  await tool('replace_content_block', {
-    block_id: hero.id, updated_at: hero.updated_at,
-    data: { title: 'Your business, online in minutes', subtitle: 'Websites, bookings and messages for local businesses.', cta_label: 'Start free', cta_url: '/signup' },
+  await editPage(tool, home.id, (blocks) => {
+    if (!blocks.some(block => block.type === 'hero')) throw new Error('The platform home page has no hero')
+    return blocks.map(block => block.type === 'hero'
+      ? { ...block, data: { title: 'Your business, online in minutes', subtitle: 'Websites, bookings and messages for local businesses.', cta_label: 'Start free', cta_url: '/signup' } }
+      : block)
   })
 
   for (const [locale, title, heading] of [
@@ -35,7 +35,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   const { post: reference } = await tool<{ post: { id: string; updated_at: string } }>('create_blog_post', {
     idempotency_key: 'platform-mcp-reference',
     collection: 'docs', category_id: category.id, slug: 'mcp-tool-reference', title: 'MCP tool reference',
-    content_blocks: [{ type: 'markdown', data: { markdown: '<!-- blawby:mcp-tool-reference -->', editor_mode: 'source' } }],
+    blocks: [{ type: 'markdown', data: { markdown: '<!-- blawby:mcp-tool-reference -->', editor_mode: 'source' } }],
   })
   await tool('publish_blog_post', { post_id: reference.id, updated_at: reference.updated_at })
 

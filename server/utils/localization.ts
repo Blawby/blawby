@@ -392,7 +392,7 @@ export async function getLocalizationForAuthoring(
   if (!copy) throw new HTTPError({ statusCode: 500, statusMessage: 'Document representation disappeared during reading' })
   const { metadata_json, ...fields } = copy
   return { ...document, ...fields, metadata: JSON.parse(metadata_json) as Record<string, unknown>,
-    content_blocks: (await getContentEditorSnapshotForDocument(db, document)).blocks }
+    blocks: (await getContentEditorSnapshotForDocument(db, document)).blocks }
 }
 
 export async function resolveLocalizedPublicRoute(
@@ -772,7 +772,7 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
     }
   }
   const blocks = input.contentBlocks
-  if (blocks !== undefined && !Array.isArray(blocks)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'content_blocks must be an array')
+  if (blocks !== undefined && !Array.isArray(blocks)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'blocks must be an array')
   if ((root.kind === 'article' || root.kind === 'page') && !existing && (!Array.isArray(blocks) || !blocks.length)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translated content blocks are required')
   const requested = blocks === undefined ? undefined : existing ? blocks as ContentBlockInput[] : remapNewLocalizedBlockIds(blocks as ContentBlockInput[])
   const { prepareTenantBlogContentBlocks } = await import('~/server/utils/content/publishing')

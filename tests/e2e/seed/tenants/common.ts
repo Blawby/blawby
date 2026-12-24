@@ -51,10 +51,20 @@ export function recordProduct(tenant: SeedTenant, key: string, product: { id: st
 }
 
 /** Published editorial content, created through the same tools the owner uses. */
+type PageBlock = { id: string; type: string; data: Record<string, unknown> }
+
+/** A page is rewritten as an assistant rewrites it: read whole, its blocks changed, sent back whole. */
+export async function editPage(tool: Tool, variantId: string, edit: (blocks: PageBlock[]) => unknown[]) {
+  const { page } = await tool<{ page: { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number; blocks: PageBlock[] } }>('get_site_page', { variant_id: variantId })
+  return await tool<{ page: { blocks: PageBlock[] } }>('update_site_page', {
+    variant_id: page.id, updated_at: page.updated_at, path: page.path, title: page.title, page_type: page.page_type, recipe: page.recipe, sort_order: page.sort_order, blocks: edit(page.blocks),
+  })
+}
+
 export async function seedArticle(tool: Tool, categoryId: string, title: string, body: string) {
   const { post } = await tool<{ post: { id: string; updated_at: string } }>('create_blog_post', {
     idempotency_key: `seed-article-${categoryId}`, title, category_id: categoryId,
-    content_blocks: [{ type: 'markdown', data: { markdown: body, editor_mode: 'rich' } }],
+    blocks: [{ type: 'markdown', data: { markdown: body, editor_mode: 'rich' } }],
   })
   await tool('publish_blog_post', { post_id: post.id, updated_at: post.updated_at })
 }

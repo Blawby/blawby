@@ -1,6 +1,6 @@
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
-import { seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, toolFor } from './common.ts'
+import { editPage, seedArticle, everyDay, publishProfile, recordProduct, seedLocation, seedMedia, toolFor } from './common.ts'
 
 // Ember & Slice is Blawby's fictional pizzeria: a Brooklyn dining room with
 // tables to book, a menu and a kitchen blog.
@@ -125,20 +125,17 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     await tool('set_product_publication', { product_id: pizzaClass.id, published: true })
     recordProduct(tenant, 'pizza-class', pizzaClass)
 
-    // The home page's hero sends guests to the menu.
     const { pages } = await tool<{ pages: Array<{ id: string; page_id: string; path: string }> }>('list_site_pages', { locale: 'en' })
     const home = pages.find(page => page.path === '/')
     if (!home) throw new Error('Ember & Slice has no home page')
-    const { page } = await tool<{ page: { document: { id: string }; blocks: Array<{ id: string; type: string; updated_at: string; data: { title?: string } }> } }>('get_site_page', { variant_id: home.id })
-    const hero = page.blocks.find(block => block.type === 'hero')
-    if (!hero) throw new Error('Ember & Slice\'s home page has no hero')
-    await tool('replace_content_block', {
-      block_id: hero.id, updated_at: hero.updated_at,
-      data: { title: hero.data.title ?? 'Ember & Slice', subtitle: 'Wood-fired pizza in Brooklyn.', cta_label: 'Reserve a table', cta_url: '/reservations', secondary_label: 'View menu', secondary_url: '/menu' },
+    // The home page's hero sends guests to the menu, and its posts appear there as they are published.
+    const { page } = await editPage(tool, home.id, (blocks) => {
+      if (!blocks.some(block => block.type === 'hero')) throw new Error('Ember & Slice\'s home page has no hero')
+      return [...blocks.map(block => block.type === 'hero'
+        ? { ...block, data: { title: block.data.title ?? 'Ember & Slice', subtitle: 'Wood-fired pizza in Brooklyn.', cta_label: 'Reserve a table', cta_url: '/reservations', secondary_label: 'View menu', secondary_url: '/menu' } }
+        : block), { type: 'social_posts', data: { title: 'From the kitchen', limit: 6 } }]
     })
-
-    // Its posts appear on the home page as they are published.
-    await tool('append_content_block', { document_id: page.document.id, type: 'social_posts', data: { title: 'From the kitchen', limit: 6 } })
+    const hero = page.blocks.find(block => block.type === 'hero')!
 
     // The site is also published in Japanese and Thai for visitors, each starting with its homepage.
     const translations = {

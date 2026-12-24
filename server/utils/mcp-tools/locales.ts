@@ -46,8 +46,8 @@ const localizationObject = { oneOf: [
       row_role: { const: 'representation' }, root_id: { type: 'string' }, title: { type: ['string','null'] }, summary: { type: ['string','null'] },
       slug: { type: ['string','null'] }, path: { type: ['string','null'] },
       seo_keywords: { type: ['string','null'] }, metadata: { type: 'object', additionalProperties: true },
-      content_blocks: { type: 'array', items: contentBlockObject } },
-    required: [...Object.keys(localizationIdentity), 'kind','row_role','root_id','title','summary','slug','path','seo_keywords','metadata','content_blocks'], additionalProperties: false },
+      blocks: { type: 'array', items: contentBlockObject } },
+    required: [...Object.keys(localizationIdentity), 'kind','row_role','root_id','title','summary','slug','path','seo_keywords','metadata','blocks'], additionalProperties: false },
 ] } as const
 
 export const LOCALES_TOOLS: McpToolDefinition[] = [
@@ -101,7 +101,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'put_resource_localization',
-    description: 'Replace one translation completely. For content_document send the current updated_at; content_blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).',
+    description: 'Replace one translation completely. For content_document send the current updated_at; blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {
@@ -109,12 +109,12 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
       resource_id: { type: 'string' },
       locale: { type: 'string' },
       values: { ...resourceValuesInput, properties: { ...resourceValuesInput.properties, ...localizedDocumentValues.properties } },
-      content_blocks: CONTENT_DOCUMENT_BLOCKS_SCHEMA,
+      blocks: CONTENT_DOCUMENT_BLOCKS_SCHEMA,
       updated_at: { type: ['string', 'null'], description: 'content_document: required to replace a translation.' },
       allOf: [
         ...resourceValueBranches.map(branch => ({
           if: { properties: { resource_type: branch.properties.resource_type } },
-          then: { properties: { values: branch.properties.values }, not: { anyOf: [{ required: ['content_blocks'] }, { required: ['updated_at'] }] } },
+          then: { properties: { values: branch.properties.values }, not: { anyOf: [{ required: ['blocks'] }, { required: ['updated_at'] }] } },
         })),
         { if: { properties: { resource_type: { const: 'content_document' } } }, then: { properties: { values: localizedDocumentValues } } },
       ],
@@ -211,7 +211,7 @@ export async function handleLocalesTools(ctx: McpExecutorContext): Promise<unkno
       resourceId: requiredString(args, 'resource_id'),
       locale: requiredString(args, 'locale'),
       values: args.values,
-      contentBlocks: args.content_blocks ?? undefined,
+      contentBlocks: args.blocks ?? undefined,
       expectedUpdatedAt: args.updated_at ?? undefined,
       userId: organization.userId,
     })

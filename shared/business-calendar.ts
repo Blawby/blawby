@@ -1,7 +1,7 @@
 import type { DashboardDocumentLink } from './dashboard-presentation'
 
 export const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
-export const BUSINESS_CALENDAR_QUERY = ['view', 'month', 'date', 'from', 'week', 'location_id', 'product_id', 'kinds',
+export const BUSINESS_CALENDAR_QUERY = ['view', 'month', 'date', 'from', 'location_id', 'product_id', 'kinds',
   'assigned_member_id', 'q', 'offset', 'schedule', 'weekday'] as const
 
 /** The calendar as a workspace opens it: its link names the view the calendar defaults to, so opening it reads that view alone. */

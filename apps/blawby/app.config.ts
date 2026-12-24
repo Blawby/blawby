@@ -41,6 +41,8 @@ export default (): ExpoConfig => withEarlierAppScenes({
   },
   android: {
     package: 'com.blawby.app',
+    // Expo's template asks to draw over other apps, for its development overlay.
+    blockedPermissions: ['android.permission.SYSTEM_ALERT_WINDOW'],
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', monochromeImage: './assets/adaptive-icon.png', backgroundColor: '#1F2547' },
     ...(googleServicesFile ? { googleServicesFile } : {}),
     intentFilters: [{
@@ -58,7 +60,10 @@ export default (): ExpoConfig => withEarlierAppScenes({
     ['expo-secure-store', { faceIDPermission: false }],
     'expo-font',
     'expo-localization',
-    ['expo-location', { locationWhenInUsePermission: english.cms.permission_location }],
+    ['expo-location', {
+      locationWhenInUsePermission: english.cms.permission_location,
+      locationAlwaysAndWhenInUsePermission: false, locationAlwaysPermission: false, locationFullAccuracyPermission: false, motionUsagePermission: false,
+    }],
     'expo-notifications',
     ['expo-splash-screen', { image: './assets/splash-icon.png', backgroundColor: '#1F2547', imageWidth: 200 }],
     'expo-apple-authentication',

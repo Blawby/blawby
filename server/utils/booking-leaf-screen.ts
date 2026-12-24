@@ -685,7 +685,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
   const here = `/dashboard/${org}/bookings/new`
   const reference = (id: string) => ({ kind: 'catalog_screen' as const, endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new', product_id: id }) })
   if (!productId) {
-    return { title: t('offering'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${org}/calendar?view=list`,
+    return { title: t('offering'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${org}/calendar`,
       rows: list.map(offering => ({ id: offering.id, label: offering.name, summary: resolveBookingPresentation(offering.kind, organization.vertical, locale).label,
         to: `${here}?${new URLSearchParams({ product_id: offering.id })}`, document: reference(offering.id) })),
       ...(list.length ? {} : { empty_title: t('no_offerings_take_bookings_yet'), empty_illustration: '/images/empty-states/tasks.webp' }) }

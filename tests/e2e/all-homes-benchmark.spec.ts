@@ -49,7 +49,7 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
   return page.evaluate(() => Reflect.get(window, 'calendarArrival') as { visible: number; placeholder: boolean })
 }
 
-// The browser's zone, behind the UTC date on the runner's early-morning clock, so the grid's reader's today is not the business's.
+// The browser's zone, behind the UTC date on the runner's early-morning clock, so the reader's today is not the business's, which the grid opens on.
 const READER_TIMEZONE = 'America/Los_Angeles'
 // The benchmark workflow copies this spec into staging's checkout, so it imports only what both arms have: the reader's zone cookie is
 // named here as shared/calendar-date.ts names it, and a baseline that does not read it ignores it.
@@ -87,7 +87,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const publicHome = published.find(home => fixture.some(item => item.id === home.id))
   expect(publicHome, `the 64-home fixture has an existing published home: ${JSON.stringify(published)}`).toBeDefined()
   const path = `/dashboard/${tenant.slug}/calendar`
-  // The grid opens on its reader's today: the documents are read in the browser's zone, and its pages carry the zone the dashboard stores for a returning reader.
+  // The documents are read in the browser's zone, and its pages carry the zone the dashboard stores for a returning reader.
   const readerZone = { 'x-blawby-timezone': READER_TIMEZONE }
   const read = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' }, headers: readerZone })
   expect(read.status()).toBe(200)
@@ -124,10 +124,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         expect(save.status(), await save.text()).toBe(200)
       }
     }
-    const first = grouped[0]!, to = addLocalDays(anchor, 30)
+    const to = addLocalDays(anchor, 30)
     const routes = [
       ['all-homes', '/api/dashboard/bookings/calendar', { view: 'screen', path, pagination: 'grid' }],
-      ['home-month', '/api/dashboard/bookings/calendar', { view: 'screen', path: `${path}?product_id=${first.id}&view=month&month=${anchor.slice(0, 7)}` }],
       ['today', '/api/dashboard/today', { org: tenant.slug, range: 'today', document: 'true' }],
       ['reservations', '/api/dashboard/bookings', { org: tenant.slug, unit: 'nights', from: anchor, to }],
     ] as const
@@ -155,7 +154,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const currentOperation = catalogScreenDocumentSchema.parse(await refreshed.json()).business_calendar?.operation
   if (currentOperation?.kind !== 'inventory' || !currentOperation.scope) throw new Error('The current fixture calendar is missing')
   const currentInventory = currentOperation.scope.all_homes_window
-  // A run can cross midnight in the reader's zone, and the grid then opens a day later: the night and the stay it measures are on both.
+  // A run can cross midnight, and the grid then opens a day later: the night and the stay it measures are on both.
   const nextAnchor = addLocalDays(anchor, 1)
   // Its date is fixed and its home is the first one free then: a later night can be past the days a phone draws, and is never there to tap.
   const cabin = currentInventory.homes.find(row => row.nights.some(day => day.date === nextAnchor && day.available && !day.closed && !day.booking_id))
@@ -443,7 +442,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         editors.selectedNights = await cold('selected-nights', async page => {
           await page.getByTestId(cellId).click()
           return timeTap(page, page.getByRole('button', { name: 'Edit selected nights', exact: true }), '#dashboard-panel-stay-nights',
-            '[data-testid="dashboard-menu-night-price"]:is(a,[role="link"])')
+            ':is([data-testid="catalog-night-price"], [data-testid="dashboard-menu-night-price"]):is(a,[role="link"])')
         })
         editors.listing = await cold('listing', async page => {
           await page.locator('#root').getByRole('link', { name: 'Catalog', exact: true }).click()
@@ -451,8 +450,6 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           return timeTap(page, tile, '#dashboard-panel-product',
             '[data-testid="catalog-name"]')
         })
-        editors.homeCalendar = await cold('home-calendar', page => timeTap(page, page.getByRole('button', { name: cabin.home.internal_name, exact: true }),
-          '#dashboard-panel-org-calendar', '[data-testid="calendar-month-picker"]'))
         if (width === 375) {
           const tab = async (page: Page, name: string, pane: string, content: string, title?: string) => {
             await expect(page.getByTestId(cellId)).toBeVisible()
@@ -496,7 +493,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
 })
 
 
-test('Today and reservation document timing', async ({ request, baseURL }, info) => {
+test('Today, reservation, selected nights and next homes timing', async ({ request, baseURL }, info) => {
   test.skip(process.env.DOCUMENT_BENCHMARK !== '1', 'Dedicated document measurement')
   test.setTimeout(360_000)
   if (turns) {
@@ -529,10 +526,22 @@ test('Today and reservation document timing', async ({ request, baseURL }, info)
     const booking = operation.scope.all_homes_window.bookings.find(row => row.to && row.product_id === tenant.products['cabin-01']!.id && row.check_in_date > operation.scope!.all_homes.viewport.anchor)
     if (!booking?.to) throw new Error('Reservation fixture missing')
     const id = booking.booking_id
+    const home = operation.scope.all_homes_window.homes[0]!
+    const night = home.nights.find(item => item.available && !item.closed && !item.booking_id)
+    if (!night) throw new Error('Open night fixture missing')
+    const nights = resolveDashboardLevels(`/dashboard/${tenant.slug}/calendar/nights?` + new URLSearchParams({
+      view: 'homes', product_ids: JSON.stringify([home.home.product_id]), from: night.date, to: addLocalDays(night.date, 1),
+    })).at(-1)!.documentPath
+    const { from, to, pagination } = operation.scope.all_homes_window
+    if (!pagination?.next_cursor) throw new Error('Next page fixture missing')
+    const nextHomes = new URL(operation.scope.all_homes.viewport.endpoint, baseURL)
+    for (const [key, value] of Object.entries({ from, to, cursor: pagination.next_cursor })) nextHomes.searchParams.set(key, value)
     const samples = []
     for (const [document, path] of [
       ['Today', '/api/dashboard/today?' + new URLSearchParams({ org: tenant.slug, range: 'today', document: 'true' })],
       ['Reservation', '/api/dashboard/catalog?' + new URLSearchParams({ org: tenant.slug, document: 'true', view: 'booking', booking: id, leaf: 'detail' })],
+      ['Selected nights', nights],
+      ['All Homes next page', nextHomes.href],
     ]) {
       const response = await request.get(path!)
       expect(response.status(), await response.text()).toBe(200)
@@ -542,6 +551,7 @@ test('Today and reservation document timing', async ({ request, baseURL }, info)
       const d1 = Number(response.headers()['x-d1-duration-ms'])
       expect(Number.isFinite(wall)).toBe(true)
       expect(Number.isFinite(d1)).toBe(true)
+      if (document === 'Selected nights' || document === 'All Homes next page') expect(wall).toBeLessThan(100)
       samples.push({ document, wall, d1 })
     }
     if (pair === 0) {

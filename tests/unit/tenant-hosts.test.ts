@@ -99,6 +99,8 @@ test('non-production is local and staging, including staging tenant aliases', ()
   assert.equal(isNonProductionHost('preview.blawby.com'), false)
   assert.equal(isNonProductionHost('staging.blawby.com'), true)
   assert.equal(isNonProductionHost('pottery-house-staging.blawby.com'), true)
+  assert.equal(isNonProductionHost('staging2.blawby.com'), true)
+  assert.equal(isNonProductionHost('pottery-house-staging2.blawby.com'), true)
   assert.equal(isNonProductionHost('pottery-house-preview.blawby.com'), false)
   assert.equal(isNonProductionHost('preview.customer.com'), false)
   assert.equal(isNonProductionHost('some-other-worker.paulchrisluke.workers.dev'), false)
@@ -138,11 +140,15 @@ test('environment tenant aliases use first-level staging hostnames', () => {
     environmentTenantAliasHostname('staging.blawby.com', 'pottery-house'),
     'pottery-house-staging.blawby.com',
   )
+  assert.equal(environmentTenantAliasHostname('staging2.blawby.com', 'pottery-house'), 'pottery-house-staging2.blawby.com')
   assert.equal(environmentTenantAliasHostname('preview.blawby.com', 'ncls'), '')
   assert.equal(environmentTenantAliasHostname('blawby.com', 'ncls'), '')
   assert.equal(environmentTenantAliasHostname('staging.blawby.com', '../ncls'), '')
 
   assert.equal(environmentTenantAliasSlug('pottery-house-staging.blawby.com', stagingEnv), 'pottery-house')
+  const staging2Env = { ...stagingEnv, NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://staging2.blawby.com' }
+  assert.equal(environmentTenantAliasSlug('pottery-house-staging2.blawby.com', staging2Env), 'pottery-house')
+  assert.equal(environmentTenantAliasSlug('pottery-house-staging.blawby.com', staging2Env), null)
   assert.equal(environmentTenantAliasSlug('pottery-house-staging.blawby.com', prodEnv), null)
   assert.equal(environmentTenantAliasSlug('staging.blawby.com', stagingEnv), null)
   assert.equal(isPlatformHost('staging.blawby.com', stagingEnv), true)

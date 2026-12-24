@@ -10,7 +10,9 @@ import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
+import { hasPayments } from '~/shared/offers'
 import { platformText } from '~/shared/platform-locales'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { channelReservationAmountQuery, channelReservationAmounts, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -110,7 +112,7 @@ export function preparePaymentPerformance(
   {
     query: `SELECT o.default_currency, o.vertical, o.timezone, CASE WHEN ${payoutGuard} THEN EXISTS (
       SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready'
-    ) END AS payouts_connected FROM organization o WHERE o.id = ${org}`, params: orgParams
+    ) END AS payouts_connected, EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id) AS payouts_account FROM organization o WHERE o.id = ${org}`, params: orgParams
   },
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL`),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
@@ -119,7 +121,7 @@ export function preparePaymentPerformance(
   return { queries, read }
 
   function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
-    const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null } | undefined
+    const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null; payouts_account: number } | undefined
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
@@ -159,7 +161,7 @@ export function preparePaymentPerformance(
     const months = earned
     const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1, account.timezone) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
-    return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null ? null : account.payouts_connected === 1, months,
+    return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null || !hasPayments(normalizeVertical(account.vertical) as OrganizationVertical, account.payouts_account === 1) ? null : account.payouts_connected === 1, months,
       tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)

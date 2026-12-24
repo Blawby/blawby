@@ -7,6 +7,7 @@ import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
+import { pullControl } from '../pull'
 import { dialogSurface, Modal } from '../Dialog'
 import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ChevronRight, Menu } from '../Glyphs'
@@ -43,6 +44,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const [failure, setFailure] = useState<{ path: string; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
+  const [pulled, setPulled] = useState(false)
   const path = url.pathname + url.search
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
   const served = useRef(initialDocument === undefined ? undefined : url.pathname + url.search)
@@ -53,11 +55,13 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     host.request(path, 'GET', undefined, controller.signal)
       .then(value => {
         if (controller.signal.aborted) return
+        setPulled(false)
         setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } })
         setFailure(undefined)
       })
       .catch(cause => {
         if (controller.signal.aborted) return
+        setPulled(false)
         setFailure({ path, message: say(cause, 'document') })
       })
     return () => controller.abort()
@@ -129,7 +133,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   }, [])
   if (!slug) throw new Error('Insights needs the organization in its document path')
   if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
-  return <ScrollView ref={scroller} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}><View ref={scrolled}>
+  return <ScrollView ref={scroller} refreshControl={pullControl(pulled, () => { setPulled(true); retry(); setNumbersAttempt(count => count + 1) }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}><View ref={scrolled}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days}
@@ -268,9 +272,8 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     </View>
     {/* Show all, Recent issues and All insights open in the shared sheet: its title, its Close, and what it lists, or the catalog's empty state. */}
     <DocumentSheet visible={Boolean(dialog)} sheet={drawn ? { id: `insights-${drawn}`, accessibility_label: titles[drawn], close_label: data.close_label, compact_below: 768, max_width: 480, corner_radius: 20 } : undefined}
-      colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={false} dismiss={closeDialog}>
-      {() => drawn ? <View style={{ width: '100%', padding: 24, gap: 12 }}>
-        <Text accessibilityRole="header" style={{ color: ink.text, paddingRight: 36, fontSize: 20, ...strongText }}>{titles[drawn]}</Text>
+      ink={ink} busy={false} dismiss={closeDialog}>
+      {() => drawn ? <View style={{ width: '100%', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24, gap: 12 }}>
         {drawn === 'opportunities' ? data.opportunities.map(item => opportunity(item, true))
           : drawn === 'pages' ? <PageList index={data.index} colors={ink} open={follow} pageLink={pageLink} />
           : data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {

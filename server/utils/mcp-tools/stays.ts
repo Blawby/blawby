@@ -36,7 +36,7 @@ export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], descriptio
   max_days_notice: { type: ['integer', 'null'], enum: [...STAY_AVAILABILITY_WINDOWS, null], description: 'Days ahead guests can book; -1: any.' },
   turnover_days: { type: ['integer', 'null'], enum: [...STAY_TURNOVER_DAYS, null], description: 'Nights blocked around each reservation.' },
   default_max_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS },
-  allow_rtb_below_booking_lead_time: { type: ['boolean', 'null'], description: 'Allow requests inside the advance notice.' },
+  allow_rtb_below_booking_lead_time: { type: ['boolean', 'null'], description: 'Allow requests inside a booking_lead_time above 0.' },
   allow_rtb_above_max_nights: { type: ['boolean', 'null'], description: 'Allow requests above default_max_nights (28 or more).' },
   allow_rtb_beyond_max_days_notice: { type: ['boolean', 'null'], description: 'Allow requests beyond max_days_notice.' },
   guests_included: { type: ['integer', 'null'], minimum: 1, maximum: 99, description: 'Guests the nightly price covers.' },

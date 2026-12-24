@@ -18,8 +18,6 @@ export default defineHandler(async event => {
   if (body.operation === 'remove' && typeof body.id === 'string') return jsonResponse(await removeConnectedCalendar(db, env, access, product_id, body.id))
   if (body.operation !== 'add') throw new HTTPError({ statusCode: 400, message: 'Choose a calendar operation.' })
   const locale = applicationLocale(event)
-  const result = await addConnectedCalendar(db, env, access, product_id, { name: body.name, url: body.url }, locale)
-  return jsonResponse({ ...result, message: platformText(locale, 'cms.connected_calendar_read_count', {
-    value_1: new Intl.NumberFormat(locale).format(result.nights_found),
-  }) })
+  await addConnectedCalendar(db, env, access, product_id, { name: body.name, url: body.url }, locale)
+  return jsonResponse({ message: platformText(locale, 'cms.calendar_added') })
 })

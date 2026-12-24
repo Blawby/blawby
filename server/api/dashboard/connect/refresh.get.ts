@@ -1,12 +1,14 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { sendRedirect } from 'nitro/h3'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { getDashboardContext, requestedFrom } from '~/server/utils/dashboard-context'
+import { applicationLocale } from '~/server/utils/localization'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import {
   buildStripeConnectOnboardingUrls,
+  connectSetupRefusal,
   createStripeConnectOnboardingLink,
-  getStripeConnectedAccount,
   paymentsStripe,
+  readStripeCheckoutSetup,
 } from '~/server/utils/stripe-connect'
 
 export default defineHandler(async (event) => {
@@ -17,11 +19,17 @@ export default defineHandler(async (event) => {
   if (!env.NUXT_PUBLIC_PLATFORM_DOMAIN) {
     throw new HTTPError({ statusCode: 503, statusMessage: 'Stripe Connect is not configured', data: { code: 'CONNECT_NOT_CONFIGURED' } })
   }
-  const account = await getStripeConnectedAccount(db, organization.id)
+  const setup = await readStripeCheckoutSetup(db, organization.id, env)
+  const account = setup.connected
   if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } })
+  const from = requestedFrom(organization.slug, event.url.searchParams.get('from') ?? undefined)
+  // Stripe sends the owner here in the browser: a plan without payments leads to the introduction, which says so and has the upgrade.
+  const refusal = connectSetupRefusal(organization, setup, applicationLocale(event))
+  if (refusal?.upgrade) return sendRedirect(event, `${refusal.upgrade}?${new URLSearchParams({ from: from ?? 'payments' })}`, 303)
+  if (refusal) throw refusal.error
   const onboardingUrl = await createStripeConnectOnboardingLink(
     paymentsStripe(env, account.livemode),
-    { stripeAccountId: account.stripe_account_id, ...buildStripeConnectOnboardingUrls(env.NUXT_PUBLIC_PLATFORM_DOMAIN, organization.slug, account.livemode) },
+    { stripeAccountId: account.stripe_account_id, ...buildStripeConnectOnboardingUrls(env.NUXT_PUBLIC_PLATFORM_DOMAIN, organization.slug, account.livemode, from) },
   )
   return sendRedirect(event, onboardingUrl, 303)
 })

@@ -96,6 +96,8 @@ export interface LevelFlags {
   /** The level is a panel of fixed width beside the screen that opened it, which keeps its place and what is chosen in it: the selected nights beside
    * the calendar grid, as Airbnb's. Below the pane width it is a sheet over that screen. */
   aside?: true
+  /** The level is a sheet at every width over the screen it was opened from, which keeps its place under it. */
+  sheet?: true
   /** The query the level's own address carries: a screen it opens returns with these keys alone, and leaving the level leaves them behind. */
   query?: readonly string[]
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
@@ -161,7 +163,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   calendar: { id: 'org-calendar', index: true, tab: 'calendar', query: BUSINESS_CALENDAR_QUERY },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
   'calendar/nights': { id: 'stay-nights', index: false, aside: true, query: NIGHTS_SELECTION },
-  // A setting of the selection replaces its summary in the panel beside the grid.
+  // A setting of the selection takes its summary's place, in the panel beside the grid.
   'calendar/nights/:concern': { id: 'stay-night-setting', index: false, aside: true, query: NIGHTS_SELECTION, under: 'calendar' },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
@@ -275,8 +277,8 @@ const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'ac
 /** Whether a screen under a product's editor is one of its field documents: an offering's own field, or a home's listing leaf of that name. */
 export const productFieldScreen = (screen: string) => match(tables.products, '/' + screen)?.entry.field === true
 
-/** `under` names the level a screen opens beside when it is not the nearest one above it. */
-interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string }
+/** `under` names the level a screen opens beside when it is not the nearest one above it, and `over` the address of the screen a sheet was opened from. */
+interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string; over?: string }
 
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
 // No location is the whole organization; online is a booking scope, never a location id.
@@ -322,12 +324,23 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
 const RETURNING_LEAVES = new Set(['dates', 'extension', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
+/** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. A sheet stands over one screen: what that screen was itself opened from is left behind. */
+export function openedFrom(slug: string, from: string | undefined): string | undefined {
+  if (!from) return undefined
+  const root = `/dashboard/${encodeURIComponent(slug)}`
+  const target = new URL(from === 'today' ? root : `${root}/${from}`, 'https://dashboard.local')
+  if (target.searchParams.has('from')) target.searchParams.delete('from')
+  const { pathname, search } = target
+  return (pathname === root || pathname.startsWith(`${root}/`)) && resolveDashboardLevels(pathname + search).length ? pathname + search : undefined
+}
+
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
+  const over = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(over !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under }, ...over !== undefined && { over } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {
@@ -428,6 +441,8 @@ export function childAddress(address: string, segment: string, query: Readonly<R
 export interface DashboardLevel extends DashboardRoute, LevelFlags {
   /** The URL path of this level, without its query. */
   path: string
+  /** The address of the screen a sheet was opened from, which closing it returns to. */
+  over?: string
 }
 
 /**
@@ -454,10 +469,11 @@ function dashboardLevels(url: string): DashboardLevel[] {
       if (length === segments.length) return []
       continue
     }
-    const { route, flags, under } = resolved
+    const { route, flags, under, over } = resolved
     // A screen whose path ends in optional params is one level at every length of it.
     if (levels[0]?.id === flags.id) continue
-    levels.unshift({ ...route, ...flags, path })
+    levels.unshift({ ...route, ...flags, path, ...over !== undefined && { over } })
+    if (over !== undefined) { levels.unshift(...dashboardLevels(over)); break }
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)
   }
@@ -485,11 +501,15 @@ export const isLeafLevel = (levels: readonly DashboardLevel[], at: number) => at
 
 /**
  * The levels drawn on screen, by position: every level that doesn't step aside on a wide screen; below it, the deepest index, with its leaf as a
- * sheet over it. A level stepped aside is drawn once the reader comes back to it, so first paint reads only these.
+ * sheet over it. A level that is a sheet at every width leaves the levels under it as they are without it. A level stepped aside is drawn once the reader comes back to it, so first paint reads only these.
  */
 export function shownLevels(levels: readonly DashboardLevel[], lg: boolean, wide = lg): { modes: Array<'index' | 'pair' | 'yield'>; inline: number[]; sheet: number } {
-  const modes = paneModes(levels, wide)
   const end = levels.length - 1
+  if (end > 0 && levels[end]!.sheet) {
+    const under = shownLevels(levels.slice(0, end), lg, wide)
+    return { modes: [...under.modes, 'index'], inline: under.inline, sheet: end }
+  }
+  const modes = paneModes(levels, wide)
   const lastLeaf = end >= 0 && isLeafLevel(levels, end)
   const base = lastLeaf ? (modes[end - 1] === 'yield' ? -1 : end - 1) : end
   return { modes, inline: lg ? levels.map((_, at) => at).filter(at => modes[at] !== 'yield') : base >= 0 ? [base] : [], sheet: !lg && lastLeaf ? end : -1 }

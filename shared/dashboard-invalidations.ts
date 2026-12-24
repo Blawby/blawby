@@ -33,6 +33,8 @@ export interface ConversationEvent extends DashboardInvalidationBase {
   tail?: ConversationEntriesPage
   /** Only the scheduled outbox changed. There is no new or updated chat entry. */
   scheduled?: true
+  /** The write that made it touched no booking, order, task or suggestion: only the conversation reads again. */
+  chat?: true
 }
 
 /** One person's read position or archive moved (MESSAGE_ACK); it reaches only them. */
@@ -92,5 +94,6 @@ export function isDashboardInvalidation(value: unknown): value is DashboardInval
     && (value.message === undefined || isMessageIdentity(value.message))
     && (value.tail === undefined || (value.type === 'MESSAGE_CREATE' && value.message !== undefined && isRecord(value.tail)
       && value.tail.conversation_id === value.conversation_id && Array.isArray(value.tail.entries) && isRecord(value.tail.page)))
+    && (value.chat === undefined || value.chat === true)
     && (value.scheduled === undefined || (value.scheduled === true && value.type === 'MESSAGE_UPDATE' && !value.team && value.message === undefined))
 }

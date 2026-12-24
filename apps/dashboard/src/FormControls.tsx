@@ -2,11 +2,15 @@ import React, { createContext, useContext, useLayoutEffect, useRef, useState } f
 import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native'
 import { Figure, Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
+import { useAnchor } from './KeyboardSpace'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
+import { Minus } from './ScreenGlyphs'
 import { menuWidth } from './MenuPopover'
+import { SheetHeader } from './SheetHeader'
+import { CloseLabel, useLink } from './catalog/link'
 
 type Ink = DashboardPresentation['light']
 
@@ -62,6 +66,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
   const borderHeight = framed ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
+  // Android lays a placeholder out on the font's own line, 24 for Poppins at 16, whatever the line height, so a single line is that high there: a lower one cuts it.
+  const line = Platform.OS === 'android' && !grow && { lineHeight: 24, paddingVertical: 9 }
   const plain = variant === 'plain' && {
     borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
     ...(web && { boxShadow: 'none', outlineStyle: 'solid' as const, outlineWidth: 0 }),
@@ -86,13 +92,13 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
   // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.
   const [contentHeight, setContentHeight] = useState(0)
   const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(StyleSheet.flatten(style)?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} scrollEnabled={grow ? false : props.scrollEnabled}
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} {...grow && web && rows === 1 && { rows }} scrollEnabled={grow ? false : props.scrollEnabled}
     ref={node => { area.current = node as unknown as HTMLTextAreaElement | null }}
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
     onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
-    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
-      : [inputStyle(ink), grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
+    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
+      : [inputStyle(ink), line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
   return framed ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12, ...prefix && { paddingLeft: 12 } }, fieldFrame(ink), ...frame]}>
     {prefix ? <Text aria-hidden style={{ color: props.editable === false ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20 }}>{prefix}</Text> : null}
     {input}{suffix ? <Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text> : null}</View>
@@ -108,8 +114,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
 
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
 /** A section's heading over its rows, Vue's `h2` `text-lg font-semibold text-highlighted`: Poppins 600 at 18/28 in the text colour. */
-export function SectionHeading({ label, accessibilityLabel, ink, style }: { label: string; accessibilityLabel?: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
-  return <Text accessibilityRole="header" aria-level={2} accessibilityLabel={accessibilityLabel} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, fontWeight: '600' as const }, style]}>{label}</Text>
+export function SectionHeading({ label, ink, style }: { label: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
+  return <Text accessibilityRole="header" aria-level={2} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, fontWeight: '600' as const }, style]}>{label}</Text>
 }
 
 export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
@@ -136,7 +142,7 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
   }
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
     style={{ width: figure ? 44 : 32, height: figure ? 44 : 32, flexShrink: 0, borderRadius: figure ? 22 : 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
-    {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Picture name="i-lucide-minus" required size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
+    {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   // A figure stepper takes its container's width and its number gives way, so both circles stay whole on a phone.
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...(figure ? { alignSelf: 'stretch' as const, justifyContent: 'center' as const, maxWidth: '100%' as const } : {}) }}>
     {button(-1, !known || atMinimum && !optional)}
@@ -157,13 +163,15 @@ export function Popover({ anchor, open, close, width, ink, children }: {
   anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void; width?: number; ink: Ink; children: React.ReactNode
 }) {
   const screen = useWindowDimensions()
-  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const at = useAnchor(anchor, open)
   const [drawn, setDrawn] = useState({ width: 0, height: 0 })
   const height = drawn.height
+  // The space it floats in: the window, less the keyboard in the apps.
+  const [measured, setMeasured] = useState<number>()
+  const room = measured ?? screen.height
   useLayoutEffect(() => {
-    if (!open) { setAt(undefined); setDrawn({ width: 0, height: 0 }); return }
-    anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
-  }, [open, anchor, screen.width, screen.height])
+    if (!open) setDrawn({ width: 0, height: 0 })
+  }, [open])
   // Closed, the modal stays mounted so iOS reports its dismissal (Dialog.tsx).
   if (!open || !at) return <Modal transparent visible={false} animationType="none" onRequestClose={close} />
   // A set width is kept; otherwise the list is at least as wide as its field and grows to fit its labels up to the menu width, and is
@@ -174,11 +182,11 @@ export function Popover({ anchor, open, close, width, ink, children }: {
   const left = panel ? Math.max(8, Math.min(at.x, screen.width - panel - 8)) : 8
   const below = at.y + at.height + 8
   // Below the field where it fits, else above it, else as low as the screen lets it sit, over the field.
-  const top = !height || below + height <= screen.height - 8 ? below : at.y - 8 - height >= 8 ? at.y - 8 - height : Math.max(8, screen.height - 8 - height)
+  const top = !height || below + height <= room - 8 ? below : at.y - 8 - height >= 8 && at.y <= room ? at.y - 8 - height : Math.max(8, room - 8 - height)
   return <Modal transparent visible animationType="none" onRequestClose={close}>
-    <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
+    <Pressable accessible={false} onLayout={Platform.OS === 'web' ? undefined : event => setMeasured(event.nativeEvent.layout.height)} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
     <View onLayout={event => { const { width: w, height: h } = event.nativeEvent.layout; setDrawn(last => last.width === w && last.height === h ? last : { width: w, height: h }) }}
-      style={{ position: 'absolute', top, left, ...size, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
+      style={{ position: 'absolute', top, left, ...size, maxHeight: room - 16, opacity: height ? 1 : 0,
       padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
       shadowColor: ink.shadow, shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>{children}</ScrollView>
@@ -360,22 +368,40 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
 }
 
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
-export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
+export function FieldLabel({ label, required, hint, link, ink }: { label: string; required: boolean; hint?: string; ink: Ink
+  /** Opposite the label, the screen its choices are managed on. */
+  link?: { label: string; to: string; open(): void } }) {
+  const anchor = useLink()
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
     <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+    {link ? <Pressable {...anchor(link.to, link.open)} hitSlop={8}>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline' }}>{link.label}</Text></Pressable> : null}
   </View>
 }
 
 /**
- * The full-screen dialog: a page sheet on iOS. Android draws every window edge to edge, so the sheet keeps its content clear of the status and
- * navigation bars itself.
+ * The full-screen dialog: a page sheet on an iPhone. An iPad floats a page sheet as a card and does not say where, which its foot must know to
+ * stand on the keyboard, so there it fills the window, where it has no swipe: the header every sheet has holds its Close. The sheet keeps its
+ * content clear of the status and navigation bars itself.
  */
-export function PageSheet({ visible = true, label, background, close, children }: {
-  visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode | (() => React.ReactNode)
+export function PageSheet({ visible = true, title, headingInContent, ink, busy, close, actions, children }: {
+  visible?: boolean; title?: string; ink: Ink
+  /** The content opens with the title as its heading, so the header does not repeat it. */
+  headingInContent?: boolean
+  /** Something is being sent: the sheet cannot be closed until it is answered. */
+  busy?: boolean
+  close: () => void
+  /** What the header holds opposite Close. */
+  actions?: React.ReactNode
+  children: React.ReactNode | (() => React.ReactNode)
 }) {
-  return <Modal visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-    {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{typeof children === 'function' ? children() : children}</SafeAreaView>}
+  const closeLabel = useContext(CloseLabel)
+  return <Modal visible={visible} accessibilityLabel={title} animationType="slide" presentationStyle={Platform.OS === 'ios' && Platform.isPad ? 'fullScreen' : 'pageSheet'} onRequestClose={() => { if (!busy) close() }}>
+    {() => <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: ink.background }}>
+      <SheetHeader ink={ink} title={headingInContent ? '' : title ?? ''} closeLabel={closeLabel!} onClose={close} disabled={busy} actions={actions} />
+      {typeof children === 'function' ? children() : children}
+    </SafeAreaView>}
   </Modal>
 }
 

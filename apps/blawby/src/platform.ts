@@ -27,7 +27,7 @@ import '@formatjs/intl-displaynames/locale-data/th.js'
 import '@formatjs/intl-displaynames/locale-data/vi.js'
 import '@formatjs/intl-displaynames/locale-data/zh-Hans.js'
 import '@formatjs/intl-displaynames/locale-data/zh-Hant.js'
-import { useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
 import * as Network from 'expo-network'
 import { ApplicationReleaseType, getIosApplicationReleaseTypeAsync, getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
@@ -42,9 +42,11 @@ import type { Href } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
-import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
-import { announced, api } from './api'
-import { apiBaseUrl, authClient } from './auth'
+import { checkoutPaid, classifyStripePlanChange } from '../../../shared/stripe-ga4'
+import { api } from './api'
+import { apiBaseUrl, authClient, requestInit } from './auth'
+import { createLive, createRealtime } from './realtime'
+import { createUnread } from './unread'
 import type { Platform } from './host'
 
 const dismissedKey = 'blawby.notifications.dismissed'
@@ -111,17 +113,46 @@ async function unregister() {
 }
 
 /** Stripe's hosted page in an auth session, which ends when Stripe returns to the app's scheme; a plan change Better Auth applied without Stripe returns at once. */
-async function hosted(url: string | null | undefined) {
+async function hosted(url: string | null | undefined): Promise<string | undefined> {
   if (!url) throw new Error('Blawby returned no billing destination.')
-  if (url.startsWith('blawby://')) return
+  if (url.startsWith('blawby://')) return url
   if (!url.startsWith('https://')) throw new Error('Blawby returned an invalid billing destination.')
   // Stripe returns to blawby://billing/{success,cancel,return}; Android ends the session only on an address that starts with this one.
-  await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/')
+  const result = await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/')
+  return result.type === 'success' ? result.url : undefined
 }
 
 /** The iOS and Android device: its pickers, push registration, share sheet and Stripe's hosted pages in an auth session. */
 /** Whether the internet is reachable: a network the device joined but that reaches nothing is offline. */
 const reachable = (state: Network.NetworkState) => Boolean(state.isConnected && state.isInternetReachable !== false)
+
+let organizationId: string | null = null
+let online = true
+Network.addNetworkStateListener(state => { online = reachable(state) })
+const realtime = createRealtime(() => organizationId, {
+  // The app sends the session a browser's handshake carries by itself.
+  async open(path) {
+    const { headers } = await requestInit()
+    // React Native's own constructor takes headers; the types here are the browser's.
+    const NativeSocket = WebSocket as unknown as new (url: string, protocols: undefined, options: { headers: Record<string, string> }) => WebSocket
+    return new NativeSocket(new URL(apiBaseUrl).origin.replace(/^http/, 'ws') + path, undefined, { headers })
+  },
+  online: () => online,
+  hidden: () => AppState.currentState === 'background',
+  watch(on) {
+    const network = Network.addNetworkStateListener(state => { if (reachable(state)) on.online(); else on.offline() })
+    const app = AppState.addEventListener('change', on.visibility)
+    return () => { network.remove(); app.remove() }
+  },
+})
+const live = createLive(realtime, (fn) => {
+  const app = AppState.addEventListener('change', state => { if (state === 'active') fn() })
+  // Back online, the screen reads again rather than keeping the failure it met offline.
+  let was: boolean | undefined
+  const network = Network.addNetworkStateListener(state => { const now = reachable(state); if (now && was === false) fn(); was = now })
+  return () => { app.remove(); network.remove() }
+})
+const unread = createUnread(realtime, path => api(path), null)
 
 function pickedFile(file: { uri: string; name?: string | null; type?: string | null }) {
   const part = new File(file.uri)
@@ -214,13 +245,8 @@ export const platform: Platform = {
       return () => { stopped = true; subscription.remove() }
     },
   },
-  subscribeRefresh(fn) {
-    const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
-    // Back online, the screen reads again rather than keeping the failure it met offline, as the browser's does.
-    let was: boolean | undefined
-    const network = Network.addNetworkStateListener(state => { const now = reachable(state); if (now && was === false) fn(); was = now })
-    return () => { subscription.remove(); network.remove() }
-  },
+  subscribeRefresh: live.subscribeRefresh,
+  subscribeConversation: live.subscribeConversation,
   async printItinerary(itinerary) {
     const when = itinerary.schedule.unit === 'nights'
       ? `${itinerary.schedule.check_in_date} – ${itinerary.schedule.check_out_date}`
@@ -231,7 +257,7 @@ export const platform: Platform = {
   },
   // Better Auth Stripe, as the released iOS app uses it: the hosted page opens in an auth session that returns to blawby://billing/<outcome>.
   billing: organization => ({
-    async startCheckout(plan) {
+    async startCheckout(plan, returnTo) {
       const referenceId = organization().id
       const current = (await authClient.subscription.list({ query: { referenceId, customerType: 'organization' } }, { throw: true }))
         .find(subscription => subscription.status === 'active' || subscription.status === 'trialing')
@@ -243,13 +269,16 @@ export const platform: Platform = {
       if (action === 'downgrade' && plan === 'free') {
         if (!current) throw new Error('No active subscription to cancel')
         await hosted((await authClient.subscription.cancel({ referenceId, subscriptionId: subscriptionId!, customerType: 'organization', returnUrl: back('return'), disableRedirect: true }, { throw: true })).url)
-        return
+        return undefined
       }
       const result = await authClient.subscription.upgrade({
         plan, referenceId, customerType: 'organization', ...subscriptionId && { subscriptionId }, ...action === 'downgrade' && { scheduleAtPeriodEnd: true },
         successUrl: back('success'), cancelUrl: back('cancel'), returnUrl: back('return'), disableRedirect: true,
       }, { throw: true })
-      await hosted(result.url)
+      // Checkout ends at success or cancel; a change to a running subscription ends at return.
+      const ended = await hosted(result.url)
+      if (!ended || !returnTo || ended === back('cancel')) return undefined
+      return ended === back('success') ? checkoutPaid(returnTo, plan) : returnTo
     },
     async restoreSubscription() {
       await authClient.subscription.restore({ referenceId: organization().id, customerType: 'organization' }, { throw: true })
@@ -262,8 +291,8 @@ export const platform: Platform = {
     const result = await WebBrowser.openAuthSessionAsync(url, redirect, { preferEphemeralSession: true })
     return result.type === 'success' ? result.url : undefined
   },
-  // The signed-out app shows its sign-in screen (app/_layout.tsx).
-  async ended() {},
+  // The signed-out app shows its sign-in screen (app/_layout.tsx); its connection does not outlive the session.
+  async ended() { realtime.scope(null, undefined) },
   // Another session or business starts its own stack: nothing the previous one had open, a sheet included, stays under it.
   async land(to) {
     if (router.canDismiss()) router.dismissAll()
@@ -286,12 +315,13 @@ export const platform: Platform = {
       },
     }
   },
-  // A screen reads again when the app returns to the foreground.
-  // The app listens for no echo, so what a write announced is let go.
-  changed() { announced.length = 0 },
-  useShell() {
+  changed: live.saved,
+  useShell(state) {
+    const { covered, pathname, userId, organizationId: business } = state
+    if (!covered) organizationId = business
+    live.useConnection(state)
+    useEffect(() => { if (!covered) unread.scope(userId, business, pathname) }, [covered, userId, business, pathname])
     const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
-    const [unread, setUnread] = useState(false)
-    return { colorScheme: scheme, unread, loaded: (document) => { if (typeof document.has_unread === 'boolean') setUnread(document.has_unread) } }
+    return { colorScheme: scheme, unread: useSyncExternalStore(unread.subscribe, unread.value), loaded: document => unread.loaded(document.has_unread) }
   },
 }

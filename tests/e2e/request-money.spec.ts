@@ -41,6 +41,14 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await page.goto(`/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Set up payments')
     await picture('today-set-up-payments')
+    // It opens the introduction to payments, which closes back to Today.
+    await card.click()
+    await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?from=today`)
+    await expect(page.getByRole('heading', { name: 'Blawby Payments', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Set up payments', exact: true })).toBeVisible()
+    await picture('set-up-payments')
+    await page.getByTestId('dashboard-navbar-close').filter({ visible: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
 
     // The sandbox's own test-mode business, already able to take cards.
     const seller = (await stripe.accounts.list({ limit: 100 })).data.find(account => account.charges_enabled && account.capabilities?.card_payments === 'active')

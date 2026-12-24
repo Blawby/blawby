@@ -9,6 +9,9 @@ import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION, planMeters, type Payment
 import { attachPaymentMeterPrices } from '~/server/utils/better-auth-stripe'
 import { paymentUsagePricing } from '~/server/domain/payments/usage'
 import { isDemoOrganization } from '~/shared/demo'
+import { paymentsSetup } from '~/shared/offers'
+import { platformText } from '~/shared/platform-locales'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 
 export type StripeConnectStatus =
   | 'creating'
@@ -191,6 +194,8 @@ export function buildStripeConnectOnboardingUrls(
   platformOrigin: string,
   organizationSlug: string,
   livemode: boolean,
+  /** The screen payout setup was opened from, which its return keeps. */
+  from?: string,
 ): { returnUrl: string; refreshUrl: string } {
   // Stripe accepts localhost return and refresh URLs in test mode.
   const origin = platformOriginUrl(platformOrigin, !livemode)
@@ -202,6 +207,7 @@ export function buildStripeConnectOnboardingUrls(
   returnUrl.searchParams.set('stripe_connect', 'returned')
   const refreshUrl = new URL('/api/dashboard/connect/refresh', origin)
   refreshUrl.searchParams.set('org', organizationSlug)
+  if (from) for (const url of [returnUrl, refreshUrl]) url.searchParams.set('from', from)
   return { returnUrl: returnUrl.toString(), refreshUrl: refreshUrl.toString() }
 }
 
@@ -248,6 +254,16 @@ export async function getStripeConnectedAccount(
   return stripeConnectedAccountFromRow(await queryFirst(db, query, params))
 }
 
+/**
+ * What setup shows for a stored account. Stripe is reviewing it only once Stripe has answered about its card payments and asks the business for
+ * nothing; before that setup is still the business's to finish.
+ */
+export function connectStatus(account: StripeConnectedAccount | null | undefined): StripeConnectStatus | undefined {
+  if (account?.status !== 'pending_review') return account?.status
+  if (!account.stripe_refreshed_at || !account.card_payments_status) return 'creating'
+  return account.requirements.some(requirement => requirement.awaiting_action_from === 'user') ? 'action_required' : 'pending_review'
+}
+
 /** The same account projection for the catalogue and checkout, maintained by Stripe Connect events. */
 export async function readStripeCheckoutSetup(db: DbClient, organizationId: string, env: CloudflareEnv, prepared?: Awaited<ReturnType<typeof readCheckoutSeller>>) {
   const seller = prepared === undefined ? await readCheckoutSeller(db, organizationId) : prepared
@@ -265,6 +281,15 @@ export async function readStripeCheckoutSetup(db: DbClient, organizationId: stri
   else if (connected.status !== 'ready' || connected.card_payments_status !== 'active' || !connected.stripe_refreshed_at) missing.push('payments.account_ready')
   if (connected && livemode !== null && connected.livemode !== livemode) missing.push('payments.account_mode')
   return { connected, slug, missing, livemode, subscription, plan, stripeCustomerId }
+}
+
+/** Why a business cannot set up payments on Stripe now, or null when it can: its kind is not offered them, or its plan has none and `upgrade` leads there. */
+export function connectSetupRefusal(organization: { slug: string; vertical: string | null }, setup: Pick<Awaited<ReturnType<typeof readStripeCheckoutSetup>>, 'connected' | 'missing'>, locale: string) {
+  const state = paymentsSetup({ vertical: normalizeVertical(organization.vertical) as OrganizationVertical, connected: Boolean(setup.connected), entitled: !setup.missing.includes('payments.entitlement') })
+  if (state === 'open') return null
+  if (state === 'none') return { upgrade: null, error: new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.payments_not_offered'), data: { code: 'PAYMENTS_NOT_OFFERED' } }) }
+  const upgrade = `/dashboard/${encodeURIComponent(organization.slug)}/billing/payments`
+  return { upgrade, error: new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.upgrade_to_business'), data: { code: 'financial_action_required', dashboard_url: upgrade, missing: setup.missing } }) }
 }
 
 export async function getStripeConnectedAccountByStripeId(

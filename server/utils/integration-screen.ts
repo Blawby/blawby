@@ -17,7 +17,7 @@ import { prepareVrboHomes, vrboEnabled, vrboHomeStatuses } from '~/server/integr
 import { applicationLocale } from '~/server/utils/localization'
 import { formatTimestamp } from '~/utils/timezone'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, requestedFrom, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { prepareConnectionSummary } from '~/server/utils/organization-settings'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -27,7 +27,7 @@ import { jsonResponse } from '~/server/utils/api-response'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { readIntegration } from '~/server/utils/organization-integrations'
 import { platformText } from '~/shared/platform-locales'
-import { offer, offerActionLabel, offerDestination, offerPlanName, planUpgradeDestination } from '~/shared/offers'
+import { offerPlanName, planFeature, planUpgradeDestination, planUpgradeLabel } from '~/shared/offers'
 import { planIncluding } from '~/server/utils/dashboard-connections'
 import type { NewSalePlanId } from '~/shared/billing-model'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
@@ -149,6 +149,14 @@ const assertWorkspaceWide = (event: H3Event, { db, env, organization }: Pick<Mem
 /** A connection leaf read as a pane: one of the providers whose choices the leaf reads. */
 export const integrationProvider = (key: string): key is IntegrationKey => key in PROVIDERS
 
+/** Managed ads chooses its Google Ads account on the connection's own leaf: this step's address and the introduction it goes back to. */
+export interface ManagedAdsStep { params: { service: 'managed-ads'; from: string }; intro: string }
+export function managedAdsStep(slug: string, query: Record<string, unknown>): ManagedAdsStep | null {
+  if (query.service !== 'managed-ads') return null
+  const from = requestedFrom(slug, query.from) ?? 'billing'
+  return { params: { service: 'managed-ads', from }, intro: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads?${new URLSearchParams({ from })}` }
+}
+
 /** The rows one connection leaf reads in the page's batch: the plan that may lock it, the connections, and Instagram's stored publishing health. */
 function prepareIntegrationLeaf(key: IntegrationKey) {
   const organization = { sql: BATCH_VIEWER.organization }
@@ -157,7 +165,7 @@ function prepareIntegrationLeaf(key: IntegrationKey) {
   const social = key === 'instagram' ? prepareSocialConnections(organization) : null
   return {
     statements: [plan.query, ...summary.queries, ...social?.queries ?? []],
-    read(event: H3Event, slug: string, { env, organization: business, session, rows }: MemberResources) {
+    read(event: H3Event, slug: string, managed: ManagedAdsStep | null, { env, organization: business, session, rows }: MemberResources) {
       const spec = PROVIDERS[key]
       if (!spec) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
       const locale = applicationLocale(event)
@@ -172,7 +180,7 @@ function prepareIntegrationLeaf(key: IntegrationKey) {
       const row = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, group: 'main', icon: definition.logo, ...extra })
       const here = `/dashboard/${encodeURIComponent(slug)}/integrations/${key}`
       const connect = (label: string): Partial<CatalogRow> => ({ icon: 'i-lucide-plug',
-        action: { kind: 'connect_integration', label, provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } })
+        action: { kind: 'connect_integration', label, provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: managed ? `${here}?${new URLSearchParams(managed.params)}` : here } })
       return { spec, locale, t, definition, locked, connection, health, api, row, connect, business, session, here }
     },
   }
@@ -187,14 +195,14 @@ const inboxChecked = (key: IntegrationKey, connection: { target_id?: string | nu
  * from the stored connection; what only the provider can answer (the account's choices, whether Meta delivers its inbox) is read after it from
  * the one request `rows_from` names.
  */
-export function integrationScreenPane(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): MemberPane<CatalogScreenDocument> {
+export function integrationScreenPane(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: ManagedAdsStep | null): MemberPane<CatalogScreenDocument> {
   const leaf = prepareIntegrationLeaf(key)
   return { slug, statements: leaf.statements, read: async resources => {
     await assertWorkspaceWide(event, resources)
-    const { spec, locale, t, definition, locked, connection, health, api, row, connect, business, session } = leaf.read(event, slug, resources)
+    const { spec, locale, t, definition, locked, connection, health, api, row, connect, business, session } = leaf.read(event, slug, managed, resources)
     const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], image_size: 48, rows: [], intro: { title: definition.purpose, rows: [] },
-      // Managed ads chooses its Google Ads account here and returns to billing.
-      ...managed ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads` } : {} }
+      // Managed ads chooses its Google Ads account here and returns to its introduction.
+      ...managed ? { back_to: managed.intro } : {} }
     if (locked) { const lock = await planLock(locale, slug, business, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
     const rows: CatalogRow[] = []
     if (connection) {
@@ -217,7 +225,7 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
         action: { kind: 'request', requests: [{ path: `${api}/disconnect`, method: 'POST', body: spec.revisioned && revision ? { revision } : {} }], label: t('disconnect_value_1', { value_1: definition.provider_name }),
           confirm: { title: t('disconnect_value_1', { value_1: definition.provider_name }), detail: definition.asks, confirm_label: t('disconnect_value_1', { value_1: definition.provider_name }), cancel_label: t('cancel') } } }))
     }
-    const asks = Boolean(accountId) || Boolean(connection && spec.changeable(managed)) || inboxChecked(key, connection && 'target_id' in connection ? connection : null)
+    const asks = Boolean(accountId) || Boolean(connection && spec.changeable(Boolean(managed))) || inboxChecked(key, connection && 'target_id' in connection ? connection : null)
     return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: '' }, { id: 'disconnect', label: '' }], rows,
       ...asks ? { rows_from: { path: integrationRowsPath(slug, key, accountId, managed), loading_label: t('loading') } } : {},
       // What the connection gets the business is said only before anything is connected.
@@ -225,8 +233,8 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
   } }
 }
 
-const integrationRowsPath = (slug: string, key: IntegrationKey, accountId: string | null, managed: boolean) => '/api/dashboard/integrations/rows?'
-  + new URLSearchParams({ org: slug, provider: key, ...accountId ? { account_id: accountId } : {}, ...managed ? { service: 'managed-ads' } : {} })
+const integrationRowsPath = (slug: string, key: IntegrationKey, accountId: string | null, managed: ManagedAdsStep | null) => '/api/dashboard/integrations/rows?'
+  + new URLSearchParams({ org: slug, provider: key, ...accountId ? { account_id: accountId } : {}, ...managed?.params })
 
 /** What signing in again would fix, in words; any other failure is thrown. */
 function signInProblem(error: unknown, locale: string, providerName: string): string {
@@ -257,11 +265,11 @@ export const integrationListHandler = (key: Exclude<IntegrationKey, 'instagram'>
 })
 
 /** The leaf's rows only the provider answers: whether Meta delivers the inbox, and what the account can choose or why the provider refused. */
-export async function readIntegrationRows(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogRowsFrom> {
+export async function readIntegrationRows(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: ManagedAdsStep | null): Promise<CatalogRowsFrom> {
   const leaf = prepareIntegrationLeaf(key)
   const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
   await assertWorkspaceWide(event, resources)
-  const { spec, locale, t, definition, locked, connection, api, row, connect, business, here } = leaf.read(event, slug, resources)
+  const { spec, locale, t, definition, locked, connection, api, row, connect, business, here } = leaf.read(event, slug, managed, resources)
   if (locked) return { rows: [] }
   const { env, db, userId } = resources
   const target = connection && 'target_id' in connection && connection.target_id && connection.target_name ? connection : null
@@ -275,8 +283,8 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
     // Signing in again offers the connected account or Page again: choosing it stores the new sign-in's selection
     // and, for Instagram and Facebook, subscribes it, which Meta lets no one read back for an Instagram account.
     const signedIn = accountId ?? null
-    const reading = signedIn ?? (connection && spec.changeable(managed) ? connection.account_id ?? null : null)
-    const choices = reading ? await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale) : []
+    const reading = signedIn ?? (connection && spec.changeable(Boolean(managed)) ? connection.account_id ?? null : null)
+    const choices = reading ? await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, Boolean(managed), locale) : []
     return { inbox, signedIn, reading, choices }
   }
   const read = await reads().catch((error: unknown) => signInProblem(error, locale, definition.provider_name))
@@ -290,10 +298,10 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   for (const choice of choices.filter(choice => signedIn || choice.id !== current)) {
     rows.push({ id: `choice:${choice.id}`, label: choice.title, summary: choice.unavailable ?? choice.subtitle ?? undefined, image: choice.image, group: 'choices',
       ...choice.unavailable ? {} : { action: { kind: 'request', requests: [{ path: `${api}/${spec.selectPath ?? 'select'}`, method: 'POST', body: {
-        account_id: reading!, ...spec.select(choice, managed), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},
+        account_id: reading!, ...spec.select(choice, Boolean(managed)), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},
       } }], label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }),
-      // A choice made after signing in returns to the connection itself, which no longer asks.
-      ...signedIn && !managed ? { return_to: here } : {} } } })
+      // Managed ads goes on from its introduction; any other choice made after signing in returns to the connection itself, which no longer asks.
+      ...managed ? { return_to: managed.intro } : signedIn ? { return_to: here } : {} } } })
   }
   // An account with nothing it can choose signs in with another.
   if (signedIn && !connection && !choices.some(choice => !choice.unavailable)) rows.push(row('another-account', t('use_another_account'), { group: 'choices', ...connect(t('use_another_account')) }))
@@ -446,7 +454,7 @@ export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<Catal
     const entitled = getPlanEntitlements(effective_plan).channel_sync === true
     Object.assign(labels, {
       connect: platformText(locale, 'cms.connect_value_1', { value_1: definition.provider_name }),
-      airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: offerActionLabel(offer('airbnb_sync', locale), locale),
+      airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: planUpgradeLabel(planFeature('airbnb_sync').plan, locale),
       locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
       stopping: platformText(locale, 'cms.stopping_sync'), preparing: platformText(locale, 'cms.preparing_your_home'), unfinished: platformText(locale, 'cms.setup_didn_t_finish_it_finishes_when_you_apply'),
     })
@@ -460,7 +468,7 @@ export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<Catal
       intro: { icon: definition.logo, title: definition.purpose, ...connected ? {} : { heading: platformText(locale, 'cms.what_you_get') },
         rows: connected ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) },
       airbnb_sync: { api_path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/airbnb`, entitled, can_manage: canManage,
-        products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: offerDestination(offer('airbnb_sync', locale), `/dashboard/${encodeURIComponent(slug)}`), quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes` } : {},
+        products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: planUpgradeDestination(`/dashboard/${encodeURIComponent(slug)}`, planFeature('airbnb_sync').plan), quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes` } : {},
         noun: definition.items?.noun ?? '', plural: definition.items?.plural ?? '', labels } }
   } }
 }

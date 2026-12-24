@@ -251,7 +251,7 @@ test('a guest change request lands once in the stay conversation, survives a rel
     // The guest's change creates a booking task.
     const changeTask = await db.prepare('SELECT id FROM tasks WHERE dedupe_key = ?').bind(`booking_change:${request!.id}`).first<string>('id')
     assert.ok(changeTask)
-    const setup = ['payments.connect:org', 'Set up payments', 'Connect with Stripe', '/dashboard/org/payments/payout-method']
+    const setup = ['payments.connect:org', 'Blawby Payments', 'Set up payments', '/dashboard/org/billing/payments?from=today']
     const homeId = await db.prepare('SELECT product_id FROM bookings WHERE id = ?').bind(stayId).first<string>('product_id')
     assert.ok(homeId)
     // A home's photos and description are the listing's; its address record has no public page to photograph.

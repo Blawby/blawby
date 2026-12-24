@@ -31,6 +31,10 @@ function identity(path: string): string {
     || view === 'locations' && leaf === 'index' || view === 'content' && leaf === 'reviews' || view === 'menu')) {
     return JSON.stringify([url.pathname, query.get('org'), view, leaf])
   }
+  // An article and each of its settings are one record.
+  if (url.pathname === '/api/dashboard/catalog' && view === 'content' && leaf === 'article') {
+    return JSON.stringify([url.pathname, query.get('org'), view, leaf, query.get('post_id')])
+  }
   if (url.pathname.startsWith('/api/dashboard/insights/')) {
     return JSON.stringify([url.pathname, query.get('org')])
   }
@@ -138,6 +142,8 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   if (level.path === root + '/website' || level.path === root + '/website/preferences/status')
     related.push('/website/preferences', '/website/preferences/status')
   if (review) related.push('/website/reviews')
+  // A service turned on or off changes what the Menu offers next and the badge in Plan and billing.
+  if (view === 'billing') related.push('/menu', '/billing')
   if (template) {
     if (target.searchParams.get('kind') === 'quick_reply') related.push('/messages/settings/quick-replies')
     else related.push('/messages/automatic', '/messages/scheduled')

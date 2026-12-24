@@ -191,13 +191,13 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
     })
   return {
     queries,
-    read(reader: InsightsReader, showOpportunities: boolean, results: D1Result[]) {
+    read(reader: InsightsReader, showOpportunities: boolean, showBilling: boolean, results: D1Result[]) {
       resolvedReader = reader
       const rows = results.map(rowsOf)
       const end = localDateAt(now, reader.timezone)
       const range = parseAnalyticsRange({ startDate: addLocalDays(end, 1 - Number(length)), endDate: end, timeZone: reader.timezone, now })
       const current = business(rows[0]![0]!)
-      const opportunities = showOpportunities ? setupViews(rows[1]!, rows[2]!, rows[3]!, { locale: reader.locale }) : null
+      const opportunities = showOpportunities ? setupViews(rows[1]!, rows[2]!, rows[3]!, { locale: reader.locale, from: requestedDays ? `insights?days=${requestedDays}` : 'insights', billing: showBilling }) : null
       if (showOpportunities && !opportunities) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
       const reads = plans.flatMap(({ definition, context, plan, indices }) => {
         const values = indices.map(index => rows[index]!)
@@ -1668,7 +1668,8 @@ export function insightsPane(slug: string, db: DbClient, locale: string, pathnam
   if (pathname === '/api/dashboard/insights/overview') {
     const plan = prepareInsightsOverview(db, value('days'))
     return { slug, statements: plan.queries, read: async ({ organization, userId, rows }) => plan.read(await insightsReader(organization, userId, locale),
-      await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), rows) }
+      await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }),
+      await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { billing: ['read'] } }), rows) }
   }
   const page = /^\/api\/dashboard\/insights\/([^/]+)\/([^/]+)$/.exec(pathname)
   if (!page) return undefined

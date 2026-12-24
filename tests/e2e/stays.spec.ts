@@ -168,7 +168,8 @@ test('selected nights show the booking window without turning it into a manual b
   await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
   const availability = page.locator('#dashboard-panel-stay-nights').getByTestId('catalog-availability')
   await expect(availability).toContainText('Unavailable')
-  await expect(availability.getByRole('switch')).toHaveCount(0)
+  // Availability is chosen with radios; closed dates offer neither those nor the switch they replaced.
+  await expect(availability.getByRole('radio').or(availability.getByRole('switch'))).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('calendar-unavailable-booking-window.png'), animations: 'disabled' })
 })
 
@@ -181,8 +182,21 @@ test('a home saves its booking method and each request exception at 375 px', asy
   const evidence = '.github/pr-evidence/booking-method-and-requests'
   await mkdir(evidence, { recursive: true })
   const availability = `${home}/availability`
-  // Requests for longer stays are offered beside Maximum nights on an Instant Book home too, as Airbnb's, and stay on under Approve all reservations.
+  // Requests for longer stays and inside the advance notice are offered on an Instant Book home too, as Airbnb's, and stay on under Approve all reservations.
   const longer = page.getByRole('switch', { name: 'Allow requests for longer stays', exact: true })
+  const allowRequests = async (path: string, label: string, choice: string) => {
+    await page.goto(`${availability}/${path}`)
+    await page.getByRole('radio', { name: choice, exact: true }).click()
+    const exception = page.getByRole('switch', { name: label, exact: true })
+    await expect(exception).not.toBeChecked()
+    await exception.click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === availability)
+    await page.goto(`${availability}/${path}`)
+    await expect(exception).toBeChecked()
+    await exception.scrollIntoViewIfNeeded()
+    await captureWholePage(page, `${evidence}/${path}-375.png`)
+  }
   await page.goto(`${availability}/maximum-nights`)
   await page.getByRole('spinbutton', { name: 'Maximum nights', exact: true }).fill('28')
   await expect(longer).not.toBeChecked()
@@ -192,7 +206,21 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await page.goto(`${availability}/maximum-nights`)
   await expect(longer).toBeChecked()
   await longer.scrollIntoViewIfNeeded()
-  await page.screenshot({ path: `${evidence}/maximum-nights-instant-375.png`, animations: 'disabled' })
+  await captureWholePage(page, `${evidence}/maximum-nights-instant-375.png`)
+  await allowRequests('advance-notice', 'Allow requests inside the advance notice period', 'At least 2 days')
+  // The same day has the switch only with a cutoff before check-in to be inside.
+  const inside = page.getByRole('switch', { name: 'Allow requests inside the advance notice period', exact: true })
+  await page.getByRole('radio', { name: 'Same day', exact: true }).click()
+  await expect(inside).toHaveCount(0)
+  const cutoff = page.getByRole('combobox', { name: 'Same-day advance notice', exact: true })
+  await cutoff.click()
+  await page.getByRole('option', { name: '3 hours before check-in', exact: true }).click()
+  await expect(inside).toBeChecked()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === availability)
+  await page.goto(`${availability}/advance-notice`)
+  await expect(cutoff).toHaveText('3 hours before check-in')
+  await expect(inside).toBeChecked()
   await page.goto(home)
   await page.getByRole('link', { name: /^Booking settings/ }).click()
   const instant = page.getByRole('radio', { name: 'Instant Book', exact: true })
@@ -204,29 +232,15 @@ test('a home saves its booking method and each request exception at 375 px', asy
   await expect(page.getByRole('link', { name: /^Booking settings.*Approve all reservations/ })).toBeVisible()
   await page.getByRole('link', { name: /^Booking settings/ }).click()
   await expect(review).toBeChecked()
-  await page.screenshot({ path: `${evidence}/booking-settings-375.png`, animations: 'disabled' })
+  await captureWholePage(page, `${evidence}/booking-settings-375.png`)
 
   await page.goto(`${availability}/maximum-nights`)
   await expect(longer).toBeChecked()
-  for (const { path, label, choice } of [
-    { path: 'advance-notice', label: 'Allow requests inside the advance notice period', choice: 'At least 2 days' },
-    { path: 'availability-window', label: 'Allow requests beyond the availability window', choice: '3 months' },
-  ]) {
-    await page.goto(`${availability}/${path}`)
-    await page.getByRole('radio', { name: choice, exact: true }).click()
-    const exception = page.getByRole('switch', { name: label, exact: true })
-    await expect(exception).not.toBeChecked()
-    await exception.click()
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page).toHaveURL(url => url.pathname === availability)
-    await page.goto(`${availability}/${path}`)
-    await expect(exception).toBeChecked()
-    await exception.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: `${evidence}/${path}-375.png`, animations: 'disabled' })
-  }
+  await page.goto(`${availability}/advance-notice`)
+  await expect(page.getByRole('switch', { name: 'Allow requests inside the advance notice period', exact: true })).toBeChecked()
+  await allowRequests('availability-window', 'Allow requests beyond the availability window', '3 months in advance')
   await page.goto(`${availability}/preparation-time`)
-  await expect(page.getByText('These nights are blocked before and after each reservation, for all bookings.', { exact: true })).toBeVisible()
-  await page.screenshot({ path: `${evidence}/preparation-time-375.png`, animations: 'disabled' })
+  await captureWholePage(page, `${evidence}/preparation-time-375.png`)
 })
 
 // The editor's View mode wraps the real guest page in one iframe.
@@ -326,7 +340,10 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const optionSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expectStatus(await optionSaved, 200)
-  await expect(page.getByRole('link', { name: /^Additional policy options.*Non-refundable/ })).toBeVisible()
+  // The editor, read again, holds what was saved.
+  await page.goto(`/dashboard/${slug}/products/${productId}/cancellation/additional`)
+  await expect(page.getByRole('radio', { name: /^Non-refundable/ })).toBeChecked()
+  await expect(page.getByRole('radio', { name: /^None/ })).not.toBeChecked()
   expect((await call<{ product: Product }>('get_product', { product_id: productId })).data!.product.stay!.non_refundable_option).toBe(true)
   // Give this disposable home a connected Airbnb listing for the screen read.
   // The connected fixture is removed before any further product writes.
@@ -1044,7 +1061,7 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.goto(`${setup}&${new URLSearchParams({ return_to: calendar })}`)
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(new URL(calendar, baseURL).href)
-  await expect(page.getByRole('button', { name: 'Cliff Cabin', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Cliff Cabin', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-calendar-exit-375.png') })
   const read = async () => {
     const response = await request.post(api, { headers, data: {} })
@@ -1313,24 +1330,21 @@ test('homes that share availability close each other\'s nights in both calendars
   const afterUnblock = await call<{ nights: unknown[] }>('get_stay_calendar', { product_id: b, from: localDay(2), to: localDay(4) })
   expect(afterUnblock.data!.nights).toEqual(calendar.data!.nights)
 
-  for (const [view, query] of [['one', `product_id=${b}`], ['all', 'view=homes']] as const) {
-    await page.goto(`/dashboard/${slug}/calendar?${query}&from=${localDay(2)}`)
-    const cell = view === 'one' ? page.getByRole('link', { name: /Booked on Home A/ }).first() : page.getByTestId(`night-${b}-${localDay(2)}`)
-    if (view === 'one') await expect(cell).toHaveAttribute('href', new RegExp(`from=${localDay(2)}`))
-    await expect(cell).toHaveAccessibleName(/Booked on Home A/)
-    await expect(cell.getByText('Booked on Home A', { exact: true })).toBeVisible()
-    await cell.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath(`calendar-unit-${view}-375.png`) })
-    await cell.click()
-    if (view === 'all') await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
-    const source = page.getByTestId(`catalog-sibling-${b}-${localDay(2)}`)
-    await expect(source).toBeVisible()
-    await expect(source).toHaveAccessibleName(/Booked on Home A/)
-    await expect(source).toHaveAttribute('href', new RegExp(reservation.data!.booking_id))
-    await page.screenshot({ path: testInfo.outputPath(`calendar-unit-night-pane-${view}-375.png`) })
-    await source.click()
-    await expect(page).toHaveURL(new RegExp(reservation.data!.booking_id))
-  }
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&from=${localDay(2)}`)
+  const cell = page.getByTestId(`night-${b}-${localDay(2)}`)
+  await expect(cell).toHaveAccessibleName(/Booked on Home A/)
+  await expect(cell.getByText('Booked on Home A', { exact: true })).toBeVisible()
+  await cell.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath(`calendar-unit-375.png`) })
+  await cell.click()
+  await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+  await expect(page.getByTestId('catalog-availability')).toHaveText(/^Unavailable\s*Booked on Home A$/)
+  const source = page.getByTestId(`catalog-stay:${reservation.data!.booking_id}`)
+  await expect(source).toHaveAccessibleName('View stay')
+  await expect(source).toHaveAttribute('href', new RegExp(reservation.data!.booking_id))
+  await page.screenshot({ path: testInfo.outputPath(`calendar-unit-night-pane-375.png`) })
+  await source.click()
+  await expect(page).toHaveURL(new RegExp(reservation.data!.booking_id))
   const conflictFirst = await call<{ booking_id: string }>('create_product_booking', { product_id: a, idempotency_key: `${slug}-conflict-first`, check_in_date: localDay(6), check_out_date: localDay(8), adults: 1, guest_name: 'First guest', total_minor: 20000 })
   expect(conflictFirst.error).toBeNull()
   const conflictLater = await call<{ booking_id: string }>('create_product_booking', { product_id: b, overbooking: true, idempotency_key: `${slug}-conflict-later`, check_in_date: localDay(6), check_out_date: localDay(8), adults: 1, guest_name: 'Later guest', total_minor: 20000 })
@@ -1436,7 +1450,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(checkout.getByTestId(`line:departure:${prior.data!.booking_id}`)).toHaveText(`Cliff Cabin · Clean scheduled with ${name}`)
   await checkout.scrollIntoViewIfNeeded()
   await captureWholePage(page, info.outputPath('today-turnover-375.png'))
-  // Both stays are owed in full, so the Today tab carries its dot. Once each reservation records the money it was paid outside Blawby, the cards and the dot are gone.
+  // Both stays are owed in full, so the Today tab carries its dot. Once each reservation records the money it was paid outside Blawby and the home is cleaned, the cards and the dot are gone.
   const dot = page.getByTestId('dashboard-nav-today-work')
   const unpaid = (booking: typeof prior) => page.getByTestId(`today-item:unpaid:${booking.data!.booking_id}`)
   const owed = async () => {
@@ -1455,6 +1469,8 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
   }
+  // The clean is today's work until the home's 3 PM check-in, so it is done too.
+  await expectStatus(await request.post(`/api/organizations/${organizationId}/tasks/${detail.data!.record.readiness!.task_id}/complete`, { data: {} }), 200)
   await page.goto(`/dashboard/${slug}`)
   await expect(unpaid(prior)).toHaveCount(0)
   await expect(unpaid(arrival)).toHaveCount(0)
@@ -1481,8 +1497,8 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await page.goto(`/dashboard/${slug}/bookings/${arrival.data!.booking_id}`)
   await expect(page.getByTestId('catalog-readiness')).toBeVisible()
 
-  // The cleaner's Done asks for towels for the guests arriving that day, not the home's baseline of four. Today's own arrival
-  // came at 00:00 and lapsed its clean, so the job opened here is a later stay whose next guests check in the day it ends.
+  // The cleaner's Done asks for towels for the guests arriving that day, not the home's baseline of four. Today's own
+  // clean is done, so the job opened here is a later stay whose next guests check in the day it ends.
   const empty = await call<{ checklist: { revision: string } }>('get_home_turnover_checklist', { product_id: productId })
   expect(empty.error).toBeNull()
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,
@@ -1752,7 +1768,7 @@ test('calendar settings show the home link and the reason an external calendar c
   await page.setViewportSize({ width: 375, height: 844 })
   await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
   await page.goto(`/dashboard/${slug}/calendar/settings/stay?${new URLSearchParams({ product_id: productId, category: 'availability' })}`)
-  await page.getByRole('link', { name: 'Connect calendars', exact: true }).click()
+  await page.getByRole('link', { name: 'Connect to another website', exact: true }).click()
   await expect(page.getByText('Calendar import', { exact: true })).toBeVisible()
   const product = await call<{ calendar_export_url: string }>('get_product', { product_id: productId })
   expect(product.error).toBeNull()
@@ -1760,11 +1776,12 @@ test('calendar settings show the home link and the reason an external calendar c
   const link = page.getByText(address, { exact: true })
   await expect(link).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible()
+  await expect(page.getByText('Connected calendars', { exact: true })).toHaveCount(0)
   const feed = await page.request.get(new URL(address).pathname)
   expect(feed.status()).toBe(200)
   expect(feed.headers()['content-type']).toBe('text/calendar; charset=utf-8')
   expect(await feed.text()).toContain('BEGIN:VCALENDAR\r\n')
-  await page.screenshot({ path: testInfo.outputPath('calendar-import-375.png'), animations: 'disabled', mask: [link] })
+  await captureWholePage(page, testInfo.outputPath('calendar-import-375.png'))
   const input = page.getByRole('textbox', { name: 'Other website link' })
   const add = page.getByRole('button', { name: 'Add calendar', exact: true })
   await input.fill('http://other.example.test/calendar.ics')
@@ -1777,6 +1794,17 @@ test('calendar settings show the home link and the reason an external calendar c
   await expect(page.getByText('Use the calendar link from the other website.')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Calendar name' })).toHaveValue('Other website')
 
+  // A real feed, read by the Worker: one stay of three nights. The server's own sentence and the new row are on screen without scrolling, over the emptied form.
+  await input.fill('https://raw.githubusercontent.com/Blawby/blawby/ab4534aec6877bdaf474e58a26dfe622881f95e5/tests/e2e/fixtures/connected-calendar.ics')
+  await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other site')
+  await add.click()
+  await expect(page.getByTestId('catalog-succeeded')).toHaveText('Calendar added')
+  await expect(page.getByTestId('catalog-succeeded')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText('Other site', { exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(input).toHaveValue('')
+  await expect(page.getByText('This field is required')).toHaveCount(0)
+  await captureWholePage(page, testInfo.outputPath('calendar-import-saved-375.png'))
+
   // The parser and scheduler are exercised on D1. This fixture supplies their saved
   // failure to the actual settings document and shared renderer.
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
@@ -1787,9 +1815,9 @@ test('calendar settings show the home link and the reason an external calendar c
         'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`], { stdio: 'pipe' })
   await page.reload()
   const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
-  await failure.scrollIntoViewIfNeeded()
-  await expect(failure).toBeVisible()
-  await expect(page.getByText('Other website', { exact: true })).toBeVisible()
+  // The connected calendars stand over the form, on screen as the sheet opens.
+  await expect(failure).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText('Other website', { exact: true })).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: testInfo.outputPath('calendar-failed-read-375.png'), animations: 'disabled',
     mask: [link], maskColor: '#e5e7eb' })
 })

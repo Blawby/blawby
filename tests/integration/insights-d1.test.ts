@@ -36,7 +36,7 @@ async function insightsIndex(db: DbClient, reader: InsightsReader) {
 async function insightsOverview(db: DbClient, reader: InsightsReader, days: string, opportunities: boolean) {
   const plan = prepareInsightsOverview(db, days, { organization: scope(reader.organizationId), analyticsOrganization: scope(reader.analytics ? reader.organizationId : null),
     opportunitiesOrganization: scope(opportunities ? reader.organizationId : null), reviewScope: reader.analytics ? null : { sql: '0', params: [] } })
-  return plan.read(reader, opportunities, await executeBatch(db, plan.queries))
+  return plan.read(reader, opportunities, opportunities, await executeBatch(db, plan.queries))
 }
 
 
@@ -324,7 +324,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
       assert.deepEqual(rates.index, index)
       assert.deepEqual(overall.index, index)
       assert.deepEqual(empty.index, index)
-      assert.equal(prepareDashboardMenu(false, 'en', new Date('2026-06-15T00:00:00.000Z')).queries.length, 9)
+      assert.equal(prepareDashboardMenu(false, 'en', new Date('2026-06-15T00:00:00.000Z')).queries.length, 11)
 
       await db.prepare("UPDATE organization SET vertical = 'agency' WHERE id = 'org-tables'").run()
       const agencyIndex = await request('')

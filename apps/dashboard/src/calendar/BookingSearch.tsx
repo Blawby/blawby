@@ -77,7 +77,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
   return <View testID="calendar-booking-search" style={[styles.results, fill ? styles.fill : styles.besideHomes, { borderColor: colors.border }]}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       {!!bookings.length && <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>{operation.results_label}</Text>}
-      {bookings.map(booking => <Pressable key={booking.booking_id} accessibilityRole="button" onPress={() => open(booking)}
+      {bookings.map(booking => <Pressable key={booking.booking_id} accessibilityRole={booking.to ? 'button' : undefined} disabled={!booking.to} onPress={() => open(booking)}
         testID={'calendar-booking-result-' + booking.booking_id}
         style={({ pressed }) => [styles.result, { borderColor: colors.border, backgroundColor: pressed ? colors.border : colors.background }]}>
         <View style={[styles.photo, { backgroundColor: colors.border }]}>

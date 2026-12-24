@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react'
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Platform, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -6,6 +6,7 @@ import { useGlobalSearchParams } from 'expo-router/build/hooks/useGlobalSearchPa
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
+import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePreventRemove'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
 import { DashboardShell, inkOf, ModalScope, useScopeModalShown } from '@blawby/dashboard/native'
@@ -13,12 +14,44 @@ import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
-import { createHost, dashboardAddress } from '../../src/host'
+import { createHost, createWriting, dashboardAddress, dismiss } from '../../src/host'
 import { platform } from '../../src/platform'
 import { readDashboardPage } from '../../src/page'
 import { readTodayWork, useWorkspace } from '../../src/workspace'
 
 const web = Platform.OS === 'web'
+
+// The browser draws one screen for every address; the apps draw one for each.
+const browserWriting = web ? createWriting() : undefined
+
+interface Routes { key: string; index: number; routes: readonly { key: string; name: string; params?: object; state?: object }[] }
+/** Where a step back leads: how many screens it closes, and the address left on top. The browser's Back names the whole navigation it returns to. */
+function wayBack(state: Routes, action: { payload?: object }) {
+  let to = action.payload as Partial<Routes> | undefined
+  while (to?.routes && to.key !== state.key) to = to.routes[to.index!]?.state as Partial<Routes> | undefined
+  const count = to?.routes ? state.index - to.index! : (action.payload as { count?: number } | undefined)?.count ?? 1
+  const route = state.routes[state.index - count]
+  return { count, to: route?.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined }
+}
+
+/** Keeps the reader on what is not saved when they leave by the device's or the browser's own Back, or close the page. */
+function HeldWriting({ writing }: { writing: ReturnType<typeof createWriting> }) {
+  const navigation = useNavigation()
+  const held = useSyncExternalStore(writing.subscribe, writing.held, () => false)
+  const release = usePreventRemove(held, ({ data, repeat }) => {
+    const { count, to } = wayBack(navigation.getState() as Routes, data.action)
+    void writing.leaves(to).then(leaves => {
+      if (!leaves) return
+      if (count > 0) navigation.dispatch({ type: 'POP', payload: { count } })
+      else repeat()
+    })
+  })
+  useLayoutEffect(() => {
+    writing.release = release
+    return () => { if (writing.release === release) writing.release = undefined }
+  }, [writing, release])
+  return null
+}
 
 /**
  * Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. The apps
@@ -60,18 +93,20 @@ function DashboardRoute({ top }: { top: string }) {
   const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
   const levels = useMemo(() => resolveDashboardLevels(url), [url])
   const user = session.data?.user
-  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id })
+  const navigation = useNavigation()
+  const stack = useRef(navigation)
+  stack.current = navigation
+  const leave = useCallback((to: string) => dismiss(stack.current, to), [])
+  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
   const org = levels.at(-1)?.org ?? null
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
-  const navigation = useNavigation()
-  const stack = useRef(navigation)
-  stack.current = navigation
-  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack }), loaded: (document: Parameters<typeof shell.loaded>[0]) => {
+  const [writing] = useState(() => browserWriting ?? createWriting())
+  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack, writing }), loaded: (document: Parameters<typeof shell.loaded>[0]) => {
     shell.loaded(document)
     if (routed && typeof document.has_today_work === 'boolean') readTodayWork(routed.id, document.has_today_work)
-  } }), [org, routed?.id, user?.id])
+  } }), [org, routed?.id, user?.id, writing])
   const insets = useSafeAreaInsets()
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])
   // A covered screen of another workspace stops drawing once its own sheet has left: taken away while up, iOS would still be dismissing it as
@@ -91,6 +126,7 @@ function DashboardRoute({ top }: { top: string }) {
   } : undefined
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace && inkOf(workspace.presentation, shell.colorScheme ?? 'light').background }}>
+    {web ? null : <HeldWriting writing={writing} />}
     {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
       {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={business?.has_today_work}
@@ -101,6 +137,6 @@ function DashboardRoute({ top }: { top: string }) {
 }
 
 // The browser's history moves through this route while the root layout's one screen draws each address.
-export default web ? () => null : DashboardScreen
+export default browserWriting ? () => <HeldWriting writing={browserWriting} /> : DashboardScreen
 
 export { DashboardFailureScreen as ErrorBoundary } from '../../src/AppStateScreen'

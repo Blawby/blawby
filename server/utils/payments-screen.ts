@@ -1,16 +1,22 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { prepareConnect } from '~/server/utils/connect-payout'
 import { assertUnpaidReader, unpaidBookings, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
-import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
+import { requestedFrom, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { PAYMENTS_FEE_TERMS_ANCHOR, PAYMENTS_FEE_TERMS_PATH, PAYMENTS_FEE_TERMS_VERSION, PAYMENTS_PRICING_ANCHOR, SURCHARGE_POLICY } from '~/shared/billing-model'
+import { PAYMENTS_FEE_RATE, PAYMENTS_FEE_TERMS_ANCHOR, PAYMENTS_FEE_TERMS_PATH, PAYMENTS_FEE_TERMS_VERSION, PAYMENTS_PRICING_ANCHOR, SURCHARGE_POLICY, ratePercent } from '~/shared/billing-model'
+import { openedFrom } from '~/shared/dashboard-route'
+import { hasPayments, paymentsSetup } from '~/shared/offers'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { paymentsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 import { connectStatusPresentation, paymentMoney } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
+import { connectStatus } from '~/server/utils/stripe-connect'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { formatCalendarDate } from '~/utils/timezone'
 
@@ -44,7 +50,7 @@ export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
 export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf, opened: Record<string, unknown> = {}): MemberPane<CatalogScreenDocument> {
   const connect = prepareConnect()
   // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
-  const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery]
+  const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery, prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).query]
     : leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
   return { slug, statements: [...connect.queries, ...detail], read: resources => paymentsScreen(event, slug, leaf, resources, connect, opened),
     // Payments opens how the business gets paid beside it, its first row.
@@ -75,6 +81,8 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
   }
 
   const { can_manage: canManage, account, countries, suggested_country } = await connect.read(resources)
+  const vertical = normalizeVertical(resources.organization.vertical) as OrganizationVertical
+  if (!hasPayments(vertical, Boolean(account))) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
 
   if (leaf === 'surcharge') {
     if (account?.status !== 'ready') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
@@ -91,18 +99,30 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
   }
 
   if (leaf === 'payout-method') {
-    const status = connectStatusPresentation(account?.status, locale)
-    const ready = account?.status === 'ready'
+    // Opened from an offer or a payment to collect, the sheet keeps where it came from through Stripe and back, and Done closes to it.
+    const from = requestedFrom(slug, opened.from)
+    const state = connectStatus(account)
+    const status = connectStatusPresentation(state, locale)
+    const ready = state === 'ready'
+    // Submitted and with Stripe: there is nothing for the business to do, so the screen says so and offers no setup.
+    const reviewing = state === 'pending_review'
     const termsPublished = resources.rows[connect.queries.length]!.results.length === 1
-    const enrollmentUnavailable = !account && !termsPublished
-    const choices = canManage && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country: countries.find(code => code === opened.country) ?? suggested_country } : null
+    // The plan checkout reads. Without payments in it setup starts at their introduction, which leads to the upgrade; back from paying for that,
+    // the plan is on once Better Auth has heard from Stripe, whose event reads the screen again.
+    const entitled = getPlanEntitlements(prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).read(resources.rows[connect.queries.length + 1]!, resources.organization.id)).payments === true
+    const setup = paymentsSetup({ vertical, connected: Boolean(account), entitled })
+    const paid = !entitled && opened.success === 'true'
+    const introduction = `/dashboard/${encodeURIComponent(slug)}/billing/payments?${new URLSearchParams({ from: from ?? 'payments', ...(opened.return_to === 'app' ? { return_to: 'app' } : {}), ...(typeof opened.country === 'string' ? { country: opened.country } : {}) })}`
+    const enrollmentUnavailable = entitled && !account && !termsPublished
+    const choices = canManage && entitled && !enrollmentUnavailable && !account?.stripe_account_id ? { countries, suggested_country: countries.find(code => code === opened.country) ?? suggested_country } : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
-    if (account?.requirements.length) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
-    else if (account && !ready) rows.push({ id: 'status', label: status.label, summary: status.description })
+    if (paid) rows.push({ id: 'returned', status: 'success', label: t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription') })
+    if (account?.requirements.length && !reviewing) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
+    else if (account) rows.push({ id: 'status', label: status.label, summary: status.description, ...(ready ? { status: 'success' as const } : {}) })
     if (canManage && ready) rows.push(stripeDashboardRow(locale, slug))
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
-    const disclosures = canManage && !account
+    const disclosures = canManage && entitled && !account
       ? {
         link_cards_before_fields: true as const,
         link_cards: [
@@ -114,32 +134,35 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
         })),
       } : {}
     const help = paymentsHelp(locale)
-    const form: Partial<CatalogScreenDocument> = !canManage || ready || enrollmentUnavailable ? {}
+    const form: Partial<CatalogScreenDocument> = !canManage || ready || reviewing || enrollmentUnavailable || paid || setup === 'none' ? {}
+      : setup === 'upgrade' ? { pinned_action: { id: 'next', label: t('cms_metadata.today.set_up_payments'), to: introduction } }
       : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.verify_your_business'),
         commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url', 
           // Opened from the iPhone app: Stripe hands the host back there.
-          base: { ...(!account ? { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } : {}), ...(opened.return_to === 'app' ? { return_to: 'app' } : {}) } } }
+          base: { ...(!account ? { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } : {}), ...(opened.return_to === 'app' ? { return_to: 'app' } : {}), ...(from ? { from } : {}) } } }
+    const flow: Partial<CatalogScreenDocument> = !from ? {} : ready || reviewing ? { back_to: openedFrom(slug, from), done_label: t('cms.done') }
+      : { ...(!account ? { back_to: introduction } : {}), save_full_width: true }
     return { title: t('cms.how_you_get_paid'), presentation: dashboardPresentation,
       lead: enrollmentUnavailable ? t('cms.payment_terms_not_yet_published')
-        : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
+        : ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : reviewing || paid || setup === 'none' ? undefined : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
       fields: choices ? [{ key: 'country', label: t('cms.business_country'), hint: t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online'), kind: 'select', value: choices.suggested_country ?? '',
         choices: choices.countries.map(code => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label, locale)) },
         ...(!account ? [
-          { key: 'fee_mode', label: t('cms.payment_fee_method'), kind: 'select' as const, value: 'standard', clears: ['accept_fee_terms'], choices: [
-            { value: 'standard', label: t('cms.payment_fees_standard') },
-            { value: 'separate', label: t('cms.payment_fees_separate') },
+          { key: 'fee_mode', label: t('cms.payment_fee_method'), kind: 'radio' as const, value: 'standard', clears: ['accept_fee_terms'], choices: [
+            { value: 'standard', label: t('cms.payment_fees_standard'), description: t('cms.payment_fees_standard_detail') },
+            { value: 'separate', label: t('cms.payment_fees_separate'), description: t('cms.payment_fees_separate_detail', { value_1: ratePercent(PAYMENTS_FEE_RATE) }) },
           ] },
           { key: 'accept_fee_terms', label: t('cms.accept_blawby_payment_terms'), kind: 'toggle' as const, inline_toggle: true as const, value: 'false' },
         ] : []),
       ] : [],
-      rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...disclosures, ...form }
+      rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...disclosures, ...form, ...flow }
   }
 
   const unpaid = await unpaidOf()
   const help = paymentsHelp(locale)
   const rows: CatalogRow[] = [
     { id: 'payout-method', label: account ? t('cms.how_you_get_paid') : t('cms.accept_online_payments'), ...link('payout-method'),
-      summary: connectStatusPresentation(account?.status, locale).description, ...(account ? { status: account.status === 'ready' ? 'success' as const : 'neutral' as const } : {}) },
+      summary: connectStatusPresentation(connectStatus(account), locale).description, ...(account ? { status: account.status === 'ready' ? 'success' as const : 'neutral' as const } : {}) },
     ...(account?.status === 'ready' ? [{ id: 'surcharge', label: t('cms.card_surcharge'), ...link('surcharge'),
       summary: account.surcharge_basis_points === null ? t('cms.off_pass_credit_card_fees_on_to_the_buyer') : t('cms.on_at_value_1', { value_1: account.surcharge_basis_points / 100 }) }] : []),
     ...(unpaid.length ? [{ id: 'unpaid', label: t('cms.payments_to_collect'), ...link('unpaid'),

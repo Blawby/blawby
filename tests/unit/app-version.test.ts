@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { H3Event } from 'nitro/h3'
 import appVersion from '../../server/middleware/00.app-version.ts'
+import { releasedApp } from '../../server/utils/app-version.ts'
 
 test('raising the iOS minimum blocks an older released iPhone build and admits Android', async () => {
   const headers = new Headers({ 'X-Blawby-App-Version': '1.0 (1)' })
@@ -15,4 +16,16 @@ test('raising the iOS minimum blocks an older released iPhone build and admits A
 
   headers.set('X-Blawby-App-Platform', 'android')
   assert.equal(await appVersion(event()), undefined)
+})
+
+test('the Swift builds read the earlier answers and the Expo app the current ones', async () => {
+  const reads = async (version: string) => {
+    const event = new H3Event(Object.assign(new Request('https://blawby.example/api/account/organizations', { headers: { 'X-Blawby-App-Platform': 'ios', 'X-Blawby-App-Version': version } }), {
+      runtime: { cloudflare: { env: { IOS_MINIMUM_VERSION: '1.9.2 (2)' } } },
+    }))
+    assert.equal(await appVersion(event), undefined)
+    return releasedApp(event)
+  }
+  assert.equal(await reads('1.9.6 (74)'), true)
+  assert.equal(await reads('2.0.0 (1)'), false)
 })

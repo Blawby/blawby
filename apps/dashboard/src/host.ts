@@ -1,8 +1,7 @@
 import type { DocumentChange } from '../../../shared/dashboard-document-change'
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
-import type { CatalogItinerary, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
-import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
+import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
@@ -12,7 +11,7 @@ export { isUnreachable, message, readRefused, Said } from './catalog/ink'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'date_chip' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'title_to' | 'auto_open' | 'back_to' | 'artwork_style' | 'back_style' | 'create_open' | 'header_actions' | 'palette' | 'editor_bar'> & { owns_header?: boolean
   /** The screen's content opens with this title as its heading, so the header around it holds only its controls. */
   heading_in_content?: boolean
   step_heading?: boolean
@@ -20,6 +19,33 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compac
   in_steps?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
+/** One of the choices a menu lists. */
+export type MenuChoice = NonNullable<CatalogRow['menu']>[number] & {
+  /** The group the choice belongs to, named over its choices; a group is set off from what is before it by a rule. */
+  group?: string
+  /** The test id the choice had where it was drawn before it moved into this menu. */
+  testID?: string
+}
+/** What a form gives the header it is saved from. */
+export interface FormCommit {
+  label: string; disabled: boolean; busy: boolean; run(): void
+  publish?: { label: string; disabled: boolean; run(): void }
+  /** The writing under an editor's bar (`editor_bar`). */
+  editor?: EditorControls & {
+    title: string
+    /** Opens a screen about what is written; a new record is made first. */
+    open(to: string): void
+  }
+}
+/** What a writing canvas lets its bar do; a step that has nothing to do is absent. */
+export interface EditorControls { insert?(): void; undo?(): void; redo?(): void; block?: BlockControls }
+/** The chosen block, and what can be done to it: `run` takes a mark or the id of one of `menu`. */
+export interface BlockControls {
+  label: string; icon: string; up?(): void; down?(): void
+  marks?: { bold: boolean; italic: boolean; link: boolean }
+  menu: MenuChoice[]; run(command: string): void
+  labels: { move_up: string; move_down: string; bold: string; italic: string; link: string; more: string }
+}
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type CameraPhotoErrors = { permissionDenied: string; unavailable: string }
@@ -39,9 +65,13 @@ export interface DashboardHost {
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
+  /**
+   * Holds the reader on what is written here and not saved: `settle` is asked before anything takes them elsewhere, with the address where it is
+   * known, and they stay when it resolves false.
+   */
+  holdWriting?(settle: ((to: string | undefined) => Promise<boolean>) | undefined): void
   /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
   dismiss(to: string): Promise<void>
-  selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>
   currentLocation?(): Promise<{ latitude: number; longitude: number } | null>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>
@@ -58,7 +88,7 @@ export interface DashboardHost {
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */
-  formCommit?(action: { label: string; disabled: boolean; busy: boolean; run(): void; publish?: { label: string; disabled: boolean; run(): void } } | undefined): void
+  formCommit?(action: FormCommit | undefined): void
   /** A setup's Save & exit, in the pane's header on every step, as Airbnb's. */
   formExit?(action: { label: string; disabled: boolean; run(): void } | undefined): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
@@ -79,8 +109,8 @@ export interface DashboardHost {
     switchWorkspace(organizationId: string | null, to: string): Promise<void>
     /** Better Auth makes `organizationId` the active organization, then the post-login route opens it. */
     enterOrganization(organizationId: string, target: { plan?: string; redirect?: string }): Promise<void> }
-  /** Better Auth Stripe's subscription calls for this business: change plan (Stripe checkout), keep a cancelled plan, open Stripe's billing portal. A host without them names billing on the web. */
-  billing?: { startCheckout(plan: string, service?: 'managed-ads' | 'strategy'): Promise<void>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void> }
+  /** Better Auth Stripe's subscription calls for this business: change plan (Stripe checkout), keep a cancelled plan, open Stripe's billing portal. A checkout paid without leaving the app resolves with `returnTo`, the screen to open next. A host without them names billing on the web. */
+  billing?: { startCheckout(plan: string, returnTo?: string): Promise<string | undefined>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void> }
   /** An organization a form created, reported to the host's analytics. */
   organizationCreated?(organizationId: string): void
   /** The device clipboard, for copying a link. */
@@ -116,7 +146,8 @@ export interface DashboardHost {
   heldDocument?(path: string): unknown
   readValues?(path: string, signal?: AbortSignal): Promise<unknown>
   subscribeDocument?(path: string, listener: () => void): () => void
-  subscribeRefresh(listener: (reason?: 'document') => void): () => void
+  /** What a screen shows may have changed: read it again. `messages` also hears every message of the inbox. */
+  subscribeRefresh(listener: (reason?: 'document') => void, messages?: boolean): () => void
   /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
   connectivity?: { subscribe(listener: (online: boolean) => void): () => void }
   /** A message in this conversation was written or changed, or the live connection came back: read it again. A host without a live connection leaves this out and reads on return. */

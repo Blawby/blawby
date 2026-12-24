@@ -11,6 +11,7 @@ import { ChannexConnection } from '../../server/integrations/channex/channel-con
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
 import { saveHomeChecklist } from '../../server/domain/home-checklists.ts'
 import { getTask, taskViewer } from '../../server/domain/tasks.ts'
+import { listAgenda } from '../../server/utils/dashboard-agenda.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { captureEvents } from './support/events.ts'
@@ -510,6 +511,10 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     assert.deepEqual(await nights(db, landed.booking_id), [arrival, addLocalDays(today, -1)])
     const revised = await getStay(db, access, landed.booking_id)
     assert.deepEqual([revised.actual_check_out_date, revised.check_out_date, revised.total_minor], [today, departure, 61_000])
+    // The agenda has the guest leaving on the day they left, and no longer hosted after it.
+    const membership = { organizationId: ORG, userId: OWNER, memberId: 'm-owner', role: 'owner' } as never
+    const agenda = await listAgenda(db, { organizationId: ORG }, { from: today, to: departure, kinds: ['stay'], principal: { env, membership }, organizationSlug: ORG, currentStaysAt: new Date() })
+    assert.deepEqual(agenda.items.map(item => [item.booking_id, item.stay_moment, item.day_key]), [[landed.booking_id, 'departure', today]])
 
     await createStay(db, env, access, { product_id: saved.product_id, idempotency_key: 'same-day-after-early-checkout',
       check_in_date: today, check_out_date: addLocalDays(today, 1), adults: 3, guest_name: 'New guest', total_minor: 15_000 })

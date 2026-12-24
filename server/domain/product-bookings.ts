@@ -1,5 +1,5 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { assignedOperationsRoles, cleaningCalendarRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { publishEvent } from '~/server/events'
 import { bookingReviewDueAt } from '~/server/utils/review-requests'
 import { publishConversationEvent, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
@@ -839,17 +839,21 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   /** Whether each record names its session's conversation the viewer answers; the agenda does not draw it. */
   sessionConversations?: boolean;
   /**
-   * Read the days the records hold instead of the records: one row per night held (`kind` night, `at` the date, at the home the night is
-   * at), and one per timed start (`kind` slot, `at` its UTC minute, with the `timezone` that names its day). Only records with a guest
-   * conversation count, as the agenda's. `search` keeps the records whose guest or home matches, by the one search rule.
+   * Read the days the timed records start on instead of the records: one row per start (`kind` slot, `at` its UTC minute, with the `timezone`
+   * that names its day). Only records with a guest conversation count, as the agenda's. `search` keeps the records whose guest or offering
+   * matches, by the one search rule.
    */
-  days?: { slots: boolean; nights: boolean; locationId?: string; search?: string };
+  days?: { slots: boolean; locationId?: string; search?: string };
 }): BatchQuery {
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
+  // A homes calendar draws a moved stay at each home it was at, so there a cleaner of a home the guest slept at reads the stay too.
+  const drawsMoves = Boolean(range.calendarHomes && range.includeCalendarGrants)
+  const cleans = (product: string) => listingGrantSql('b.organization_id', product, viewer.member, 'cleaning_calendar', viewer.role!)
   const cleaning = (range.includeCleaningCalendar || (range.includeCalendarGrants && !range.search)) && viewer.role
-    ? `(b.product_session_id IS NULL AND ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'cleaning_calendar', viewer.role)})`
+    ? `(b.product_session_id IS NULL AND ${drawsMoves ? `(${cleans('b.product_id')} OR (${roleMatchesSql(viewer.role, cleaningCalendarRoles)}
+        AND EXISTS (SELECT 1 FROM stay_nights slept WHERE slept.booking_id = b.id AND slept.product_id <> b.product_id AND ${cleans('slept.product_id')})))` : cleans('b.product_id')})`
     : '0'
   const calendar = range.includeCalendarGrants && viewer.role && !range.search
     ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
@@ -879,7 +883,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
           AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
         WHERE ${live}
         UNION
-        -- A guest moved off a page home partway through a stay left their slept nights on it.
+        -- A guest moved off a page home partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
         SELECT b.rowid FROM (SELECT DISTINCT moved_night.organization_id, moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
           JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?) moved_night
         JOIN bookings b ON b.organization_id = moved_night.organization_id AND b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
@@ -892,16 +896,16 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
             CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
           END AS request_status,
-          CASE WHEN k.viewer_known THEN json_extract(r.payload_json, '$.guest.name') END AS guest_name, r.id AS conversation_id,
+          CASE WHEN k.viewer_known OR k.viewer_cleaning THEN json_extract(r.payload_json, '$.guest.name') END AS guest_name, r.id AS conversation_id,
           ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, k.viewer_known AS viewer_can_read_details
         FROM (-- LIMIT keeps SQLite from flattening this into the query around it, which would copy viewer_known into every place it is read.
-          SELECT b.rowid AS booking_rowid, ${known} AS viewer_known, ${calendar} AS viewer_calendar FROM grid_ids page
+          SELECT b.rowid AS booking_rowid, ${known} AS viewer_known, ${calendar} AS viewer_calendar, ${cleaning} AS viewer_cleaning FROM grid_ids page
           CROSS JOIN bookings b ON b.rowid = page.booking_rowid
           LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
           LIMIT -1) k
         CROSS JOIN bookings b ON b.rowid = k.booking_rowid
         JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-        WHERE k.viewer_known OR k.viewer_calendar
+        WHERE k.viewer_known OR k.viewer_calendar OR k.viewer_cleaning
       ), grid_receipts AS (
         SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
           CASE WHEN json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL THEN 'true' ELSE 'false' END AS requested,
@@ -923,7 +927,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
-      params: [...homes.params ?? [], earliest, last, first, ...homes.params ?? [], range.from, range.to],
+      params: [...homes.params ?? [], earliest, last, first, ...homes.params ?? [], addLocalDays(range.from, -1), range.to],
     }
   }
   const paid = management ? `CASE WHEN ${management} THEN
@@ -949,33 +953,27 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
          WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
            AND ${range.search ? 'b.rowid = found.id' : when.sql}
            ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND (b.product_id IN (${homes.query})
-             -- A guest moved off one of these homes partway through a stay left their slept nights on it.
+             -- A guest moved off one of these homes partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
              OR b.id IN (SELECT moved_night.booking_id FROM stay_nights moved_night WHERE moved_night.product_id IN (${homes.query}) AND moved_night.date >= ? AND moved_night.date <= ?))))` : ''}
            ${range.organizationId ? 'AND b.organization_id = ?' : ''}
            ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
            ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
          LIMIT -1) k
       CROSS JOIN bookings b ON b.rowid = k.booking_rowid`
-  const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ?? '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
+  const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ? addLocalDays(range.from, -1) : '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
   const days = range.days
   if (days) {
     if (!range.from || !range.to || range.guest) throw new Error('Booked days are read for a host over a date range')
-    const match = days.search ? searchFieldsMatchSql(days.search, [calendarGuestName, 'COALESCE(sc.internal_name, p.name)']) : null
+    const match = days.search ? searchFieldsMatchSql(days.search, [calendarGuestName, 'p.name']) : null
     return {
-      query: `SELECT DISTINCT CASE WHEN b.product_session_id IS NULL THEN 'night' ELSE 'slot' END AS kind,
-          CASE WHEN b.product_session_id IS NULL THEN n.date ELSE substr(b.starts_at, 1, 16) END AS at,
-          CASE WHEN b.product_session_id IS NOT NULL THEN b.timezone END AS timezone
+      query: `SELECT DISTINCT 'slot' AS kind, substr(b.starts_at, 1, 16) AS at, b.timezone AS timezone
         ${records}
         JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
         JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
-        LEFT JOIN stay_nights n ON b.product_session_id IS NULL AND n.organization_id = b.organization_id AND n.booking_id = b.id AND n.date >= ? AND n.date <= ?
-        -- A night counts at the home it was held at, so a guest moved partway through counts under each home's own location.
-        LEFT JOIN product_stay_configs sc ON sc.organization_id = b.organization_id AND sc.product_id = COALESCE(n.product_id, b.product_id)
-       WHERE (k.viewer_known OR ${calendar} OR ${cleaning})
-         AND CASE WHEN b.product_session_id IS NULL THEN ${days.nights ? 1 : 0} AND n.date IS NOT NULL ELSE ${days.slots ? 1 : 0} END
-         ${days.locationId ? 'AND CASE WHEN b.product_session_id IS NULL THEN sc.location_id ELSE b.location_id END = ?' : ''}
+       WHERE (k.viewer_known OR ${calendar}) AND ${days.slots ? 'b.product_session_id IS NOT NULL' : '0'}
+         ${days.locationId ? 'AND b.location_id = ?' : ''}
          ${match ? `AND ${match.sql}` : ''}`,
-      params: [...recordParams, range.from, range.to, ...days.locationId ? [days.locationId] : [], ...match?.params ?? []],
+      params: [...recordParams, ...days.locationId ? [days.locationId] : [], ...match?.params ?? []],
     }
   }
   return {
@@ -983,7 +981,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${calendarGuestName} AS guest_name,
         ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
-        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}CASE WHEN b.product_session_id IS NULL AND (k.viewer_known OR ${calendar} OR NOT ${cleaning}) THEN ${staySegmentsSql('b')} END AS segments_json, b.version, b.total_minor, b.monthly_rate_minor,
+        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, b.version, b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
         ${paid} AS paid_minor${owed},
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId

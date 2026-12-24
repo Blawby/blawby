@@ -45,10 +45,19 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
   </View>
 }
 
-/** The picture a document opens with, centred above its rows. */
-export function Artwork({ doc }: { doc: CatalogScreenDocument }) {
+/** The picture a document opens with, centred above its rows; as a panel it spans the screen, with the document's title and lead under it. */
+export function Artwork({ doc, ink }: { doc: CatalogScreenDocument; ink: CatalogInk }) {
   const image = useImage()
   if (!doc.artwork) return null
+  if (doc.artwork_style) return <View style={{ gap: 16 }}>
+    <View testID="catalog-artwork" style={{ height: 264, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+      <Image accessibilityIgnoresInvertColors source={image(doc.artwork)} resizeMode="contain" style={{ width: '90%', height: '90%' }} />
+    </View>
+    <View style={{ gap: 8 }}>
+      <Text role="heading" aria-level={1} style={{ color: ink.text, fontSize: 28, lineHeight: 34, fontWeight: '600' as const }}>{doc.title}</Text>
+      {doc.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24 }}>{doc.lead}</Text> : null}
+    </View>
+  </View>
   return <Image testID="catalog-artwork" accessibilityIgnoresInvertColors source={image(doc.artwork)} resizeMode="contain" style={{ width: 200, height: 200, alignSelf: 'center' }} />
 }
 
@@ -285,21 +294,11 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
           <Text style={{ color: ink.text, fontSize: 25, fontWeight: '700' }}>{figure.value}</Text><Text style={{ color: ink.secondary, fontSize: 12 }}>{figure.label}</Text>
         </View>)}</View> : null}
       </View>
-      if (card.card_style === 'tile') {
-        const tile = <>
-          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{card.label}</Text>
-          {card.value ? <Text style={{ color: ink.text, fontSize: doc.compact_sheet ? 18 : 22, lineHeight: doc.compact_sheet ? 24 : 30, fontWeight: '600' as const }}>{card.value}</Text> : null}
-          {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{card.summary}</Text> : null}
-        </>
-        const style = { flexGrow: 1, flexBasis: 140, gap: doc.compact_sheet ? 2 : 4, padding: doc.compact_sheet ? 10 : 16, borderRadius: 12, backgroundColor: ink.muted }
-        return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} disabled={unavailable} {...nav} style={style}>{tile}</Pressable>
-          : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={style}>{tile}</View>
-      }
       // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
       const p = doc.presentation
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
-      if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
+      if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow && !card.value && (card.to || card.action || card.dialog)) return <Pressable key={card.id}
         testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={unavailable} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: card.filled ? ink.muted : ink.card }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} />
@@ -308,7 +307,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
           <Text style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
         </View>
-        <ChevronRight size={20} color={ink.secondary} />
+        {card.filled ? null : <ChevronRight size={20} color={ink.secondary} />}
       </Pressable>
       if (card.card_style === 'banner' || card.card_style === 'offer') {
         const banner = card.card_style === 'banner'

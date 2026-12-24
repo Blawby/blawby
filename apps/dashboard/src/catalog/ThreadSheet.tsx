@@ -8,6 +8,7 @@ import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
 import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
 import { Avatar } from './Rows'
+import { newRequestId } from '../requestId'
 import { DocumentSheet } from '../DocumentSheet'
 import { Picture } from '../Picture'
 import { ChevronRight } from '../Glyphs'
@@ -46,7 +47,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   const [allPhotos, setAllPhotos] = useState(false)
   const [busy, setBusy] = useState(false)
   const keys = useRef(new Map<string, string>())
-  const key = (identity: string) => { const known = keys.current.get(identity) ?? globalThis.crypto.randomUUID(); keys.current.set(identity, known); return known }
+  const key = (identity: string) => { const known = keys.current.get(identity) ?? newRequestId(); keys.current.set(identity, known); return known }
   const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
   const party = data.party
   const currentRead = useRef({ host, L })
@@ -162,10 +163,10 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   const photos = details ? allPhotos ? details.photos : details.photos.slice(0, 3) : []
   const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
 
-  // The shared sheet, as Airbnb's: a bottom sheet on a phone and a centred dialog on a wider screen, closed by its ✕, its title centred over the list.
+  // The shared sheet, as Airbnb's: a bottom sheet on a phone and a centred dialog on a wider screen, under the header every sheet has.
   // A photo opens in the thread's viewer once the sheet has closed.
   return <DocumentSheet visible={visible} sheet={{ id: 'conversation-sheet', accessibility_label: L('cms.in_this_conversation'), close_label: L('cms.close'), compact_below: 768, max_width: 560, corner_radius: 20 }}
-    colors={{ background: ink.background, foreground: ink.text, scrim: ink.scrim }} busy={busy} dismiss={close}
+    ink={ink} busy={busy} dismiss={close}
     footer={reporting ? () => <View accessibilityRole="alert" style={{ padding: 16, gap: 12, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ ...text, fontSize: 18, fontWeight: '600' }}>{reporting.block ? L('cms.block_this_guest') : L('cms.report_this_conversation')}</Text>
       <Text style={{ color: ink.secondary }}>{L('cms.value_1_blawby_reviews_every_report_within_24_hours', { value_1: reporting.block ? L('cms.their_conversation_moves_to_blocked_value_1_and_new_messages_from_them', { value_1: data.party_label }) : L('cms.tell_blawby_what_this_value_1_sent', { value_1: data.party_label }) })}</Text>
@@ -174,7 +175,6 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
       <View style={{ flexDirection: 'row', gap: 8 }}>{button(reporting.block ? L('cms.block_this_guest') : L('cms.report'), () => void move(reporting.block ? 'block' : 'report', reason.trim()), true, !reason.trim())}{button(L('cms.cancel'), () => setReporting(null))}</View>
     </View> : undefined}>
     {() => <View testID="conversation-details" style={{ width: '100%', paddingHorizontal: 24, paddingBottom: 16, gap: 4 }}>
-      <Text accessibilityRole="header" numberOfLines={1} style={{ ...text, alignSelf: 'center', fontSize: 16, lineHeight: 64, fontWeight: '600', paddingHorizontal: 44 }}>{L('cms.in_this_conversation')}</Text>
       {page.capabilities.can_manage_participants ? <View style={{ gap: 8, marginBottom: 12 }}>
         <Text style={text}>{L('cms.conversation_name')}</Text>
         <TextInput accessibilityLabel={L('cms.conversation_name')} maxLength={100} value={name} onChangeText={setName} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />

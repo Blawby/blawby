@@ -20,6 +20,8 @@ export interface DashboardScreen {
   with?: Readonly<Record<string, string>>
   component?: 'booking' | 'layout' | 'agreement-sign' | 'agreement' | 'insights'
   index?: true
+  /** Drawn at a panel's width beside the screen that opened it, which keeps the rest of the frame (`LevelFlags.aside`). */
+  aside?: true
   /** The screen's document carries a `preview`: the guest page opens over it while the route says `editMode=preview`. */
   preview?: true
   /** Stripe sends the owner back with the outcome in the address: it is read once, tracked, and the address cleaned. */
@@ -33,6 +35,11 @@ export interface DashboardScreen {
   blank?: true
   /** Attach straight to the page file at this path (under the scope) rather than nest under the screen whose path begins this one. */
   under?: string
+  /**
+   * The screen is a sheet at every width over the screen it was opened from, which `?from=` names by its path under the dashboard (`today` for
+   * Today), and closes to it. `always` is one without a `from` too, over the screen above it; `opened` is an ordinary leaf without one.
+   */
+  sheet?: 'always' | 'opened'
   /** The values a param may take, or with `not` the ones it may not: another screen's static segment in its place. */
   validate?: { param: string; values: readonly string[]; not?: true }
   /**
@@ -85,9 +92,9 @@ const ORGANIZATIONS = { endpoint: '/api/account/screen', with: { path: '/dashboa
 export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'billing', id: 'organization-billing', view: 'billing', leaf: 'index', take: ['?success', '?plan', '?canceled', '?checkout'], index: true, name: 'cms.plan_and_billing', checkoutReturn: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'billing/change', id: 'organization-change-plan', view: 'billing', leaf: 'change' },
-  { path: 'billing/managed-ads', id: 'organization-managed-ads', view: 'billing', leaf: 'managed-ads' },
-  { path: 'billing/strategy', id: 'organization-strategy', view: 'billing', leaf: 'strategy' },
-  { path: 'billing/upgrade', id: 'organization-upgrade', view: 'billing', leaf: 'upgrade', take: ['?service', '?plan', '?continue_checkout'] },
+  ...(['payments', 'managed-ads', 'strategy'] as const).map((leaf): DashboardScreen => ({ path: `billing/${leaf}`, id: `organization-${leaf === 'payments' ? 'payments-offer' : leaf}`, view: 'billing', leaf, sheet: 'always',
+    take: ['?from', '?success', '?plan', '?return_to', '?country'], query: ['from', 'success', 'plan', 'return_to', 'country'] })),
+  { path: 'billing/upgrade', id: 'organization-upgrade', view: 'billing', leaf: 'upgrade', sheet: 'opened', take: ['?service', '?plan', '?continue_checkout', '?from', '?canceled', '?return_to', '?country'], query: ['service', 'plan', 'continue_checkout', 'from', 'canceled', 'return_to', 'country'] },
 
   ...BOOKING_SCREENS,
 
@@ -114,7 +121,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'integrations/hostaway-migration', id: 'integration-hostaway-migration', view: 'hostaway-migration' },
   { path: 'integrations/google-maps', id: 'integration-google-maps', view: 'integration', with: { provider: 'google-maps' }, take: ['?search'], index: true, name: 'Google Maps', blank: true },
   { path: 'integrations/google-maps/:location_slug', id: 'integration-google-maps-:location_slug', view: 'integration', with: { provider: 'google-maps' }, take: ['location=location_slug', '?search'], name: 'Google Maps' },
-  { path: 'integrations/:provider', id: 'integration-:provider', view: 'integration', take: ['provider', '?account_id', '?service'], validate: { param: 'provider', values: INTEGRATIONS } },
+  { path: 'integrations/:provider', id: 'integration-:provider', view: 'integration', sheet: 'opened', take: ['provider', '?account_id', '?service', '?from'], query: ['account_id', 'service', 'from'], validate: { param: 'provider', values: INTEGRATIONS } },
 
   { path: 'platform-accounts', id: 'platform-accounts', view: 'platform-accounts', with: { offset: '0' }, take: ['?offset', '?user', '?organization'], index: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'platform-reports', id: 'platform-reports', view: 'platform-reports', with: { status: 'open' }, take: ['?status'], index: true, meta: { tab: 'menu', back: 'menu' } },
@@ -137,7 +144,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'messages/new', id: 'new-team-conversation', view: 'team-conversation', take: ['?booking_id', '?location_id'], meta: { tab: 'messages' } },
 
   { path: 'payments', id: 'organization-payments', view: 'payments', leaf: 'index', index: true, name: 'cms.payments', blank: true, meta: { tab: 'menu', back: 'earnings' } },
-  { path: 'payments/payout-method', id: 'organization-payout-method', view: 'payments', leaf: 'payout-method', take: ['?return_to', '?country'] },
+  { path: 'payments/payout-method', id: 'organization-payout-method', view: 'payments', leaf: 'payout-method', sheet: 'opened', take: ['?return_to', '?country', '?from', '?stripe_connect', '?success'],
+    query: ['return_to', 'country', 'from', 'stripe_connect', 'tab', 'success', 'plan'] },
   { path: 'payments/surcharge', id: 'organization-surcharge', view: 'payments', leaf: 'surcharge' },
   { path: 'payments/unpaid', id: 'organization-unpaid', view: 'payments', leaf: 'unpaid' },
 
@@ -166,11 +174,10 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   ...['button', 'description', 'headline', 'image', 'visibility'].map(field => website(`brand/announcement/${field}`, `organization-announcement-${field}`)),
   ...['color', 'contact', 'description', 'favicon', 'font', 'logo', 'name', 'navigation', 'sharing-image'].map(field => website(`brand/${field}`, `organization-${field}`)),
   content('blog', 'organization-blog', 'blog', { index: true, blank: true, take: ['?filter', '?cursor'] }),
-  content('blog/:post_id', 'blog-article', 'article', { preview: true, index: true, meta: { dashboardFrame: true }, take: ['post_id', '?collection', '?add', '?at'] }),
+  content('blog/:post_id', 'blog-article', 'article', { preview: true, index: true, meta: { dashboardFrame: true }, take: ['post_id', '?collection'] }),
   // An article's settings, each its own screen under the article, as the Vue editor's settings menu.
-  content('blog/:post_id/category', 'blog-article-category', 'article', { take: ['post_id', '?collection'], with: { article_field: 'category' } }),
-  content('blog/:post_id/seo-keywords', 'blog-article-seo-keywords', 'article', { take: ['post_id', '?collection'], with: { article_field: 'seo_keywords' } }),
-  content('blog/:post_id/visibility', 'blog-article-visibility', 'article', { take: ['post_id', '?collection'], with: { article_field: 'visibility' } }),
+  ...['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords'].map(setting =>
+    content(`blog/:post_id/${setting}`, `blog-article-${setting}`, 'article', { aside: true, take: ['post_id', '?from'], with: { article_field: setting } })),
   content('blog/categories', 'organization-blog-categories', 'categories', { index: true, take: ['?collection'] }),
   content('blog/categories/:category_id', 'organization-blog-category', 'category', { take: ['category_id', '?collection'] }),
   content('careers', 'organization-careers', 'careers', { index: true }),

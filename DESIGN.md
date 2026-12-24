@@ -418,8 +418,11 @@ The shared dashboard presentation and shell carry sizes, radii and widths.
 **Headers.** The shell renders Back, the title and the document’s actions (Edit,
 Add, Manage). A tab root opens on a large title with actions on the same row.
 A pushed level centres a 16px semibold title between the round Back button and
-its actions. A leaf sheet has ✕ and a small centred title. Secondary text under
+its actions. Every sheet has ✕ at its top left and a small centred title: a leaf
+through the shell, a `DocumentSheet` through `SheetHeader`. Secondary text under
 a title is one line.
+A sheet over the screen it was opened from has ✕, and a step inside it Back
+instead, on a row over its large title.
 
 **The control follows the decision.** A setting is a switch (`SettingRow`); a
 reported fact keeps unanswered separate from No. A one-of-N choice is
@@ -505,7 +508,8 @@ separate from Publish, Disable and Delete. Translations are a mode on the
 owning record. Saving a translation does not publish the language, and the
 writer preserves fields the editor does not show.
 
-**Public addresses are assigned.** No row edits a slug. Renaming a Product,
+**Public addresses are assigned.** Only an Article has a row that edits its
+slug, in its settings and its publish check. Renaming a Product,
 Page, Article, Post or Location keeps its address. New translations get their
 source's address in the new language.
 
@@ -535,10 +539,23 @@ as an index level that takes the frame (`frame`), and re-roots like
 any level. It has no Cancel/Save footer; its title is in the canvas, and Save,
 Preview and metadata stay in its header.
 
-Category, tags, excerpt, publishing time, visibility and search appearance
-describe the article, so they are rows opening their own leaves. A new article
-shows required publishing facts, such as category, beside the writing. The test:
-editing the artifact is canvas; describing it is a field.
+An article's page is only its writing: its title and its blocks, drawn as they
+read. The document's `editor_bar` replaces the header with one bar: Back, +,
+Save draft, the settings and Publish, with undo, redo, the title and the preview
+from `lg`. + opens Add a block, every kind by name under Text and Media, and "/"
+on an empty line offers the same at the caret. The chosen block is outlined; its
+tools are a bar under the header below `lg` and a row of their own over the block
+from `lg`, so they never cover the writing.
+
+What describes the article (cover, status, visibility, address, author,
+collection, category, excerpt, search keywords, languages, deletion) is one
+`values` row each on its settings leaf: a sheet on a phone, the second pane from
+`lg`. Publish opens "Ready to publish?", the rows a reader finds the article by,
+and `save_blocked` says what is missing. A new article asks for nothing before
+the writing. The canvas is `apps/dashboard/src/catalog/ArticleCanvas.tsx`, the
+bar and the tools `apps/dashboard/src/EditorBar.tsx`, and the block operations
+`shared/article-blocks.ts`. The test: editing the artifact is canvas; describing
+it is a field.
 
 A short Post is composed in one place: media first, then caption and
 destinations, with the preview beside it on desktop. Headline, link button and
@@ -571,6 +588,7 @@ is an index.
 | --- | --- | --- |
 | **index** | lists rows linking to its children | Back → parent |
 | **leaf** | edits one concern; no children | Close → parent · Save |
+| **sheet** | a short flow over the screen that opened it | Close → that screen · one step |
 
 To add a screen, add its entry under its parent's path. The web and the apps
 reach it at once: neither has a route table of its own.
@@ -585,6 +603,34 @@ their Back. The shell derives each level's mode from how much is open below it.
 | `yield` | something deeper is open | nothing: the levels beneath it own the frame |
 
 Only the shell reads `mode`. Screens carry no breakpoints of their own.
+
+### A sheet over the screen it was opened from
+
+A table entry's `sheet` makes its level a sheet at every width: the whole of a
+phone, and centred over the page from the pane width. `?from=` names the screen
+under it by its path in the workspace (`menu`, or `today` for Today). Every step
+of the flow carries `from`, the way through Stripe included, and closing returns
+to that screen. `always` is a sheet without `from` too, over the level above it;
+`opened` is an ordinary leaf without one.
+
+### Offers
+
+`shared/offers.ts` describes the three offers (Blawby Payments, managed ads and
+the strategy service), the kinds of business each applies to and the order they
+are made in. The Menu shows the first one the business does not have as one
+tappable card; payments stays there until Stripe has enabled charges. The card
+opens the offer's introduction: `artwork` with `artwork_style: 'panel'`, the name
+and one sentence, benefit rows ending in the price, and `pinned_action`, the next
+step the business actually needs. Any screen that offers one of these opens the
+same introduction with its own `from`, an address under the dashboard with its
+query, which closing returns to. An introduction for payments is at
+`/dashboard/:organization/billing/payments?from=…`. Stripe setup needs a plan
+that includes payments: How you get paid leads to the introduction, and that to
+the upgrade, until the plan has them. `paymentsSetup` and `hasPayments` in
+`shared/offers.ts` decide that everywhere: an agency is not offered payments, so
+it has no Payments row, screens or setup unless it already has a Stripe account.
+A business that lists homes reads the
+per-home charge beside the Business price.
 
 ### Pairing and auto-selection
 

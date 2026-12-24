@@ -1,6 +1,6 @@
 import { parseDate } from '@internationalized/date'
 import { calendarMonthCells } from './account-calendar'
-import { addLocalDays, localDateAt } from '../utils/timezone'
+import { addLocalDays } from '../utils/timezone'
 
 /**
  * A year is twelve mini-months, three to a row on a phone as Airbnb's and four on a desktop window. Each day is its number; a night held
@@ -52,10 +52,3 @@ export function yearDayLabel(date: string, locale: string, day: { booked: boolea
   return [name, day.booked && labels.booked, day.scheduled && labels.scheduled, day.unavailable && labels.blocked].filter(Boolean).join(', ')
 }
 
-/**
- * The date a calendar marks as today: the document's (a home's own, or the reader's when the request named their zone), else the reader's
- * device date. The server's first frame has no device, so it marks the document's or none.
- */
-export function markedToday(today: string | undefined) {
-  return today ?? localDateAt(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone)
-}

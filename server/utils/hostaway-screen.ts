@@ -12,7 +12,7 @@ import { listStayHomes, type StayAccess } from '~/server/domain/stays'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { DbClient } from '~/server/db'
 import { isRecord } from '~/server/utils/type-guards'
-import { localDateAt } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/timezone'
 import { hashIdentifier } from '~/server/utils/hourly-rate-limit'
 
 type Step = NonNullable<CatalogScreenDocument['steps']>[number]
@@ -146,10 +146,10 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
     const rows: CatalogRow[] = preview.listings.flatMap(listing => [
       { id: listing.listing_id, heading: true, label: homeChoices.find(home => home.value === listing.product_id)?.label ?? listing.name },
       ...listing.stays.map(stay => ({
-        id: stay.source_id, label: stay.guest_name || stay.source_id, lines: [`${stay.check_in_date} → ${stay.check_out_date}`],
+        id: stay.source_id, label: stay.guest_name || stay.source_id, lines: [formatCalendarRange(stay.check_in_date, stay.check_out_date, locale, today)],
         summary: stay.issue ?? t(stay.state === 'existing' ? 'hostaway_existing' : stay.state === 'ready' ? 'hostaway_ready' : 'hostaway_stay_issue'),
       })),
-      ...listing.blocks.map(block => ({ id: `${listing.listing_id}-${block.from}`, label: t('hostaway_blocks'), summary: `${block.from} → ${block.to}` })),
+      ...listing.blocks.map(block => ({ id: `${listing.listing_id}-${block.from}`, label: t('hostaway_blocks'), summary: formatCalendarRange(block.from, addLocalDays(block.to, -1), locale, today) })),
     ])
     by('review').instructions = [t(needsAttention ? 'hostaway_correct_export' : 'hostaway_review_detail')]
     by('review').rows = rows
@@ -174,7 +174,7 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
   stage.instructions = [t(verified ? 'occupied_dates_are_protected' : 'the_handover_needs_attention'), t(verified ? 'hostaway_reopen' : 'hostaway_pause')]
   stage.rows = checks.map(home => ({
     id: home.product_id, label: home.name, summary: t(home.state === 'verified' ? 'occupied_dates_are_protected' : 'the_handover_needs_attention'),
-    lines: home.unverified_dates.length ? [home.unverified_dates.join(', ')] : undefined,
+    lines: home.unverified_dates.length ? [home.unverified_dates.map(date => formatCalendarDate(date, locale)).join(', ')] : undefined,
   }))
   stage.base = { fingerprint }
   if (verified) stage.rows.push({ id: 'airbnb-listings', label: t('hostaway_open_airbnb'), external_url: 'https://www.airbnb.com/hosting/listings' })

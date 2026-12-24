@@ -755,38 +755,36 @@ interface Context {
  * each part's rows in the order taskContext takes them.
  */
 function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
-  // The listed tasks are read through a subquery of the set, not a reference to the outer row: a part that scans sessions would rebuild a
-  // correlated set for every row it reads (340,401 rows read for 2,112). The bookings, stays and products the cards name are each read once into
-  // a set, a row beside the tasks' own: D1 plans a set's definition again wherever a part names it, and the three nest, so a part reads its set
-  // as a column of that row (`booking_set.ids`), each by the key its rows are found by.
+  // D1 plans a CTE's definition again at every reference, and these sets nest, so each is named once: the tasks, then the bookings, stays and
+  // products their cards name, each a column added to the one row before it, and every part reads the last row's columns.
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
-  const org = '(SELECT organization_id FROM scope)'
-  const set = (name: string) => `(SELECT value FROM json_each((SELECT ids FROM ${name})))`
-  const named = contextIdSets('listed', org, set('booking_set'), set('stay_set'))
+  const ids = (query: string) => `(SELECT json_group_array(id) FROM (${query}))`
   const sets: BatchQuery[] = [
-    { query: `listed AS MATERIALIZED (SELECT t.*
-      FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set))))` },
-    { query: `scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql})`, params: [...organization.params, ...user.params] },
-    { query: `booking_ids(id) AS ${named.bookings}, booking_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM booking_ids)` },
-    { query: `stay_ids(id) AS ${named.stays}, stay_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM stay_ids)` },
-    { query: `product_ids(id) AS (${named.products}), product_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM product_ids)` },
+    { query: `listed_set AS MATERIALIZED (SELECT ${organization.sql} AS organization_id, ${user.sql} AS user_id, ${ids(`SELECT id FROM (${listedTasks.sql})`)} AS tasks)`,
+      params: [...organization.params, ...user.params, ...listedTasks.params] },
+    { query: `booking_set AS MATERIALIZED (SELECT listed_set.*, ${ids(contextIdSets('listed_set').bookings)} AS bookings FROM listed_set)` },
+    { query: `stay_set AS MATERIALIZED (SELECT booking_set.*, ${ids(contextIdSets('booking_set').stays)} AS stays FROM booking_set)` },
+    { query: `context AS MATERIALIZED (SELECT stay_set.*, ${ids(contextIdSets('stay_set').products)} AS products FROM stay_set)` },
   ]
-  const parts = taskContextParts(org)
-  const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts, sets, ['booking_set', 'stay_set', 'product_set'])
+  const merged = mergeStatements(null, taskContextParts(), sets, ['context'])
   return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
 }
 
+/** The listed tasks, from the row that carries their ids. */
+const listedTasksOf = (row: string) => `(SELECT t.* FROM json_each(${row}.tasks) named CROSS JOIN tasks t ON t.id = named.value)`
+
 /**
- * The bookings, stays and products the listed tasks name, each as SQL a part reads with IN; a set already read stands in for its union. Each
- * lookup starts from the listed tasks (CROSS JOIN keeps that order) and reads its table by key: filtered by business alone, D1 walked every
- * stay, scheduled message or order line the business has.
+ * The bookings, stays and products the listed tasks name, as `id`s, from the row that carries the sets before each. Each lookup starts from the
+ * listed tasks (CROSS JOIN keeps that order) and reads its table by key: filtered by business alone, D1 walked every stay, scheduled message or
+ * order line the business has.
  */
-function contextIdSets(listed: string, org: string, bookingSet: string, staySet: string) {
+function contextIdSets(row: string) {
+  const listed = listedTasksOf(row)
   // The bookings the cards show: a booking task's own and a failed message's.
-  const bookings = `(SELECT subject_id FROM ${listed} WHERE subject_type = 'booking' AND kind <> 'turnover'
+  const bookings = `SELECT subject_id AS id FROM ${listed} WHERE subject_type = 'booking' AND kind <> 'turnover'
     UNION SELECT m.booking_id FROM ${listed} task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
-      WHERE task.subject_type = 'scheduled_guest_message')`
+      WHERE task.subject_type = 'scheduled_guest_message'`
   const incoming = (alias: string) => `${alias}.organization_id = outgoing.organization_id AND ${alias}.product_id = outgoing.product_id
     AND ${alias}.product_session_id IS NULL AND ${alias}.status = 'confirmed' AND ${alias}.id <> outgoing.id`
   // A start two UTC days past checkout qualifies in every supported timezone.
@@ -795,43 +793,45 @@ function contextIdSets(listed: string, org: string, bookingSet: string, staySet:
   const arrivalEnd = `COALESCE(date((SELECT first.starts_at FROM bookings first INDEXED BY bookings_product_window_idx
     WHERE ${incoming('first')} AND first.starts_at >= date(COALESCE(outgoing.actual_check_out_date, outgoing.ends_at), '+2 days')
     ORDER BY first.starts_at LIMIT 1), '+3 days'), date(COALESCE(outgoing.actual_check_out_date, outgoing.ends_at), '+3 days'))`
-  const stays = `(SELECT subject_id FROM ${listed} WHERE kind = 'turnover'
-    UNION SELECT * FROM ${bookingSet}
+  const stays = `SELECT subject_id AS id FROM ${listed} WHERE kind = 'turnover'
+    UNION SELECT value FROM json_each(${row}.bookings)
     UNION SELECT incoming.id FROM ${listed} task
       CROSS JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
       CROSS JOIN bookings incoming INDEXED BY bookings_product_window_idx ON ${incoming('incoming')}
         AND incoming.starts_at >= date(COALESCE(outgoing.actual_check_out_date, outgoing.ends_at), '-1 day') AND incoming.starts_at < ${arrivalEnd}
-      WHERE task.kind = 'turnover')`
-  const products = `SELECT product_id FROM ${listed} WHERE product_id IS NOT NULL
-    UNION SELECT stay.product_id FROM ${staySet} id CROSS JOIN bookings stay ON stay.organization_id = ${org} AND stay.id = id.value WHERE stay.product_session_id IS NULL
+      WHERE task.kind = 'turnover'`
+  const products = `SELECT product_id AS id FROM ${listed} WHERE product_id IS NOT NULL
+    UNION SELECT stay.product_id FROM json_each(${row}.stays) named CROSS JOIN bookings stay ON stay.organization_id = ${row}.organization_id AND stay.id = named.value WHERE stay.product_session_id IS NULL
     UNION SELECT line.product_id FROM ${listed} task CROSS JOIN order_lines line ON line.order_id = task.subject_id AND line.sort_order = 0 AND line.organization_id = task.organization_id
       WHERE task.subject_type = 'order'`
   return { bookings, stays, products }
 }
 
-function taskContextParts(org: string): BatchQuery[] {
+function taskContextParts(): BatchQuery[] {
+  const org = 'context.organization_id'
+  const listed = listedTasksOf('context')
   const query = (query: string): BatchQuery => ({ query })
-  const bookingIds = '(SELECT value FROM json_each(booking_set.ids))'
-  const productIds = 'SELECT value FROM json_each(product_set.ids)'
-  const subjects = (type: string) => `(SELECT subject_id FROM listed WHERE subject_type = '${type}')`
+  const bookingIds = '(SELECT value FROM json_each(context.bookings))'
+  const productIds = 'SELECT value FROM json_each(context.products)'
   // Only the slot a card's picture comes from: a home's gallery is hundreds of rows the card never shows.
   const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: { sql: productIds }, slot: OWNER_PICTURE_SLOT.product })
-  const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
+  const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM ${listed} t
       CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       CROSS JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
-      WHERE t.closed_at IS NOT NULL AND ${conversationMemberSql('c', '(SELECT user_id FROM scope)', 'team')}
+      WHERE t.closed_at IS NOT NULL AND ${conversationMemberSql('c', 'context.user_id', 'team')}
         AND json_extract(m.payload_json, '$.task_outcome') = 1`
   const outcomePhotos = messagePhotoRowsSql(`mp.organization_id = ${org} AND mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)`, '', ', mp.sort_order, ma.mime_type')
   return [
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
-    query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
+    query(`SELECT l.id, l.title FROM (SELECT DISTINCT location_id FROM ${listed} WHERE kind <> 'turnover') place
+      CROSS JOIN business_locations l ON l.id = place.location_id AND l.organization_id = ${org}`),
     query(`SELECT m.id, m.booking_id, m.template_title,
       (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id
-      FROM listed task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
+      FROM ${listed} task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
       WHERE task.subject_type = 'scheduled_guest_message'`),
     query(`SELECT br.id, br.starts_at, br.ends_at, br.timezone, br.product_kind, br.unit, br.conversation_id, br.party_size FROM ${BOOKING_RECORDS_SQL} br
       WHERE br.organization_id = ${org} AND br.id IN ${bookingIds}`),
-    query(`SELECT ${STAY_FACTS} FROM json_each(stay_set.ids) selected
+    query(`SELECT ${STAY_FACTS} FROM json_each(context.stays) selected
       CROSS JOIN bookings s ON s.id = selected.value
       JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'
       WHERE s.organization_id = ${org} AND s.product_session_id IS NULL`),
@@ -845,14 +845,16 @@ function taskContextParts(org: string): BatchQuery[] {
         json_extract(c.payload_json, '$.guest.name') AS guest_name, o.conversation_id,
         (SELECT group_concat(l.title || CASE WHEN l.variant_title IS NULL THEN '' ELSE ' (' || l.variant_title || ')' END || ' × ' || l.quantity, ', ') FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id) AS items,
         (SELECT l.product_id FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id AND l.sort_order = 0) AS first_product_id
-      FROM listed task CROSS JOIN orders o ON o.id = task.subject_id AND o.organization_id = task.organization_id
+      FROM ${listed} task CROSS JOIN orders o ON o.id = task.subject_id AND o.organization_id = task.organization_id
         LEFT JOIN conversations c ON c.organization_id = o.organization_id AND c.id = o.conversation_id
       WHERE task.subject_type = 'order'`),
-    query(`SELECT m.id, m.userId, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org}
-      AND (m.id IN (SELECT assigned_member_id FROM listed) OR m.userId IN (SELECT closed_by_user_id FROM listed))`),
+    query(`SELECT m.id, m.userId, u.name FROM (SELECT assigned_member_id AS id FROM ${listed}
+        UNION SELECT closer.id FROM ${listed} task CROSS JOIN member closer ON closer.organizationId = ${org} AND closer.userId = task.closed_by_user_id) person
+      CROSS JOIN member m ON m.id = person.id AND m.organizationId = ${org} JOIN user u ON u.id = m.userId`),
     query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
-      FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
-      WHERE m.organization_id = ${org} AND m.id IN ${subjects('message')}`),
+      FROM (SELECT DISTINCT subject_id FROM ${listed} WHERE subject_type = 'message') report
+      CROSS JOIN messages m ON m.id = report.subject_id AND m.organization_id = ${org}
+      JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id`),
     query(`WITH closure AS MATERIALIZED (${closure})
       SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider, photos.cloudflare_image_id,
         photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.mime_type, photos.sort_order
@@ -860,11 +862,11 @@ function taskContextParts(org: string): BatchQuery[] {
       ORDER BY closure.task_id, photos.sort_order`),
     // Each clean's Can't do it lines, by their keys (tasks.ts declineTask).
     query(`SELECT json_extract(m.payload_json, '$.task_id') AS task_id, json_extract(m.payload_json, '$.name') AS name, json_extract(m.payload_json, '$.reason') AS reason
-      FROM listed t CROSS JOIN messages m INDEXED BY messages_dedupe_key_unique
+      FROM ${listed} t CROSS JOIN messages m INDEXED BY messages_dedupe_key_unique
         ON ${declineMessagesSql('t', 'm')}
       WHERE t.kind = 'turnover' ORDER BY m.occurred_at`),
-    query(`SELECT t.id FROM listed t WHERE t.status = 'open' AND ${viewerCanClaimSql('t', '(SELECT user_id FROM scope)')}`),
-    query(`SELECT t.id FROM listed t WHERE t.status = 'open' AND ${hostHoldsCleanSql('t')}`),
+    query(`SELECT t.id FROM ${listed} t WHERE t.status = 'open' AND ${viewerCanClaimSql('t', 'context.user_id')}`),
+    query(`SELECT t.id FROM ${listed} t WHERE t.status = 'open' AND ${hostHoldsCleanSql('t')}`),
   ]
 }
 

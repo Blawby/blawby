@@ -196,13 +196,15 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     `)
     // The booking fired production's trigger once, and production sent it.
     source.exec("UPDATE activity_entries SET webhook_enqueued_at = '2026-01-01T00:00:00.000Z'")
+    // D1 runs each file as one transaction with foreign keys enforced.
+    const load = (files: string[]) => { for (const file of files) live.exec(`BEGIN;\n${readFileSync(file, 'utf8')}\nCOMMIT;`) }
     const events = (database: InstanceType<typeof Database>) => database.prepare('SELECT * FROM activity_entries ORDER BY id').all()
     assert.equal(events(source).length, 1)
     const initialPath = join(directory, 'initial.sqlite')
     const initial = await transferDatabaseExport(sourcePath, initialPath, { payloadPath: join(directory, 'initial.sql') })
     printTransferReport(initial)
     for (const file of list('migrations')) live.exec(readFileSync(file, 'utf8'))
-    for (const file of initial.payload!.files) live.exec(readFileSync(file, 'utf8'))
+    load(initial.payload!.files)
     assert.deepEqual(events(live), events(source), 'copying a booking records no event')
     assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 1)
     assert.deepEqual(initial.weekend_price_homes, ['a'])
@@ -233,7 +235,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     live.exec(META_THREAD)
     const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.sql'), deltaFrom: initialPath })
     printTransferReport(delta)
-    live.exec(readFileSync(delta.payload!.files[0]!, 'utf8'))
+    load(delta.payload!.files)
     assert.deepEqual(Object.fromEntries(Object.entries(delta.payload!.delta!).filter(([, rows]) => rows.inserted + rows.updated + rows.deleted > 0)), {
       activity_entries: { inserted: 1, updated: 0, deleted: 0 },
       bookings: { inserted: 1, updated: 0, deleted: 0 },
@@ -254,7 +256,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.deepEqual(addresses(), given, 'a calendar address already given out stays')
 
     const staging = await transferDatabaseExport(sourcePath, join(directory, 'staging.sqlite'), { payloadPath: join(directory, 'staging.sql'), omitWebhooks: true })
-    for (const file of staging.payload!.files) live.exec(readFileSync(file, 'utf8'))
+    load(staging.payload!.files)
     assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 0, 'staging holds no endpoint of a business')
     assert.deepEqual(events(live), source.prepare('SELECT * FROM activity_entries WHERE webhook_enqueued_at IS NOT NULL ORDER BY id').all(), 'nor an event still to be sent to one')
     live.exec("UPDATE bookings SET party_size = 3 WHERE id = 'late'")

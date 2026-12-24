@@ -191,16 +191,18 @@ A replacement database gets a new generated baseline and moves the previous
 migrations to `migrations-history/<version>/`. Prepare it while the old Worker
 stays live with `scripts/pull-production-snapshot.ts`: run the read-only
 preflight against the live source (`--source`, `--out`) and keep its report,
-bulk-load the unbound database and repoint the binding. Then, in this order:
+bulk-load the unbound database with `--out` and repoint the binding. Keep the
+file `--out` names: `--delta-from` must be that exact file, from the load that
+succeeded, not a preflight's. A production load refuses to clear the database the
+production Worker is already serving. Then, in this order:
 
 1. Wait for old HTTP and cron invocations to finish.
 2. Wait for the `blawby-events` queue to empty.
 3. Load the final delta with `--delta-from`.
 
-`blawby-reservation-webhooks` need not empty first. A message whose event is
-still only in the old database is delivered again every 10 minutes, five times,
-so load the delta within 50 minutes of the repoint. Later than that, it is in
-`blawby-reservation-webhooks-dlq`.
+A reservation event delivered before the delta that carries it fails and the queue
+retries it. After five retries it is in `blawby-reservation-webhooks-dlq`: check
+that queue once the delta has loaded.
 
 The delta carries every row inserted, changed or deleted on the source since the
 initial copy and reports the counts per table. A row the replacement has itself
@@ -215,7 +217,9 @@ A `--staging` load leaves out every business's webhook endpoints and the events
 still to be sent to them.
 
 A bulk load is sent as several files in order. If one fails, the load stops and
-names it; run the same command again, which starts by clearing the database.
+names it. Run the load again with a new `--out` path, and a new `--export` path
+if you gave one: both refuse a file that exists. The new load starts by clearing
+the database.
 
 A transfer carries each member's chosen Google busy calendars without a watch
 channel; the transfer report lists any selection whose Google account is no

@@ -49,6 +49,12 @@ function migrationFiles(directory) {
 const V31 = 'migrations-history/v31'
 const productionHotfixes = () => migrationFiles(resolve(V31, 'production-hotfixes')).map(name => resolve(V31, 'production-hotfixes', name))
 
+/** The statements of a migration that change rows; two versions may define a view or a pragma differently and still leave the same rows. */
+const dataStatements = file => readFileSync(file, 'utf8').split('--> statement-breakpoint')
+  .map(statement => statement.replace(/^\s*--.*$/gmu, '').trim())
+  .filter(statement => !/^CREATE\s+TRIGGER\b/iu.test(statement) && /(?:^|;)\s*(?:INSERT|UPDATE|DELETE|REPLACE|WITH)\b/iu.test(statement))
+  .join('\n')
+
 function sourceMigrationChains(currentFiles) {
   const v31Staging = migrationFiles(V31).map(name => resolve(V31, name))
   // The production hotfixes were applied to both databases, after two extra
@@ -645,7 +651,7 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
       // not already apply (they keep the same name) run on the rows there.
       for (const migration of pending) stage.exec(readFileSync(migration, 'utf8'))
       const hotfixes = productionHotfixes()
-      const applied = new Set(hotfixes.map(file => basename(file).slice(5)))
+      const applied = new Map(hotfixes.map(file => [basename(file).slice(5), file]))
       const v31 = stage
       try {
         stage = new Database(':memory:')
@@ -670,7 +676,12 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
           manifest.transforms.push({ name: 'member_busy_calendars', changes: selected.length, dropped })
         }
       } finally { v31.close() }
-      pending = chains[0].slice(1).filter(file => !applied.has(basename(file).slice(5)))
+      pending = chains[0].slice(1).filter((file) => {
+        const hotfix = applied.get(basename(file).slice(5))
+        if (!hotfix) return true
+        assert(hash(dataStatements(hotfix)) === hash(dataStatements(file)), `${basename(hotfix)} was applied to the source, but ${basename(file)} changes its rows differently; no rows were copied`)
+        return false
+      })
     }
     const weekendHomes = stage.prepare('SELECT DISTINCT v.product_id FROM prices p JOIN product_variants v ON v.id = p.product_variant_id WHERE p.weekend = 1 ORDER BY 1').pluck().all()
     manifest.weekend_price_homes = weekendHomes

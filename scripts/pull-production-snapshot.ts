@@ -97,7 +97,8 @@ const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_API_TOKEN
 const live = values.source === 'DB' && !values['source-file']
 if (values.export && !values.export.endsWith('.sqlite')) throw new Error('--export keeps the source as SQLite: name it .sqlite.')
-if (live) {
+// The database the deployed production Worker is using now, whatever wrangler.toml names.
+const productionDatabaseId = async () => {
   const workerName = readWranglerConfig({ config: 'wrangler.toml' }).name
   if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires a configured Cloudflare account, API token and Worker name.')
   const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}/settings`, {
@@ -107,7 +108,13 @@ if (live) {
   const settings = await response.json() as { success?: boolean; result?: { bindings?: Array<{ type: string; name: string; id?: string }> } }
   const sourceId = settings.result?.bindings?.find(binding => binding.type === 'd1' && binding.name === 'DB')?.id
   if (!settings.success || !sourceId) throw new Error(`Could not resolve the production Worker's DB binding: HTTP ${response.status}`)
-  values.source = sourceId
+  return sourceId
+}
+if (live) values.source = await productionDatabaseId()
+if (target === 'production' && !deltaFrom) {
+  const replacement = readWranglerConfig({ config: 'wrangler.toml' }).d1_databases.find(database => database.binding === 'DB')?.database_id
+  if (!replacement) throw new Error('A production load requires an explicit DB database_id in wrangler.toml.')
+  if (replacement === await productionDatabaseId()) throw new Error('The production Worker is already serving the database this load would clear; nothing was read or written.')
 }
 
 /**
@@ -303,7 +310,7 @@ try {
           const imported = JSON.parse(importOutput.slice(importOutput.indexOf('['))) as Array<{ success: boolean }>
           if (!Array.isArray(imported) || imported.length === 0 || imported.some(result => result.success !== true)) throw new Error('The import did not return a successful D1 result')
         } catch (error) {
-          throw new Error(`${target} import stopped at file ${index + 1} of ${files.length} (${file}); the files after it were not sent. Run the load again: its first file clears what this one left.`, { cause: error })
+          throw new Error(`${target} import stopped at file ${index + 1} of ${files.length} (${file}); the files after it were not sent. Run the load again with a new --out path, and a new --export path if one was given: its first file clears what this one left.`, { cause: error })
         }
         console.log(`Loaded file ${index + 1} of ${files.length}.`)
       }

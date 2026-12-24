@@ -184,8 +184,6 @@ queue = "blawby-reservation-webhooks"
 max_batch_size = 1
 max_batch_timeout = 1
 max_retries = 5
-# Five retries reach 50 minutes, past the final delta of a database replacement.
-retry_delay = 600
 dead_letter_queue = "blawby-reservation-webhooks-dlq"
 
 [[r2_buckets]]
@@ -431,8 +429,6 @@ queue = "blawby-reservation-webhooks-staging"
 max_batch_size = 1
 max_batch_timeout = 1
 max_retries = 5
-# Five retries reach 50 minutes, past the final delta of a database replacement.
-retry_delay = 600
 dead_letter_queue = "blawby-reservation-webhooks-staging-dlq"
 
 [[env.staging.r2_buckets]]
@@ -682,8 +678,6 @@ queue = "blawby-reservation-webhooks-local"
 max_batch_size = 1
 max_batch_timeout = 1
 max_retries = 5
-# Five retries reach 50 minutes, past the final delta of a database replacement.
-retry_delay = 600
 
 [[env.e2e.r2_buckets]]
 binding = "MEDIA_BUCKET"

@@ -964,6 +964,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
       WHERE organization_id = '${tenant.organizationId}' AND booking_id = '${booking}' AND kind = 'booking'`) as [{ guest_name: string }]
     await refund.click()
     await page.getByRole('textbox', { name: /^Amount\b/ }).fill('1')
+    await page.getByRole('textbox', { name: 'Reason', exact: true }).fill('Partial refund for the stay')
     await page.getByRole('button', { name: 'Review refund', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Approve and send refund', exact: true })).toBeVisible()
     await expect(visibleRow(page, 'recipient')).toContainText(payer.name)

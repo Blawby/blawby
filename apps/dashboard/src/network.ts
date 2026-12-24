@@ -18,5 +18,6 @@ export const networkFetch: typeof fetch = async (input, init) => {
     await stillOpen()
     return new ReadableStream({ start: controller => controller.error(cause) })
   })
-  return new Response(body, response)
+  // An answer read to its end with nothing in it has no body, as a 204 or 304 must not.
+  return new Response(body instanceof ArrayBuffer && !body.byteLength ? null : body, response)
 }

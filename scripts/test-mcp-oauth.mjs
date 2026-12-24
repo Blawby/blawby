@@ -437,9 +437,10 @@ async function main() {
       if (names.includes(requiredTool)) pass(`${requiredTool} tool present`);
       else fail(`${requiredTool} missing from tools/list`, names);
     }
-    const authoring = listBody.result.tools.find(tool => tool.name === "append_content_block");
+    // Page and article blocks are described once, in update_site_page.
+    const authoring = listBody.result.tools.find(tool => tool.name === "update_site_page");
     for (const blockType of ["showcase", "language_reach", "steps"]) {
-      if (authoring?.inputSchema?.properties?.type?.enum?.includes(blockType)) pass(`${blockType} block type advertised`);
+      if (authoring?.description?.includes(`; ${blockType} `)) pass(`${blockType} block type advertised`);
       else fail(`${blockType} missing from authoring catalog`);
     }
   } else {

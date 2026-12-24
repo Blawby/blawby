@@ -198,10 +198,14 @@ export async function createArticleCategory(db: DbClient, input: {
 }
 
 export async function updateArticleCategory(db: DbClient, input: {
-  organizationId: string; categoryId: string; name?: unknown; slug?: unknown; description?: unknown; parentId?: unknown; actorId: string
+  organizationId: string; categoryId: string; name?: unknown; slug?: unknown; description?: unknown; parentId?: unknown
+  /** Its place among the categories under its parent, 0 first; the others move along. */
+  sortOrder?: unknown; actorId: string
 }): Promise<ArticleCategory> {
   const existing = await getArticleCategory(db, input.organizationId, input.categoryId)
-  if (input.name === undefined && input.slug === undefined && input.description === undefined && input.parentId === undefined) badRequest('Provide name, slug, description or parent_id')
+  if (input.name === undefined && input.slug === undefined && input.description === undefined && input.parentId === undefined && input.sortOrder === undefined) badRequest('Provide name, slug, description, parent_id or sort_order')
+  if (input.sortOrder !== undefined && (!Number.isSafeInteger(input.sortOrder) || (input.sortOrder as number) < 0)) badRequest('sort_order must be a whole number from 0')
+  const tree = input.parentId === undefined && input.sortOrder === undefined ? null : await listArticleCategories(db, input.organizationId, existing.collection)
   const name = input.name === undefined ? existing.name : requireName(input.name)
   const slug = input.slug === undefined ? undefined : (() => {
     if (typeof input.slug !== 'string') badRequest('slug must be a string')
@@ -211,8 +215,11 @@ export async function updateArticleCategory(db: DbClient, input: {
   })()
   const slugChanged = slug !== undefined && slug !== existing.slug
   const parentId = input.parentId === undefined ? existing.parent_id
-    : requireParent(await listArticleCategories(db, input.organizationId, existing.collection), input.parentId, existing)
+    : requireParent(tree!, input.parentId, existing)
   const moved = parentId !== existing.parent_id
+  // Placed among its siblings under the parent it ends with, in the same batch as the rest of the edit.
+  const siblings = input.sortOrder === undefined ? null : tree!.filter(category => category.parent_id === parentId && category.id !== input.categoryId).map(category => category.id)
+  const placed = siblings ? [...siblings.slice(0, input.sortOrder as number), input.categoryId, ...siblings.slice(input.sortOrder as number)] : []
   const now = new Date().toISOString()
   const redirectQueries: BatchQuery[] = []
   if (slugChanged) {
@@ -254,7 +261,9 @@ export async function updateArticleCategory(db: DbClient, input: {
         moved ? 1 : 0, input.organizationId, existing.collection, parentId, input.categoryId,
         now, input.actorId, input.organizationId, input.categoryId, existing.parent_id, ...(slugChanged ? [existing.slug] : []),
         parentId, input.categoryId, MAX_DEPTH],
-    }, ...(redirectQueries.length ? [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'CATEGORY_CONFLICT') END" }, ...redirectQueries] : []), publicResourceCacheInvalidationQuery(input.organizationId, 'article_category_updated')], { operation: 'Update article category' })
+    }, ...(redirectQueries.length ? [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'CATEGORY_CONFLICT') END" }, ...redirectQueries] : []),
+    ...placed.map((id, index): BatchQuery => ({ query: 'UPDATE article_categories SET sort_order = ? WHERE organization_id = ? AND id = ?', params: [index, input.organizationId, id] })),
+    publicResourceCacheInvalidationQuery(input.organizationId, 'article_category_updated')], { operation: 'Update article category' })
     if (updated?.meta.changes !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'The category hierarchy changed. Reload and try again.' })
   } catch (error) {
     if (error instanceof Error && error.message.includes('CATEGORY_CONFLICT')) {

@@ -44,7 +44,7 @@ function fitTranslation(source: unknown, stored: unknown): unknown {
 /** An article's sections in another language, in the article's order: the stored section where there is one, else the source section without its words. */
 function translatedArticleBlocks({ sourceBlocks, translation }: DocumentTranslationRead) {
   const source = sourceBlocks as unknown as TenantPageBlock[]
-  const stored = new Map((translation?.content_blocks as unknown as TenantPageBlock[] | undefined)?.map(block => [tenantPageTranslationSourceBlockId(block), block]))
+  const stored = new Map((translation?.blocks as unknown as TenantPageBlock[] | undefined)?.map(block => [tenantPageTranslationSourceBlockId(block), block]))
   return createTenantPageTranslationBlocks(source).map((blank, index) => {
     const block = stored.get(source[index]!.id)
     if (block && block.type !== blank.type) throw new Error(`Translated block ${block.id} does not match source block ${blank.source_block_id}.`)

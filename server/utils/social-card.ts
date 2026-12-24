@@ -1,11 +1,5 @@
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import {
-  buildSingleMediaPlacementQueries,
-  deleteMediaAsset,
-  mediaPlacementsQuery,
-  groupMediaPlacements,
-  type StoredMediaPlacementItem,
-} from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, deleteMediaAsset, mediaPlacementsQuery, groupMediaPlacements, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -539,7 +533,7 @@ export async function refreshSocialCard(input: {
       params: [crypto.randomUUID(), organization.id, owner.owner_type, owner.owner_id, uploaded.assetId, ...claimGuard.params!,
         organization.id, organization.name, ...savedCard.params!, current?.asset_id ?? null],
     }
-    await executeBatch(db, [writeGuard, ...buildSingleMediaPlacementQueries({
+    await executeBatch(db, [writeGuard, ...buildMediaPlacementReplacementQueries({
       organizationId: organization.id,
       placement: { owner_type: owner.owner_type, owner_id: owner.owner_id, slot: 'social_card' },
       media: [{ asset_id: uploaded.assetId }],

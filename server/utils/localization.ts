@@ -32,7 +32,7 @@ import {
   type LocalizedResourceType,
   type LocalizedValues,
 } from '~/server/utils/localization-registry'
-import { assertProductKind, validateProductDetails, validateStayAlarmDetails, ProductDetailError, type ProductKind } from '~/shared/product-details'
+import { assertProductKind, validateProductDetails, validateStayAlarmDetails, ProductDetailError } from '~/shared/product-details'
 import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, parseStayAmenityAnswers } from '~/shared/stay-listing'
 import { isRecord } from '~/server/utils/type-guards'
 import { PUBLIC_LOCATION_SECTIONS, type PublicLocaleRepresentation } from '~/utils/public-resource-contracts'
@@ -412,7 +412,7 @@ export async function readDocumentTranslation(db: DbClient, organizationId: stri
   const localizations = indexStoredPublicLocalizations(rows<StoredPublicLocalizationRow>(8))
   const { metadata_json: metadata, source: _source, ...fields } = existing ?? { metadata_json: '{}', source: null }
   return { locale, source, sourceBlocks: blocks(4), translation: existing ? { ...fields as Omit<DocumentRow, 'metadata_json' | 'source'>, metadata: JSON.parse(metadata) as Record<string, unknown>,
-    content_blocks: blocks(6).map(block => ({ ...block, media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations) })) } : null }
+    blocks: blocks(6).map(block => ({ ...block, media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations) })) } : null }
 }
 
 export async function resolveLocalizedPublicRoute(
@@ -743,12 +743,12 @@ export async function writeDocumentTranslation(db: D1Database, read: DocumentTra
   const provided = new Set(Object.keys(changes.metadata ?? {}))
   const removeMetadata = clearedMetadata.filter(key => !provided.has(key))
   const blocks = input.contentBlocks
-  if (blocks !== undefined && !Array.isArray(blocks)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'content_blocks must be an array')
+  if (blocks !== undefined && !Array.isArray(blocks)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'blocks must be an array')
   if ((root.kind === 'article' || root.kind === 'page') && !existing && !blocks) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translated content blocks are required')
   const requested = blocks === undefined ? undefined : existing ? blocks as ContentBlockInput[] : remapNewLocalizedBlockIds(blocks as ContentBlockInput[])
   const { prepareTenantBlogContentBlocks } = await import('~/server/utils/content/publishing')
   const prepared = requested ? await prepareTenantBlogContentBlocks(db, requested, input.organizationId, new Date().toISOString(),
-    new Map(existing?.content_blocks.map(block => [block.id, block.media]))) : null
+    new Map(existing?.blocks.map(block => [block.id, block.media]))) : null
   const after = [...(prepared?.placementQueries ?? []), publicResourceCacheInvalidationQuery(input.organizationId, 'document-localization-put')]
   const removal = (documentId: string): BatchQuery[] => removeMetadata.length
     ? [{ query: `UPDATE content_documents SET metadata_json = json_remove(metadata_json, ${removeMetadata.map(() => '?').join(', ')}) WHERE id = ?`,
@@ -886,80 +886,6 @@ export async function getProductCatalogLocalization(
         : null,
     })),
   }
-}
-
-export async function replaceResourceLocalizations(
-  _env: CloudflareEnv,
-  db: DbClient,
-  input: {
-    organizationId: string
-    resourceType: unknown
-    locale: unknown
-    items: unknown
-    userId: string
-  },
-) {
-  const resourceType = parseLocalizedResourceType(input.resourceType)
-  const { locale, source, status } = await assertOrganizationLanguage(db, input.organizationId, input.locale)
-  if (source) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Localization requires a secondary locale')
-  if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 250) {
-    localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'items must contain 1 to 250 localizations')
-  }
-  const canonical = await queryAll<{ id: string; kind?: ProductKind; slug?: string; theme_id?: string; vertical?: string; navigation_json?: string | null }>(db, canonicalResourceQuery(resourceType, 'all'), [input.organizationId])
-  const canonicalById = new Map(canonical.map(row => [row.id, row]))
-  const parsed = input.items.map((value, index) => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', `items[${index}] must be an object`, { index })
-    }
-    const item = value as Record<string, unknown>
-    const unknown = Object.keys(item).filter(key => !['resource_id', 'values'].includes(key))
-    if (unknown.length || typeof item.resource_id !== 'string' || !item.resource_id.trim()) {
-      localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', `items[${index}] is invalid`, { index, fields: unknown })
-    }
-    return {
-      resourceId: item.resource_id.trim(),
-      values: item.values,
-    }
-  })
-  const ids = parsed.map(item => item.resourceId)
-  if (new Set(ids).size !== ids.length) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Resource IDs must be unique')
-  const missing = ids.filter(id => !canonicalById.has(id))
-  if (missing.length) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'One or more canonical resources were not found', { resource_type: resourceType, resource_ids: missing })
-  const existing = await queryAll<PriorLocalization & { resource_id: string }>(db, `
-    SELECT id, resource_id, created_at, created_by_user_id
-      FROM ${RESOURCE_LOCALIZATIONS_SQL}
-     WHERE organization_id = ?  AND resource_type = ? AND locale = ?
-  `, [input.organizationId, resourceType, locale])
-  const byResource = new Map(existing.map(row => [row.resource_id, row]))
-  const validated = parsed.map((item) => {
-    const resource = canonicalById.get(item.resourceId)!
-    return {
-      resourceId: item.resourceId,
-      expectedNavigation: resourceType === 'organization' && status === 'published' ? resource.navigation_json : undefined,
-      expectedLocaleStatus: resourceType === 'organization' ? status : undefined,
-      values: validateLocalizedValues(resourceType, item.values, resource.kind,
-        status === 'published' && resourceType === 'organization' ? { publishedLegalPractice: isLegalPracticeSite({ themeId: resource.theme_id, vertical: resource.vertical }), navigation: resource.navigation_json == null ? null : parseSiteNavigation(JSON.parse(resource.navigation_json)) } : undefined),
-    }
-  })
-  const now = new Date().toISOString()
-  const statements: BatchQuery[] = []
-  for (const item of validated) {
-    const prior = byResource.get(item.resourceId)
-    statements.push(...resourceLocalizationWriteQueries({
-      organizationId: input.organizationId, resourceType, resourceId: item.resourceId,
-      locale, values: item.values, userId: input.userId,
-      id: prior?.id ?? crypto.randomUUID(), prior, now, expectedNavigation: item.expectedNavigation, expectedLocaleStatus: item.expectedLocaleStatus,
-    }))
-  }
-  statements.push(publicResourceCacheInvalidationQuery(input.organizationId, 'resource-localizations-replace'))
-  try {
-    await executeBatch(db, statements, { operation: 'replace resource localizations' })
-  } catch (error) {
-    if (error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source navigation or language publication changed. Read it again before saving its translations.', { field: 'navigation' })
-    if (error instanceof Error && /NOT NULL constraint failed: content_documents\.metadata_json/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source alarm details changed while translating; read the home again before saving', { field: 'details' })
-    throw error
-  }
-  return { locale, resource_type: resourceType, updated_resource_ids: ids }
 }
 
 /** What the translation editor says, in the reader's language: it is the same for every record that can be translated. */

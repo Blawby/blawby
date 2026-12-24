@@ -30,6 +30,7 @@
           </template>
         </p>
         <NuxtLink v-if="label && url && !linkInBody" :to="route(url)" class="kc-media-feature__link">{{ label }}</NuxtLink>
+        <NuxtLink v-if="secondaryLabel && secondaryUrl" :to="route(secondaryUrl)" class="kc-media-feature__link">{{ secondaryLabel }}</NuxtLink>
       </div>
 
       <div class="kc-media-feature__media">
@@ -84,6 +85,8 @@ const title = computed(() => blockTextOrNull(props.block.data.title))
 const body = computed(() => blockTextOrNull(props.block.data.body))
 const label = computed(() => blockTextOrNull(props.block.data.label))
 const url = computed(() => blockTextOrNull(props.block.data.url))
+const secondaryLabel = computed(() => blockTextOrNull(props.block.data.secondary_label))
+const secondaryUrl = computed(() => blockTextOrNull(props.block.data.secondary_url))
 const media = computed(() => blockMedia(props.block, 'media')[0] ?? null)
 const examples = computed(() => props.page.path === '/'
   ? blockRecords(props.block.data.items).map(item => ({

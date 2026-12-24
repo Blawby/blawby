@@ -18,7 +18,7 @@ import { resourceLocalizationDeletionQueries } from '~/server/utils/localization
 import { getProduct, planProductCreateWrites, publishStayProducts, slugCandidate } from '~/server/utils/product-management'
 import { updateLocation } from '~/server/utils/location-management'
 import { firstMenuSetupApplies, getDraftMedia, normalizeOnboardingDraftInput, onboardingPublicationMissingFields, readOnboardingDraft, upsertActiveOnboardingDraft, type OnboardingDraftInput, onboardingDraftWriteGuard, onboardingPageBlocks, onboardingPagePath, onboardingPageType, parseStoredOnboardingDraftPayload, readActiveOnboardingDraft, type OnboardingDraftPayload, type SavedOnboardingDraft } from '~/server/utils/onboarding-drafts'
-import { createMediaAsset, deleteProductMediaPlacementsQuery, insertInitialMediaPlacements, type CreateInput } from '~/server/utils/media-asset-manager'
+import { createMediaAsset, deleteProductMediaPlacementsQuery, buildMediaPlacementReplacementQueries, type CreateInput } from '~/server/utils/media-asset-manager'
 import { applyOnboardingTenantPages, prepareTenantPageDelete, refreshTenantPageCard } from '~/server/utils/content/pages'
 import { activateOrganization, createOrganization, provisionOrganization, type OrganizationProvisioningResult } from '~/server/utils/organization-provisioning'
 import { isOrganizationWideRole, resolveUserOrganization } from '~/server/utils/member-access'
@@ -381,7 +381,7 @@ export async function applyOnboardingDraft(
   if (logoDraftImage) {
     await ensureMediaAsset(db, {
       id: logoDraftImage.asset_id, organization_id: organizationId, kind: 'image', provider: 'cloudflare_images', source: 'uploaded', cloudflare_image_id: logoDraftImage.cloudflare_image_id, public_url: logoDraftImage.public_url, thumbnail_url: logoDraftImage.thumbnail_url, mime_type: logoDraftImage.mime_type, file_name: logoDraftImage.file_name, file_size: logoDraftImage.file_size, status: 'active', created_by_user_id: userId, }, writeGuard)
-    await executeBatch(db, [writeGuard, ...insertInitialMediaPlacements({ organizationId, placement: { owner_type: 'organization', owner_id: organizationId, slot: 'logo' }, media: [{ asset_id: logoDraftImage.asset_id, presentation: logoPresentation }] })])
+    await executeBatch(db, [writeGuard, ...buildMediaPlacementReplacementQueries({ organizationId, placement: { owner_type: 'organization', owner_id: organizationId, slot: 'logo' }, media: [{ asset_id: logoDraftImage.asset_id, presentation: logoPresentation }] })])
   }
 
   if (heroDraftImage) {
@@ -390,7 +390,7 @@ export async function applyOnboardingDraft(
     // The photo is the home page's hero and the business's sharing image. It
     // is not also the location's hero: the location, its card and its email
     // resolve to the sharing image until the owner gives the location its own.
-    await executeBatch(db, [writeGuard, ...insertInitialMediaPlacements({ organizationId, placement: { owner_type: 'organization', owner_id: organizationId, slot: 'social_share' }, media: [{ asset_id: heroDraftImage.asset_id }] })])
+    await executeBatch(db, [writeGuard, ...buildMediaPlacementReplacementQueries({ organizationId, placement: { owner_type: 'organization', owner_id: organizationId, slot: 'social_share' }, media: [{ asset_id: heroDraftImage.asset_id }] })])
   }
 
   const draftLocation = payload.preview.locations.find(location => location.id === 'draft-location-main')
@@ -434,6 +434,7 @@ export async function applyOnboardingDraft(
         summary: null, seoTitle: null, seoDescription: null, canonicalUrl: null, robots: null, sortOrder: null, }
     }), })
 
+  const slots = new Map<string, { placement: { owner_type: string; owner_id: string; slot: string }; media: Array<{ asset_id: string }> }>()
   for (const [pageName, rows] of contentByPage) {
     for (const row of rows) {
       const assetId = pageName === 'home' && row.field === 'hero' ? heroAssetId : row.asset_id
@@ -446,11 +447,15 @@ export async function applyOnboardingDraft(
         ORDER BY cb.position LIMIT 1
       `, [organizationId, onboardingPagePath(pageName), row.field, row.field])
       if (block) {
+        // A gallery keeps every picture onboarding chose for it, in order; a one-picture slot keeps the last.
         const slot = row.field === 'hero' ? 'media' : row.field.endsWith('.image') ? row.field : 'gallery'
-        await executeBatch(db, [writeGuard, ...insertInitialMediaPlacements({ organizationId, placement: { owner_type: 'content_block', owner_id: block.id, slot }, media: [{ asset_id: assetId }] })])
+        const key = `${block.id}:${slot}`
+        const chosen = slot === 'gallery' ? slots.get(key)?.media.filter(item => item.asset_id !== assetId) ?? [] : []
+        slots.set(key, { placement: { owner_type: 'content_block', owner_id: block.id, slot }, media: [...chosen, { asset_id: assetId }] })
       }
     }
   }
+  if (slots.size) await executeBatch(db, [writeGuard, ...[...slots.values()].flatMap(entry => buildMediaPlacementReplacementQueries({ organizationId, ...entry }))])
 
   // The catalogue rebuild (Products/qa/reviews delete+insert) runs as a
   // guarded atomic D1 batch, so a failure partway through

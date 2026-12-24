@@ -203,6 +203,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       INSERT INTO webhook_endpoints (id, organization_id, url, signing_secret_ciphertext) VALUES ('endpoint', 'org', 'https://example.test/hook', 'fixture');
       INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
         VALUES ('stay', 'org', 'a', 'night-a', 'location', '2000-01-05', '2000-01-06', 'UTC', 1, '{}', 1000, 'USD');
+      INSERT INTO conversations (id, organization_id, kind, booking_id, last_message_at, payload_json)
+        VALUES ('guest-thread', 'org', 'booking', 'stay', '2026-01-03T00:00:00.000Z',
+          '{"guest":{"name":"Fixture Guest","email":null,"phone":null}}');
       INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_title, template_version, body, due_at, timezone, status, reason, created_at, updated_at)
         VALUES ('message', 'org', 'stay', 'a', 'Welcome', 1, 'Hello', '2099-01-01T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
           ('follow-up', 'org', 'stay', 'a', 'Follow-up', 1, 'Thank you', '2099-01-02T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
@@ -309,11 +312,16 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     const session = JSON.stringify({ visitor_id: 'visitor', started_at: '2026-01-03T00:00:00.000Z', last_seen_at: '2026-01-03T00:00:00.000Z', duration_seconds: 0, landing_path: '/', attribution: { source: 'direct', medium: 'none' } })
     for (const [db, side] of [[source, 'source'], [live, 'live']] as const) {
       db.prepare("INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json) VALUES (?, 'session', 'org', '', 'same-session', ?)").run(side + '-session', session)
+      db.prepare(`INSERT INTO messages (id, organization_id, conversation_id, sequence, author_kind, channel, body, dedupe_key, occurred_at)
+        VALUES (?, 'org', 'guest-thread', ?, 'guest', 'email', 'Fixture message', 'same-message', '2026-01-03T00:00:00.000Z')`)
+        .run(side + '-message', side === 'live' ? 2 : 1)
       db.prepare(`INSERT INTO article_categories (id, organization_id, collection, name, slug, created_by, updated_by)
         VALUES (?, 'org', 'blog', ?, ?, 'fixture', 'fixture')`).run(side + '-category', side === 'live' ? 'Topics' : 'topics', side + '-topics')
       db.prepare(`INSERT INTO activity_entries (id, organization_id, actor_kind, event_name, dedupe_key, occurred_at)
         VALUES (?, 'org', 'system', 'fixture.event', 'same-event', '2026-01-03T00:00:00.000Z')`).run(side + '-event')
     }
+    source.exec(`INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose)
+      VALUES ('source-delivery', 'source-message', 'email', 'resend', 'guest_message');`)
     // Both Workers changed this row after the last comparison.
     live.exec("UPDATE scheduled_guest_messages SET body = 'New replacement copy' WHERE id = 'follow-up'")
     night(live, 'earlier-booking', '2099-03-02')
@@ -333,11 +341,14 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       FROM ${TRANSFER_REVIEW} ORDER BY sequence`).all() as Array<{ table: string; key: string; kind: string; live_key: string; parent_table: string; parent_key: string; sql: string }>
     const conflicts = review.filter(row => row.kind === 'unique').map(row => [JSON.parse(row.key)[0], JSON.parse(row.live_key)[0]])
     assert.deepEqual(conflicts.map(pair => pair.join(' ')).sort(), [
-      'hourly hourly', 'replacement-booking earlier-booking', 'source-booking live-booking', 'source-category live-category', 'source-event live-event', 'source-session live-session',
+      'hourly hourly', 'replacement-booking earlier-booking', 'source-booking live-booking', 'source-category live-category', 'source-event live-event', 'source-message live-message', 'source-session live-session',
     ])
     assert.deepEqual(review.filter(row => row.kind === 'parent missing').map(row => [row.table, row.parent_table, JSON.parse(row.parent_key)]), [
       ['stay_nights', 'bookings', ['org', 'replacement-booking']], ['stay_nights', 'bookings', ['org', 'source-booking']],
+      ['guest_thread_deliveries', 'messages', ['source-message']],
     ])
+    assert.deepEqual(live.prepare("SELECT id FROM messages WHERE dedupe_key = 'same-message'").pluck().all(), ['live-message'])
+    assert.equal(live.prepare("SELECT count(*) FROM guest_thread_deliveries WHERE id = 'source-delivery'").pluck().get(), 0)
     assert.deepEqual(live.pragma('foreign_key_check'), [])
     assert.deepEqual(live.prepare("SELECT id, payload_json ->> '$.page_views' AS views FROM analytics_summaries WHERE kind <> 'session' ORDER BY date").all(), [
       { id: 'old-day', views: 20 }, { id: 'live-day', views: 11 },

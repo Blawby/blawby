@@ -15,7 +15,7 @@
  *
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --staging
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --out <target.sqlite> [--source <database>] [--export <source.sqlite>]
- *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <old database> --target <replacement database> --out <target.sqlite> [--delta-from <initial.sqlite>]
+ *   node --experimental-strip-types scripts/pull-production-snapshot.ts --production --source <old database> --target <replacement database> --out <target.sqlite> [--delta-from <initial.sqlite> (--pre-switch | --final)]
  *
  * The default source is the deployed production Worker's `DB` binding unless
  * `--source` names a D1 database. This reads the live database even while the
@@ -57,6 +57,8 @@ const { values } = parseArgs({
     target: { type: 'string' },
     'source-file': { type: 'string' },
     'delta-from': { type: 'string' },
+    'pre-switch': { type: 'boolean' },
+    final: { type: 'boolean' },
   },
   strict: true,
 })
@@ -67,6 +69,16 @@ if (loads.length > 1 || (loads.length === 0 && !values.out)) throw new Error('Ch
 const target = loads[0] ?? 'out'
 if (target === 'production' && (!values.target || !values.out)) throw new Error('--production requires --target <replacement database name> and --out <snapshot.sqlite>.')
 if (target !== 'production' && values.target !== undefined) throw new Error('--target requires --production.')
+const deltaFrom = values['delta-from'] ? resolve(values['delta-from']) : null
+const beforeSwitch = Boolean(values['pre-switch'])
+const productionCatchUp = target === 'production' && Boolean(deltaFrom)
+if (productionCatchUp && beforeSwitch === Boolean(values.final)) {
+  throw new Error('--production --delta-from requires exactly one of --pre-switch or --final.')
+}
+if (!productionCatchUp && (beforeSwitch || values.final)) {
+  throw new Error('--pre-switch and --final require --production --delta-from.')
+}
+if (deltaFrom && !values.out) throw new Error('--delta-from requires --out to keep the delta and its reconciliation files.')
 try { process.loadEnvFile() } catch (error) {
   if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
 }
@@ -82,9 +94,6 @@ const preserveDestinationAuth = target === 'staging' && values.source === 'DB'
 if ((target === 'production' || (target === 'staging' && values['delta-from'])) && values.source === 'DB') {
   throw new Error(`--${target} loads a replacement database; name that environment's previous database with --source <database>.`)
 }
-const deltaFrom = values['delta-from'] ? resolve(values['delta-from']) : null
-if (deltaFrom && !values.out) throw new Error('--delta-from requires --out to keep the delta and its reconciliation files.')
-
 const wrangler = resolve('node_modules/wrangler/bin/wrangler.js')
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_API_TOKEN
@@ -94,14 +103,25 @@ if (values.export && !values.export.endsWith('.sqlite')) throw new Error('--expo
 const productionDatabaseId = async () => {
   const workerName = readWranglerConfig({ config: 'wrangler.toml', env: '' }).name
   if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires a configured Cloudflare account, API token and Worker name.')
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}/settings`, {
-    headers: { authorization: `Bearer ${apiToken}` },
-  })
-  if (!response.ok) throw new Error(`Could not resolve the production Worker's DB binding: HTTP ${response.status}`)
-  const settings = await response.json() as { success?: boolean; result?: { bindings?: Array<{ type: string; name: string; id?: string }> } }
-  const sourceId = settings.result?.bindings?.find(binding => binding.type === 'd1' && binding.name === 'DB')?.id
-  if (!settings.success || !sourceId) throw new Error(`Could not resolve the production Worker's DB binding: HTTP ${response.status}`)
-  return sourceId
+  const workerUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}`
+  const get = async <T>(path: string) => {
+    const response = await fetch(workerUrl + path, { headers: { authorization: `Bearer ${apiToken}` } })
+    if (!response.ok) throw new Error(`Could not read the production Worker ${path}: HTTP ${response.status}`)
+    const { success, result } = await response.json() as { success?: boolean; result?: T }
+    if (!success || !result) throw new Error(`Cloudflare did not return the production Worker ${path}.`)
+    return result
+  }
+  const { deployments } = await get<{ deployments: Array<{ versions: Array<{ version_id: string; percentage: number }> }> }>('/deployments')
+  const active = deployments[0]?.versions.filter(version => version.percentage > 0)
+  if (!active?.length) throw new Error('Cloudflare did not return an active production Worker deployment.')
+  const databases = await Promise.all(active.map(async ({ version_id }) => {
+    const version = await get<{ resources?: { bindings?: Array<{ type: string; name: string; database_id?: string }> } }>(`/versions/${version_id}`)
+    const id = version.resources?.bindings?.find(binding => binding.type === 'd1' && binding.name === 'DB')?.database_id
+    if (!id) throw new Error('An active production Worker version has no D1 binding named DB.')
+    return id
+  }))
+  if (new Set(databases).size !== 1) throw new Error('Active production Worker versions disagree on the DB binding.')
+  return databases[0]!
 }
 if (live) values.source = await productionDatabaseId()
 
@@ -285,8 +305,10 @@ try {
     productionTargetId = replacement.uuid
   }
   const checkProductionTarget = async () => {
-    if (!productionTargetId) return false
+    if (!productionTargetId) return
     const serving = productionTargetId === await productionDatabaseId()
+    if (serving && beforeSwitch) throw new Error('--pre-switch requires a target the deployed production Worker is not serving.')
+    if (!serving && values.final) throw new Error('--final requires the deployed production Worker to be serving the target.')
     if (serving && !deltaFrom) throw new Error('The production Worker is already serving the database this bulk load would clear.')
     if (!serving) {
       const { rawConfig } = readRawWranglerConfig({ config: 'wrangler.toml', env: '' })
@@ -295,10 +317,8 @@ try {
           database.binding === 'DB' && database.database_id === productionTargetId),
       )) throw new Error('A bulk load or pre-switch catch-up requires a --target that no environment in wrangler.toml binds as DB.')
     }
-    return serving
   }
-  const serving = await checkProductionTarget()
-  const beforeSwitch = Boolean(deltaFrom && productionTargetId && !serving)
+  await checkProductionTarget()
   const destination = productionTargetId ? [productionTargetId, ...productionEnv, '--remote'] : ['DB', '--env', target, '--remote']
   const query = <T>(sql: string) => (JSON.parse(run(['d1', 'execute', ...destination, '--command', sql, '--json'], true)) as Array<{ results: T[] }>)[0]?.results ?? []
   const out = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
@@ -368,7 +388,7 @@ try {
         .d1_databases.find((database: { binding: string; database_id?: string }) => database.binding === 'DB')?.database_id
       if (!databaseId) throw new Error(`${target} delta requires an explicit DB database_id in wrangler.toml.`)
       if (receiptPath) requireConfirmedSnapshot(receiptPath, deltaFrom)
-      if (await checkProductionTarget() !== serving) throw new Error('The serving DB binding changed during capture. Rebuild the catch-up before applying it.')
+      await checkProductionTarget()
       // One normal query batch is atomic and retains foreign-key deferral.
       // A live delta must not use the blocking bulk-import operation.
       const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`, {

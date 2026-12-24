@@ -237,7 +237,7 @@ run is refused before any remote write.
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" \
-  --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite"
+  --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite"
 ```
 
 Pause delivery on `blawby-events`,
@@ -260,14 +260,23 @@ printed by that run:
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" \
-  --delta-from "$EARLIER" --out "$PRIVATE_DIR/final.sqlite"
+  --final --delta-from "$EARLIER" --out "$PRIVATE_DIR/final.sqlite"
 ```
 
-The bulk load took about 10 minutes in rehearsal. The final catch-up's
-read-and-build phase took about three minutes, before draining old invocations
-or committing the batch. From repoint until the final catch-up commits, rows
-written on the old database since the last pre-switch read can be absent on
-the live database. A booking or night claim can be temporarily missing, and a
+The script verifies the selected mode against the deployed production
+Worker's D1 binding before reading the source and again before applying.
+`--pre-switch` requires a non-serving target, and `--final` requires the
+serving target.
+
+The bulk load took about 10 minutes in rehearsal. The third rehearsal's two
+catch-ups took 201.2 and 189.4 seconds, including 127.1 and 118.3 seconds for
+the full source read, 66.5 and 65.6 seconds for transform, audits, payload
+build and replay, and 7.4 and 5.3 seconds for remote checks and apply. Even
+the run with 10 changed or inserted rows read the whole source. Plan for
+about **3.5 minutes minimum** from repoint to final commit, with additional
+time for old invocations to drain or for a slower run. Until that commit,
+rows written on the old database since the last pre-switch read can be
+absent on the live database. A booking or night claim can be temporarily missing, and a
 recent login can need to be repeated. A visitor whose session spans the switch
 may be counted as two visits that day.
 

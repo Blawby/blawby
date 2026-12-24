@@ -2,7 +2,7 @@ import type { H3Event } from 'nitro/h3'
 import { setHeader } from 'nitro/h3'
 import { accountScreenView } from '~/shared/account-screen'
 import { dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
-import type { DashboardFirstPaint, DashboardNotFound } from '~/shared/dashboard-first-paint'
+import { dashboardRefusalDetails, type DashboardFirstPaint, type DashboardNotFound } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { accountScreenPane } from '~/server/utils/account-screen'
@@ -147,7 +147,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     if (error.status !== 403 && error.status !== 404) throw error
     const data = isRecord(error.data) ? error.data : undefined
     return { notFound: data?.code === 'ORGANIZATION_NOT_FOUND' || slug && !context ? 'business' : 'page', context,
-      ...typeof data?.detail === 'string' && { detail: data.detail }, ...typeof data?.return_to === 'string' && { return_to: data.return_to } }
+      ...dashboardRefusalDetails(data) }
   }
 }
 

@@ -1546,6 +1546,28 @@ test('dashboard document 404s render the existing Expo states and return actions
   await saveDashboardFixesEvidence(direct, testInfo, 'dashboard-not-found.png')
   await notFound.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
+
+  const practice = seededTenant('legal')
+  const productId = practice.products['family-law']!.id
+  const calendar = `/dashboard/${practice.slug}/calendar`
+  const query = new URLSearchParams({ view: 'month', product_id: productId })
+  const returnTo = `${calendar}?${query}`
+  // Open the stale link within the running app so its pane reads the form from the API.
+  await open(page, returnTo)
+  await expect(page.getByTestId('dashboard-nav')).toBeVisible()
+  query.set('location_id', '00000000-0000-0000-0000-000000000000')
+  const refused = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/dashboard/sessions/form')
+  await page.evaluate(path => {
+    history.pushState(null, '', path)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, `${calendar}/sessions/new?${query}`)
+  expect((await refused).status()).toBe(404)
+  const officeUnavailable = page.locator('#dashboard-panel-calendar-session').getByTestId('dashboard-not-found')
+  await expect(officeUnavailable.getByText("This office isn't available for this consultation.", { exact: true })).toBeVisible()
+  await officeUnavailable.screenshot({ path: testInfo.outputPath('consultation-office-after-375.png') })
+  await officeUnavailable.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
 })
 
 test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in return path', async ({ page, browser, baseURL }, testInfo) => {

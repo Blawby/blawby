@@ -1,7 +1,7 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { isWritten, readRefused, useMessage } from '../catalog/ink'
+import { isWritten, readRefused, useMessage, type RefusedRead } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -36,7 +36,7 @@ type Mode = 'index' | 'pair' | 'yield'
  * A page of this workspace the server refused (403, 404) says so in its pane, with the way back, under the member's own tabs. An ended session or a
  * business the reader is not in goes on to the route, whose screen for it replaces the workspace; so does a failure without the workspace's words.
  */
-class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(): ReactNode | null }, { cause?: { error: unknown } }> {
+class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(error: RefusedRead): ReactNode | null }, { cause?: { error: unknown } }> {
   state: { cause?: { error: unknown } } = {}
   static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
   // A refused read was reported where it was read.
@@ -45,7 +45,7 @@ class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause
     if (!this.state.cause) return this.props.children
     const refused = readRefused(this.state.cause.error)
     if (refused) {
-      const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused()
+      const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused(refused)
       if (shown === null) throw this.state.cause.error
       return shown
     }
@@ -461,10 +461,16 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       back: { label: labels.back_label, go: () => void host.dismiss(way).catch(report) } }} />
   </View> : null
   // A refused screen that is itself the way out has nowhere to go back to: it offers the reader's businesses, as an unknown workspace does.
-  const screenRefused = () => labels ? <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
-    <NotFound origin={host.apiBaseUrl} ink={ink} title={labels.not_found_label} detail={labels.not_found_detail} back={way === level.path ? { label: labels.businesses_label, go: () => void host.dismiss('/dashboard/select-organization').catch(report) }
-      : { label: labels.back_label, go: () => void host.dismiss(way).catch(report) }} />
-  </View> : null
+  const screenRefused = ({ details }: RefusedRead) => {
+    if (!labels) return null
+    const to = details.return_to ?? way
+    const back = to === level.path
+      ? { label: labels.businesses_label, go: () => void host.dismiss('/dashboard/select-organization').catch(report) }
+      : { label: labels.back_label, go: () => void host.dismiss(to).catch(report) }
+    return <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
+      <NotFound origin={host.apiBaseUrl} ink={ink} title={labels.not_found_label} detail={details.detail ?? labels.not_found_detail} back={back} />
+    </View>
+  }
   return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
     {target && deepest ? <OpensBeside host={host} to={target} open={openTarget} /> : null}
     {sheetable && !level.sheet ? <SheetHandle ink={ink} display={sheet} compact={head?.compact_sheet} /> : null}

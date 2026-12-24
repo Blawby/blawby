@@ -21,6 +21,15 @@ export interface DashboardFirstPaint {
 export type DashboardNotFound = 'business' | 'page'
 export type DashboardUnavailable = DashboardNotFound | 'read' | 'forbidden'
 
+/** A refused document may supply customer-facing wording and a Back destination. */
+export function dashboardRefusalDetails(data: unknown) {
+  const refusal = data as { detail?: unknown; return_to?: unknown } | null | undefined
+  return {
+    ...typeof refusal?.detail === 'string' && { detail: refusal.detail },
+    ...typeof refusal?.return_to === 'string' && { return_to: refusal.return_to },
+  }
+}
+
 export function dashboardUnavailable(status: number, code: unknown): DashboardUnavailable {
   if ((status === 403 || status === 404) && code === 'ORGANIZATION_NOT_FOUND') return 'business'
   if (status === 403) return 'page'

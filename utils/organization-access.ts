@@ -135,10 +135,11 @@ export function isOrganizationRole(role: string): role is OrganizationRole {
 
 /** Better Auth stores a membership's roles as one comma-separated value; every one is named, in its workspace's vertical's words. */
 export function organizationRoleLabel(roles: string, locale: string, vertical: string | null): string {
+  const definitions = organizationRoleDefinitions(locale, vertical)
   return roles.split(',').map((value) => {
     const role = value.trim()
     if (!isOrganizationRole(role)) throw new Error(`Unknown organization role: ${role}`)
-    return role === 'member' && vertical !== 'service' ? platformText(locale, 'cms_metadata.registry.organization_team_member') : organizationRoleDefinitions(locale, vertical)[role].label
+    return definitions[role].label
   }).join(', ')
 }
 

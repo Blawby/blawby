@@ -2043,7 +2043,6 @@ export default {
       "send_invite_76a13f": "Send invite",
       "stay_room_office": "Office",
       "stay_property_home": "Home",
-      "organization_team_member": "Member",
       "page_copy_section": "Copy",
       "team_person_job_title": "Role"
     },

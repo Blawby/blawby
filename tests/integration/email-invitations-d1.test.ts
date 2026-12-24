@@ -86,13 +86,13 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     const expires = day(new Date(String(resent.body.expiresAt)))
     const sentAt = await db.prepare(`SELECT max(d.created_at) AS sent_at FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id
       WHERE a.dedupe_key = ? AND a.organization_id = ?`).bind(`organization-invitation:${invitationId}`, ORG).first<string>('sent_at')
-    assert.deepEqual(await row(INVITEE), { summary: `Member · Sent ${day(new Date(sentAt!))} · Expires ${expires}`, lines: [] })
+    assert.deepEqual(await row(INVITEE), { summary: `General Staff · Sent ${day(new Date(sentAt!))} · Expires ${expires}`, lines: [] })
     // Where email is real, an address on a reserved domain is refused and the refusal is recorded.
     env.EMAIL_DELIVERY_MODE = 'provider'
     const unsent = await invite('unsent@invitation-proof.example')
     env.EMAIL_DELIVERY_MODE = 'log_only'
     assert.equal(unsent.status, 200, JSON.stringify(unsent.body))
-    assert.deepEqual(await row('unsent@invitation-proof.example'), { summary: `Member · Expires ${day(new Date(String(unsent.body.expiresAt)))}`, lines: ['The invitation email wasn’t sent. Resend it to try again.'] })
+    assert.deepEqual(await row('unsent@invitation-proof.example'), { summary: `General Staff · Expires ${day(new Date(String(unsent.body.expiresAt)))}`, lines: ['The invitation email wasn’t sent. Resend it to try again.'] })
 
     const getInvitation = async (token?: string) => {
       const url = new URL('/api/auth/organization/get-invitation', BASE)

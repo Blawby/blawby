@@ -4,13 +4,14 @@ import { waitForNuxtHydration } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { testBaseUrl } from './test-env'
+import { teamScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { homeCalendarScopeSchema } from '../../shared/home-calendar-viewport'
 import { addLocalDays } from '../../utils/timezone'
 
 const writableEnvironment = ['localhost', '127.0.0.1'].includes(new URL(testBaseUrl()).hostname)
 test.skip(!writableEnvironment, 'Invitations write only local disposable data')
 
-test('the email link returns through normal sign-in and only the invited account can join', async ({ page, request, baseURL, browser }) => {
+test('the email link returns through normal sign-in and only the invited account can join', async ({ page, request, baseURL, browser }, testInfo) => {
   test.setTimeout(60_000)
   const restaurant = seededTenant('restaurant')
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')
@@ -25,7 +26,7 @@ test('the email link returns through normal sign-in and only the invited account
     const { fields } = await form.json() as { fields: Array<{ key: string; choices?: Array<{ value: string }> }> }
     expect(fields.find(field => field.key === 'role')!.choices!.map(role => role.value)).toEqual(roles)
   }
-  const owner = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 } })
+  const owner = await browser.newContext({ baseURL, viewport: { width: 375, height: 812 } })
   let invitationId: string
   try {
     await loginAs(owner.request, baseURL!)
@@ -44,7 +45,8 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByLabel('Email address').fill(invitee.email)
     await expect(team.getByLabel('Email address')).toHaveAttribute('aria-invalid', 'false')
     // Nothing is chosen for the owner: a role is required, so an address alone sends nothing.
-    await expect(team.getByRole('checkbox', { name: /^General Staff/ })).not.toBeChecked()
+    const generalStaff = team.getByRole('checkbox', { name: 'General Staff', exact: true })
+    await expect(generalStaff).not.toBeChecked()
     await expect(send).toBeDisabled()
     const role = team.getByRole('group', { name: 'Role', exact: true })
     const unsent = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
@@ -58,6 +60,7 @@ test('the email link returns through normal sign-in and only the invited account
     await expect(send).toBeEnabled()
     // A member can hold several roles; Better Auth stores them together.
     await team.getByRole('checkbox', { name: /^Host/ }).click()
+    await generalStaff.click()
     const table = Object.values(restaurant.products).find(product => product.kind === 'table')
     if (!table) throw new Error('No restaurant table in the fixture')
     await team.getByRole('combobox', { name: table.name, exact: true }).click()
@@ -66,12 +69,14 @@ test('the email link returns through normal sign-in and only the invited account
     // A pending invitation is a row with its own •••, which resends or revokes it; the row opens nothing.
     const pending = team.locator('[data-testid^="catalog-"]').filter({ hasText: invitee.email }).first()
     // Its row says the role, when its email went and when it expires, and only an email that was not sent adds a line.
-    await expect(pending).toContainText(/Kitchen, Host · Sent \w+ \d+, \d{4} · Expires \w+ \d+, \d{4}/)
+    await expect(pending.getByText(/^Kitchen, Host, General Staff · Sent \w+ \d+, \d{4} · Expires \w+ \d+, \d{4}$/)).toBeVisible()
+    await pending.scrollIntoViewIfNeeded()
+    await team.screenshot({ path: testInfo.outputPath('menu-parity-team-invitation-375.png'), animations: 'disabled' })
     await expect(pending).not.toContainText('The invitation email wasn’t sent.')
     const list = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(list.status()).toBe(200)
     const sent = (await list.json() as Array<{ email: string; id: string; status: string; role: string }>).find(invitation => invitation.email === invitee.email)
-    expect(sent).toMatchObject({ status: 'pending', role: 'kitchen,host' })
+    expect(sent).toMatchObject({ status: 'pending', role: 'kitchen,host,member' })
     if (!sent) throw new Error('Better Auth did not return the invitation sent by Team')
     invitationId = sent.id
     const roster = async () => {
@@ -146,8 +151,15 @@ test('the email link returns through normal sign-in and only the invited account
   const organizations = await page.request.get('/api/account/organizations')
   expect(organizations.status()).toBe(200)
   expect(await organizations.json()).toMatchObject({ organizations: expect.arrayContaining([
-    expect.objectContaining({ id: restaurant.organizationId, role: 'kitchen,host' }),
+    expect.objectContaining({ id: restaurant.organizationId, role: 'kitchen,host,member' }),
   ]) })
+  const members = await request.get(teamScreenEndpoint(restaurant.slug, 'index'))
+  expect(members.status(), await members.text()).toBe(200)
+  const member = (await members.json() as CatalogScreenDocument).rows.find(row => row.summary === invitee.email)
+  expect(member?.lines).toEqual(['Kitchen, Host, General Staff'])
+  const detail = await request.get(teamScreenEndpoint(restaurant.slug, 'member', { member_id: member!.id }))
+  expect(detail.status(), await detail.text()).toBe(200)
+  expect((await detail.json() as CatalogScreenDocument).rows.find(row => row.id === 'role')?.summary).toBe('Kitchen, Host, General Staff')
   const catalog = await page.request.get('/api/dashboard/catalog', { params: { org: restaurant.slug, location_id: restaurant.locations.brooklyn!.id } })
   expect(catalog.status(), await catalog.text()).toBe(200)
   expect(await catalog.json()).toMatchObject({

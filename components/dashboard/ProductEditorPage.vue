@@ -2056,12 +2056,16 @@ async function changeGallery(change: () => Promise<void>) {
   }
 }
 
-function saveGallery(assetIds: string[]) {
-  return changeGallery(async () => {
-    await dashboardApi(`/api/editor/organizations/${organizationId}/media/placements`, {
+// Each gallery change is built from the list the one before it saved, one at a time: a quick second edit cannot undo the first.
+let galleryWrites: Promise<void> = Promise.resolve()
+function saveGallery(next: (ids: string[]) => string[] | null) {
+  galleryWrites = galleryWrites.then(() => changeGallery(async () => {
+    const assetIds = next(galleryIds())
+    if (assetIds) await dashboardApi(`/api/editor/organizations/${organizationId}/media/placements`, {
       method: 'PUT', body: { placement: galleryPlacement(), asset_ids: assetIds }, validate: isPlacementResponse,
     })
-  })
+  }))
+  return galleryWrites
 }
 
 const galleryIds = () => (product.value?.gallery ?? []).map(asset => asset.asset_id)
@@ -2071,10 +2075,11 @@ function addGalleryRow() {
 }
 
 async function setGalleryAsset(index: number, asset: { asset_id: string } | null) {
-  const ids = galleryIds()
-  if (asset) ids.splice(index, 1, asset.asset_id)
-  else ids.splice(index, 1)
-  await saveGallery(ids)
+  await saveGallery((ids) => {
+    if (asset) ids.splice(index, 1, asset.asset_id)
+    else ids.splice(index, 1)
+    return ids
+  })
 }
 
 async function removeGalleryPhoto(index: number) {
@@ -2082,15 +2087,17 @@ async function removeGalleryPhoto(index: number) {
     choosingGalleryPhoto.value = false
     return
   }
-  await saveGallery(galleryIds().filter((_, at) => at !== index))
+  await saveGallery(ids => ids.filter((_, at) => at !== index))
 }
 
 async function moveGalleryPhoto(from: number, to: number) {
-  const ids = galleryIds()
-  const [moved] = ids.splice(from, 1)
-  if (!moved || from === to || to >= galleryIds().length) return
-  ids.splice(to, 0, moved)
-  await saveGallery(ids)
+  await saveGallery((ids) => {
+    const count = ids.length
+    const [moved] = ids.splice(from, 1)
+    if (!moved || from === to || to >= count) return null
+    ids.splice(to, 0, moved)
+    return ids
+  })
 }
 
 // Stay photo operations own the complete cover/gallery arrangement. The

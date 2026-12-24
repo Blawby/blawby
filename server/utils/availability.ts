@@ -398,6 +398,8 @@ export async function planBookingChange(db: DbClient, input: Omit<Parameters<typ
   const named = Object.entries(input.patch).filter(([, value]) => value !== undefined).map(([key]) => key)
   // A home's nights, times and cancellation are its stay settings: their writer also tells its channels.
   if (NIGHTS_BOOKING_FIELDS.some(field => input.patch[field] !== undefined)) badRequest('Change a home\'s check-in, checkout, minimum nights and cancellation in its stay settings')
+  // A saved booking's dated sessions are added one by one, never sent as a settings change.
+  if ('sessions' in input.patch) badRequest('Add a dated session to a saved booking with create_product_session')
   const questionsOnly = named.length > 0 && named.every(key => key === 'questions' || key === 'expected_questions_revision')
   // Questions belong to an existing booking setup; they never create one.
   if (questionsOnly && !await queryFirst(db, 'SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [input.organizationId, input.productId])) {

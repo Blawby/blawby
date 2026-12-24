@@ -2325,8 +2325,8 @@ export async function updateProduct(db: DbClient, input: {
   stayAccessibilityUpdate?: { expectedUpdatedAt: string; answers: StayHomeAccessibility[] }
   /** A saved booking's settings changed field by field and its weekly times, written in this batch. */
   bookingChange?: { patch: Parameters<typeof import('~/server/utils/availability').planBookingChange>[1]['patch']; weekly?: { locationId: string; slots: unknown } }
-  /** Writes another part of this record planned for the same operation, such as a home's arrival guide. */
-  additionalWrites?: BatchQuery[]
+  /** Writes another part of this record planned for the same operation, such as a home's arrival guide, with the request they came from for the retry key. */
+  additionalWrites?: { writes: BatchQuery[]; request: unknown }
 }): Promise<ProductUpdate> {
   const env = input.env
   if (input.patch.stay && Object.hasOwn(input.patch.stay, 'unit_with_product_id')) {
@@ -2369,7 +2369,7 @@ export async function updateProduct(db: DbClient, input: {
     })
   }
   const dedupeKey = input.idempotencyKey ? `product-update:${input.organizationId}:${input.productId}:${input.idempotencyKey}` : null
-  const requestHash = dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(rooms ? { stayRooms: rooms } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
+  const requestHash = dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(rooms ? { stayRooms: rooms } : {}), ...(input.bookingChange ? { bookingChange: input.bookingChange } : {}), ...(input.additionalWrites ? { additional: input.additionalWrites.request } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
   const replay = async () => {
     if (!dedupeKey) return null
     const record = await readCreationRecord(db, dedupeKey)
@@ -2549,7 +2549,7 @@ export async function updateProduct(db: DbClient, input: {
     bookingChange = await planBookingChange(db, { organizationId: input.organizationId, productId: input.productId, actorId: input.actor.actorId, env, patch: input.bookingChange.patch, weekly: input.bookingChange.weekly })
     writes.push(...bookingChange.queries)
   }
-  if (input.additionalWrites) writes.push(...input.additionalWrites)
+  if (input.additionalWrites) writes.push(...input.additionalWrites.writes)
   if (input.booking) {
     if (!plan) throw new Error('Booking configuration requires its Product update plan')
     await assertBookableOffering(db, input.organizationId, plan.product, input.booking.data.location_id)
@@ -2824,8 +2824,10 @@ export async function productBookingReadiness(db: DbClient, organizationId: stri
 
 export async function prepareProductPublication(db: DbClient, input: {
   organizationId: string; productId: string; published: boolean; actor: Actor & { actorType?: 'system' }; env: CloudflareEnv; allowHomeActivation?: boolean
+  /** The product as the same batch leaves it, when earlier writes in it change its locations. */
+  product?: Product
 }) {
-  const product = await requireOrganizationProduct(db, input)
+  const product = input.product ?? await requireOrganizationProduct(db, input)
   if (input.published) await assertStayBookable(db, input.organizationId, product)
   const alreadyPublished = product.publications.some(publication => publication.organization_id === input.organizationId && publication.published)
   if (input.published && !alreadyPublished) await assertHostForPublication(db, input.organizationId, product)
@@ -2861,14 +2863,19 @@ export async function setProductPublication(db: DbClient, input: Omit<Parameters
   locations?: Array<{ locationId: string; active?: boolean; published?: boolean }>
 }): Promise<void> {
   if (input.published === undefined && !input.locations?.length) invalid('Send published, locations or both')
-  const publication = input.published === undefined ? null : await prepareProductPublication(db, { ...input, published: input.published })
+  if (input.locations && new Set(input.locations.map(location => location.locationId)).size !== input.locations.length) invalid('List each location once')
+  // Each part is planned against the product as the writes before it in this batch leave it, so every check matches what commits.
+  let product = await requireOrganizationProduct(db, input)
   const placements: BatchQuery[] = []
   for (const location of input.locations ?? []) {
     placements.push(...await prepareProductLocation(db, { organizationId: input.organizationId, productId: input.productId, locationId: location.locationId,
-      active: location.active, published: location.published, actor: input.actor, env: input.env }))
+      active: location.active, published: location.published, actor: input.actor, env: input.env, product }))
+    const current = product.locations.find(entry => entry.location_id === location.locationId)
+    product = { ...product, locations: [...product.locations.filter(entry => entry.location_id !== location.locationId),
+      { location_id: location.locationId, active: location.active ?? current?.active ?? true, published: location.published ?? current?.published ?? true }] }
   }
-  const writes = [...publication?.writes ?? [], ...placements]
-  const product = publication?.product ?? await requireOrganizationProduct(db, input)
+  const publication = input.published === undefined ? null : await prepareProductPublication(db, { ...input, published: input.published, product })
+  const writes = [...placements, ...publication?.writes ?? []]
   if (!writes.length) {
     if (product.kind === 'stay') await reportBillingUsage(input.env, db, input.organizationId, { committed: true })
     return
@@ -2893,9 +2900,11 @@ export async function prepareProductLocation(db: DbClient, input: {
   organizationId: string; productId: string; locationId: string | null; active?: boolean; published?: boolean; actor: Actor; env: CloudflareEnv
   /** The onboarding guide sets at most one active venue for its draft offering. */
   replaceDraftLocations?: { updatedAt: string; activeLocationIds: string[] }
+  /** The product as the same batch leaves it, when earlier writes in it change its locations. */
+  product?: Product
 }): Promise<BatchQuery[]> {
   if (input.locationId !== null && !await queryFirst(db, 'SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ?', [input.organizationId, input.locationId])) notFound('Location not found')
-  const product = await requireOrganizationProduct(db, input)
+  const product = input.product ?? await requireOrganizationProduct(db, input)
   const move = input.replaceDraftLocations
   const experience = product.kind === 'experience'
   if (move && ((!experience && product.kind !== 'service') || input.active !== true || input.published !== false)) invalid('Only a draft offering can replace its location in setup')
@@ -3142,7 +3151,13 @@ export async function updateCollection(db: DbClient, input: {
       ...(expected === undefined ? [] : [expected]),
     ],
   }, publicResourceCacheInvalidationQuery(input.organizationId, 'collection_updated', { query: 'changes() = 1', params: [] }),
+  // A collection that changed since it was read refuses the whole batch, its place and products included.
+  ...(order || products ? [{ query: 'UPDATE collections SET updated_at = NULL WHERE organization_id = ? AND id = ? AND updated_at IS NOT ?', params: [input.organizationId, input.collectionId, now] }] : []),
   ...order?.queries ?? [], ...products?.queries ?? []], { operation: 'Update collection' }).catch((error: unknown) => {
+    if (/NOT NULL constraint failed: collections\.updated_at/.test(error instanceof Error ? error.message : String(error))) {
+      if (expected !== undefined) conflict('This section changed while you were editing. Reopen setup to continue.')
+      notFound('Collection not found')
+    }
     order?.failed(error)
     products?.failed(error)
     throw error

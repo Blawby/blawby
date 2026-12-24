@@ -312,7 +312,19 @@ async function patchAsset(asset: MediaAsset, body: ApiRecord) {
 
 const GALLERY_PLACEMENT = () => ({ owner_type: 'business_location' as const, owner_id: locationId.value as string, slot: 'gallery' })
 
-async function attachPhotoById(assetId: string): Promise<boolean> {
+// Each gallery change, an upload finishing included, is built from the list the one before it saved, one at a time.
+let galleryWrites: Promise<unknown> = Promise.resolve()
+function queueGallery<T>(change: () => Promise<T>): Promise<T> {
+  const run = galleryWrites.then(change)
+  galleryWrites = run.catch(() => undefined)
+  return run
+}
+
+function attachPhotoById(assetId: string): Promise<boolean> {
+  return queueGallery(() => attachQueued(assetId))
+}
+
+async function attachQueued(assetId: string): Promise<boolean> {
   if (!locationId.value) return false
   galleryMutating.value = true
   attachError.value = null
@@ -339,7 +351,11 @@ async function attachPhoto(asset: MediaAsset) {
   }
 }
 
-async function detachMany(ids: string[]) {
+function detachMany(ids: string[]) {
+  return queueGallery(() => detachQueued(ids))
+}
+
+async function detachQueued(ids: string[]) {
   if (!locationId.value || !ids.length) return
   galleryMutating.value = true
   detachError.value = null

@@ -10,7 +10,7 @@ import { groupConversationEntries, messageTimes } from '../../../../shared/messa
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { alpha, isWritten, useMessage, Said, writeDone, type CatalogInk } from './ink'
+import { alpha, useMessage, Said, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack } from '../SaveBar'
@@ -333,8 +333,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const current = attempt.current
       const sent = await (photos.length
         ? host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
-        : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion })).catch(writeDone(host))
-      if (!isWritten(sent) && (!isRecord(sent) || !isRecord(sent.message))) throw new Said(L('cms.failed_to_send_reply'))
+        : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion }))
+      if ((!isRecord(sent) || !isRecord(sent.message))) throw new Said(L('cms.failed_to_send_reply'))
       attempt.current = null
       // A photo that finished joining while this was sending stays for the next message.
       const sentPhotos = new Set(photos)
@@ -362,7 +362,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
   const retry = async (messageId: string) => {
     try {
-      await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId }).catch(writeDone(host))
+      await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId })
       await refresh(true)
     } catch (cause) { setFailure(say(cause)) }
   }
@@ -373,7 +373,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     if (!data.org_slug) return
     setResending(id)
     try {
-      await host.request(`/api/dashboard/scheduled-guest-messages/${encodeURIComponent(id)}/resend?${new URLSearchParams({ org: data.org_slug })}`, 'POST', {}).catch(writeDone(host))
+      await host.request(`/api/dashboard/scheduled-guest-messages/${encodeURIComponent(id)}/resend?${new URLSearchParams({ org: data.org_slug })}`, 'POST', {})
       await refresh(true)
     } catch (cause) { setFailure(say(cause)) } finally { setResending(null) }
   }
@@ -397,7 +397,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const task = isRecord(read) && isRecord(read.task) && read.task.id === taskId ? read.task : null
       if (!task || (task.checklist !== null && !(isRecord(task.checklist) && Array.isArray(task.checklist.items)))) throw new Said(L('cms.done_could_not_be_saved'))
       if (task.checklist) { setChecklist({ checklist: task.checklist as unknown as TaskChecklist, path: `${path}/complete` }); return }
-      await host.request(`${path}/complete`, 'POST', {}).catch(writeDone(host))
+      await host.request(`${path}/complete`, 'POST', {})
       await refresh(true)
     } catch (cause) { setFailure(say(cause)) } finally { setClosing(false) }
   }
@@ -406,7 +406,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     if (!job || closing) return
     setClosing(true); setFailure('')
     try {
-      await host.request(`/api/organizations/${encodeURIComponent(conversation.organization_id)}/tasks/${encodeURIComponent(job.task_id)}/${action}`, 'POST', { version: job.version, ...(action === 'decline' ? { reason: reason ?? null } : {}) }).catch(writeDone(host))
+      await host.request(`/api/organizations/${encodeURIComponent(conversation.organization_id)}/tasks/${encodeURIComponent(job.task_id)}/${action}`, 'POST', { version: job.version, ...(action === 'decline' ? { reason: reason ?? null } : {}) })
       setDeclining(null)
       await refresh(true)
     } catch (cause) { setFailure(say(cause)) } finally { setClosing(false) }

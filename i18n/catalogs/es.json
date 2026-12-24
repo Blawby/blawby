@@ -1326,7 +1326,6 @@
   "cms.enter_a_valid_price": "Introduce un precio válido",
   "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "No se pudo conectar con Blawby. Comprueba tu conexión y vuelve a intentarlo.",
   "cms.dashboard_write_failed": "No se pudo guardar. Inténtalo de nuevo.",
-  "cms.dashboard_write_unconfirmed": "Es posible que no se haya guardado. Compruébalo e inténtalo de nuevo.",
   "cms.check_this_field_value": "Revisa el valor de este campo.",
   "cms.this_field_is_required": "Este campo es obligatorio",
   "cms.enter_a_valid_amount": "Introduce un importe válido",

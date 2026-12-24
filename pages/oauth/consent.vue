@@ -79,6 +79,7 @@ definePageMeta({ layout: 'access', auth: false })
 useSeoMeta({ robots: 'noindex, nofollow' })
 
 const route = useRoute()
+const nuxtApp = useNuxtApp()
 
 // ── Client metadata ───────────────────────────────────────────────────────────
 const clientName = ref<string | null>(null)
@@ -91,7 +92,12 @@ onMounted(async () => {
     clientName.value = client?.clientName ?? null
   } catch (cause) {
     // A tab opened after its request lapsed cannot name the app; it says at once how to start again.
-    error.value = isLapsedOAuthRequest(cause) ? t('cms.oauth_consent_restart_from_original_app') : t('cms.something_went_wrong_please_try_again')
+    if (isLapsedOAuthRequest(cause)) {
+      error.value = t('cms.oauth_consent_restart_from_original_app')
+      return
+    }
+    error.value = t('cms.something_went_wrong_please_try_again')
+    await nuxtApp.callHook('vue:error', cause, null, 'oauth-consent-client')
   }
 })
 
@@ -182,6 +188,7 @@ async function submitConsent(accept: boolean) {
     // Better Auth's other answers are protocol codes, never shown as they are.
     if (!isLapsedOAuthRequest(cause)) {
       error.value = t('cms.something_went_wrong_please_try_again')
+      await nuxtApp.callHook('vue:error', cause, null, 'oauth-consent-decision')
       return
     }
     error.value = clientName.value

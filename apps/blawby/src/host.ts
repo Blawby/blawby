@@ -164,7 +164,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       if (decline) return authClient.organization.rejectInvitation({ invitationId }, { throw: true, signal })
       const answer = await authClient.organization.acceptInvitation({ invitationId }, { throw: true, signal })
       // The joined business is not in the list held so far.
-      await readWorkspaces(true)
+      await readWorkspaces()
       // Better Auth activates the joined organization. Read it past the cookie cache before opening the returned page.
       await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
       return answer

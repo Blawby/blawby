@@ -5,7 +5,7 @@ import { subscribe } from './seed/seed'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import { captureWholePage, cutNextAnswer } from './helpers'
+import { captureWholePage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
@@ -1727,12 +1727,6 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.screenshot({ path: info.outputPath(`listing-editor-row-09-${vertical}-featured-375.png`) })
   const imageBytes = await readFile(`tests/e2e/seed/media/${vertical === 'restaurant' ? 'dish' : 'office'}.avif`)
   await page.goto(`${base}/photo`)
-  // An upload whose answer was cut short has no photo to show, so the form says to check.
-  await cutNextAnswer(page, 'POST', `/api/editor/organizations/${organizationId}/media/upload`)
-  const unanswered = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Add photo', exact: true }).click()
-  await (await unanswered).setFiles({ name: 'listing-photo.avif', mimeType: 'image/avif', buffer: imageBytes })
-  await expect(page.getByText('That may not have saved. Check and try again.', { exact: true })).toBeVisible()
   const uploadFinished = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media/upload'))
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Add photo', exact: true }).click()

@@ -32,25 +32,20 @@ export default defineHandler(async (event) => {
   const db = env.db
   if (!db) return jsonResponse({ error: 'Database not available' }, { status: 500 })
 
-  try {
-    if (!import.meta.dev) {
-      const clientIp = getClientIp(event)
-      const hourWindow = Math.floor(Date.now() / 3_600_000)
-      const rateLimitOk = await incrementHourlyRateLimit(
-        db, `rate:public-search:ip:${await hashClientIp(clientIp)}:${hourWindow}`, IP_HOURLY_LIMIT, 3_600_000, )
-      if (!rateLimitOk) {
-        return jsonResponse({ error: 'Too many requests. Please try again later.' }, { status: 429 })
-      }
+  if (!import.meta.dev) {
+    const clientIp = getClientIp(event)
+    const hourWindow = Math.floor(Date.now() / 3_600_000)
+    const rateLimitOk = await incrementHourlyRateLimit(
+      db, `rate:public-search:ip:${await hashClientIp(clientIp)}:${hourWindow}`, IP_HOURLY_LIMIT, 3_600_000, )
+    if (!rateLimitOk) {
+      return jsonResponse({ error: 'Too many requests. Please try again later.' }, { status: 429 })
     }
-
-    const results = await searchPublicResources(db, q, {
-      type: type as PublicSearchTypeFilter, surface, limit: 10,
-      organizationId: isTenantRequest && surface === 'tenant_blog' ? String(event.context.organizationId) : null, })
-    return jsonResponse({ query: q, surface, results })
-  } catch (error) {
-    console.error('Failed to run public search:', error)
-    return jsonResponse({ error: 'Failed to search public resources' }, { status: 500 })
   }
+
+  const results = await searchPublicResources(db, q, {
+    type: type as PublicSearchTypeFilter, surface, limit: 10,
+    organizationId: isTenantRequest && surface === 'tenant_blog' ? String(event.context.organizationId) : null, })
+  return jsonResponse({ query: q, surface, results })
 })
 import { defineHandler } from 'nitro';
 import { getQuery } from 'nitro/h3';

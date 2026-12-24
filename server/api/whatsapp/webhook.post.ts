@@ -158,11 +158,7 @@ async function handleMessage(db: D1Database, env: ApiRecord, message: WhatsAppMe
 
 function formatStatusError(errors: WhatsAppStatusError[] | undefined): string | null {
   if (!errors?.length) return null
-  try {
-    return JSON.stringify(errors)
-  } catch {
-    return null
-  }
+  return JSON.stringify(errors)
 }
 
 async function handleStatus(db: D1Database, env: ApiRecord, status: WhatsAppStatus): Promise<void> {

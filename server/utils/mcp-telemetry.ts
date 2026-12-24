@@ -152,11 +152,7 @@ function toolErrorFields(result: unknown): Pick<LogMcpToolCallEventInput, 'httpS
 
 function hashIdentifier(env: LogMcpToolCallEventInput["env"], value: string | null | undefined) {
   if (!env || !value) return null;
-  try {
-    return anonymizeId(value, env);
-  } catch {
-    return null;
-  }
+  return anonymizeId(value, env);
 }
 
 export function prepareMcpToolCallEvent(input: LogMcpToolCallEventInput) {

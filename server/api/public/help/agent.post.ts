@@ -88,21 +88,16 @@ export default defineHandler(async (event) => {
       escalate: false, topic: topic || null, summary: null as string | null, answer: lowIntentOpening ? buildClarifyingReply() : null, }
 
     if (!lowIntentOpening) {
-      try {
-        const aiOutput = await runWorkersAiText(env, [
-          {
-            role: 'system', content: [
-              'You are Blawby Support, a concise public support assistant.', 'Only answer using the provided search results.', 'If the search results are insufficient, the question needs account-specific help, or the user appears blocked, escalate to a support form.', 'Do not escalate for greetings, vague openers, or questions that should first get a clarifying follow-up.', 'Return exactly this format:', 'ESCALATE: yes|no', 'TOPIC: <short topic>', 'SUMMARY: <one sentence support summary or none>', 'ANSWER:', '<markdown answer>', ].join('\n'), }, {
-            role: 'user', content: [
-              topic ? `Selected topic: ${topic}` : 'Selected topic: none', history.length ? `Recent conversation:\n${history.map(item => `${item.role}: ${item.content}`).join('\n')}` : 'Recent conversation: none', `User question: ${message}`, `Search results:\n${promptResults || 'No relevant results found.'}`, ].join('\n\n'), }, ], { maxTokens: 700, temperature: 0.2 })
+      const aiOutput = await runWorkersAiText(env, [
+        {
+          role: 'system', content: [
+            'You are Blawby Support, a concise public support assistant.', 'Only answer using the provided search results.', 'If the search results are insufficient, the question needs account-specific help, or the user appears blocked, escalate to a support form.', 'Do not escalate for greetings, vague openers, or questions that should first get a clarifying follow-up.', 'Return exactly this format:', 'ESCALATE: yes|no', 'TOPIC: <short topic>', 'SUMMARY: <one sentence support summary or none>', 'ANSWER:', '<markdown answer>', ].join('\n'), }, {
+          role: 'user', content: [
+            topic ? `Selected topic: ${topic}` : 'Selected topic: none', history.length ? `Recent conversation:\n${history.map(item => `${item.role}: ${item.content}`).join('\n')}` : 'Recent conversation: none', `User question: ${message}`, `Search results:\n${promptResults || 'No relevant results found.'}`, ].join('\n\n'), }, ], { maxTokens: 700, temperature: 0.2 })
 
-        const parsedOutput = parseAgentEnvelope(aiOutput.text)
-        parsed = {
-          ...parsedOutput, answer: parsedOutput.answer, }
-      } catch (error) {
-        console.error('Public help agent failed:', error)
-        return jsonResponse({ error: 'Support assistant unavailable' }, { status: 502 })
-      }
+      const parsedOutput = parseAgentEnvelope(aiOutput.text)
+      parsed = {
+        ...parsedOutput, answer: parsedOutput.answer, }
     }
 
     if (!parsed.answer) {
@@ -140,8 +135,7 @@ export default defineHandler(async (event) => {
     await enqueueMcpToolCallEvent(env, {
       mcpSurface: 'public_help', method: 'help/chat', toolName: 'public_help_chat', toolDomain: 'support', arguments: {
         topic: topic || null, message_length: message.length, history_length: history.length, }, status: 'error', errorMessage: error instanceof Error ? error.message : String(error), durationMs: Date.now() - startedAt, })
-    console.error('Public help agent failed:', error)
-    return jsonResponse({ error: 'Failed to answer support question' }, { status: 500 })
+    throw error
   }
 })
 import { defineHandler } from 'nitro';

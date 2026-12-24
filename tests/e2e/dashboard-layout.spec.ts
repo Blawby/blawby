@@ -3381,7 +3381,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await page.setViewportSize(EVIDENCE_PHONE)
     // The title names the year unless it is the home's own current one.
     const year = today.startsWith('2027') ? { en: '', fr: '' } : { en: ', 2027', fr: ' 2027' }
-    for (const [locale, expected] of [['en', 'Dec 17 – 19' + year.en], ['fr', '17–19 déc.' + year.fr]] as const) {
+    for (const [locale, expected] of [['en', 'Dec 17 – Dec 19' + year.en], ['fr', '17 déc. – 19 déc.' + year.fr]] as const) {
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
       await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
       await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected, exact: true })).toBeVisible()

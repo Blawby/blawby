@@ -15,12 +15,15 @@ export function dateTimeFormat(locale: string, options: Intl.DateTimeFormatOptio
   let format = formats.get(key)
   if (!format) {
     if (formats.size >= 500) formats.clear()
-    formats.set(key, format = new Intl.DateTimeFormat(locale, options))
+    const { calendar, ...fields } = options
+    // The locale gives Foundation its Gregorian default even when Hermes passes an unrecognized calendar identifier.
+    const tag = calendar ? new Intl.Locale(locale, { calendar }).toString() : locale
+    formats.set(key, format = new Intl.DateTimeFormat(tag, fields))
   }
   return format
 }
 
-/** Date parts are available on both Hermes targets. Number parts are Android-only. */
+/** Fixed en-US numeric fields keep a one-to-one correspondence with Hermes’s Apple pattern tokens. */
 export function dateTimeParts(format: Intl.DateTimeFormat, at: Date) {
   // eslint-disable-next-line no-restricted-syntax -- The receiver is constrained to Intl.DateTimeFormat.
   return format.formatToParts(at)
@@ -40,8 +43,7 @@ export function timezoneLabel(zone: string): string {
   const known = labels.byZone.get(zone)
   if (known) return known
   const city = zone.split('/').pop()?.replace(/_/g, ' ') ?? zone
-  const offset = dateTimeParts(dateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' }), new Date())
-    .find(part => part.type === 'timeZoneName')?.value
+  const offset = dateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' }).format(new Date()).match(/GMT(?:[+\u2212-]\d{1,2}(?::\d{2})?)?$/u)?.[0]
   const label = offset ? `${city} · ${offset}` : city
   labels.byZone.set(zone, label)
   return label
@@ -90,64 +92,29 @@ export function formatCalendarDate(value: string, locale: string, options: Intl.
   assertCalendarDate(value)
   return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`))
 }
-/**
- * Two calendar dates as one range, as Airbnb writes a stay: the month written
- * once when it does not change ("Oct 16 – 23", "Nov 7 – Dec 5"), and no years,
- * also across the new year ("Nov 1 – Jan 1"). With `today`, dates outside its
- * year carry theirs ("Jan 12 – 14, 2027").
- */
+/** Format each endpoint. Dates outside today's year carry a year once per calendar year. */
 export function formatCalendarRange(start: string, end: string, locale: string, today?: string): string {
   assertCalendarDate(start)
   assertCalendarDate(end)
   if (start > end) throw new Error(`The range ${start} – ${end} ends before it starts`)
-  const year = today !== undefined && (start.slice(0, 4) !== today.slice(0, 4) || end.slice(0, 4) !== today.slice(0, 4))
-  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), calendar: 'gregory', timeZone: 'UTC' }
-  const from = new Date(`${start}T00:00:00Z`), to = new Date(`${end}T00:00:00Z`)
-  const format = dateTimeFormat(locale, options)
-  const normalize = (text: string) => text.replace(/[\u2009\u202f]/g, ' ')
-  if (start === end) return normalize(format.format(from))
-  if (start.slice(0, 4) !== end.slice(0, 4)) return normalize(`${format.format(from)} – ${format.format(to)}`)
-
-  const [language = '', ...subtags] = format.resolvedOptions().locale.split('-')
-  // Japanese and Chinese intervals use numeric dates even when single dates use month and day names.
-  if (language === 'ja' || language === 'zh') {
-    const width = language === 'ja' ? '2-digit' : 'numeric'
-    const numeric = dateTimeFormat(locale, { ...options, month: width, day: width })
-    const separator = language === 'ja' ? '～'
-      : subtags.includes('HK') || subtags.includes('MO') ? ' 至 '
-      : subtags.includes('Hant') || subtags.includes('TW') ? '至' : ' – '
-    return normalize(`${numeric.format(from)}${separator}${numeric.format(to)}`)
-  }
-
-  const sameMonth = start.slice(0, 7) === end.slice(0, 7)
-  const interval = language === 'it' ? dateTimeFormat(locale, { ...options, day: '2-digit' }) : format
-  const first = dateTimeParts(interval, from)
-  const last = dateTimeParts(interval, to)
-  const monthAt = first.findIndex(part => part.type === 'month')
-  const dayAt = first.findIndex(part => part.type === 'day')
-  const yearAt = first.findIndex(part => part.type === 'year')
-  const text = (parts: Intl.DateTimeFormatPart[]) => parts.map(part => part.value).join('')
-  const compactSeparator = ['de', 'es', 'fr', 'it', 'th'].includes(language)
-    || language === 'en' && subtags.some(tag => ['AU', 'CA', 'IN'].includes(tag))
-  const separator = language === 'ko' ? '~' : sameMonth && compactSeparator ? '–' : ' – '
-  // Keep shared fields on the side where the locale writes them. Keep day punctuation (such as German's period).
-  if (monthAt < dayAt) {
-    const prefix = yearAt >= 0 && yearAt < monthAt
-    const left = prefix || !year ? text(first) : text(first.slice(0, dayAt + 1))
-    const right = text(last.slice(sameMonth ? dayAt : prefix ? monthAt : 0))
-    return normalize(left + separator + right)
-  }
-  const day = text(first.slice(0, dayAt + 1)) + (first[dayAt + 1]?.value.startsWith('.') ? '.' : '')
-  const left = sameMonth ? day : year ? text(first.slice(0, yearAt - 1)) : text(first)
-  return normalize(left + separator + text(last))
+  const startYear = start.slice(0, 4)
+  const endYear = end.slice(0, 4)
+  const todayYear = today?.slice(0, 4)
+  const showYear = todayYear !== undefined && (startYear !== todayYear || endYear !== todayYear)
+  const endpoint = (date: string, year: boolean) => formatCalendarDate(date, locale, {
+    month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}),
+  }).replace(/[\u2009\u202f]/g, ' ')
+  if (start === end) return endpoint(start, showYear)
+  return `${endpoint(start, showYear && startYear !== endYear)} – ${endpoint(end, showYear)}`
 }
 export function formatTime(value: string, locale: string): string {
   if (!MINUTE_TIME_PATTERN.test(value) && !PRECISE_TIME_PATTERN.test(value)) throw new Error('Invalid local wall-clock time')
   const time = MINUTE_TIME_PATTERN.test(value) ? `${value}:00` : value
   const meaningfulSeconds = /[1-9]/.test(time.slice(6))
-  const parts = dateTimeParts(dateTimeFormat(locale, { calendar: 'gregory', hour: 'numeric', minute: '2-digit', ...(meaningfulSeconds ? { second: '2-digit' as const } : {}), timeZone: 'UTC' }), new Date(`2000-01-01T${time}Z`))
+  const formatted = dateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', ...(meaningfulSeconds ? { second: '2-digit' as const } : {}), timeZone: 'UTC' })
+    .format(new Date(`2000-01-01T${time}Z`)).replace(/[\u00a0\u202f]/g, ' ')
   const fraction = time.includes('.') ? time.slice(time.indexOf('.')) : ''
-  return parts.map(part => part.type === 'second' ? part.value + fraction : part.value).join('').replace(/[\u00a0\u202f]/g, ' ')
+  return meaningfulSeconds && fraction ? formatted.replace(/\p{Nd}+(?=\P{Nd}*$)/u, seconds => seconds + fraction) : formatted
 }
 
 /**
@@ -156,10 +123,14 @@ export function formatTime(value: string, locale: string): string {
  */
 export function formatTimestampWithZone(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): string {
   if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
-  const names = ['shortGeneric', 'short', 'long'] as const
-  const format = (timeZoneName: typeof names[number]) => dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone, timeZoneName })
-  const named = names.find(timeZoneName => !/^(GMT|UTC)\s?[+\u2212-]\d/.test(dateTimeParts(format(timeZoneName), instantDate(value)).find(part => part.type === 'timeZoneName')?.value ?? ''))
-  return format(named ?? 'long').format(instantDate(value))
+  const at = instantDate(value)
+  const format = (timeZoneName: 'shortGeneric' | 'short' | 'long') =>
+    dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone, timeZoneName }).format(at)
+  for (const name of ['shortGeneric', 'short'] as const) {
+    const formatted = format(name)
+    if (!/(?:GMT|UTC)\s?[+\u2212-]\d/u.test(formatted)) return formatted
+  }
+  return format('long')
 }
 
 export function formatTimestamp(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {
@@ -174,7 +145,7 @@ export function localPartsAt(instant: Date, timeZone: string) {
   if (!format) {
     if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
     if (partsFormats.size >= 500) partsFormats.clear()
-    partsFormats.set(timeZone, format = new Intl.DateTimeFormat('en-US', { calendar: 'gregory', timeZone,
+    partsFormats.set(timeZone, format = dateTimeFormat('en-US', { timeZone,
       year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))
   }
   const p = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 }

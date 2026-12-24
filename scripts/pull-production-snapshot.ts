@@ -45,7 +45,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { unstable_readConfig as readWranglerConfig } from 'wrangler'
+import { experimental_readRawConfig as readRawWranglerConfig, unstable_readConfig as readWranglerConfig } from 'wrangler'
 import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, printTransferReport, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
 
 const { values } = parseArgs({
@@ -92,7 +92,7 @@ const live = values.source === 'DB' && !values['source-file']
 if (values.export && !values.export.endsWith('.sqlite')) throw new Error('--export keeps the source as SQLite: name it .sqlite.')
 // The database the deployed production Worker is using now, whatever wrangler.toml names.
 const productionDatabaseId = async () => {
-  const workerName = readWranglerConfig({ config: 'wrangler.toml' }).name
+  const workerName = readWranglerConfig({ config: 'wrangler.toml', env: '' }).name
   if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires a configured Cloudflare account, API token and Worker name.')
   const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}/settings`, {
     headers: { authorization: `Bearer ${apiToken}` },
@@ -275,12 +275,18 @@ execFileSync('yarn', ['lint:schema-drift'], { cwd: process.cwd(), stdio: 'inheri
 
 const directory = mkdtempSync(join(tmpdir(), 'blawby-snapshot-'))
 try {
-  const databaseInfo = (name: string) => JSON.parse(run(['d1', 'info', name, '--json'], true)) as { uuid?: string; name?: string; running_in_region?: string }
+  const productionEnv = target === 'production' ? ['--env='] : []
+  const databaseInfo = (name: string) => JSON.parse(run(['d1', 'info', name, ...productionEnv, '--json'], true)) as { uuid?: string; name?: string; running_in_region?: string }
   let productionTargetId: string | undefined
   if (values.target) {
     const replacement = databaseInfo(values.target)
     if (!replacement.uuid || replacement.name !== values.target) throw new Error('--target must name the replacement database itself.')
     if (replacement.running_in_region !== 'WNAM') throw new Error('The production replacement must be in WNAM.')
+    const { rawConfig } = readRawWranglerConfig({ config: 'wrangler.toml', env: '' })
+    if (!deltaFrom && [rawConfig, ...Object.values(rawConfig.env ?? {})].some(env =>
+      env.d1_databases?.some((database: { binding: string; database_id?: string }) =>
+        database.binding === 'DB' && database.database_id === replacement.uuid),
+    )) throw new Error('A production bulk load requires a --target that no environment in wrangler.toml binds as DB.')
     productionTargetId = replacement.uuid
   }
   const checkProductionTarget = async () => {
@@ -309,7 +315,7 @@ try {
   if (target === 'out') {
     console.log(`Preflight passed: ${manifest.tables.length} tables (${rows} rows) from ${values.source} into ${targetPath}; payload ${manifest.payload?.files.join(', ')}. Nothing remote was written.`)
   } else {
-    const destination = productionTargetId ? [productionTargetId, '--remote'] : ['DB', '--env', target, '--remote']
+    const destination = productionTargetId ? [productionTargetId, ...productionEnv, '--remote'] : ['DB', '--env', target, '--remote']
     // The payload is data only and must match the exact current migration
     // chain before any remote row is written.
     const expectedSchema = manifest.schema

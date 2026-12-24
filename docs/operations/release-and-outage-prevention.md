@@ -196,12 +196,26 @@ table must change, either rebuild and drop every child first, or use a
 replacement database.
 
 A replacement database gets a new generated baseline and moves the previous
-migrations to `migrations-history/<version>/`. Apply the migration chain to the
-unbound replacement with `yarn wrangler d1 migrations apply "$NEW_DB" --remote`.
-Set `OLD_DB` and `NEW_DB` to the old and replacement database names and
-`PRIVATE_DIR` to a private directory. Run the read-only preflight, keep its
-report, then bulk-load `NEW_DB` by name while production continues serving reads
-and writes on `OLD_DB`. The bulk load requires no binding change.
+migrations to `migrations-history/<version>/`. Set `OLD_DB` and `NEW_DB` to the
+old and replacement database names and `PRIVATE_DIR` to a private directory.
+Wrangler requires the migration target in its config. In the local
+`wrangler.toml`, add a temporary top-level entry with the replacement's name
+and verified WNAM database ID:
+
+```toml
+[[d1_databases]]
+binding = "DB_REPLACEMENT_MIGRATIONS"
+database_name = "<replacement database name>"
+database_id = "<replacement database ID>"
+migrations_dir = "migrations"
+```
+
+Run `yarn wrangler d1 migrations apply DB_REPLACEMENT_MIGRATIONS --env= --remote`.
+Remove the entry after migrations succeed and before the preflight or any
+deployment. Leave the serving `DB` binding on `OLD_DB` through the initial
+bulk load. Run the read-only preflight, keep its report, then bulk-load
+`NEW_DB` by name while production continues serving reads and writes on
+`OLD_DB`.
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
@@ -210,29 +224,40 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" --out "$PRIVATE_DIR/initial.sqlite"
 ```
 
-Wait for the `blawby-events` and `blawby-reservation-webhooks` queues to empty.
-Then repoint the `DB` binding to `NEW_DB`, deploy, and wait for old HTTP and cron
-invocations to finish. Verify the old database stays unchanged through the final
-capture. Use the transformed output of the bulk load for the delta comparison:
+Before switching, finish the bulk load and its audits and have the deploy and
+delta commands ready. Wait for the `blawby-events` and
+`blawby-reservation-webhooks` queues to empty, then run
+`npx wrangler queues pause-delivery <queue>` on both. Repoint the `DB` binding to
+`NEW_DB` and deploy. As soon as old HTTP and cron invocations finish, run the
+delta using the transformed bulk-load output. Verify that the old database
+stays unchanged through the final capture.
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --production --source "$OLD_DB" --target "$NEW_DB" --delta-from "$PRIVATE_DIR/initial.sqlite"
 ```
 
+From the repoint until the final delta commits, the live Worker accepts reads
+and writes on `NEW_DB` without rows written to `OLD_DB` since the initial read.
+A new booking may be missing, a recently signed-in customer may need to sign
+in again, and dates held by a recent booking may appear available. The window
+is measured in minutes at rehearsal scale. The delta rereads the full old
+database before transforming and auditing the copy, building and replaying the
+delta locally, checking the destination schema and migration ledger, and
+submitting one atomic query batch. The rehearsal measured about two minutes
+for the source read alone. The full window, which also includes draining the
+old invocations, has yet to be timed.
+
 The delta inserts rows the bulk load did not hold and reports existing rows
 that changed or were deleted on the old database for manual reconciliation.
-Production keeps accepting writes throughout the switch.
+After the delta succeeds, run `npx wrangler queues resume-delivery <queue>` on
+both queues. Delivering an event before its row arrives can fail. A paused
+queue still receives and stores messages, which expire at the retention
+period. [Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
 
-After the repoint the new Worker consumes both queues, and an event whose row
-the delta has not carried yet fails. To hold events that arrive during the
-switch, run `npx wrangler queues pause-delivery <queue>` before the repoint and
-`npx wrangler queues resume-delivery <queue>` after the delta. A paused queue
-still receives and stores messages, and they still expire at its retention
-period ([Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)).
-
-A production load refuses to clear the database the production Worker is
-already serving. A bulk load is sent as several files in order; if one fails,
+A production bulk load refuses a database the production Worker is already
+serving or any database configured as `DB` in `wrangler.toml`. A bulk load is
+sent as several files in order; if one fails,
 the load stops and names it. Run it again with a new `--out` path, and a new
 `--export` path if you gave one: the new load starts by clearing the database.
 A `--staging` load leaves out every business's webhook endpoints and the events

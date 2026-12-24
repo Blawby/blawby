@@ -66,7 +66,7 @@ export const BLOG_UPDATE_MUTATION_FIELDS: Array<keyof PlatformBlogUpdateInput> =
   'seo_keywords',
   'visibility',
   'slug',
-  'content_blocks',
+  'blocks',
   'cover_asset_id',
 ]
 
@@ -77,7 +77,7 @@ export interface BlogScope {
 export interface PlatformBlogCreateInput {
   title: string
   slug?: string | null
-  content_blocks: Array<ContentBlockInput & { id?: string }>
+  blocks: Array<ContentBlockInput & { id?: string }>
   excerpt?: string | null
   /** Which of the site's collections the article belongs to. Defaults to the blog. */
   collection?: ArticleCollection | null
@@ -99,7 +99,7 @@ export interface PlatformBlogUpdateInput {
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
   slug?: string | null
-  content_blocks?: Array<ContentBlockInput & { id?: string }>
+  blocks?: Array<ContentBlockInput & { id?: string }>
   cover_asset_id?: string | null
   updated_at?: string
 }
@@ -215,14 +215,14 @@ async function normalizeEditorContentBlocks(
     if (block.type === 'image' && media.length > 1) badRequest('Image blocks accept one media asset')
     const placementMedia = media.map((item, index) => {
       const assetId = typeof item?.asset_id === 'string' ? item.asset_id.trim() : ''
-      if (!assetId) badRequest(`content_blocks media[${index}].asset_id is required`)
+      if (!assetId) badRequest(`blocks media[${index}].asset_id is required`)
       return { asset_id: assetId, slot: typeof item.slot === 'string' && item.slot.trim() ? item.slot.trim() : block.type === 'gallery' ? 'gallery' : 'media' }
     })
     const previous = existing.get(id) ?? []
     if (placementMedia.length !== previous.length || placementMedia.some((item, index) =>
       item.asset_id !== previous[index]?.asset_id || item.slot !== previous[index]?.slot)) {
       await hydrateMediaPlacementRefs(db, {
-        ...scope, refs: placementMedia, allowedKinds: ['image', 'video'], fieldName: `content_blocks.${id}.media`,
+        ...scope, refs: placementMedia, allowedKinds: ['image', 'video'], fieldName: `blocks.${id}.media`,
       })
     }
     // An image block with no image is nothing: it used to be written anyway,
@@ -672,7 +672,7 @@ async function getPublicOrganizationBlogPost(db: DbClient, organizationId: strin
   const socialMedia = (await loadPublicSocialMedia(db, organizationId, 'content_document', [String(post.id)])).get(String(post.id))
   const { site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = post
   return {
-    ...attachArticleCategory(attachCoverMedia({ ...postRecord, content_blocks: contentBlocks,
+    ...attachArticleCategory(attachCoverMedia({ ...postRecord, blocks: contentBlocks,
       body: renderContentBlocksForLlm(contentBlocks) })),
     media: socialMedia?.media ?? [],
     social_image: socialMedia?.social_image ?? null,
@@ -698,7 +698,7 @@ export async function getPublishedBlogPost(
   if (locale === await getSourceLocale(db, organizationId)) {
     const post = await getPublicOrganizationBlogPost(db, organizationId, collection, slug, env, previewAuthorized)
     if (!post || typeof post.id !== 'string') return post
-    // The page renders content_blocks. The Markdown body is for the Markdown
+    // The page renders blocks. The Markdown body is for the Markdown
     // and LLM mirrors; in the page payload it doubled the MCP reference (824 KB).
     const { body: _body, ...article } = post
     return {
@@ -737,7 +737,7 @@ export async function getPublishedBlogPost(
     seo_keywords: row.seo_keywords,
     category: (await localizeArticleCategories(env, db, organizationId, locale, [canonical]))[0]!.category,
     updated_at: row.updated_at,
-    content_blocks: contentBlocks,
+    blocks: contentBlocks,
     media: projectLocalizedMediaAlt(social.get(row.id)?.media ?? [], localizations),
     social_image: social.get(row.id)?.social_image ?? null,
     locale_representations: await listPublicLocaleRepresentations(env, db, { organizationId,
@@ -790,8 +790,8 @@ export async function createBlogPost(
     await validateSiteAuthor(db, organizationId, article.site_author_id)
     collection = articleCollectionOf(article.collection)
     customSlug = typeof article.slug === 'string' && article.slug.trim() ? normalizeBlogSlug(article.slug) : null
-    if (!Array.isArray(article.content_blocks)) badRequest('content_blocks are required')
-    const prepared = await prepareTenantBlogContentBlocks(db, article.content_blocks, organizationId, now)
+    if (!Array.isArray(article.blocks)) badRequest('blocks are required')
+    const prepared = await prepareTenantBlogContentBlocks(db, article.blocks, organizationId, now)
     canonicalBlocks = prepared.blocks
     additionalQueriesAfter = [
       ...(article.category_id === undefined ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: id, collection, categoryId: article.category_id })]),
@@ -909,7 +909,7 @@ export async function updateBlogPost(
   if (input.slug === null) badRequest('slug cannot be blank')
   const nextSlug = input.slug !== undefined ? normalizeBlogSlug(input.slug, '') : current.slug
   if (!nextSlug) badRequest('slug cannot be blank')
-  if (input.content_blocks !== undefined && !input.updated_at) badRequest('updated_at is required with content_blocks')
+  if (input.blocks !== undefined && !input.updated_at) badRequest('updated_at is required with blocks')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   }
@@ -922,7 +922,7 @@ export async function updateBlogPost(
   const categoryMembership = input.category_id === undefined || input.category_id === current.category_id ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: postId, collection: effectiveCollection, categoryId: input.category_id })]
   const placementScope = { organizationId }
   const media = new Map(blocks.map(block => [block.id, block.media]))
-  const normalizedBlocks = input.content_blocks === undefined ? undefined : await normalizeEditorContentBlocks(db, input.content_blocks, placementScope, media)
+  const normalizedBlocks = input.blocks === undefined ? undefined : await normalizeEditorContentBlocks(db, input.blocks, placementScope, media)
   const now = new Date().toISOString()
   const placementQueries = normalizedBlocks === undefined ? [] : contentBlockPlacementQueries(normalizedBlocks, placementScope, now, media)
   const coverQueries = await documentCoverQueries(db, { organizationId, documentId: postId, assetId: input.cover_asset_id, now, current: typeof current.cover_asset_id === 'string' ? current.cover_asset_id : null })
@@ -954,7 +954,7 @@ export async function updateBlogPost(
     changes.site_author_id = input.site_author_id
     changedFields.push('site_author_id')
   }
-  if (blocksChanged) changedFields.push('content_blocks')
+  if (blocksChanged) changedFields.push('blocks')
   if (coverQueries.length) changedFields.push('cover_asset_id')
   const changed = changedFields.length > 0
   const pathChanged = nextSlug !== current.slug || effectiveCollection !== articleCollectionOf(current.collection)

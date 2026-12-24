@@ -163,7 +163,7 @@ test('MCP publication makes a listed legal article without a cover public', asyn
   const transcript = 'Start with the letter the school sent you.'
   const draftArgs = {
     category_id: category!.id, title, idempotency_key: key, visibility: 'listed',
-    content_blocks: [
+    blocks: [
       { type: 'markdown', data: { markdown: body, editor_mode: 'rich' } },
       { type: 'transcript', data: { markdown: transcript } },
     ],
@@ -215,12 +215,12 @@ test('MCP publication makes a listed legal article without a cover public', asyn
     expect(initialIndex.status()).toBe(200)
     expect(await initialIndex.text()).not.toContain(post.public_path)
 
-    const stale = await call('publish_blog_post', { post_id: post.id, updated_at: '2000-01-01T00:00:00.000Z' })
+    const stale = await call('update_blog_post', { post_id: post.id, updated_at: '2000-01-01T00:00:00.000Z', status: 'published' })
     expect(stale.result.isError).toBe(true)
     expect(JSON.parse(stale.result.content[0].text)).toMatchObject({ status: 409 })
     expect((await guest.get(post.public_path)).status()).toBe(404)
 
-    const receipt = await call('publish_blog_post', { post_id: post.id, updated_at: post.updated_at })
+    const receipt = await call('update_blog_post', { post_id: post.id, updated_at: post.updated_at, status: 'published' })
     const published = mcpData<{ changed: boolean; post: { public_url: string } }>(receipt)
     expect(published).toMatchObject({ changed: true, post: { id: post.id, status: 'published', published: true, visibility: 'listed' } })
     expect(new URL(published.post.public_url).pathname).toBe(post.public_path)
@@ -361,12 +361,11 @@ test('MCP site-page saves and product publication link to the guest page or the 
     expect((await request.get(pageEditor, { maxRedirects: 0 })).status()).toBe(200)
     expect((await guest.get(path)).status()).toBe(404)
 
-    const published = await call('set_product_publication', { product_id: product.id, published: true })
-    const live = mcpData<{ public_url: string; published: boolean }>(published)
-    expect(live.published).toBe(true)
-    expect(new URL(live.public_url).pathname).toBe(path)
-    expect(published.result.content[0].text).toContain(`[View product](<${live.public_url}>)`)
-    const publicPage = await guest.get(new URL(live.public_url).pathname)
+    type Published = { public_url: string | null; admin_edit_url: string; publications: Array<{ published: boolean }> }
+    const live = mcpData<{ product: Published }>(await call('update_product', { product_id: product.id, published: true })).product
+    expect(live.publications.map(entry => entry.published)).toEqual([true])
+    expect(new URL(live.public_url!).pathname).toBe(path)
+    const publicPage = await guest.get(new URL(live.public_url!).pathname)
     expect(publicPage.status()).toBe(200)
     expect(await publicPage.text()).toContain('>Bring the school notices to your consultation.</')
 
@@ -381,11 +380,9 @@ test('MCP site-page saves and product publication link to the guest page or the 
     expect(updatedPublicPage.status()).toBe(200)
     expect(await updatedPublicPage.text()).toContain('>Bring the school notices and evaluations to your consultation.</')
 
-    const withheld = await call('set_product_publication', { product_id: product.id, published: false })
-    const privateProduct = mcpData<{ admin_edit_url: string }>(withheld)
-    expect(privateProduct).toMatchObject({ published: false, public_url: null, public_urls: {} })
-    expect(withheld.result.content[0].text).toContain(`[Edit product](<${privateProduct.admin_edit_url}>)`)
-    expect((await request.get(privateProduct.admin_edit_url, { maxRedirects: 0 })).status()).toBe(200)
+    const privateProduct = mcpData<{ product: Published }>(await call('update_product', { product_id: product.id, published: false })).product
+    expect(privateProduct).toMatchObject({ public_url: null, publications: [{ published: false }] })
+    expect((await request.get(new URL(privateProduct.admin_edit_url, baseURL).href, { maxRedirects: 0 })).status()).toBe(200)
     expect((await guest.get(path)).status()).toBe(404)
   } finally {
     await guest.dispose()
@@ -541,7 +538,7 @@ for (const collection of ['blog', 'docs'] as const) {
       await expect(keywords).toHaveValue('')
 
       // The article is written in place: "/" puts a block at the cursor, the bar's + offers the blocks by name, and the keyboard moves the block it is on.
-      type Written = Post & { title: string; excerpt: string | null; cover: { asset_id: string } | null; updated_at: string; content_blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media?: Array<{ asset_id: string }> }> }
+      type Written = Post & { title: string; excerpt: string | null; cover: { asset_id: string } | null; updated_at: string; blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media?: Array<{ asset_id: string }> }> }
       const article = async () => await call('get_blog_post', { post_id: id! }) as Written
       const body = page.getByRole('textbox', { name: 'Article body', exact: true })
       const save = page.getByRole('button', { name: 'Save draft', exact: true })
@@ -588,15 +585,15 @@ for (const collection of ['blog', 'docs'] as const) {
       await save.click()
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
       const composed = await article()
-      expect(composed.content_blocks.map(block => block.type)).toEqual(['markdown', 'divider', 'how_to'])
-      expect(composed.content_blocks[0]!.data.markdown).toBe('Article keyword editing evidence.')
-      expect(composed.content_blocks[2]!.data).toMatchObject({ steps: [{ name: 'Bring the letters' }] })
+      expect(composed.blocks.map(block => block.type)).toEqual(['markdown', 'divider', 'how_to'])
+      expect(composed.blocks[0]!.data.markdown).toBe('Article keyword editing evidence.')
+      expect(composed.blocks[2]!.data).toMatchObject({ steps: [{ name: 'Bring the letters' }] })
 
       // Saving again changes the same blocks: the canvas took the ids the first save gave them.
       await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(`${title} edited`)
       await save.click()
       await expect.poll(async () => (await article()).title).toBe(`${title} edited`)
-      expect((await article()).content_blocks.map(block => block.id)).toEqual(composed.content_blocks.map(block => block.id))
+      expect((await article()).blocks.map(block => block.id)).toEqual(composed.blocks.map(block => block.id))
 
       if (collection === 'blog') {
         await page.setViewportSize({ width: 1280, height: 900 })
@@ -670,7 +667,7 @@ for (const collection of ['blog', 'docs'] as const) {
         await saveDashboardFixesEvidence(page, testInfo, 'article-editor-settings-375.png', true)
         const covered = await article()
         expect(covered.cover?.asset_id).toBe(tenant.media['family-gallery-2']!.id)
-        expect(covered.content_blocks.map(block => block.id)).toEqual(composed.content_blocks.map(block => block.id))
+        expect(covered.blocks.map(block => block.id)).toEqual(composed.blocks.map(block => block.id))
       }
       await row('excerpt').click()
       await expect(page).toHaveURL(`${root}/${id}/excerpt`)
@@ -691,18 +688,18 @@ for (const collection of ['blog', 'docs'] as const) {
         await call('add_organization_language', { locale: 'es' })
         expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
         await page.getByTestId('localize-field-title').fill('Palabras clave')
-        await page.getByTestId(`localize-field-content:${composed.content_blocks[0]!.id}:markdown`).fill('Pruebas de edición.')
+        await page.getByTestId(`localize-field-content:${composed.blocks[0]!.id}:markdown`).fill('Pruebas de edición.')
         await page.getByTestId('localize-save').click()
         await expect(page.getByRole('alert')).toHaveText('Translate “Name · Bring the letters” before saving.')
-        await page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`).fill('Traiga las cartas')
+        await page.getByTestId(`localize-field-content:${composed.blocks[2]!.id}:steps.0.name`).fill('Traiga las cartas')
         await expect(page.getByRole('alert')).toHaveCount(0)
         await page.getByTestId('localize-save').click()
         await expect(page.getByTestId('translation-sheet')).toHaveCount(0)
         const translated = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_resource_localization', args: { organization_id: tenant.organizationId, resource_type: 'content_document', resource_id: id, locale: 'es' } })
         expect(translated.status(), await translated.text()).toBe(200)
-        expect(mcpData<{ localization: { title: string; content_blocks: Array<{ source_block_id: string; type: string; data: unknown }> } }>(await translated.json()).localization).toMatchObject({ title: 'Palabras clave', content_blocks: [
-          { source_block_id: composed.content_blocks[0]!.id, type: 'markdown', data: { markdown: 'Pruebas de edición.' } }, { source_block_id: composed.content_blocks[1]!.id, type: 'divider' },
-          { source_block_id: composed.content_blocks[2]!.id, type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }
+        expect(mcpData<{ localization: { title: string; blocks: Array<{ source_block_id: string; type: string; data: unknown }> } }>(await translated.json()).localization).toMatchObject({ title: 'Palabras clave', blocks: [
+          { source_block_id: composed.blocks[0]!.id, type: 'markdown', data: { markdown: 'Pruebas de edición.' } }, { source_block_id: composed.blocks[1]!.id, type: 'divider' },
+          { source_block_id: composed.blocks[2]!.id, type: 'how_to', data: { steps: [{ name: 'Traiga las cartas' }] } }
         ] })
         // The empty line under the last section offers what can be added.
         expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
@@ -742,16 +739,16 @@ for (const collection of ['blog', 'docs'] as const) {
         }
         await save.click()
         await expect(page.getByText('Saved', { exact: true })).toBeVisible()
-        expect((await article()).content_blocks.map(block => block.id)).toEqual([1, 2, 0].map(index => composed.content_blocks[index]!.id))
+        expect((await article()).blocks.map(block => block.id)).toEqual([1, 2, 0].map(index => composed.blocks[index]!.id))
         expect((await page.goto(`${root}/${id}?editMode=translations&locale=es`))?.status()).toBe(200)
-        await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[0]!.id}:markdown`)).toHaveValue('Pruebas de edición.')
-        await expect(page.getByTestId(`localize-field-content:${composed.content_blocks[2]!.id}:steps.0.name`)).toHaveValue('Traiga las cartas')
+        await expect(page.getByTestId(`localize-field-content:${composed.blocks[0]!.id}:markdown`)).toHaveValue('Pruebas de edición.')
+        await expect(page.getByTestId(`localize-field-content:${composed.blocks[2]!.id}:steps.0.name`)).toHaveValue('Traiga las cartas')
         expect((await page.goto(`${root}/${id}/category`))?.status()).toBe(200)
         await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible()
         // A callout and a gallery written elsewhere are edited here like the rest.
         const { office, attorney } = tenant.media
         const callout = 'Bring every letter the school sent you.'
-        await call('update_blog_post', { post_id: id, updated_at: (await article()).updated_at, content_blocks: [
+        await call('update_blog_post', { post_id: id, updated_at: (await article()).updated_at, blocks: [
           { type: 'callout', data: { title: 'Before you come', body: 'Bring your letters.' } },
           { type: 'gallery', data: {}, media: [{ asset_id: office!.id, slot: 'gallery' }, { asset_id: attorney!.id, slot: 'gallery' }] },
         ] })
@@ -767,8 +764,8 @@ for (const collection of ['blog', 'docs'] as const) {
         await save.click()
         await expect(page.getByText('Saved', { exact: true })).toBeVisible()
         const illustrated = await article()
-        expect(illustrated.content_blocks[0]).toMatchObject({ type: 'callout', data: { title: 'Before you come', body: callout } })
-        expect(illustrated.content_blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id])
+        expect(illustrated.blocks[0]).toMatchObject({ type: 'callout', data: { title: 'Before you come', body: callout } })
+        expect(illustrated.blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id])
         expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(callout)
         await gallery.click({ position: { x: 20, y: 20 } })
@@ -797,8 +794,8 @@ for (const collection of ['blog', 'docs'] as const) {
         await settings.click()
         await expect(page).toHaveURL(`${root}/${id}/settings`)
         const kept = await article()
-        expect(kept.content_blocks[0]!.data.body).toBe('Written while the photo went up.')
-        expect(kept.content_blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id, asset_id])
+        expect(kept.blocks[0]!.data.body).toBe('Written while the photo went up.')
+        expect(kept.blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id, asset_id])
         // Leaving what is not saved asks once: discarded, the article is as it was; saved, it has what was written.
         for (const [answer, words, stored] of [['Discard', 'Not kept.', 'Written while the photo went up.'], ['Save draft', 'Kept on the way out.', 'Kept on the way out.']] as const) {
           expect((await page.goto(`${root}?collection=blog`))?.status()).toBe(200)
@@ -812,7 +809,7 @@ for (const collection of ['blog', 'docs'] as const) {
           await expect(page).toHaveURL(new RegExp(`${root}/${id}`))
           await leave.getByRole('button', { name: answer, exact: true }).click()
           await expect(page).toHaveURL(`${root}?collection=blog`)
-          expect((await article()).content_blocks[0]!.data.body).toBe(stored)
+          expect((await article()).blocks[0]!.data.body).toBe(stored)
         }
         expect((await page.goto(`${root}/${id}/settings`))?.status()).toBe(200)
         await expect(page.getByTestId('catalog-languages')).toContainText(/English · \d of \d translated/)

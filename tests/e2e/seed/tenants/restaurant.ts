@@ -31,8 +31,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
         location_id: brooklyn.id, duration_minutes: 90, seating_interval_minutes: 30, default_capacity: 40, confirmation_mode: 'instant', scheduling_mode: 'business', assigned_member_id: chefMemberId,
       },
     })
-    await tool('set_product_location', { product_id: tableProduct.id, location_id: brooklyn.id, active: true, published: true })
-    await tool('set_product_publication', { product_id: tableProduct.id, published: true })
+    await tool('update_product', { product_id: tableProduct.id, locations: [{ location_id: brooklyn.id, active: true, published: true }], published: true })
     const tables = recordProduct(tenant, 'tables-brooklyn', tableProduct)
     // A seating's session, read back as the owner's assistant reads it before booking.
     const seating = async (date: string, time: string) => {
@@ -90,8 +89,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
         await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, asset_ids: [image.id] })
         await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'gallery' }, asset_ids: [image.id] })
       }
-      await tool('set_product_location', { product_id: product.id, location_id: brooklyn.id, active: true, published: true })
-      await tool('set_product_publication', { product_id: product.id, published: true })
+      await tool('update_product', { product_id: product.id, locations: [{ location_id: brooklyn.id, active: true, published: true }], published: true })
       return recordProduct(tenant, key, product)
     }
     const pies = [
@@ -101,11 +99,11 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     ]
     const starters = [await dish('burrata', 'Burrata', 1400, burrata), await dish('garlic-knots', 'Garlic Knots', 900)]
     const special = await dish('brooklyn-special', 'Brooklyn Clam Pie', 2600)
-    await tool('set_product_location', { product_id: special.id, location_id: westVillage.id, active: true, published: false })
+    await tool('update_product', { product_id: special.id, locations: [{ location_id: westVillage.id, active: true, published: false }] })
 
     const collection = async (key: string, name: string, products: Array<{ id: string }>, locationId: string | null = null) => {
       const { collection: created } = await tool<{ collection: { id: string; name: string; location_id: string | null } }>('create_collection', { name, ...(locationId ? { location_id: locationId } : {}) })
-      await tool('set_collection_products', { collection_id: created.id, product_ids: products.map(product => product.id) })
+      await tool('update_collection', { collection_id: created.id, product_ids: products.map(product => product.id) })
       tenant.collections[key] = { id: created.id, name: created.name, location_id: created.location_id }
     }
     await collection('pizzas', 'Pizzas', pies)
@@ -121,24 +119,20 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
       booking: { location_id: brooklyn.id, duration_minutes: 120, default_capacity: 12, confirmation_mode: 'instant', scheduling_mode: 'business', assigned_member_id: chefMemberId, weekly_slots: [{ weekday: 6, start_time: '11:00' }] },
     })
     await tool('set_media', { placement: { owner_type: 'product', owner_id: pizzaClass.id, slot: 'image' }, asset_ids: [diningRoom.id] })
-    await tool('set_product_location', { product_id: pizzaClass.id, location_id: brooklyn.id, active: true, published: true })
-    await tool('set_product_publication', { product_id: pizzaClass.id, published: true })
+    await tool('update_product', { product_id: pizzaClass.id, locations: [{ location_id: brooklyn.id, active: true, published: true }], published: true })
     recordProduct(tenant, 'pizza-class', pizzaClass)
 
     // The home page's hero sends guests to the menu.
     const { pages } = await tool<{ pages: Array<{ id: string; page_id: string; path: string }> }>('list_site_pages', { locale: 'en' })
     const home = pages.find(page => page.path === '/')
     if (!home) throw new Error('Ember & Slice has no home page')
-    const { page } = await tool<{ page: { document: { id: string }; blocks: Array<{ id: string; type: string; updated_at: string; data: { title?: string } }> } }>('get_site_page', { variant_id: home.id })
-    const hero = page.blocks.find(block => block.type === 'hero')
-    if (!hero) throw new Error('Ember & Slice\'s home page has no hero')
-    await tool('replace_content_block', {
-      block_id: hero.id, updated_at: hero.updated_at,
-      data: { title: hero.data.title ?? 'Ember & Slice', subtitle: 'Wood-fired pizza in Brooklyn.', cta_label: 'Reserve a table', cta_url: '/reservations', secondary_label: 'View menu', secondary_url: '/menu' },
-    })
-
     // Its posts appear on the home page as they are published.
-    await tool('append_content_block', { document_id: page.document.id, type: 'social_posts', data: { title: 'From the kitchen', limit: 6 } })
+    await editPage(tool, home.id, (blocks) => {
+      if (!blocks.some(block => block.type === 'hero')) throw new Error('Ember & Slice\'s home page has no hero')
+      return [...blocks.map(block => block.type === 'hero'
+        ? { ...block, data: { title: block.data.title ?? 'Ember & Slice', subtitle: 'Wood-fired pizza in Brooklyn.', cta_label: 'Reserve a table', cta_url: '/reservations', secondary_label: 'View menu', secondary_url: '/menu' } }
+        : block), { type: 'social_posts', data: { title: 'From the kitchen', limit: 6 } }]
+    })
 
     // The site is also published in Japanese and Thai for visitors, each starting with its homepage.
     const translations = {
@@ -162,7 +156,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
       await tool('put_resource_localization', { resource_type: 'organization', resource_id: tenant.organizationId, locale, values: { name: copy.title } })
       await tool('put_resource_localization', { resource_type: 'collection', resource_id: tenant.collections.pizzas!.id, locale, values: { name: menu.collection } })
       await tool('put_resource_localization', { resource_type: 'product', resource_id: pies[0]!.id, locale, values: { name: menu.product } })
-      await tool('set_organization_language_status', { locale, status: 'published' })
+      await tool('update_organization_language', { locale, status: 'published' })
     }
 
     const { category } = await tool<{ category: { id: string; name: string } }>('create_article_category', { collection: 'blog', name: 'Kitchen', description: 'Notes from the kitchen' })

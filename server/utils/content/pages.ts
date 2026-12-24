@@ -887,7 +887,7 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
   return { variantId, path, queries: [...prepared.queries,
     organizationEventQuery({ organizationId: input.organizationId, actorId: input.userId, eventType: 'content.updated', entityType: 'page', entityId: variantId,
       afterState: { updated_at: prepared.document.updated_at },
-      metadata: { operation: 'created', changed_fields: ['title', 'summary', 'content_blocks'], evidence_basis: 'persisted_change', locale, page_id: pageId } }),
+      metadata: { operation: 'created', changed_fields: ['title', 'summary', 'blocks'], evidence_basis: 'persisted_change', locale, page_id: pageId } }),
     publicResourceCacheInvalidationQuery(input.organizationId, 'tenant-page-create')] }
 }
 
@@ -1111,7 +1111,7 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
     ...(metadata.recipe !== row.recipe ? ['recipe'] : []),
     ...(sortOrder !== row.sort_order ? ['sort_order'] : []),
     ...(bindingQueries.length ? ['product_id'] : []),
-    ...(blocksChanged ? ['content_blocks'] : []),
+    ...(blocksChanged ? ['blocks'] : []),
     ...(coverQueries.length ? ['cover_asset_id'] : []),
   ]
   if (!changedFields.length) {

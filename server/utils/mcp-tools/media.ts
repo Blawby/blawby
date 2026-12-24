@@ -117,7 +117,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
         idempotency_key: { type: 'string', minLength: 1, maxLength: 200 },
         placement: mediaPlacementObject,
         checklist_product_id: { type: 'string', minLength: 1, description: 'Makes it a private checklist photo for this home.' },
-        check_in_product_id: { type: 'string', minLength: 1, description: 'Makes it a private check-in photo for this home; then name it in update_stay_arrival_guide.' },
+        check_in_product_id: { type: 'string', minLength: 1, description: 'Makes it a private check-in photo for this home; then name it in update_product stay.arrival_guide.check_in_photo_ids.' },
         poster_file: { ...fileInput, description: 'Videos only, required.' },
         category: { type: 'string', enum: [...WRITABLE_MEDIA_CATEGORIES], description: 'Library subject; places it nowhere.' },
         description: { type: 'string', description: 'Alt text.' },

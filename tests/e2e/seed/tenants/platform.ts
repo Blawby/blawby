@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { SeedClient } from '../client.ts'
+import { editPage } from './common.ts'
 
 export async function seedPlatform(owner: SeedClient, platformOrganizationId: string) {
   const tool = <T>(name: string, args: Record<string, unknown>) => owner.tool<T>(platformOrganizationId, name, args)
@@ -7,18 +8,16 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   const { pages } = await tool<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
   const terms = pages.find(page => page.path === '/policies/terms')
   if (!terms) throw new Error('The platform site has no Terms of Service page')
-  await tool('append_content_block', {
-    document_id: terms.id, type: 'markdown',
-    data: { markdown: readFileSync(new URL('../../../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' },
-  })
+  await editPage(tool, terms.id, blocks => [...blocks, {
+    type: 'markdown', data: { markdown: readFileSync(new URL('../../../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' },
+  }])
   const home = pages.find(page => page.path === '/')
   if (!home) throw new Error('The platform site has no home page')
-  const { page } = await tool<{ page: { blocks: Array<{ id: string; type: string; updated_at: string }> } }>('get_site_page', { variant_id: home.id })
-  const hero = page.blocks.find(block => block.type === 'hero')
-  if (!hero) throw new Error('The platform home page has no hero')
-  await tool('replace_content_block', {
-    block_id: hero.id, updated_at: hero.updated_at,
-    data: { title: 'Your business, online in minutes', subtitle: 'Websites, bookings and messages for local businesses.', cta_label: 'Start free', cta_url: '/signup' },
+  await editPage(tool, home.id, (blocks) => {
+    if (!blocks.some(block => block.type === 'hero')) throw new Error('The platform home page has no hero')
+    return blocks.map(block => block.type === 'hero'
+      ? { ...block, data: { title: 'Your business, online in minutes', subtitle: 'Websites, bookings and messages for local businesses.', cta_label: 'Start free', cta_url: '/signup' } }
+      : block)
   })
 
   for (const [locale, title, heading] of [
@@ -35,16 +34,16 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
         data: { title: heading },
       }],
     })
-    await tool('set_organization_language_status', { locale, status: 'published' })
+    await tool('update_organization_language', { locale, status: 'published' })
   }
 
   const { category } = await tool<{ category: { id: string } }>('create_article_category', { collection: 'docs', name: 'MCP tools' })
   const { post: reference } = await tool<{ post: { id: string; updated_at: string } }>('create_blog_post', {
     idempotency_key: 'platform-mcp-reference',
     collection: 'docs', category_id: category.id, slug: 'mcp-tool-reference', title: 'MCP tool reference',
-    content_blocks: [{ type: 'markdown', data: { markdown: '<!-- blawby:mcp-tool-reference -->', editor_mode: 'source' } }],
+    blocks: [{ type: 'markdown', data: { markdown: '<!-- blawby:mcp-tool-reference -->', editor_mode: 'source' } }],
   })
-  await tool('publish_blog_post', { post_id: reference.id, updated_at: reference.updated_at })
+  await tool('update_blog_post', { post_id: reference.id, updated_at: reference.updated_at, status: 'published' })
 
   for (const [path, title] of [['/plugin', 'Blawby for your AI assistant'], ['/products', 'Your website is just the beginning']]) {
     await tool('create_site_page', { path, title, page_type: 'custom', locale: 'en', blocks: [{ type: 'hero', data: { title } }] })

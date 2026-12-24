@@ -30,8 +30,7 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
       recordProduct(tenant, `cabin-${cabin}`, product)
     }
     for (const key of ['cabin-02', 'cabin-05']) {
-      await tool('update_stay_arrival_guide', {
-        product_id: tenant.products[key]!.id,
+      await tool('update_product', { product_id: tenant.products[key]!.id, stay: { arrival_guide: {
         check_in_method: 'lockbox', check_in_instructions: 'The lockbox code is 4821.',
         directions: 'Follow Cove Road to the gravel parking area. Take the lit path beside the garden to the cabin porch.',
         house_manual: [
@@ -41,11 +40,11 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
           'Keep the windows closed when the air conditioning is running. To cool the cabin before bed, use the remote on the shelf beside the bedroom door.',
           'The trail starts at the far end of the parking area. Please take a light if you are returning after dusk and close the garden gate behind you.',
         ].join('\n\n'),
-      })
+      } } })
     }
     await publishProfile(tool, memberId, 'Cove host', 'Your host at Cove Cabins.')
     await seedLodgingPhotos(owner, tenant)
-    await tool('set_product_location', { product_id: tenant.products['cabin-05']!.id, location_id: location.id, active: true, published: true })
+    await tool('update_product', { product_id: tenant.products['cabin-05']!.id, locations: [{ location_id: location.id, active: true, published: true }] })
     await owner.json('PUT', `/api/editor/organizations/${tenant.organizationId}/products/${tenant.products['cabin-05']!.id}/publication`, { published: true })
     await seedLodgingReservations(tool, tenant)
     return tenant

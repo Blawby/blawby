@@ -49,7 +49,7 @@ export interface EditorBlock {
   media?: Array<{ asset_id: string; slot: string; sort_order?: number; public_url?: string | null; thumbnail_url?: string | null; kind?: string | null }>
 }
 
-/** The registry's fields for one block as form fields. Each key is the block's path inside the request's `content_blocks`, so a form of blocks is sent as the list. */
+/** The registry's fields for one block as form fields. Each key is the block's path inside the request's `blocks`, so a form of blocks is sent as the list. */
 /** A field that held nothing is left out of the request while it is empty; one that held a value is sent, so clearing it clears it. */
 const omitWhenUnset = (stored: unknown) => stored === undefined || stored === null || stored === '' ? { omit_empty: true as const } : {}
 

@@ -104,8 +104,10 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     expect(replacement).toBeDefined()
     const caption = 'The sunlit entrance to the office is at the end of the courtyard, past the garden and the blue gate.'
     const featureTitles = ['Easy access', 'Clear pricing', 'Flexible appointments', 'Direct contact']
+    // The blocks an assistant adds, sent with the page's own in one update_site_page.
+    const added: unknown[] = []
     const append = async (type: string, data: Record<string, unknown>, slot?: string) => {
-      await call('append_content_block', { document_id: pageId, type, data, ...(slot ? { media: [{ asset_id: first!.id, slot }] } : {}) })
+      added.push({ type, data, ...(slot ? { media: [{ asset_id: first!.id, slot }] } : {}) })
     }
     await append('feature_grid', { title: 'What to expect', items: featureTitles.map(title => ({ title, icon: 'ScaleIcon' })) })
     await append('hero', { title: 'Welcome', cta_label: 'Explore', cta_url: '/about', secondary_label: 'Contact us', secondary_url: '/contact' }, 'media')
@@ -115,6 +117,8 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     const paragraph = 'Some practical information about your visit.'
     const originalText = `${list}\n\n${paragraph}`
     await append('markdown', { markdown: originalText, editor_mode: 'rich' })
+    const read = mcpData<{ page: SavedPage & { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number } }>(await call('get_site_page', { variant_id: pageId })).page
+    mcpData(await call('update_site_page', { variant_id: read.id, updated_at: read.updated_at, path: read.path, title: read.title, page_type: read.page_type, recipe: read.recipe, sort_order: read.sort_order, blocks: [...read.blocks, ...added] }))
     const blocks = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks
     const sectionPath = (type: string) => `${editor}/sections/${blocks.find(block => block.type === type)!.id}`
     const shot = async (name: string) => { await page.screenshot({ path: testInfo.outputPath(`website-${name}-375.png`), animations: 'disabled' }) }

@@ -37,7 +37,7 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
         description: 'Represent clients and support the legal team.',
       },
     })
-    const { job: staffAttorney } = await tool<{ job: { id: string; slug: string; title: string; status: string; updated_at: string } }>('set_career_job_status', {
+    const { job: staffAttorney } = await tool<{ job: { id: string; slug: string; title: string; status: string; updated_at: string } }>('update_career_job', {
       job_id: staffAttorneyDraft.id, updated_at: staffAttorneyDraft.updated_at, status: 'published',
     })
     if (staffAttorney.status !== 'published') throw new Error('The seeded staff attorney role was not published')
@@ -64,8 +64,7 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
           ],
         },
       })
-      await tool('set_product_location', { product_id: product.id, location_id: office.id, active: true, published: true })
-      await tool('set_product_publication', { product_id: product.id, published: true })
+      await tool('update_product', { product_id: product.id, locations: [{ location_id: office.id, active: true, published: true }], published: true })
       return recordProduct(tenant, key, product)
     }
     const familyLaw = await practiceArea('family-law', 'Family Law', '/services/family', 'Custody, child support, divorce and protective orders.')
@@ -94,17 +93,15 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
     const { pages } = await tool<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
     const home = pages.find(page => page.path === '/')
     if (!home) throw new Error('Harbor Legal Aid has no home page')
-    const { page } = await tool<{ page: { document: { id: string }; blocks: Array<{ id: string; type: string; updated_at: string; data: { title?: string } }> } }>('get_site_page', { variant_id: home.id })
-    const hero = page.blocks.find(block => block.type === 'hero')
-    if (!hero) throw new Error('Harbor Legal Aid\'s home page has no hero')
-    await tool('replace_content_block', {
-      block_id: hero.id, updated_at: hero.updated_at,
-      data: { title: hero.data.title ?? 'Harbor Legal Aid', subtitle: 'Free legal help for families in Wake County.', cta_label: 'Request a consultation', cta_url: '/schedule' },
-    })
-    await tool('append_content_block', {
-      document_id: page.document.id, type: 'contact_cta',
-      data: { title: 'Talk to an attorney', description: 'Request a free consultation about your situation.', label: 'Request a consultation', url: '/schedule' },
-      media: [{ asset_id: officeImage.id, slot: 'gallery' }],
+    await editPage(tool, home.id, (blocks) => {
+      if (!blocks.some(block => block.type === 'hero')) throw new Error('Harbor Legal Aid\'s home page has no hero')
+      return [...blocks.map(block => block.type === 'hero'
+        ? { ...block, data: { title: block.data.title ?? 'Harbor Legal Aid', subtitle: 'Free legal help for families in Wake County.', cta_label: 'Request a consultation', cta_url: '/schedule' } }
+        : block), {
+        type: 'contact_cta',
+        data: { title: 'Talk to an attorney', description: 'Request a free consultation about your situation.', label: 'Request a consultation', url: '/schedule' },
+        media: [{ asset_id: officeImage.id, slot: 'gallery' }],
+      }]
     })
     const { category } = await tool<{ category: { id: string } }>('create_article_category', { collection: 'blog', name: 'Client guides' })
     await tool('create_site_page', { path: '/blog', title: 'Legal guides', summary: 'Practical information from our legal team.', blocks: [] })

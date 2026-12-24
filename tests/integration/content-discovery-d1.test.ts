@@ -89,7 +89,7 @@ test('public discovery resolves translations through current publication owners'
     await updateContentDocument(db, guide.id, { updated_at: guide.updated_at, blocks: [visit, words] })
     const localized = await getPublishedBlogPost(db, 'tenant', 'blog', 'visiting', 'th', env)
     assert.equal(localized?.title, 'New title')
-    assert.deepEqual((localized?.content_blocks as Array<{ data: unknown }>).map(block => block.data), [{ title: 'New visit', url: '/th/visit' }, { markdown: table, editor_mode: 'source' }])
+    assert.deepEqual((localized?.blocks as Array<{ data: unknown }>).map(block => block.data), [{ title: 'New visit', url: '/th/visit' }, { markdown: table, editor_mode: 'source' }])
     await deleteBlogPost(db, guide.id, 'tenant')
     const wordless = { ...translation, resourceId: 'hidden' }
     await writeTranslation(env, db, wordless, { title: 'Hidden title' }, undefined, 'translator', 'en')

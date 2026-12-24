@@ -4,7 +4,7 @@ import { reorderArticleCategories } from '~/server/utils/content/article-categor
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 
-// The dashboard's half of reorder_article_categories.
+// The dashboard's half of update_article_category's sort_order.
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
   if (!organizationId) return jsonResponse({ error: 'Organization ID is required' }, { status: 400 })

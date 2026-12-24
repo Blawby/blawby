@@ -36,8 +36,7 @@ export async function seedExperience(createTenant: CreateTenant): Promise<SeedTe
       })
       await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, asset_ids: [input.image.id] })
       await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'gallery' }, asset_ids: [input.image.id, studioImage.id] })
-      await tool('set_product_location', { product_id: product.id, location_id: input.location.id, active: true, published: true })
-      await tool('set_product_publication', { product_id: product.id, published: true })
+      await tool('update_product', { product_id: product.id, locations: [{ location_id: input.location.id, active: true, published: true }], published: true })
       return recordProduct(tenant, key, product)
     }
     await experience('wheel-class', {
@@ -59,8 +58,7 @@ export async function seedExperience(createTenant: CreateTenant): Promise<SeedTe
     })
     await tool('set_media', { placement: { owner_type: 'product', owner_id: item.id, slot: 'image' }, asset_ids: [classImage.id] })
     await tool('set_media', { placement: { owner_type: 'product', owner_id: item.id, slot: 'gallery' }, asset_ids: [studioImage.id] })
-    await tool('set_product_location', { product_id: item.id, location_id: aoNang.id, active: true, published: true })
-    await tool('set_product_publication', { product_id: item.id, published: true })
+    await tool('update_product', { product_id: item.id, locations: [{ location_id: aoNang.id, active: true, published: true }], published: true })
     await tool('set_pickup', { location_id: aoNang.id, pickup_enabled: true })
     await tool('save_shipping_zone', {
       location_id: aoNang.id, name: 'Thailand', countries: ['TH'], rates: [{ name: 'Thailand Post', amount: 12000 }],

@@ -1431,7 +1431,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
             ...(agency ? [{ key: 'contact_submissions', label: contactLabel, format: 'count' as const, value: contacts.daily.reduce((sum, value) => sum + value, 0), ...contacts }] : []),
             { key: 'change', label: platformText(context.reader.locale, 'cms.insights_change'), format: 'percent', value: context.compare !== 'none' && before ? Math.round((total - before) / before * 1000) / 10 : null },
           ],
-          list: overview ? undefined : {
+          list: overview ? null : {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_day'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count' }, ...(agency ? [{ label: contactLabel, format: 'count' as const }] : [])],
             rows: context.dates.map(date => ({ key: date, label: formatCalendarDate(date, context.reader.locale), values: [viewed(date), ...(agency ? [contacted.filter(day => day === date).length] : [])] })).reverse()
           },

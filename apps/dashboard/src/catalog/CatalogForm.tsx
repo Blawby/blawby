@@ -3,7 +3,7 @@ import React, { Suspense, lazy, useContext, useEffect, useId, useLayoutEffect, u
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
-import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View, ScrollView } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { applyClears, catalogExitIsEmpty, catalogListField, catalogRequestBody, getPath, setPath } from '../../../../shared/catalog-form-request'
@@ -43,7 +43,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Plus, Search, X } from '../Glyphs'
 import { Check } from '../ScreenGlyphs'
-import { Chip } from '../Chips'
+import { Chip, ChipRow } from '../Chips'
 import { SaveBar, SurfaceBack, SurfaceInset, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
 import { SheetFooter } from './SheetFooter'
@@ -148,11 +148,9 @@ export function ChoicePicker({ field, values, setValues, disabled, ink }: { fiel
       <TextInput accessibilityLabel={field.placeholder} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery}
         onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} style={[{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 12 }, Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 0 }]} />
     </View> : null}
-    {pills.length && !needle ? <ScrollView horizontal showsHorizontalScrollIndicator={false} role="radiogroup" aria-label={field.label} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
-      {pills.map(pill => <Pressable key={pill.value} role="radio" aria-checked={only === pill.value} accessibilityLabel={pill.label} onPress={() => setOnly(pill.value)}
-        style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: only === pill.value ? ink.text : ink.border, backgroundColor: only === pill.value ? ink.muted : undefined }}>
-        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{pill.label}</Text></Pressable>)}
-    </ScrollView> : null}
+    {pills.length && !needle ? <ChipRow role="radiogroup" aria-label={field.label} style={{ marginBottom: 8 }}>
+      {pills.map(pill => <Chip key={pill.value} role="radio" aria-checked={only === pill.value} label={pill.label} selected={only === pill.value} ink={ink} onPress={() => setOnly(pill.value)} />)}
+    </ChipRow> : null}
     {field.select_every && !needle ? (() => {
       const every = (field.choices ?? []).map(choice => choice.value), all = every.every(value => values.includes(value))
       return <View style={{ alignItems: 'flex-start' }}><TextStep ink={ink} disabled={disabled} label={all ? field.select_every.none : field.select_every.all} onPress={() => setValues(all ? [] : every)} /></View>

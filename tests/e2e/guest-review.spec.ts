@@ -43,7 +43,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
     const before = await today([])
     for (const [index, guest_name] of names.entries()) {
       const response = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
-        product_id: productId, guest_name, adults: 1, children: 0, infants: 0, total_minor: 20_000,
+        product_id: productId, guest_name, adults: 1, children: 0, infants: 0, total_minor: 660_000,
         check_in_date: addLocalDays(now, -4 - index * 2), check_out_date: addLocalDays(now, -2 - index * 2),
         idempotency_key: crypto.randomUUID(),
       } })
@@ -117,6 +117,20 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
         await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`stay-host-parity-guest-review-${index === 0 ? 'form' : 'submitted'}-${width}.png`) })
       }
     }
+    // The month these reservations arrived in, as Earnings and Performance show it beside what the host was paid directly.
+    await page.setViewportSize({ width: 375, height: 812 })
+    const month = addLocalDays(now, -4).slice(0, 7)
+    const picture = (name: string) => captureWholePage(page, testInfo.outputPath(`menu-parity-channel-${name}-375.png`))
+    await page.goto(`${todayPath}/earnings?month=${month}`)
+    await expect(page.getByTestId('dashboard-menu-performance')).toBeVisible()
+    await picture('earnings')
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await captureWholePage(page, testInfo.outputPath('stay-host-parity-earnings-1280.png'))
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(`${todayPath}/earnings/performance?month=${month}`)
+    await expect(page.getByTestId('dashboard-menu-year')).toBeVisible()
+    await expect(page.getByText('Earnings by listing', { exact: true })).toBeVisible()
+    await picture('performance')
   } finally {
     try {
       if (ids.length) sql(`

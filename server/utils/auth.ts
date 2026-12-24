@@ -6,6 +6,7 @@ import type { Account, BetterAuthPlugin } from 'better-auth'
 // The adapter owns the database, so Better Auth's Kysely connection and migrations stay out of the Worker.
 import { betterAuth } from 'better-auth/minimal'
 import { APIError, createAuthMiddleware, getOAuthState, isAPIError } from 'better-auth/api'
+import { drizzle } from 'drizzle-orm/d1'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { generateRandomString } from 'better-auth/crypto'
 import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
@@ -427,6 +428,8 @@ export function dashboardSessionUserQuery(token: string): BatchQuery {
 }
 
 const dashboardAuthRead = new AsyncLocalStorage<DashboardAuthRead>()
+/** What the session lookup joins. */
+const SESSION_SCHEMA = { session: schema.session, user: schema.user, sessionRelations: schema.sessionRelations }
 
 /** Drizzle's session/user join normally executes through raw(). Include it in the
  * document's D1 batch and let the Better Auth adapter decode the same result. */
@@ -466,7 +469,7 @@ export function createAuth(env: CloudflareEnv) {
 
 function buildAuth(env: CloudflareEnv) {
   const d1 = unwrapInstrumentedD1(env.DB)
-  const db = d1 === env.DB && env.db ? env.db : createDb(d1)
+  const db = createDb(d1)
   // Members are indexed for the dashboard's search; a change to one is a change
   // to every site of the organization. Better Auth has already committed the
   // member row by the time its after-hook runs, and D1 has no transaction a
@@ -742,7 +745,8 @@ function buildAuth(env: CloudflareEnv) {
           : currentRule,
       },
     },
-    database: drizzleAdapter(db, {
+    // Better Auth joins through Drizzle's relational queries, which read the schema.
+    database: drizzleAdapter(drizzle(d1, { schema }), {
       provider: 'sqlite',
       schema,
     }),
@@ -1365,7 +1369,7 @@ export async function getAuthSession(
           const credential = input.where[0]
           if (input.model !== 'session' || input.where.length !== 1 || credential?.field !== 'token'
             || typeof credential.value !== 'string' || input.join?.user !== true) return adapter.findOne(input)
-          const db = createDb(dashboardSessionDatabase(env.DB, document, credential.value))
+          const db = drizzle(dashboardSessionDatabase(env.DB, document, credential.value), { schema: SESSION_SCHEMA })
           return drizzleAdapter(db, { provider: 'sqlite', schema })(auth.options).findOne(input)
         },
       }, getSession)

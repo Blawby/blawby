@@ -6,8 +6,7 @@ import { publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
 
 export * from './d1-limits'
 
-export type AppSchema = typeof schema
-export type AppDb = DrizzleD1Database<AppSchema> & { $client: D1Database }
+export type AppDb = DrizzleD1Database & { $client: D1Database }
 export type DbClient = AppDb | D1Database
 export type QueryResultRow = Record<string, unknown>
 
@@ -19,11 +18,12 @@ export function bindDatabaseEvents(db: D1Database | undefined, env: EventsEnv): 
   if (db) databaseEvents.set(db, { DB: db, EVENTS: env.EVENTS, waitUntil: env.waitUntil })
 }
 
+/** Every request has a client of its own, so it names no schema: Drizzle walks every table named here, for relational queries only Better Auth makes (`createAuth`). */
 export function createDb(client: D1Database): AppDb {
   const cached = dbCache.get(client)
   if (cached) return cached
 
-  const db = drizzle(client, { schema })
+  const db = drizzle(client)
   dbCache.set(client, db)
   return db
 }

@@ -1,5 +1,9 @@
 <template>
   <div v-if="tiers.length && destination" class="tenant-container py-12">
+    <div v-if="title || description" class="mx-auto mb-10 max-w-2xl text-center">
+      <h2 v-if="title" class="tenant-display-md text-highlighted">{{ title }}</h2>
+      <p v-if="description" class="mt-4 text-base leading-relaxed text-muted">{{ description }}</p>
+    </div>
     <div class="mx-auto grid max-w-4xl gap-8 lg:grid-cols-2">
       <article
         v-for="tier in tiers"
@@ -24,7 +28,7 @@
               :class="tier.badge ? 'text-[var(--tenant-accent-strong,var(--ui-primary))]' : 'text-highlighted'"
             />
           </div>
-          <h2 class="text-xl font-semibold">{{ tier.title }}</h2>
+          <component :is="title ? 'h3' : 'h2'" class="text-xl font-semibold">{{ tier.title }}</component>
           <p class="mt-2 text-sm opacity-80">{{ tier.description }}</p>
           <div class="mt-4 text-4xl font-bold">${{ tier.amount }}</div>
           <TenantButton :to="destination" class="mt-6 w-full" @click="$emit('click', { label: tier.title, amount: tier.amount })">
@@ -38,10 +42,10 @@
           <div class="mx-auto flex size-16 items-center justify-center rounded-xl bg-muted">
             <TenantFeatureIcon name="HeartIcon" class="size-8 text-primary" />
           </div>
-          <h2 class="mt-6 text-xl font-semibold">Custom Amount</h2>
-          <p class="mt-2 text-sm text-muted">Choose your own donation amount</p>
-          <TenantButton :to="destination" class="mt-6 w-full" @click="$emit('click', { label: 'Custom Amount', amount: null })">
-            Donate custom amount
+          <component :is="title ? 'h3' : 'h2'" class="mt-6 text-xl font-semibold">{{ t('site_pages.custom_amount') }}</component>
+          <p class="mt-2 text-sm text-muted">{{ t('site_pages.choose_your_own_amount') }}</p>
+          <TenantButton :to="destination" class="mt-6 w-full" @click="$emit('click', { label: t('site_pages.custom_amount'), amount: null })">
+            {{ t('site_pages.donate_custom_amount') }}
           </TenantButton>
         </div>
       </article>
@@ -55,6 +59,9 @@ import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockTextOrNull, blockRecords } from '~/utils/tenant-page-block-data'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
+const { t } = useI18n()
+const title = computed(() => blockTextOrNull(props.block.data.title))
+const description = computed(() => blockTextOrNull(props.block.data.description))
 
 const tiers = computed(() => blockRecords(props.block.data.tiers).map(tier => ({
   amount: Number(tier.amount) || 0,

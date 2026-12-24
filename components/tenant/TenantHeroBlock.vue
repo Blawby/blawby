@@ -82,7 +82,7 @@
             class="mx-auto mt-6 max-w-2xl text-lg leading-8 opacity-90"
           />
           <div v-if="bandActions.length" class="mt-10 flex flex-wrap justify-center gap-4">
-            <TenantButton v-for="(action, index) in bandActions" :key="action.url" :to="action.url" size="lg" :variant="index > 0 ? 'outline' : undefined" @click="trackAction(action.url)">
+            <TenantButton v-for="(action, index) in bandActions" :key="action.url" :to="action.url" size="lg" :variant="index > 0 ? 'outline' : undefined" :class="index > 0 ? '[--tenant-primary:var(--site-on-action-light)] [--site-button-ring:var(--site-on-action-light)]' : undefined" @click="trackAction(action.url)">
               {{ action.label }}
             </TenantButton>
           </div>

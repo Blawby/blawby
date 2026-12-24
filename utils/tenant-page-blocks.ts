@@ -954,7 +954,7 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
     // An empty location choice is the organization-wide feed; so is an empty button.
     if (data.location_id === '') { const { location_id: _none, ...rest } = data; data = rest }
     if (data.call_to_action === null) { const { call_to_action: _none, ...rest } = data; data = rest }
-    const unknown = Object.keys(data).find(key => !['title', 'description', 'limit', 'location_id', 'call_to_action'].includes(key))
+    const unknown = Object.keys(data).find(key => !['title', 'description', 'limit', 'location_id', 'call_to_action', 'background'].includes(key))
     if (unknown) throw new Error(`social_posts.${unknown} is not stored; the posts are read from the organization's feed.`)
     if (!Number.isInteger(data.limit) || (data.limit as number) < 1 || (data.limit as number) > SOCIAL_POSTS_BLOCK_MAX) {
       throw new Error(`social_posts.limit must be a whole number from 1 to ${SOCIAL_POSTS_BLOCK_MAX}.`)

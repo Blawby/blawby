@@ -216,11 +216,13 @@ async function loadPublicProductCollection(
   }
   // Guests only see published, ready offerings. A signed site preview reads
   // the same saved catalog before publication and booking setup are complete.
-  const [catalogProducts, allCollections] = await Promise.all([
+  const [catalogProducts, allCollections, pageProduct] = await Promise.all([
     locationSlug
       ? listLocationProducts(db, { organizationId, locationId: locations[0]!.id, kind, productIds, publishedOnly: !previewAuthorized, env, paymentSetup })
       : listOrganizationProducts(db, { organizationId, kind, productIds, publishedOnly: !previewAuthorized, env, paymentSetup }),
     listCollections(db, { organizationId }),
+    // A published page shows its own offering whether or not it can be booked yet; booking appears only where it is offered.
+    target && 'id' in target ? listOrganizationProducts(db, { organizationId, kind, productIds: [target.id], publishedOnly: !previewAuthorized, ready: false }) : [],
   ])
   // Hydrated products already include their location publication flags. Reuse
   // that one catalog rather than hydrating and checking it again per branch.
@@ -228,8 +230,6 @@ async function loadPublicProductCollection(
     catalogProducts.filter(product => product.locations.some(entry => entry.location_id === location.id && entry.published)))
   // Offered with no place: held online, booked elsewhere, or a membership joined from anywhere.
   const onlineProducts = locationSlug ? [] : catalogProducts.filter(product => Boolean(product.booking?.held_online || product.order_url) || (isMembershipProduct(product) && !product.locations.length))
-  // A published page shows its own offering whether or not it is booked anywhere yet; booking appears only where it is offered.
-  const pageProduct = target && 'id' in target ? catalogProducts.filter(product => product.id === target.id) : []
   const seen = new Set<string>()
   // Collections and detail routes use the same explicit product kind.
   const products = (await hydrateProductMedia(db, organizationId, [...perLocation.flat(), ...onlineProducts, ...pageProduct].filter((product) => {

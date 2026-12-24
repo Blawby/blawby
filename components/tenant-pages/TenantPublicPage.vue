@@ -3,9 +3,9 @@
   <template v-if="page">
     <ProductDetailPage v-if="linkedOffer" :key="`${linkedOffer.product.id}:${linkedOffer.location?.id ?? 'online'}:${Boolean(linkedOffer.scope_required)}`" :organization-id="organizationId" :organization-name="linkedOffer.organization_name" :vertical="linkedOffer.product.kind === 'service' ? 'service' : linkedOffer.vertical" :product="linkedOffer.product" :booking="linkedOffer.booking" :location="linkedOffer.location" :locations="linkedOffer.locations" :online-available="linkedOffer.online_available" :scope-required="linkedOffer.scope_required" :currency="linkedOffer.currency" :page-document="page" :collection-name="linkedOffer.collection_name" :presentation="presentationForProduct(linkedOffer.product, organization.theme_id)" :reviews="linkedOffer.reviews" :reviews-aggregate="linkedOffer.reviews_aggregate" :sessions="linkedOffer.sessions" :collection-siblings="linkedOffer.collection_siblings" :stay-checkout-available="linkedOffer.stay_checkout_available" :stay-confirmation-mode="linkedOffer.stay_confirmation_mode" :stars="heroStars">
       <template v-if="heroActions.length" #actions="{ canBook }">
-        <!-- The page's own buttons; its first is the booking itself when the offering books here. -->
-        <template v-for="(action, index) in heroActions" :key="action.url">
-          <TenantButton v-if="index > 0 || !canBook" :variant="index > 0 ? 'outline' : undefined" :to="action.url">{{ action.label }}</TenantButton>
+        <!-- The page's own buttons; its main one is the booking itself when the offering books here. -->
+        <template v-for="action in heroActions" :key="action.key">
+          <TenantButton v-if="action.key === 'secondary' || !canBook" :variant="action.key === 'secondary' ? 'outline' : undefined" :to="action.url">{{ action.label }}</TenantButton>
         </template>
       </template>
       <template #content="{ canBook }">
@@ -97,7 +97,7 @@ const heroStars = computed(() => pageHero.value?.data.stars === 'visible')
 const heroActions = computed(() => (['cta', 'secondary'] as const).flatMap((key) => {
   const label = blockTextOrNull(pageHero.value?.data[`${key}_label`])
   const url = blockTextOrNull(pageHero.value?.data[`${key}_url`])
-  return label && url ? [{ label, url: isInternalRoute(url) ? localePath(url) : url }] : []
+  return label && url ? [{ key, label, url: isInternalRoute(url) ? localePath(url) : url }] : []
 }))
 // ProductDetailPage owns bookability. Only its rendered booking section receives
 // authored scheduling links; unavailable products keep the site's scheduling URL.

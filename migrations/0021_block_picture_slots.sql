@@ -30,7 +30,7 @@ UPDATE media_placements SET slot = 'gallery', sort_order = 0, updated_at = strft
 WHERE owner_type = 'content_block' AND slot = 'featured'
   AND NOT EXISTS (SELECT 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery');--> statement-breakpoint
 UPDATE media_placements SET slot = 'gallery', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-  sort_order = (SELECT MAX(g.sort_order) + 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery')
+  sort_order = (SELECT MIN(g.sort_order) - 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery')
 WHERE owner_type = 'content_block' AND slot = 'featured'
   AND NOT EXISTS (SELECT 1 FROM media_placements g WHERE g.owner_type = 'content_block' AND g.owner_id = media_placements.owner_id AND g.slot = 'gallery' AND g.asset_id = media_placements.asset_id);--> statement-breakpoint
 DELETE FROM media_placements WHERE owner_type = 'content_block' AND slot = 'featured';--> statement-breakpoint
@@ -56,6 +56,10 @@ WHERE type = 'hero'
   AND EXISTS (SELECT 1 FROM media_placements mp WHERE mp.owner_type = 'content_block' AND mp.owner_id = content_blocks.id AND mp.slot = 'gallery')
   AND NOT EXISTS (SELECT 1 FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id)
     WHERE d.id = content_blocks.document_id AND root.product_id IS NOT NULL);--> statement-breakpoint
+UPDATE content_blocks SET data_json = json_set(data_json, '$.to_media_text', 1)
+WHERE type = 'hero' AND id IN (SELECT source_block_id FROM content_blocks WHERE json_extract(data_json, '$.to_media_text') = 1);--> statement-breakpoint
+UPDATE content_blocks SET data_json = json_set(data_json, '$.to_media_text', 1)
+WHERE type = 'hero' AND source_block_id IN (SELECT id FROM content_blocks WHERE json_extract(data_json, '$.to_media_text') = 1);--> statement-breakpoint
 DELETE FROM media_placements WHERE owner_type = 'content_block' AND slot = 'media'
   AND owner_id IN (SELECT id FROM content_blocks WHERE json_extract(data_json, '$.to_media_text') = 1);--> statement-breakpoint
 UPDATE media_placements SET slot = 'media', sort_order = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')

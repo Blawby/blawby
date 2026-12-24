@@ -418,6 +418,11 @@ export function compareSnapshots(expectedPath, actualPath) {
   } finally { expected.close(); actual.close() }
 }
 
+/**
+ * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null> }[]} entries
+ * @param {(sql: string, params: Array<string | number | null>) => Promise<{ rows: object[], error?: string }>} execute
+ * @param {(row: { table: string, key: Array<string | number | null>, status: string, sql?: string }) => void} report
+ */
 export async function applyFinalInserts(entries, execute, report) {
   for (const { table, names, key, row } of entries) {
     const fields = names.map(qi).join(', ')

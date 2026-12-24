@@ -196,7 +196,7 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
   const started = performance.now()
   let requests = 0
   let databaseMs = 0
-  const raw = async (batch: Array<{ sql: string; params?: unknown[] }>): Promise<Page[]> => {
+  const raw = async (batch: Array<{ sql: string; params?: string[] }>): Promise<Page[]> => {
     requests++
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/raw`, {
       method: 'POST',
@@ -234,7 +234,8 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
         sql: `SELECT read_row, read_bytes, ${columns.join(', ')} FROM (
           SELECT *, sum(row_bytes) OVER (ORDER BY read_row ROWS UNBOUNDED PRECEDING) AS read_bytes FROM (
             SELECT rowid AS read_row, ${columns.join(', ')}, ${columns.map(column => `length(CAST(coalesce(${column}, '') AS BLOB))`).join(' + ')} + ${4 * columns.length} AS row_bytes
-            FROM ${identifier(table)} WHERE rowid > ? ORDER BY rowid LIMIT ?)) WHERE read_bytes - row_bytes < ? ORDER BY read_row`,
+            FROM ${identifier(table)} WHERE rowid > CAST(? AS INTEGER) ORDER BY rowid LIMIT CAST(? AS INTEGER)))
+          WHERE read_bytes - row_bytes < CAST(? AS INTEGER) ORDER BY read_row`,
         insert: copy.prepare(`INSERT INTO ${identifier(table)} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`),
       }
     })
@@ -253,7 +254,7 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
     const bytes = PAGE_BYTES / FIRST_PAGE_TABLES
     for (let start = 0; start < reads.length; start += FIRST_PAGE_TABLES) {
       const group = reads.slice(start, start + FIRST_PAGE_TABLES)
-      const pages = await raw(group.map(({ sql, after }) => ({ sql, params: [after, FIRST_PAGE_ROWS, bytes] })))
+      const pages = await raw(group.map(({ sql, after }) => ({ sql, params: [after, FIRST_PAGE_ROWS, bytes].map(String) })))
       for (const [index, read] of group.entries()) save(read, pages[index]!, FIRST_PAGE_ROWS, bytes)
     }
     const shared = { requests, seconds: (performance.now() - started) / 1000 }
@@ -261,7 +262,7 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
       const readStarted = performance.now()
       while (!read.done) {
         const rows = Math.ceil(PAGE_BYTES / (read.bytes / read.rows))
-        const [page] = await raw([{ sql: read.sql, params: [read.after, rows, PAGE_BYTES] }])
+        const [page] = await raw([{ sql: read.sql, params: [read.after, rows, PAGE_BYTES].map(String) }])
         save(read, page!, rows, PAGE_BYTES)
         read.requests++
       }

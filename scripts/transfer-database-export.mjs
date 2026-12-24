@@ -674,11 +674,31 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     if (omitWebhooks) target.exec(`DELETE FROM webhook_endpoints; DELETE FROM activity_entries WHERE ${PENDING_RESERVATION_WEBHOOK}`)
     if (deltaFrom) {
       earlier = comparisonDatabase(deltaFrom)
+      const keepEarlierValues = (select, update, shouldKeep = () => true) => {
+        const keep = target.prepare(update)
+        for (const row of earlier.prepare(select).iterate()) {
+          if (shouldKeep(row)) keep.run(row)
+        }
+      }
       // 0024 draws a random address on every run. A home the earlier transfer
       // gave one keeps it: it may already be in someone's calendar.
       if (!columns(source, 'product_stay_configs').includes('calendar_export_token')) {
-        const keep = target.prepare('UPDATE product_stay_configs SET calendar_export_token = ? WHERE organization_id = ? AND product_id = ?')
-        for (const row of earlier.prepare('SELECT organization_id, product_id, calendar_export_token FROM product_stay_configs').all()) keep.run(row.calendar_export_token, row.organization_id, row.product_id)
+        keepEarlierValues(
+          'SELECT organization_id, product_id, calendar_export_token FROM product_stay_configs',
+          'UPDATE product_stay_configs SET calendar_export_token = @calendar_export_token WHERE organization_id = @organization_id AND product_id = @product_id',
+        )
+      }
+      // 0018 timestamps a closure on every run. Reuse the earlier timestamps
+      // when the source still has the open version that this migration closed.
+      if (pending.some(file => basename(file) === '0018_expire_stay_delivery_tasks.sql')) {
+        const open = source.prepare(`SELECT 1 FROM tasks
+          WHERE id = ? AND organization_id = ? AND kind = 'message_delivery' AND status = 'open' AND version = ? - 1`)
+        keepEarlierValues(
+          `SELECT id, organization_id, version, closed_at, updated_at FROM tasks WHERE kind = 'message_delivery' AND status = 'cancelled'`,
+          `UPDATE tasks SET closed_at = @closed_at, updated_at = @updated_at
+          WHERE id = @id AND organization_id = @organization_id AND kind = 'message_delivery' AND status = 'cancelled' AND version = @version`,
+          row => open.get(row.id, row.organization_id, row.version) !== undefined,
+        )
       }
     }
     const activity = columns(source, 'activity_entries')

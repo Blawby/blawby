@@ -161,13 +161,22 @@ test('a transfer from production runs the data-changing migrations on its rows, 
   const live = new Database(':memory:')
   try {
     source.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')
-    for (const file of [...list(archive).filter(path => basename(path) < '0012_'), ...list(`${archive}/production-hotfixes`)]) {
+    const pictureSlots = `${archive}/production-hotfixes/0021_block_picture_slots.sql`
+    const apply = (file: string) => {
       source.exec(readFileSync(file, 'utf8'))
       source.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(basename(file))
     }
+    for (const file of [...list(archive).filter(path => basename(path) < '0012_'), ...list(`${archive}/production-hotfixes`).filter(file => file < pictureSlots)]) apply(file)
     source.exec(`
       INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Cabins', 'cabins', 'USD', 'UTC');
       INSERT INTO organization (id, name, slug, default_currency, timezone, vertical, theme_id) VALUES ('platform', 'Platform', 'platform', 'USD', 'UTC', 'service', 'blawby-theme-v1');
+      INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('org-en', 'org', 'en', 1, 'published');
+      INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, path)
+        VALUES ('page', 'org', 'page', 'root', 'en', 'Home', '/');
+      INSERT INTO content_blocks (id, document_id, type, data_json) VALUES ('faq', 'page', 'faq', '{}');
+      INSERT INTO media_assets (id, organization_id, kind, provider, source) VALUES ('art', 'org', 'image', 'cloudflare_images', 'upload');
+      INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id)
+        VALUES ('decoration', 'org', 'content_block', 'faq', 'decoration', 'art');
       INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Cabins', 'UTC');
       INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
         ('a', 'org', 'stay', 'A', 'a', 'fixture', 'fixture'), ('b', 'org', 'stay', 'B', 'b', 'fixture', 'fixture');
@@ -181,10 +190,17 @@ test('a transfer from production runs the data-changing migrations on its rows, 
         ('b-base', 'org', 'night-b', 0, 'USD', 20000, 'fixture', 'fixture');
       INSERT INTO webhook_endpoints (id, organization_id, url, signing_secret_ciphertext) VALUES ('endpoint', 'org', 'https://example.test/hook', 'fixture');
       INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
-        VALUES ('stay', 'org', 'a', 'night-a', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD');
+        VALUES ('stay', 'org', 'a', 'night-a', 'location', '2000-01-05', '2000-01-06', 'UTC', 1, '{}', 1000, 'USD');
       INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_title, template_version, body, due_at, timezone, status, reason, created_at, updated_at)
-        VALUES ('message', 'org', 'stay', 'a', 'Welcome', 1, 'Hello', '2099-01-01T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        VALUES ('message', 'org', 'stay', 'a', 'Welcome', 1, 'Hello', '2099-01-01T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+          ('follow-up', 'org', 'stay', 'a', 'Follow-up', 1, 'Thank you', '2099-01-02T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, timezone, status, dedupe_key, version, created_at, updated_at)
+        SELECT 'delivery-' || id, organization_id, 'message_delivery', 'scheduled_guest_message', id, product_id, timezone,
+          'open', 'message_delivery:' || id, 1, created_at, updated_at FROM scheduled_guest_messages;
     `)
+    apply(pictureSlots)
+    // An old Worker can still save a hero while the deployment advances from the migration to the new Worker.
+    source.exec(`INSERT INTO content_blocks (id, document_id, type, data_json) VALUES ('hero', 'page', 'hero', '{"caption":"Saved after 0021"}')`)
     // The booking fired production's trigger once, and production sent it.
     source.exec("UPDATE activity_entries SET webhook_enqueued_at = '2026-01-01T00:00:00.000Z'")
     // D1 runs each file as one transaction with foreign keys enforced.
@@ -193,25 +209,38 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.equal(events(source).length, 1)
     const initialPath = join(directory, 'initial.sqlite')
     const initial = await transferDatabaseExport(sourcePath, initialPath, { payloadPath: join(directory, 'initial.sql') })
+    assert.deepEqual(initial.source_migrations.slice(-2), ['0020_reservation_webhooks.sql', '0021_block_picture_slots.sql'])
     printTransferReport(initial)
     for (const file of list('migrations')) live.exec(readFileSync(file, 'utf8'))
     load(initial.payload!.files)
     assert.deepEqual(events(live), events(source), 'copying a booking records no event')
+    const invalidations = (db: InstanceType<typeof Database>) => db.prepare("SELECT * FROM public_resource_cache_invalidations WHERE reason = 'block_picture_slots' ORDER BY id").all()
+    assert.equal(invalidations(source).length, 1)
+    assert.deepEqual(invalidations(live), invalidations(source))
+    assert.equal(live.prepare("SELECT slot FROM media_placements WHERE id = 'decoration'").pluck().get(), 'background')
+    assert.equal(live.prepare("SELECT json_extract(data_json, '$.caption') FROM content_blocks WHERE id = 'hero'").pluck().get(), 'Saved after 0021', 'the transfer does not rerun 0031')
     assert.equal(live.prepare('SELECT count(*) FROM webhook_endpoints').pluck().get(), 1)
     assert.deepEqual(initial.weekend_price_homes, ['a'])
     assert.deepEqual(live.prepare('SELECT product_id, weekend_adjustment_percent, confirmation_mode FROM product_booking_configs ORDER BY product_id').all(), [
       { product_id: 'a', weekend_adjustment_percent: 25, confirmation_mode: 'instant' }, { product_id: 'b', weekend_adjustment_percent: null, confirmation_mode: 'instant' }])
     assert.deepEqual(live.prepare('SELECT id FROM prices ORDER BY id').pluck().all(), ['a-base', 'b-base'])
-    assert.deepEqual(live.prepare('SELECT error_code, reason FROM scheduled_guest_messages').all(), [{ error_code: 'stay_cancelled', reason: null }])
+    assert.deepEqual(live.prepare('SELECT id, error_code, reason FROM scheduled_guest_messages ORDER BY id').all(), [
+      { id: 'follow-up', error_code: 'stay_cancelled', reason: null }, { id: 'message', error_code: 'stay_cancelled', reason: null }])
+    assert.deepEqual(live.prepare('SELECT id, status, version FROM tasks ORDER BY id').all(), [
+      { id: 'delivery-follow-up', status: 'cancelled', version: 2 }, { id: 'delivery-message', status: 'cancelled', version: 2 }])
     assert.equal(live.prepare("SELECT vertical FROM organization WHERE id = 'platform'").pluck().get(), 'agency')
     for (const token of live.prepare('SELECT calendar_export_token FROM product_stay_configs').pluck().all() as string[]) assert.match(token, /^[a-f0-9]{32}$/)
     live.exec("UPDATE bookings SET party_size = 2 WHERE id = 'stay'")
     assert.equal(events(live).length, 2, 'the triggers are back for the replacement’s own changes')
 
     source.exec(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
-      VALUES ('late', 'org', 'b', 'night-b', 'location', '2099-02-05', '2099-02-06', 'UTC', 1, '{}', 1000, 'USD')`)
+      VALUES ('late', 'org', 'b', 'night-b', 'location', '2099-02-05', '2099-02-06', 'UTC', 1, '{}', 1000, 'USD');
+      UPDATE tasks SET status = 'cancelled', version = version + 1,
+        closed_at = '2026-01-02T00:00:00.000Z', updated_at = '2026-01-02T00:00:00.000Z' WHERE id = 'delivery-follow-up';`)
     const delta = await transferDatabaseExport(sourcePath, join(directory, 'final.sqlite'), { payloadPath: join(directory, 'delta.sql'), deltaFrom: initialPath })
+    assert.deepEqual(delta.payload!.left_behind!.tasks, { changed: ['["delivery-follow-up"]'], deleted: [] }, 'only the source cancellation is reported')
     load(delta.payload!.files)
+    assert.deepEqual(invalidations(live), invalidations(source), 'the delta retains the source invalidation ID and timestamp')
     const booked = (database: InstanceType<typeof Database>) => database.prepare("SELECT * FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all()
     assert.equal(booked(source).length, 1)
     assert.deepEqual(booked(live), booked(source), 'a booking the delta carries brings only the event the source recorded')

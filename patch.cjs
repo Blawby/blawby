@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { basename, dirname, resolve } = require('node:path');
 
 // Shared with nuxt.config.ts so a surface cannot be registered in one place and
 // missed in the other.
@@ -72,13 +73,25 @@ for (const file of fs.readdirSync('.output/server', { recursive: true })) {
   if (escaped !== source) fs.writeFileSync(path, escaped);
 }
 
-// Wrangler uploads the modules below .output/server, so the catalogs the Worker reads as data are copied there.
-fs.cpSync('i18n/catalogs', '.output/server/i18n/catalogs', { recursive: true });
-for (const file of fs.readdirSync('.output/server', { recursive: true })) {
+// Wrangler discovers files under the module root without traversing the imports
+// in the uploaded chunks. Put Nitro's external data and WASM imports there.
+const moduleRoot = '.output/server';
+fs.cpSync('i18n/catalogs', `${moduleRoot}/i18n/catalogs`, { recursive: true });
+fs.mkdirSync(`${moduleRoot}/wasm`, { recursive: true });
+for (const file of fs.readdirSync(moduleRoot, { recursive: true })) {
   if (!file.endsWith('.mjs')) continue;
-  const path = `.output/server/${file}`;
+  const path = `${moduleRoot}/${file}`;
   const source = fs.readFileSync(path, 'utf8');
   const root = '../'.repeat(file.split(/[\\/]/).length - 1) || './';
-  const moved = source.replace(/(\bfrom ?["'])(?:\.\.\/)+(i18n\/catalogs\/[^"']+\.json["'])/g, `$1${root}$2`);
+  const moved = source
+    .replace(/(\bfrom ?["'])(?:\.\.\/)+(i18n\/catalogs\/[^"']+\.json["'])/g, `$1${root}$2`)
+    .replace(/(\b(?:from\s+|import\(\s*)["'])([^"'\s]+\.wasm)(?=["'])/g, (_match, prefix, specifier) => {
+      const binary = specifier.startsWith('.') || specifier.startsWith('/')
+        ? resolve(dirname(path), specifier)
+        : require.resolve(specifier, { paths: [resolve(dirname(path))] });
+      const name = basename(binary);
+      fs.copyFileSync(binary, `${moduleRoot}/wasm/${name}`);
+      return `${prefix}${root}wasm/${name}`;
+    });
   if (moved !== source) fs.writeFileSync(path, moved);
 }

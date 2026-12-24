@@ -109,6 +109,8 @@ jobs:
       # global setup seeds the synthetic businesses through the app's own
       # boundaries (tests/e2e/seed). No production data reaches a pull request.
       - run: yarn test:e2e
+      - name: Exercise scheduled and queue handlers from the Worker upload
+        run: yarn test:reservation-webhooks
       - name: Collect stay host parity screenshots
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |

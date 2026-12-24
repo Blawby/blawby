@@ -175,14 +175,6 @@ production checks stay read-only unless a canary is explicitly authorized.
 Create every D1 database with `--location wnam` and confirm Cloudflare reports
 WNAM before binding or loading it.
 
-WNAM is a region, not a site, and the Worker answers fastest beside its
-database. Create four candidates with `--location wnam`, run `SELECT 1` against
-each from a Worker and read `served_by_colo` in the result's `meta`. Keep one,
-delete the others, and set the Worker's `[placement]` region to match. A
-database in SJC pairs with `aws:us-west-1` (measured on staging2 on
-2026-12-24). After the deploy, check that the `cf-placement` response header and
-`served_by_colo` name the same site.
-
 Change `server/db/schema.ts`, then run `yarn db:generate` for a forward
 migration. Never edit a migration that a live database has applied. Deployment
 runs `wrangler d1 migrations apply` before the Worker deploy. Run

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout } from 'node:timers/promises'
 import { Miniflare } from 'miniflare'
+import { unstable_readConfig } from 'wrangler'
 import { createReservationWebhook, type ReservationWebhookDelivery } from '../../server/domain/reservation-webhooks.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -13,20 +14,21 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
   const received: { path: string; id: string; timestamp: string; signature: string; body: string }[] = []
   let refused = false
   const directory = '.tmp/reservation-webhook-worker'
-  const files = await readdir(directory)
+  const files = await readdir(directory, { recursive: true })
   const modules = Object.fromEntries(await Promise.all(files
-    .filter(path => /\.(js|json|wasm)$/.test(path))
+    .filter(path => /\.(m?js|wasm)$/.test(path) || /^i18n\/catalogs\/[^/]+\.json$/.test(path))
     .map(async path => {
       const filename = join(directory, path)
-      if (path.endsWith('.js')) return [path, { type: 'esm' as const, contents: await readFile(filename, 'utf8') }]
+      if (/\.m?js$/.test(path)) return [path, { type: 'esm' as const, contents: await readFile(filename, 'utf8') }]
       return [path, { type: path.endsWith('.wasm') ? 'wasm' as const : 'data' as const, contents: new Uint8Array(await readFile(filename)) }]
     })))
+  const { compatibility_date: compatibilityDate, compatibility_flags: compatibilityFlags } = unstable_readConfig({ env: 'e2e' })
   const runtime = new Miniflare({ workers: [{
     config: {
       name: 'reservation-webhooks-proof',
       manifest: { mainModule: 'index.js', modules },
-      compatibilityDate: '2024-11-01',
-      compatibilityFlags: ['nodejs_compat_v2', 'nodejs_compat_populate_process_env', 'global_fetch_strictly_public', 'web_socket_auto_reply_to_close'],
+      compatibilityDate,
+      compatibilityFlags,
       env: {
         BETTER_AUTH_SECRET: { type: 'text', value: env.BETTER_AUTH_SECRET },
         NUXT_PUBLIC_PLATFORM_DOMAIN: { type: 'text', value: 'http://localhost:3000' },
@@ -56,6 +58,11 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
   try {
     const db = await runtime.getD1Database('DB')
     await applySchema(db)
+    const worker = await runtime.getWorker()
+    const health = await worker.fetch('http://localhost/api/health')
+    assert.equal(health.status, 200)
+    assert.deepEqual(await health.json(), { status: 'ok' })
+
     async function insertStay(tenant: string) {
       const rows = [
         ["INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES (?, ?, ?, 'USD', 'UTC')", [tenant, tenant, tenant]],
@@ -78,7 +85,6 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
       db.prepare("UPDATE bookings SET starts_at = '2099-12-21', version = 2 WHERE id = 'alpha-booking'"),
       db.prepare("UPDATE bookings SET status = 'cancelled', version = 3 WHERE id = 'alpha-booking'"),
     ])
-    const worker = await runtime.getWorker()
     await worker.scheduled({ cron: '* * * * *' })
     const limit = Date.now() + 25_000
     while (received.length < 5 && Date.now() < limit) await setTimeout(100)

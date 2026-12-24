@@ -69,22 +69,23 @@ const rowsOf = (result: { results?: unknown[] } | undefined) => (result?.results
 const text = (value: unknown) => typeof value === 'string' ? value : null
 const num = (value: unknown) => Number(value ?? 0)
 
-/** What the business books (its homes, and the offerings it takes bookings for), whether it has a menu, and its locations: one statement. */
+/** What the business books or sells, with the catalog data a detail page needs. */
 type InsightsScope = { sql: string; params: unknown[] }
 const organizationScope = (organizationId: string): InsightsScope => ({ sql: '?', params: [organizationId] })
 const assignedReviewScope = (scope: InsightsScope): InsightsScope => ({
   sql: `EXISTS (SELECT 1 FROM bookings visit JOIN conversations q ON q.organization_id = visit.organization_id AND q.booking_id = visit.id AND q.kind = 'booking'
     WHERE visit.organization_id = r.organization_id AND visit.id = r.booking_id AND ${scope.sql})`, params: scope.params,
 })
-const businessQuery = (organization: InsightsScope, listings = false): BatchQuery => ({
+const businessQuery = (organization: InsightsScope, projection: 'summary' | 'detail' | 'listings' = 'summary'): BatchQuery => ({
   query: `SELECT o.vertical,
     (SELECT json_group_array(kind) FROM (SELECT DISTINCT p.kind FROM products p WHERE p.organization_id = o.id AND (
       (p.kind = 'stay' AND EXISTS (SELECT 1 FROM product_stay_configs s WHERE s.organization_id = p.organization_id AND s.product_id = p.id))
       OR (p.kind IN ('experience', 'service', 'table') AND EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = p.organization_id AND c.product_id = p.id))))) AS kinds,
-    EXISTS (SELECT 1 FROM products WHERE organization_id = o.id AND kind = 'dish') AS has_menu,
-    EXISTS (SELECT 1 FROM orders WHERE organization_id = o.id) AS takes_orders,
-    (SELECT json_group_array(json_object('id', id, 'title', title)) FROM business_locations WHERE organization_id = o.id) AS locations
-    ${listings ? `, CASE WHEN o.vertical = 'lodging' THEN (
+    EXISTS (SELECT 1 FROM orders WHERE organization_id = o.id) AS takes_orders
+    ${projection === 'summary' ? '' : `, EXISTS (SELECT 1 FROM products WHERE organization_id = o.id AND kind = 'dish') AS has_menu,
+      (SELECT json_group_array(json_object('id', id, 'title', title))
+      FROM business_locations WHERE organization_id = o.id) AS locations`}
+    ${projection === 'listings' ? `, CASE WHEN o.vertical = 'lodging' THEN (
       SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'bedrooms', ${listingBedrooms}, 'region', ${listingRegion},
         'amenities', json((SELECT json_group_array(code) FROM (${listingAmenities}))), 'unit_id', c.unit_id, 'location_id', c.location_id, 'active', p.active,
         'image_url', (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
@@ -97,7 +98,7 @@ const businessQuery = (organization: InsightsScope, listings = false): BatchQuer
   params: organization.params
 })
 type ListingHome = { id: string; name: string; bedrooms: string | null; region: string | null; amenities: string[]; unit_id: string | null; location_id: string | null; active: number; image_url: string | null }
-interface Business { homes?: ListingHome[]; vertical?: string; booked: InsightsKind[]; hasMenu: boolean; takesOrders: boolean; locations: Array<{ id: string; title: string }> }
+interface Business { homes?: ListingHome[]; vertical?: string; booked: InsightsKind[]; takesOrders: boolean; hasMenu?: boolean; locations?: Array<{ id: string; title: string }> }
 function business(row: Row | undefined): Business {
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Organization not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
   const kinds = new Set(JSON.parse(String(row.kinds)) as string[])
@@ -106,9 +107,10 @@ function business(row: Row | undefined): Business {
     homes: typeof row.homes === 'string' ? JSON.parse(row.homes) as ListingHome[] : undefined,
     vertical: text(row.vertical) ?? undefined,
     booked: INSIGHTS_KINDS.filter(kind => kinds.has(kind)),
-    hasMenu: num(row.has_menu) === 1,
     takesOrders: num(row.takes_orders) === 1,
-    locations: (JSON.parse(String(row.locations)) as Array<{ id: string; title: string }>).sort((a, b) => order(a.title, b.title) || order(a.id, b.id)),
+    hasMenu: row.has_menu === undefined ? undefined : num(row.has_menu) === 1,
+    locations: row.locations === undefined ? undefined : (JSON.parse(String(row.locations)) as NonNullable<Business['locations']>)
+      .sort((a, b) => order(a.title, b.title) || order(a.id, b.id)),
   }
 }
 /** The kinds a page is about, of those the business books: a page is titled in their words. */
@@ -179,7 +181,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         get reader() { if (!resolvedReader) throw new Error('Insights must resolve its authorized reader before decoding'); return resolvedReader },
         organization: definition.section === 'quality' ? scope.organization : scope.analyticsOrganization, reviewScope: scope.reviewScope,
         definition, kind: 'all', locationId: null, currency: null, dates: queryRange.dates, range: broadRange,
-        window, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] }
+        window, business: { booked: [], takesOrders: false }
       }
       const plan = pageReadPlan(context, true)
       const indices = plan.queries.map(query => {
@@ -202,14 +204,14 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       const current = business(rows[0]![0]!)
       const opportunities = showOpportunities ? setupViews(rows[1]!, rows[2]!, rows[3]!, { locale: reader.locale, from: requestedDays ? `insights?days=${requestedDays}` : 'insights', billing: showBilling }) : null
       if (showOpportunities && !opportunities) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
-      const shownWindow = { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }
+      const agency = current.vertical === 'agency'
       const reads = plans.flatMap(({ definition, context, plan, indices }) => {
-        const values = indices.map(index => rows[index]!)
+        if ((!reader.analytics && definition.section !== 'quality') || !pageShown(definition, current.booked, current.takesOrders)
+          || (definition.id === 'conversion/page-views' && !agency && current.booked.length)) return []
         context.business = current
         context.range = range
         context.dates = range.dates
-        context.window = shownWindow
-        return (reader.analytics || definition.section === 'quality') && pageShown(definition, current.booked, current.takesOrders) ? [{ definition, read: plan.read(values) }] : []
+        return [{ definition, read: plan.read(indices.map(index => rows[index]!)) }]
       })
       // An amount here is written short, as "฿31,300", so three numbers share a phone's width.
       const metric = (page: string, key?: string, label?: string) => {
@@ -217,7 +219,6 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
         const value = key ? result?.read.metrics.find(metric => metric.key === key) : result?.read.metrics[0]
         return value && result ? { page, key: value.key, label: label ?? value.label, display: value.value === null ? '—' : formatter(value.format, result.read.currency ?? null, reader.locale)(value.value) } : null
       }
-      const agency = current.vertical === 'agency'
       const mixed = current.booked.includes('stay') && current.booked.some(kind => kind !== 'stay') ? mixedHeadlineLabels(current.booked, reader.locale) : undefined
       const quality = reads.find(result => result.definition.id === 'quality/overall-rating')!.read
       return insightsOverviewSchema.parse({
@@ -486,11 +487,11 @@ export function prepareStoredInsightsPage(db: DbClient, pageId: string, query: I
     db, definition, kind, locationId, currency, compare, listings,
     get reader() { if (!reader) throw new Error('Insights must resolve its authorized reader before decoding'); return reader },
     organization: definition.section === 'quality' ? access.organization : access.analyticsOrganization, reviewScope: access.reviewScope,
-    range, dates: queryRange.dates, window: { from: localDateBounds(range.previousStartDate, 'UTC').start, until: localDateBounds(range.endDate, 'UTC').end }, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] }
+    range, dates: queryRange.dates, window: { from: localDateBounds(range.previousStartDate, 'UTC').start, until: localDateBounds(range.endDate, 'UTC').end }, business: { booked: [], takesOrders: false }
   }
   const plan = pageReadPlan(context)
   return {
-    queries: [businessQuery(access.organization, supportsInsightsListingFilters(definition)), reviewCategoryQuery(access.organization), ...plan.queries], read(resolved: InsightsReader, results: D1Result[]) {
+    queries: [businessQuery(access.organization, supportsInsightsListingFilters(definition) ? 'listings' : 'detail'), reviewCategoryQuery(access.organization), ...plan.queries], read(resolved: InsightsReader, results: D1Result[]) {
       reader = resolved
       if (!reader.analytics && definition.section !== 'quality') throw new HTTPError({ statusCode: 403, message: 'Access denied', data: { code: 'FORBIDDEN', field: 'permissions' } })
       context.range = comparisonRange(parseAnalyticsRange({ startDate: query.start_date, endDate: query.end_date, timeZone: reader.timezone, now }), compare)
@@ -508,10 +509,10 @@ export async function readInsightsPage(db: DbClient, reader: InsightsReader, pag
   if (!reader.analytics && definition.section !== 'quality') throw new HTTPError({ statusCode: 403, message: 'Access denied', data: { code: 'FORBIDDEN', field: 'permissions' } })
   const range = comparisonRange(parseAnalyticsRange({ startDate: query.start_date || undefined, endDate: query.end_date || undefined, timeZone: reader.timezone, now: new Date() }), compare)
   const window = { from: localDateBounds(range.previousStartDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }
-  const context: PageContext = { db, reader, organization: organizationScope(reader.organizationId), reviewScope: reader.analytics ? null : assignedReviewScope(assignedGuestThreadScope('q', reader.userId)), definition, kind, locationId, currency, compare, listings, dates: range.dates, range, window, business: { booked: [], hasMenu: false, takesOrders: false, locations: [] } }
+  const context: PageContext = { db, reader, organization: organizationScope(reader.organizationId), reviewScope: reader.analytics ? null : assignedReviewScope(assignedGuestThreadScope('q', reader.userId)), definition, kind, locationId, currency, compare, listings, dates: range.dates, range, window, business: { booked: [], takesOrders: false } }
   const plan = definition.section === 'marketing' ? null : pageReadPlan(context)
   const [businessRows, categories, ...rows] = (await executeBatch(db, [
-    businessQuery(context.organization, supportsInsightsListingFilters(definition)), reviewCategoryQuery(context.organization), ...(plan?.queries ?? []),
+    businessQuery(context.organization, supportsInsightsListingFilters(definition) ? 'listings' : 'detail'), reviewCategoryQuery(context.organization), ...(plan?.queries ?? []),
   ], { operation: 'read Insights page' })).map(rowsOf)
   context.business = business(businessRows![0])
   return plan ? formatStoredInsightsPage(context, plan, rows, categories!)
@@ -534,7 +535,8 @@ function formatStoredInsightsPage(context: PageContext, plan: PageReadPlan, rows
 
 function formatInsightsPage(context: PageContext, read: PageRead, categories: Row[], prior?: PageRead): InsightsPage {
   const { definition, kind, locationId, range } = context
-  const { booked, hasMenu, takesOrders, locations } = context.business
+  const { booked, hasMenu, takesOrders } = context.business
+  const locations = context.business.locations!
   const kinds = covered(definition, booked)
   const locale = context.reader.locale
   if (context.listings?.length && context.business.vertical !== 'lodging') {
@@ -877,7 +879,7 @@ function categoryAverages(scores: ReadonlyArray<{ category: unknown; rating: num
 }
 
 function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
-  if (context.definition.section !== 'quality') return PAGE_READS[context.definition.id as Exclude<InsightsStoredPageId, `quality/${string}`>](context)
+  if (context.definition.section !== 'quality') return PAGE_READS[context.definition.id as Exclude<InsightsStoredPageId, `quality/${string}`>](context, overview)
   const category = 'category' in context.definition ? context.definition.category : null
   return {
     queries: [qualityQuery(context, 'ratings', category), qualityQuery(context, overview ? 'issues' : 'reviews', category),
@@ -942,7 +944,7 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
   }
 }
 
-const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (context: PageContext) => PageReadPlan> = {
+const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (context: PageContext, overview: boolean) => PageReadPlan> = {
   'rates/occupancy-rate': (context) => {
     const { locationId } = context
     const { previousStartDate, previousEndDate, startDate, endDate } = context.range
@@ -1279,9 +1281,9 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           list: {
             kind: 'rows', heading: platformText(locale, 'cms.insights_source_and_campaign'), columns,
             rows: [...sources.entries()].sort(([, a], [, b]) => b.orders.length - a.orders.length || a.label.localeCompare(b.label)).map(([key, group]) => row(key, group.label, group.orders)),
-            also: context.business.locations.length > 1 ? [{
+            also: context.business.locations!.length > 1 ? [{
               heading: platformText(locale, 'vertical.restaurant.location'), columns,
-              rows: context.business.locations.flatMap(location => { const group = orders.filter(order => order.location === location.id); return group.length ? [row(location.id, location.title, group)] : [] }),
+              rows: context.business.locations!.flatMap(location => { const group = orders.filter(order => order.location === location.id); return group.length ? [row(location.id, location.title, group)] : [] }),
             }] : [],
           },
         }
@@ -1394,7 +1396,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'conversion/page-views': (context) => {
+  'conversion/page-views': (context, overview) => {
     const { range } = context
     const listing = listingScope(context, 's.organization_id', "(s.key ->> '$[1]')")
     const queries: BatchQuery[] = [
@@ -1429,7 +1431,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
             ...(agency ? [{ key: 'contact_submissions', label: contactLabel, format: 'count' as const, value: contacts.daily.reduce((sum, value) => sum + value, 0), ...contacts }] : []),
             { key: 'change', label: platformText(context.reader.locale, 'cms.insights_change'), format: 'percent', value: context.compare !== 'none' && before ? Math.round((total - before) / before * 1000) / 10 : null },
           ],
-          list: {
+          list: overview ? undefined : {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_day'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count' }, ...(agency ? [{ label: contactLabel, format: 'count' as const }] : [])],
             rows: context.dates.map(date => ({ key: date, label: formatCalendarDate(date, context.reader.locale), values: [viewed(date), ...(agency ? [contacted.filter(day => day === date).length] : [])] })).reverse()
           },
@@ -1554,7 +1556,7 @@ function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: Insig
   const plan = prepareOrganizationPlan(access.organization, now)
   let reader: InsightsReader | undefined
   return {
-    queries: [businessQuery(access.organization), reviewCategoryQuery(access.organization), ...(providerValues ? [] : [
+    queries: [businessQuery(access.organization, 'detail'), reviewCategoryQuery(access.organization), ...(providerValues ? [] : [
       plan.query, { query: `SELECT target_name FROM organization_integrations WHERE organization_id = ${access.analyticsOrganization.sql} AND provider = ? AND status IS NOT 'setting_up'`, params: [marketing.provider] },
     ])],
     async read(resolved: InsightsReader, results: D1Result[], env?: CloudflareEnv) {

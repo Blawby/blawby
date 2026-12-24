@@ -10,12 +10,6 @@ export function localDateBounds(date: string, timeZone: string) {
   }
 }
 
-function enumerateLocalDates(startDate: string, endDate: string): string[] {
-  const dates: string[] = []
-  for (let date = startDate; date <= endDate; date = addLocalDays(date, 1)) dates.push(date)
-  return dates
-}
-
 export function parseAnalyticsRange(input: {
   startDate?: string
   endDate?: string
@@ -32,14 +26,14 @@ export function parseAnalyticsRange(input: {
     throw new HTTPError({ statusCode: 400, statusMessage: 'startDate must be a valid YYYY-MM-DD date' })
   }
   if (startDate > endDate) throw new HTTPError({ statusCode: 400, statusMessage: 'startDate must not be after endDate' })
-  const length = (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000 + 1
+  const start = Date.parse(`${startDate}T00:00:00Z`)
+  const length = (Date.parse(`${endDate}T00:00:00Z`) - start) / 86_400_000 + 1
   if (length > maximumDays) throw new HTTPError({ statusCode: 400, statusMessage: 'Date range exceeds the 365-day maximum' })
-  const dates = enumerateLocalDates(startDate, endDate)
   return {
     startDate,
     endDate,
-    dates,
-    previousStartDate: addLocalDays(startDate, -dates.length),
+    dates: Array.from({ length }, (_, index) => new Date(start + index * 86_400_000).toISOString().slice(0, 10)),
+    previousStartDate: addLocalDays(startDate, -length),
     previousEndDate: addLocalDays(startDate, -1),
   }
 }

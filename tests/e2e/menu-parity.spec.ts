@@ -711,8 +711,8 @@ test('Hostaway starts quietly and Back returns from a blocked review to the sele
   const end = addLocalDays(start, 2)
   const csv = [
     'Reservation ID,Listing ID,Guest Name,Arrival Date,Departure Date,Channel,Status,Total Price,Currency,Adults',
-    `1,101,Example Guest A,${start},${end},direct,new,600,USD,1`,
-    `2,101,Example Guest B,${start},${end},direct,new,600,USD,1`,
+    `1,101,Example Guest A,${start},${end},direct,new,600,${tenant.currency},1`,
+    `2,101,Example Guest B,${start},${end},direct,new,600,${tenant.currency},1`,
   ].join('\n')
   const choosing = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose a CSV file', exact: true }).click()
@@ -728,6 +728,7 @@ test('Hostaway starts quietly and Back returns from a blocked review to the sele
   await page.getByRole('switch', { name: 'I’ve checked every affected calendar for manually blocked dates.' }).click()
   await next.click()
   await expect(page.getByText('Resolve the marked stays in Hostaway, then upload the corrected export.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Two exported reservations occupy the same home or unit on these nights', { exact: true })).toHaveCount(2)
   await expect(page.getByTestId('catalog-save')).toHaveCount(0)
   const back = page.getByTestId('catalog-back')
   await expect(back).toHaveText('Back')

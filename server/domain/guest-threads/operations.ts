@@ -19,7 +19,7 @@ import { listMessagePhotos, MessagePhotoRejection, messagePhotoCount, messagePho
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { conversationTaskQueries } from './repository'
 import { renderNotificationEmail } from '~/server/emails/render'
-import { guestThreadReplyMessage, guestThreadStatusMessage } from '~/server/notifications/guest-events'
+import { guestThreadReplyMessage, guestThreadStatusMessage, visitWhat } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import { getPlatformDomain, buildBuyerRequestActivityUrl } from '~/server/utils/dashboard-notification-links'
 import { isBookingComplete, isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
@@ -37,7 +37,6 @@ import { announceContentReport, assertSameReport, contentReportId, contentReport
 import type {
   GuestThreadDeliveryProvider,
   GuestThreadRow,
-  GuestThreadSubmissionType,
 } from './types'
 
 type SuccessfulOperationOutcome = { ok: true; status: 200; thread: GuestThreadRow; availableActions: string[] }
@@ -277,11 +276,6 @@ export async function getOrganizationBrandName(db: DbClient, organizationId: str
   return row.name.trim()
 }
 
-export function replySubject(submissionType: GuestThreadSubmissionType, fromName: string): string {
-  if (submissionType === 'contact') return `Re: your message to ${fromName}`
-  return `Re: your booking at ${fromName}`
-}
-
 /**
  * Guest-facing inbox mail renders through the shared shell like every other
  * outbound message. A member's reply leads with their own words; a status
@@ -321,7 +315,7 @@ async function renderStatusUpdate(env: ReplyEmailEnv, db: DbClient, context: Thr
   const titleKey = action === 'reject' ? 'booking.request_declined'
     : action === 'confirm' ? table ? 'reservations.confirmed' : 'booking.confirmed'
       : table ? 'site.reservation_cancel.cancelled_title' : 'site.experience_cancel.cancelled_title'
-  const subject = `${payBy ? labels['booking.stay_request_approved'] : labels[titleKey]} — ${guest.productTitle ?? guest.organizationName}`
+  const heading = payBy ? labels['booking.stay_request_approved']! : labels[titleKey]!
   const org = await queryFirst<{ vertical: string | null }>(db, 'SELECT vertical FROM organization WHERE id = ?', [context.thread.organization_id])
   const presentation = resolveBookingPresentation(context.record.product_kind, org?.vertical)
   const countStr = `${context.record.party_size}${context.record.party_size_is_minimum ? '+' : ''}`
@@ -331,10 +325,12 @@ async function renderStatusUpdate(env: ReplyEmailEnv, db: DbClient, context: Thr
     : formatTimestamp(context.record.starts_at, guest.locale, context.record.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
   const deadline = payBy ? labels['booking.stay_request_pay_by']!.replace('{deadline}', formatTimestamp(payBy, guest.locale, context.record.timezone, { dateStyle: 'medium', timeStyle: 'short' })) : null
   const body = [[guest.locationName, dates, guests].filter(Boolean).join(' · '), deadline].filter(Boolean).join('\n')
+  const what = guest.productTitle ? visitWhat(guest.productTitle, guest.organizationName) : guest.organizationName
+  const subject = `${heading}: ${what} @ ${[dates, guests, deadline?.replace(/[.。]$/u, '')].filter(Boolean).join(' · ')}`
   const organizationLogoUrl = await organizationLogo(db, context.thread.organization_id)
   const manageUrl = await buildBuyerRequestActivityUrl(env, db, { organizationId: context.thread.organization_id, threadId: context.thread.id })
   if (payBy && !manageUrl) throw new Error('A stay request has no guest activity link')
-  const email = await renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, heading: subject, body,
+  const email = await renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, subject, heading, body,
     ...(payBy ? { actionUrl: manageUrl, actionLabel: labels['booking.stay_request_pay'] } : { manageUrl }),
   }), { platformDomain: getPlatformDomain(env) })
   return { to, fromName, locale: guest.locale, subject, body, email }
@@ -400,7 +396,7 @@ export async function deliverBookingStatusUpdate(env: CloudflareEnv, event: Extr
         if (typeof to !== 'string' || !to.trim() || typeof fromName !== 'string' || !fromName.trim()
           || typeof locale !== 'string' || !platformLocale(locale)
           || typeof html !== 'string' || !html || typeof text !== 'string' || !text) throw new Error(`Status update ${entry.id} has invalid recorded email content`)
-        const sent = await deliverGuestThreadEmail(db, { delivery, env, to, fromName, subject: prepared.subject, email: { html, text }, conversationId: context.thread.id })
+        const sent = await deliverGuestThreadEmail(db, { delivery, env, to, fromName, email: { subject: prepared.subject, html, text }, conversationId: context.thread.id })
         if (!isDeliverySent(sent)) throw new Error(sent.error ?? `Status update delivery ${delivery.id} did not send`)
       } catch (cause) {
         await recordDeliveryOutcome(db, { deliveryId: delivery.id, status: 'failed', error: cause instanceof Error ? cause.message : String(cause) })
@@ -614,7 +610,6 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     env: input.env,
     to: guestEmail,
     fromName,
-    subject: replySubject(thread.kind, fromName),
     email,
     conversationId: threadId,
     guard,

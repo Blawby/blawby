@@ -268,13 +268,12 @@ test('members talk in team conversations, see unread state and receive recorded 
     const address = parseReplyToAddress((JSON.parse(alertEmail!).message as { replyTo: string }).replyTo)
     // The reply address carries the message itself.
     assert.deepEqual([address.kind, address.messageId], ['member', alerted.id])
-    // Another member writing in the same conversation is the same email thread for the cleaner: the first alert's subject, not a new one.
+    // Each alert's subject says who wrote what, so another member writing in the same conversation is its own subject.
     const followUp = await send(owner, contextualGroup.id, { body: 'Checking in too', photos: [], idempotencyKey: 'email-thread-follow-up', senderName: 'owner' })
     const cleanerAlert = async (messageId: string) => JSON.parse((await db.prepare(`SELECT email_json FROM guest_thread_deliveries
       WHERE message_id = ? AND channel = 'email' AND email_json LIKE '%cleaner@example.test%'`).bind(messageId).first<string>('email_json'))!).message as { subject: string }
-    const firstSubject = (await cleanerAlert(alerted.id)).subject
-    assert.match(firstSubject, /cook/iu)
-    assert.equal((await cleanerAlert(followUp.id)).subject, firstSubject)
+    assert.equal((await cleanerAlert(alerted.id)).subject, 'Message from cook: Is the cabin ready?')
+    assert.equal((await cleanerAlert(followUp.id)).subject, 'Message from owner: Checking in too')
     const emailedReply = { entryId: address.messageId, token: address.token, from: 'Cleaner@example.test', body: 'On my way', files: [], messageId: '<team-reply@mail.example.test>' }
     const unexpectedReport = async (error: unknown) => { throw error }
     await receiveMemberEmail(env, emailedReply, unexpectedReport)

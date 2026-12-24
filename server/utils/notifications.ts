@@ -196,9 +196,7 @@ interface ReviewRequestNotificationInput extends OrganizationContext {
   delivery: { conversationId: string; messageId: string }
 }
 
-interface EmailTemplate extends RenderedNotificationEmail {
-  subject: string
-}
+type EmailTemplate = RenderedNotificationEmail
 
 interface ThreadDeliveryContext {
   /** The conversation the send is about, when it is about a message. */
@@ -620,9 +618,9 @@ function memberNotificationSends(
     })
     // Only an email that says it can be answered carries a reply address: an alert about a new booking or cancellation does not send the member's reply to the guest.
     await sendEmailNotification(env, db, {
-      ...input, to, title: input.message.subject ?? input.message.title,
+      ...input, to, title: input.message.subject,
       ...(input.message.finePrint === REPLY_NOTE ? { replyAs: { kind: 'member' as const, userId: recipient.userId } } : {}),
-      email: { subject: sanitizeEmailHeaderValue(input.message.subject ?? input.message.title), ...rendered },
+      email: rendered,
       unsubscribeOneClickUrl: recipient.unsubscribeOneClickUrl,
       delivery: threadDelivery(input.context, 'owner_alert', 'email', input.template, to, input.eventKey),
     })
@@ -901,8 +899,8 @@ export async function notifyOwner(
     await sendEmailNotification(env, db, {
       ...opts,
       to,
-      title: message.subject ?? message.title,
-      email: { subject: sanitizeEmailHeaderValue(message.subject ?? message.title), ...rendered },
+      title: message.subject,
+      email: rendered,
       delivery: threadDelivery(deliveryContext, 'owner_alert', 'email', opts.template, to, opts.deliveryEventKey),
     })
   }))
@@ -947,7 +945,7 @@ export async function notifyFinancialNotification(
       organizationId: input.organizationId,
       organizationName: input.ownerMessage.organizationName,
       template: input.eventKey,
-      title: input.ownerMessage.subject ?? input.ownerMessage.title,
+      title: input.ownerMessage.subject,
       payload: { deep_link: input.deepLink ?? input.ownerMessage.primaryAction.url },
       message: input.ownerMessage,
       emailOptInOnly: input.ownerEmailOptInOnly,
@@ -967,20 +965,14 @@ export async function notifyFinancialNotification(
       })
       await sendEmailNotification(env, db, {
         organizationId: input.organizationId, organizationName: guest.message.organizationName,
-        to, template: input.eventKey, title: guest.message.subject ?? guest.message.title, payload: {},
-        email: { subject: sanitizeEmailHeaderValue(guest.message.subject ?? guest.message.title), ...rendered },
+        to, template: input.eventKey, title: guest.message.subject, payload: {},
+        email: rendered,
         delivery: threadDelivery(await anchor(), 'status_update', 'email', input.eventKey, to, `${input.eventKey}:buyer`),
       })
     })())
     taskNames.push('buyer')
   }
   raiseSettledFailures('Financial notification', input.eventKey, await Promise.allSettled(tasks), taskNames)
-}
-
-// Email subjects go into a header context, not HTML — strip CR/LF so a guest name can't
-// inject additional headers, independent of the HTML-body escaping used elsewhere.
-function sanitizeEmailHeaderValue(value: string): string {
-  return value.replace(/[\r\n]+/g, ' ').trim()
 }
 
 export async function notifyContactSubmitted(
@@ -1046,9 +1038,9 @@ export async function notifyContactSubmitted(
       to: opts.email,
       replyAs: { kind: 'guest' },
       template: 'contact_customer_received',
-      title: guestMessage.title,
+      title: guestMessage.subject,
       payload,
-      email: { subject: guestMessage.title, ...guestEmail },
+      email: guestEmail,
       delivery: threadDelivery(threadContext, 'guest_acknowledgement', 'email', 'contact_customer_received', opts.email),
     }),
   ])
@@ -1153,7 +1145,7 @@ export async function notifyReviewRequest(
     to: opts.email,
     replyAs: { kind: 'guest' },
     template: 'booking_thank_you_review_request',
-    title: message.title,
+    title: message.subject,
     delivery: { conversationId: opts.delivery.conversationId, subject: { messageId: opts.delivery.messageId }, purpose: 'status_update', idempotencyKey: recorded?.id ?? `review-request:${opts.requestId}` },
     payload: {
       request_id: opts.requestId,
@@ -1168,10 +1160,7 @@ export async function notifyReviewRequest(
     },
     unsubscribeUrl: unsubscribe?.pageUrl ?? null,
     unsubscribeOneClickUrl: unsubscribe?.oneClickUrl ?? null,
-    email: {
-      subject: message.title,
-      ...email,
-    },
+    email,
   })
 }
 
@@ -1257,7 +1246,6 @@ export async function notifyBookingCreated(
     paid: opts.paid ? formatMinorAmount(opts.paid.amount, opts.paid.currency, guest.locale) : null,
   })
   const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain })
-  const guestTitle = `${guestMessage.title} — ${guest.productTitle}`
 
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
@@ -1278,9 +1266,9 @@ export async function notifyBookingCreated(
       to: opts.email,
       replyAs: { kind: 'guest' },
       template: 'booking_customer_received',
-      title: guestTitle,
+      title: guestMessage.subject,
       payload,
-      email: { subject: guestTitle, ...guestEmail },
+      email: guestEmail,
       delivery: threadDelivery(threadContext, 'guest_acknowledgement', 'email', 'booking_customer_received', opts.email),
     })]),
   ])
@@ -1449,6 +1437,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
   const guestMessage = guestStayConfirmedMessage({
     manageUrl: await buildBuyerRequestActivityUrl(env, db, { organizationId, threadId: stay.conversation_id }),
     locale: guest.locale, guestName: stay.guest_name, organizationName: guest.organizationName, organizationLogoUrl: logoUrl, homeName: guest.productTitle ?? home.name,
+    dates: formatCalendarRange(stay.check_in_date, stay.check_out_date, guest.locale),
     checkIn: when(stay.check_in_date, home.check_in_time, guest.locale), checkOut: when(stay.check_out_date, home.check_out_time, guest.locale),
     nights: String(nights), guests: String(stay.adults + stay.children), total: formatMinorAmount(paid.amount, paid.currency, guest.locale),
     checkInInstructions: home.check_in_instructions, contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
@@ -1460,7 +1449,6 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     party_size: String(stay.adults + stay.children), organization_name: studio, deep_link: inboxUrl ?? '',
   }
   const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
-  const guestTitle = guestMessage.title
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
       organizationId, organizationName: studio, locationId: home.location_id, template: 'new_stay', title: ownerMessage.title, payload, message: ownerMessage,
@@ -1469,8 +1457,8 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     }),
     sendEmailNotification(env, db, {
       organizationId, organizationName: studio, locationId: home.location_id, to: stay.guest_email, replyAs: { kind: 'guest' },
-      template: 'stay_customer_confirmed', title: guestTitle, payload,
-      email: { subject: guestTitle, ...guestEmail },
+      template: 'stay_customer_confirmed', title: guestMessage.subject, payload,
+      email: guestEmail,
       delivery: threadDelivery(threadContext, 'guest_acknowledgement', 'email', 'stay_customer_confirmed', stay.guest_email),
     }),
   ])
@@ -1507,19 +1495,18 @@ export async function notifyStayCancelled(env: NotificationEnv, db: DbClient, or
       manageUrl: await buildBuyerRequestActivityUrl(env, db, { organizationId, threadId: stay.conversation_id }),
       locale: guest.locale, guestName: stay.guest_name, organizationName: guest.organizationName, organizationLogoUrl: logoUrl, productTitle: guest.productTitle ?? home.name,
       date: `${day(stay.check_in_date, guest.locale)} – ${day(stay.check_out_date, guest.locale)}`, time: home.check_in_time ? formatTime(home.check_in_time, guest.locale) : '',
-      partySize: String(stay.adults + stay.children), contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null, wasConfirmed: true, wording: 'booking',
+      partySize: stayParty(stay), contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null, wasConfirmed: true, wording: 'stay',
     })
     const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
-    const guestTitle = `${guestMessage.title} — ${guestMessage.preheader?.split(' · ')[0] ?? home.name}`
     entry = await appendMessage(db, {
       conversationId: stay.conversation_id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, channel: 'web', body: guestEmail.text,
       eventName: `stay.${by}_cancelled`, dedupeKey,
-      payload: { subject: guestTitle, refund_minor: refundMinor, location_id: home.location_id,
+      payload: { subject: guestEmail.subject, refund_minor: refundMinor, location_id: home.location_id,
         email: { to: stay.guest_email, fromName: studio, html: guestEmail.html, text: guestEmail.text },
         owner: {
           guestName: stay.guest_name, guestEmail: stay.guest_email, guestPhone: stay.guest_phone, homeName: home.name,
           checkIn: [day(stay.check_in_date, 'en-US'), home.check_in_time ? formatTime(home.check_in_time, 'en-US') : null].filter(Boolean).join(' · '), checkOut: [day(stay.check_out_date, 'en-US'), home.check_out_time ? formatTime(home.check_out_time, 'en-US') : null].filter(Boolean).join(' · '),
-          nights: String(nights), guests: String(stay.adults + stay.children), refund: formatMinorAmount(refundMinor, stay.currency, 'en-US'),
+          nights: String(nights), guests: stayParty(stay), refund: formatMinorAmount(refundMinor, stay.currency, 'en-US'),
           organizationName: studio, heroImageUrl: hero?.imageUrl ?? null, replyUrl: inboxUrl,
         },
       },
@@ -1642,9 +1629,9 @@ export async function notifyBookingCancelled(
       to: opts.email,
       replyAs: { kind: 'guest' },
       template: 'booking_customer_cancelled',
-      title: guestMessage.title,
+      title: guestMessage.subject,
       payload,
-      email: { subject: guestMessage.title, ...guestEmail },
+      email: guestEmail,
       delivery: threadDelivery(threadContext, 'status_update', 'email', 'booking_customer_cancelled', opts.email),
     }),
   ])
@@ -2034,7 +2021,7 @@ export async function notifyOrganizationInvited(
     organizationId: opts.organizationId,
     to: opts.email,
     template: 'organization_invited',
-    title: `You're invited to join ${opts.organizationName}`,
+    title: rendered.subject,
     delivery: { conversationId: null, subject: { activityEntryId: entry.id }, purpose: 'status_update', idempotencyKey: `organization-invitation-email:${opts.invitationId}:${opts.expiresAt}` },
     payload: {
       invitation_id: opts.invitationId,
@@ -2042,10 +2029,7 @@ export async function notifyOrganizationInvited(
       organization_name: opts.organizationName,
       deep_link: inviteUrl,
     },
-    email: {
-      subject: `You're invited to join ${opts.organizationName} on Blawby`,
-      ...rendered,
-    },
+    email: rendered,
   })
 }
 
@@ -2164,7 +2148,7 @@ export async function renderNotificationCatalog(origin: string): Promise<Catalog
       id: entry.id,
       title: entry.title,
       audience: entry.audience,
-      subject: entry.message.title,
+      subject: rendered.subject,
       html: rendered.html,
       text: rendered.text,
       channels: whatsapp ? ['Email', 'WhatsApp'] : ['Email'],
@@ -2301,8 +2285,8 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
     }),
     sendEmailNotification(env, db, {
       organizationId, organizationName: studio, locationId: order.location_id, to: guestContact.email, replyAs: { kind: 'guest' },
-      template: 'order_customer_confirmed', title: guestMessage.title, payload,
-      email: { subject: guestMessage.title, ...guestEmail },
+      template: 'order_customer_confirmed', title: guestMessage.subject, payload,
+      email: guestEmail,
       delivery: threadDelivery(threadContext, 'guest_acknowledgement', 'email', 'order_customer_confirmed', guestContact.email),
     }),
   ])
@@ -2359,8 +2343,8 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
     }),
     sendEmailNotification(env, db, {
       organizationId, organizationName: studio, locationId: order.location_id, to: guestContact.email, replyAs: { kind: 'guest' },
-      template: 'order_customer_cancelled', title: guestMessage.title, payload,
-      email: { subject: guestMessage.title, ...await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) }) },
+      template: 'order_customer_cancelled', title: guestMessage.subject, payload,
+      email: await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) }),
       delivery: threadDelivery(cancelled, 'guest_acknowledgement', 'email', 'order_customer_cancelled', guestContact.email),
     }),
   ])
@@ -2395,8 +2379,8 @@ export async function notifyOrderFulfilled(env: NotificationEnv, db: DbClient, o
   const payload = { order_id: order.id, order_number: String(order.number), guest_name: guestContact.name, email: guestContact.email, organization_name: studio }
   await sendEmailNotification(env, db, {
     organizationId, organizationName: studio, locationId: order.location_id, to: guestContact.email, replyAs: { kind: 'guest' },
-    template: 'order_customer_shipped', title: message.title, payload,
-    email: { subject: message.title, ...await renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) }) },
+    template: 'order_customer_shipped', title: message.subject, payload,
+    email: await renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) }),
     delivery: threadDelivery(threadContext, 'guest_acknowledgement', 'email', 'order_customer_shipped', guestContact.email),
   })
 }

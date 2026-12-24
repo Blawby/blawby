@@ -3,6 +3,7 @@ import type { ProductKind } from '~/shared/product-details'
 import { platformLocale } from '~/shared/platform-locales'
 import { formatPhone } from '~/utils/phone'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
+import { subjectExcerpt } from './events'
 
 /**
  * Guest-facing and account mail. Email only: a guest has no account, no
@@ -23,9 +24,15 @@ function facts(...entries: Array<NotificationFact | null>): NotificationFact[] {
   return entries.filter((entry): entry is NotificationFact => entry !== null)
 }
 
+/** A guest's subject: the event in their language, then what, when and how many — "Booking confirmed: Wheel class - Clay Studio @ Dec 10, 11:00 AM · 2 guests". */
+function guestSubject(event: string, what: string | null, when: string | null, ...more: Array<string | null>): string {
+  const dated = when ? [what, when].filter(Boolean).join(' @ ') : what
+  return `${event}: ${[dated, ...more].filter(Boolean).join(' · ')}`
+}
+
 export function verifyEmailMessage(input: { verificationUrl: string }): NotificationMessage {
   return {
-    subject: 'Verify your email address',
+    subject: 'Verify your Blawby email address',
     title: 'Verify your email',
     preheader: 'Confirm your address to finish setting up your Blawby account.',
     hero: null,
@@ -47,7 +54,7 @@ export function verifyEmailMessage(input: { verificationUrl: string }): Notifica
 
 export function resetPasswordMessage(input: { resetUrl: string }): NotificationMessage {
   return {
-    subject: 'Reset your password',
+    subject: 'Reset your Blawby password',
     title: 'Reset your password',
     preheader: 'Choose a new Blawby password.',
     hero: null,
@@ -76,6 +83,7 @@ export function organizationInviteMessage(input: {
   expires: string
 }): NotificationMessage {
   return {
+    subject: `${input.inviterName} invited you to join ${input.organizationName} on Blawby as ${input.role} · accept by ${input.expires}`,
     title: `You're invited to ${input.organizationName}`,
     preheader: `${input.inviterName} invited you to join ${input.organizationName} on Blawby. The invitation expires ${input.expires}.`,
     hero: null,
@@ -140,6 +148,11 @@ function guestVisitFacts(input: GuestBookingInput): NotificationFact[] {
   )
 }
 
+/** What was booked, and with whom: "Dining room - Proof", or "Tables at Ember & Slice" where the title names the business already. */
+export function visitWhat(productTitle: string, organizationName: string): string {
+  return productTitle.includes(organizationName) ? productTitle : `${productTitle} - ${organizationName}`
+}
+
 function contactSection(input: GuestBookingInput) {
   const details = [input.contactPhone && formatPhone(input.contactPhone), input.contactEmail].filter(Boolean).join(' · ')
   return details
@@ -152,13 +165,15 @@ function contactSection(input: GuestBookingInput) {
  * reservation, anything else a booking. The caller reads it from the booking's
  * presentation (utils/booking-presentation), never from the vertical alone.
  */
-export type GuestBookingWording = 'booking' | 'reservation'
+export type GuestBookingWording = 'booking' | 'reservation' | 'stay'
 
 export function guestBookingReceivedMessage(input: GuestBookingInput & { productTitle: string; status?: 'pending' | 'confirmed'; wording: GuestBookingWording }): NotificationMessage {
   const locale = guestLocale(input)
   const reservation = input.wording === 'reservation'
+  const event = locale.messages[input.status === 'pending' ? 'booking.request_received' : reservation ? 'reservations.confirmed' : 'booking.confirmed']!
   return {
     locale: locale.locale,
+    subject: guestSubject(event, visitWhat(input.productTitle, input.organizationName), [input.date, input.time].filter(Boolean).join(' '), input.partySize),
     title: input.status === 'pending' ? locale.messages['booking.request_received']!
       : reservation ? locale.messages['email.subject.reservation_confirmed']!.replace('{place}', input.organizationName) : locale.messages['booking.confirmed']!,
     preheader: [input.productTitle, input.date, input.time].filter(Boolean).join(' · '),
@@ -182,6 +197,8 @@ export interface GuestStayInput {
   organizationName: string
   organizationLogoUrl: string | null
   homeName: string
+  /** The nights as one range, in the guest's language: "Dec 23 – 25, 2026". */
+  dates: string
   checkIn: string
   checkOut: string
   nights: string
@@ -202,6 +219,8 @@ export function guestStayConfirmedMessage(input: GuestStayInput): NotificationMe
   const labels = locale.messages
   return {
     locale: locale.locale,
+    subject: guestSubject(labels['reservations.confirmed']!, `${input.homeName} - ${input.organizationName}`, input.dates,
+      labels['stay.nights_count']!.replace('{count}', input.nights), `${labels['stay.guests']}: ${input.guests}`),
     title: labels['email.subject.reservation_confirmed']!.replace('{place}', input.homeName),
     preheader: `${input.homeName} · ${input.checkIn} – ${input.checkOut}`,
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.homeName } : null,
@@ -229,10 +248,13 @@ export function guestStayConfirmedMessage(input: GuestStayInput): NotificationMe
 
 export function guestBookingCancelledMessage(input: GuestBookingInput & { productTitle: string; wasConfirmed: boolean; wording: GuestBookingWording }): NotificationMessage {
   const locale = guestLocale(input)
-  const reservation = input.wording === 'reservation'
+  // A stay is a reservation of its home; a table reservation is at the business.
+  const reservation = input.wording !== 'booking'
+  const event = locale.messages[reservation ? 'site.reservation_cancel.cancelled_title' : 'site.experience_cancel.cancelled_title']!
   return {
     locale: locale.locale,
-    title: locale.messages[reservation ? 'site.reservation_cancel.cancelled_title' : 'site.experience_cancel.cancelled_title']!,
+    subject: guestSubject(event, visitWhat(input.productTitle, input.organizationName), [input.date, input.time].filter(Boolean).join(' '), input.partySize),
+    title: event,
     preheader: `${input.productTitle} · ${input.date} · ${input.time}`,
     hero: null,
     facts: guestVisitFacts(input),
@@ -264,6 +286,7 @@ export function guestContactReceivedMessage(input: {
   const answered = (input.answers ?? []).map(answer => `${answer.label}: ${formatFormAnswer(answer, words)}`).join('\n')
   return {
     locale: locale.locale,
+    subject: guestSubject(labels['site.contact_page.confirmed_title']!, [input.organizationName, input.subject].filter(Boolean).join(' - '), null, input.productTitle, subjectExcerpt(input.message)),
     title: labels['site.contact_page.confirmed_title']!,
     preheader: input.organizationName,
     hero: null,
@@ -294,9 +317,11 @@ export function guestThreadReplyMessage(input: {
 }): NotificationMessage {
   const locale = guestLocale(input)
   const photos = input.photos ?? []
+  const from = locale.messages['email.subject.message_from']!.replace('{name}', input.organizationName)
   return {
     locale: locale.locale,
-    title: locale.messages['email.subject.message_from']!.replace('{name}', input.organizationName),
+    subject: input.body.trim() ? `${from}: ${subjectExcerpt(input.body)}` : from,
+    title: from,
     preheader: input.body ? input.body.slice(0, 120) : `${input.organizationName} sent ${photos.length === 1 ? 'a photo' : `${photos.length} photos`}`,
     hero: null,
     facts: [],
@@ -315,6 +340,8 @@ export function guestThreadStatusMessage(input: {
   locale?: string
   organizationName: string
   organizationLogoUrl: string | null
+  /** The event and every detail of it; the heading is the event alone. */
+  subject: string
   heading: string
   body: string
   actionUrl?: string | null
@@ -324,6 +351,7 @@ export function guestThreadStatusMessage(input: {
   const locale = guestLocale(input)
   return {
     locale: locale.locale,
+    subject: input.subject,
     title: input.heading,
     preheader: input.body.slice(0, 120),
     hero: null,
@@ -344,6 +372,8 @@ export function bookingChangeProposalMessage(input: {
   guestName: string
   organizationName: string
   organizationLogoUrl: string | null
+  /** The event and every detail of it; the heading is the event alone. */
+  subject: string
   heading: string
   intro: string
   rows: Array<[string, string]>
@@ -354,6 +384,7 @@ export function bookingChangeProposalMessage(input: {
   const locale = guestLocale(input)
   return {
     locale: locale.locale,
+    subject: input.subject,
     title: input.heading,
     preheader: input.intro.slice(0, 120),
     hero: null,
@@ -385,30 +416,37 @@ export function reviewRequestMessage(input: {
   let title: string
   let preheader: string
   let intro: string
+  let visit: string
 
   if (kind === 'table') {
+    visit = `your meal at ${input.organizationName}`
     title = `${input.guestName}, thank you for dining with us at ${input.organizationName}`
     preheader = `We'd love to hear how your meal was.`
     intro = `Thank you for dining with us, ${input.guestName}. Whether it was a favorite dish or a quick thought, a couple of lines helps other diners know what to expect.`
   } else if (kind === 'service') {
+    visit = `your consultation with ${input.organizationName}`
     title = `${input.guestName}, thank you for consulting with ${input.organizationName}`
     preheader = `We'd appreciate your feedback on our consultation.`
     intro = `Thank you for speaking with us, ${input.guestName}. A few words about your experience helps our legal team and future clients.`
   } else if (kind === 'stay') {
+    visit = `your stay at ${input.organizationName}`
     title = `${input.guestName}, thank you for staying with us at ${input.organizationName}`
     preheader = `We'd love to hear how your stay went.`
     intro = `Thank you for staying with us, ${input.guestName}. A few lines about your stay helps future guests and helps us keep improving.`
   } else if (kind === 'experience') {
+    visit = `${input.productTitle ?? 'your experience'} at ${input.organizationName}`
     title = `${input.guestName}, thank you for joining us at ${input.organizationName}`
     preheader = `We'd love to hear how your experience was.`
     intro = `Thank you for joining us for ${input.productTitle ?? 'your session'}, ${input.guestName}. A couple of lines helps other guests know what to expect.`
   } else {
+    visit = `your visit to ${input.organizationName}`
     title = `${input.guestName}, thank you for visiting ${input.organizationName}`
     preheader = `${input.organizationName} would love to hear how everything went.`
     intro = `Thanks for visiting, ${input.guestName}. A couple of lines helps other guests know what to expect.`
   }
 
   return {
+    subject: `${input.guestName}, how was ${visit} on ${input.visitAt}? Leave a review`,
     title,
     preheader,
     hero: null,
@@ -436,6 +474,7 @@ export function articleAnnouncementMessage(input: {
   articleUrl: string
 }): NotificationMessage {
   return {
+    subject: input.title,
     title: input.title,
     preheader: input.summary ?? input.title,
     hero: input.coverImageUrl ? { imageUrl: input.coverImageUrl, alt: '' } : null,
@@ -486,6 +525,8 @@ export function guestOrderConfirmedMessage(input: GuestOrderInput & { charges: G
   const labels = locale.messages
   return {
     locale: locale.locale,
+    subject: guestSubject(labels['email.subject.order_confirmed']!.replace('{number}', String(input.orderNumber)), `${input.organizationName} - ${input.items.join(', ')}`, null,
+      input.total, input.pickupAt ? `${labels['order.pickup_at']} ${input.pickupAt.split('\n')[0]}` : null, input.shipBy ? `${labels[input.pickupAt ? 'order.ready_by' : 'order.ships_by']} ${input.shipBy}` : null),
     title: labels['email.subject.order_confirmed']!.replace('{number}', String(input.orderNumber)),
     preheader: input.items.join(', '),
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.items[0] ?? '' } : null,
@@ -522,6 +563,7 @@ export function guestOrderCancelledMessage(input: Omit<GuestOrderInput, 'shipBy'
   const labels = locale.messages
   return {
     locale: locale.locale,
+    subject: guestSubject(labels['email.subject.order_cancelled']!.replace('{number}', String(input.orderNumber)), `${input.organizationName} - ${input.items.join(', ')}`, null, input.total),
     title: labels['email.subject.order_cancelled']!.replace('{number}', String(input.orderNumber)),
     preheader: input.items.join(', '),
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.items[0] ?? '' } : null,
@@ -547,6 +589,8 @@ export function guestOrderShippedMessage(input: Omit<GuestOrderInput, 'total' | 
   const collected = input.shipTo === null
   return {
     locale: locale.locale,
+    subject: guestSubject(labels[collected ? 'email.subject.order_collected' : 'email.subject.order_shipped']!.replace('{number}', String(input.orderNumber)), `${input.organizationName} - ${input.items.join(', ')}`, null,
+      [input.carrier, input.trackingNumber].filter(Boolean).join(' ') || null),
     title: labels[collected ? 'email.subject.order_collected' : 'email.subject.order_shipped']!.replace('{number}', String(input.orderNumber)),
     preheader: input.items.join(', '),
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.items[0] ?? '' } : null,

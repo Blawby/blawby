@@ -246,7 +246,6 @@ async function emailOwnerWelcome(env: SetupEnv, db: D1Database, organizationId: 
     to: owner.email,
     fromName: 'Paul at Blawby',
     replyTo: PLATFORM_CONTACT_EMAIL,
-    subject: message.title,
     ...email,
     idempotencyKey: `onboarding-welcome:${organizationId}:${hashEmail(owner.email)}`,
   })

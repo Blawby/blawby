@@ -5,7 +5,8 @@ import { Text, TextInput } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { newRequestId } from '../requestId'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, isAirbnbSupport, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { groupConversationEntries, messageTimes } from '../../../../shared/message-times'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
@@ -33,30 +34,27 @@ type Row =
   | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
 
 /** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
-function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null): Row[] {
-  const items: ConversationEntry[] = []
+function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null, times: ReturnType<typeof messageTimes>): Row[] {
+  const read: ConversationEntry[] = []
   const seen = new Set<string>()
   const headIds = new Set(page.entries.map(item => item.id))
-  let previousDay: string | undefined
-  for (const item of [...older.flatMap(entries => entries.entries).filter(item => !headIds.has(item.id)), ...page.entries, ...(pending ? [pending] : [])]) {
+  for (const item of [...older.flatMap(entries => entries.entries).filter(item => !headIds.has(item.id)), ...page.entries]) {
     if (seen.has(item.id)) continue
-    if (item.type === 'day') {
-      if (previousDay === item.label) continue
-      previousDay = item.label
-    }
-    items.push(item)
+    read.push(item)
     seen.add(item.id)
   }
+  const items = [...groupConversationEntries(read, times), ...(pending && !seen.has(pending.id) ? [pending] : [])]
   const out: Row[] = []
   const { reservation } = page.conversation
+  const reservationDay = reservation && times.day(new Date(reservation.at))
   const oldest = items.find(item => item.type !== 'day')
   let reservationPending = Boolean(reservationTo && reservation && (before == null || (oldest && oldest.sent_at <= reservation.at)))
   let day: string | undefined
   const placeReservation = () => {
-    if (!reservationPending || !reservation || !reservationTo) return
+    if (!reservationPending || !reservationDay || !reservationTo) return
     reservationPending = false
-    if (day !== reservation.day.id) { day = reservation.day.id; out.push({ type: 'day', key: day, label: reservation.day.label }) }
-    out.push({ type: 'reservation', key: 'reservation', to: reservationTo, text: reservation.confirmation?.text ?? null })
+    if (day !== reservationDay.id) { day = reservationDay.id; out.push({ type: 'day', key: day, label: reservationDay.label }) }
+    out.push({ type: 'reservation', key: 'reservation', to: reservationTo, text: reservation?.confirmation?.text ?? null })
   }
   // A scheduled message that never reached the thread sits where it was to go, once the history before it is read.
   const failed = (page.failed_sends ?? []).filter(send => before == null || (oldest !== undefined && oldest.sent_at <= send.sent_at))
@@ -70,7 +68,7 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
     if (item.type !== 'day') placeFailed(item.sent_at)
     if (item.type === 'day') {
       const next = items[index + 1]
-      if (reservation && item.id !== reservation.day.id && next && next.type !== 'day' && next.sent_at > reservation.at) placeReservation()
+      if (reservation && item.id !== reservationDay?.id && next && next.type !== 'day' && next.sent_at > reservation.at) placeReservation()
       if (day !== item.id) out.push({ type: 'day', key: item.id, label: item.label })
       day = item.id
       continue
@@ -180,7 +178,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       // An older page the reader loads while this read is in flight changes the count: read again so that page stays.
       do {
         count = olderCount.current
-        const first = await host.request(data.api_path)
+        const first = await host.request(`${data.api_path}?view=thread`)
         if (!isPage(first)) throw new Error('Invalid conversation page')
         head = first; pages = []
         let cursor = head.page.before
@@ -224,7 +222,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     author_kind: data.personal ? 'guest' : 'member', automatic: false, job: false, deliveries: [], sent_at: new Date().toISOString(), time: L('cms_metadata.messages.sending'), body: attempt.current.body || null,
     photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
-  const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
+  const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending, messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), data.locale, { today: L('cms.today'), yesterday: L('cms_metadata.messages.yesterday') })), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
   const empty = before == null && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
   const bookingLine = conversation.reservation?.summary
   const title = empty && conversation.customer_name ? conversation.customer_name : conversation.title
@@ -252,7 +250,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const channel = conversation.composer.channel
   const maxPhotos = channel === 'airbnb' ? 1 : 10
   const guestThread = conversation.kind !== 'team'
-  const latestGuestMessage = guestThread && conversation.kind === 'guest' ? (() => { const last = page.entries.findLast(entry => entry.type === 'message'); return last?.type === 'message' && last.side === 'guest' ? last.id : null })() : null
+  const airbnbSupport = isAirbnbSupport(conversation)
+  const latestGuestMessage = guestThread && !airbnbSupport ? (() => { const last = page.entries.findLast(entry => entry.type === 'message'); return last?.type === 'message' && last.side === 'guest' ? last.id : null })() : null
   const suggestionsOn = host.suggestedReplies?.read() === true && Boolean(latestGuestMessage) && !data.personal
   useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
@@ -413,7 +412,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
-  const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
+  const headerPeople = conversation.kind === 'team' || airbnbSupport ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
   // The conversation is gone from this reader's list: the list reads again, then it opens.
   // Leaving returns to the mailbox the conversation was opened from.
@@ -431,7 +430,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const renderRun = (row: Extract<Row, { type: 'run' }>) => {
     const first = row.runs[0]!
     const team = conversation.kind === 'team'
-    const person = conversation.participants.find(candidate => candidate.id === first.author_user_id)
+    const person = first.author_user_id === null ? undefined : conversation.participants.find(candidate => candidate.id === first.author_user_id)
     if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
       ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>
@@ -462,7 +461,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
-        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={conversation.kind === 'support'} /></View>}
+        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={airbnbSupport} /></View>}
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
@@ -508,10 +507,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
       {back}
       <View testID="conversation-header" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -10 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} size={28} support={conversation.kind === 'support'} /></View>)}</View>
+        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -10 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} size={28} support={airbnbSupport} /></View>)}</View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text role="heading" aria-level={1} tabIndex={-1} numberOfLines={1} style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
           {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}
+          {conversation.kind === 'support' && !airbnbSupport ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.support')}</Text> : null}
         </View>
       </View>
       <Pressable accessibilityRole="button" onPress={() => setSheet(true)}

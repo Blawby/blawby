@@ -65,11 +65,11 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     assert.equal((await listConversations(db, 'org-proof', { userId: 'user-proof', unreadOnly: true }))[0]?.id, 'contact-proof')
     // The guest wrote it: their own words are not unread to them.
     assert.equal(await guestUnread(db, 'guest-proof'), 0)
-    // The guest opens their own conversation, but Mute and Star are the business's members' alone: the guest is refused as not finding it, and no seat is written.
+    // The guest opens their own conversation, but Mute is the business's members' alone: the guest is refused as not finding it, and no seat is written.
     assert.equal((await resolveConversationAccess(db, 'guest-proof', 'contact-proof')).role, 'guest')
-    await assert.rejects(setConversationSeat(db, { organizationId: 'org-proof', conversationId: 'contact-proof', userId: 'guest-proof', starred_at: true }),
+    await assert.rejects(setConversationSeat(db, { organizationId: 'org-proof', conversationId: 'contact-proof', userId: 'guest-proof', muted_at: true }),
       { status: 404, data: { code: 'THREAD_NOT_FOUND', field: 'conversation_id' } })
-    assert.equal(await db.prepare("SELECT starred_at FROM conversation_participants WHERE conversation_id = 'contact-proof' AND user_id = 'guest-proof'").first('starred_at'), null)
+    assert.equal(await db.prepare("SELECT muted_at FROM conversation_participants WHERE conversation_id = 'contact-proof' AND user_id = 'guest-proof'").first('muted_at'), null)
 
     assert.deepEqual((await db.prepare("SELECT d.purpose,d.status FROM guest_thread_deliveries d JOIN messages e ON e.id = d.message_id WHERE e.conversation_id='contact-proof' ORDER BY d.purpose").all()).results,
       [{ purpose: 'guest_acknowledgement', status: 'sent' }, { purpose: 'owner_alert', status: 'sent' }])

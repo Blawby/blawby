@@ -58,7 +58,7 @@ test.describe('Plan and billing', () => {
       const url = `/dashboard/${tenant.slug}/integrations/google-calendar`
       const response = await page.goto(url)
       expect(response?.status()).toBe(200)
-      const document = await embeddedDashboardDocument(page, await response?.text(), url, 'google-calendar', tenant.organizationId)
+      const document = await embeddedDashboardDocument(page, await response?.text(), url, 'google-calendar')
       expect(document.title).toBe('Google Calendar sync')
       const panel = page.locator('#dashboard-panel-google-calendar')
       await expect(panel).toHaveCount(1)
@@ -237,7 +237,7 @@ test.describe('Plan and billing', () => {
       const destination = `${billing}?checkout=growth`
       const response = await page.goto(destination)
       expect(response?.status()).toBe(200)
-      const doc = await embeddedDashboardDocument(page, await response?.text(), destination, 'organization-billing', restaurant.organizationId)
+      const doc = await embeddedDashboardDocument(page, await response?.text(), destination, 'organization-billing')
       expect(doc.auto_action).toBeUndefined()
       expect(doc.redirect_to).toBeUndefined()
       expect(doc.auto_open).toBeUndefined()

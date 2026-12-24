@@ -38,9 +38,9 @@ export function appendLayoutPage(first: LayoutDocument, next: LayoutDocument, ac
   const following = next.screen.layout.body
   const extra = findNode(following, action.list_id)
   if (!list?.children || !extra?.children) throw new Error('The server returned an incomplete list page')
-  const ids = new Set(list.children.map(child => child.id))
-  if (extra.children.some(child => ids.has(child.id))) throw new Error('The list changed while loading. Refresh to read its current order.')
-  const merged = { ...list, children: [...list.children, ...extra.children] }
+  // A row both pages hold stands where the later one has it: the open conversation, or one a new message moved down.
+  const ids = new Set(extra.children.map(child => child.id))
+  const merged = { ...list, children: [...list.children.filter(child => !ids.has(child.id)), ...extra.children] }
   const combined = body.id === action.list_id ? merged : replaceNode(body, action.list_id, merged)
   return { ...next, screen: { ...first.screen, layout: { ...first.screen.layout, body: replaceNode(combined, action.control_id, findNode(following, action.control_id)) } } }
 }

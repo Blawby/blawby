@@ -4,38 +4,11 @@ import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, parseMessagePayload, type 
 import { groupMessageFiles, groupMessagePhotos, messageFileRowsSql, messagePhotoRowsSql, type MessageFileRow, type MessagePhotoRow } from './guest-threads/attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { HISTORY_DELIVERY_COLUMNS, HISTORY_DELIVERY_FIELDS, groupMessageDeliveries, type HistoryDelivery } from './guest-threads/deliveries'
-import type { ConversationEntry, ConversationMessage, InboxFile } from '~/shared/messages-contract'
+import type { ConversationMessage, InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './guest-threads/types'
-import { transcriptDays } from './guest-threads/presentation'
 import { hostHoldsCleanSql, type TaskStatus } from './tasks'
 import { referenceAssetsSql } from './turnover-checklists'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
-
-export function groupConversationEntries(entries: Exclude<ConversationEntry, { type: 'day' }>[], timeZone: string, now: Date, locale: string = 'en'): ConversationEntry[] {
-  const dates = transcriptDays(timeZone, now, locale)
-  const rows: ConversationEntry[] = []
-  let day: string | undefined
-  let previous: ConversationMessage | undefined
-  for (const entry of entries) {
-    const instant = new Date(entry.sent_at)
-    const date = dates.date(instant)
-    // Entries run in the order they arrived; one Airbnb stamped on an earlier day stays under the day above it, so each day heads once.
-    if (day === undefined || date.key > day) {
-      rows.push({ type: 'day', id: `day:${date.key}`, label: dates.label(instant, date) })
-      day = date.key
-      previous = undefined
-    }
-    if (entry.type === 'message') {
-      const sameSender = previous?.author === entry.author && previous.author_user_id === entry.author_user_id && previous.side === entry.side
-      // A submitted checklist keeps its own time: its photos were taken then, and say so in the same words.
-      if (entry.checklist) entry.time = dates.time(instant)
-      else entry.time = sameSender && previous && !previous.automatic && !entry.automatic ? null : dates.time(instant)
-      previous = entry
-    } else previous = undefined
-    rows.push(entry)
-  }
-  return rows
-}
 
 // Push records typed configuration failures as a code followed by a diagnostic. The diagnostic remains on the receipt.
 const teamPushFailureCopy: Record<string, string> = {

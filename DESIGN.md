@@ -306,19 +306,23 @@ lights Calendar.
 | Organization member | their public profile and their availability in that organization |
 | Organization | brand, domains, languages, connections |
 | User | account name, avatar, preferences and security |
-| Guest messaging | automatic messages at `O/messages/automatic`; the outbox at `O/messages/scheduled` |
+| Guest messaging | quick replies, scheduled or not, at `O/messages/settings/quick-replies`; the outbox at `O/messages/scheduled` |
 
 Themes own nothing. A theme renders what these hold and adds no route, editor,
 writer or authorization.
 
-Automatic messages use the message-template operations: Message edits name and
-text; When it is sent edits trigger, timing and offerings in the business's
-words. One editor serves every vertical; managers create, change and delete
-them. Every confirmed stay also gets its home's check-in instructions from the
+Quick replies use the message-template operations. One list holds them all, and
+one editor edits a reply in two steps: Edit template holds its name and text,
+Review template holds what it is for, its booking channels and when it is sent,
+each with Edit. From the pane width the list is a column beside what to do with
+it, and an open reply takes the frame with both steps side by side and one Save.
+It serves every
+vertical; managers create, change and delete them. Every confirmed stay also gets its home's check-in instructions from the
 server, with no template. The outbox holds automatic delivery snapshots for
 managers and each member's own Send later replies; managers can cancel pending
 ones. In a conversation, + adds photos or Send later, and ⋯ holds Messaging
-settings (Suggested replies and the outbox). A suggested reply is the
+settings (Manage quick replies, Suggested replies, Past conversations, the outbox and
+Blocked guests). A suggested reply is the
 composer's placeholder until Use or Tab fills the field.
 
 ### One record, many entrances

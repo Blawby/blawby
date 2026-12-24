@@ -296,19 +296,16 @@ test('members talk in team conversations, see unread state and receive recorded 
       .bind(messageId, `%${email}%`).first<number>('n')
     const cookSeat = { organizationId: ORG, conversationId: contextualGroup.id, userId: 'cook' }
     const muted = await setConversationSeat(db, { ...cookSeat, muted_at: true })
-    assert.equal(muted.starred_at, null)
     assert.ok(muted.muted_at && Date.parse(muted.muted_at) <= Date.now())
     const whileMuted = await send(owner, contextualGroup.id, { body: 'The cook muted this', photos: [], idempotencyKey: 'muted-alert', senderName: 'owner' })
     assert.deepEqual([await emailedTo(whileMuted.id, 'cleaner@example.test'), await emailedTo(whileMuted.id, 'cook@example.test')], [1, 0])
     // Muting again keeps when it was first muted.
     assert.deepEqual(await setConversationSeat(db, { ...cookSeat, muted_at: true }), muted)
-    assert.deepEqual(await setConversationSeat(db, { ...cookSeat, muted_at: false }), { muted_at: null, starred_at: null })
+    assert.deepEqual(await setConversationSeat(db, { ...cookSeat, muted_at: false }), { muted_at: null })
     const unmuted = await send(owner, contextualGroup.id, { body: 'Unmuted again', photos: [], idempotencyKey: 'unmuted-alert', senderName: 'owner' })
     assert.deepEqual([await emailedTo(unmuted.id, 'cleaner@example.test'), await emailedTo(unmuted.id, 'cook@example.test')], [1, 1])
-    // Starred holds every conversation the cook starred, archived ones too; Messages no longer lists the archived one.
-    const starred = await setConversationSeat(db, { ...cookSeat, starred_at: true })
+    // Messages no longer lists a conversation the cook archived.
     await archiveConversation(db, { ...cookSeat, archived: true })
-    assert.deepEqual((await listConversations(db, ORG, { userId: 'cook', starredOnly: true, mailbox: 'current' })).map(row => [row.id, row.starred_at]), [[contextualGroup.id, starred.starred_at]])
     assert.equal((await listConversations(db, ORG, { userId: 'cook', mailbox: 'current' })).some(row => row.id === contextualGroup.id), false)
     await archiveConversation(db, { ...cookSeat, archived: false })
     // A member of another organization has no seat here to set.

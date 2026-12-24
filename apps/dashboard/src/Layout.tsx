@@ -6,6 +6,7 @@ import { Modal } from './Dialog'
 import { InsertionText, Toggle } from './FormControls'
 import { Picture } from './Picture'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
+import { messageTimes } from '../../../shared/message-times'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
@@ -13,7 +14,7 @@ import { documentFont } from './fonts'
 import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
-import { useBreakpoints } from './shell/breakpoints'
+import { useAt, useBreakpoints, type At } from './shell/breakpoints'
 import { useColumns } from './shell/columns'
 import { ChipRow, chipStyle } from './Chips'
 
@@ -52,7 +53,7 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
   return {
     gap: s.gap, paddingHorizontal: s.padding_x, paddingVertical: s.padding_y, minHeight: s.min_height,
     alignItems: s.align && aligned[s.align], justifyContent: s.justify && aligned[s.justify],
-    flexGrow: s.grow ? 1 : undefined, flexShrink: s.grow === false ? 0 : s.grow ? 1 : undefined,
+    flexGrow: s.grow ? 1 : undefined, flexShrink: s.grow === false ? 0 : s.grow || s.shrink ? 1 : undefined,
     flexWrap: s.wrap ? 'wrap' : undefined, width: s.fill_width ? '100%' : s.width, maxWidth: s.max_width,
     height: s.height, aspectRatio: s.image_ratio, borderRadius: s.radius, borderWidth: s.border_width,
     borderColor: s.border_color && ink[s.border_color], backgroundColor: s.background && ink[s.background],
@@ -60,9 +61,10 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
     ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: alpha(ink.shadow, s.shadow.opacity) }] }),
   }
 }
-function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
+function textStyle(s: DashboardLayoutStyle, ink: Ink, at: At): TextStyle {
   return {
-    color: s.foreground ? ink[s.foreground] : ink.text, ...documentFont(s), fontSize: s.font_size, lineHeight: s.line_height,
+    color: s.foreground ? ink[s.foreground] : ink.text, ...documentFont(s),
+    fontSize: s.from_lg ? at('lg', s.font_size, s.from_lg.font_size) : s.font_size, lineHeight: s.from_lg ? at('lg', s.line_height, s.from_lg.line_height) : s.line_height,
     textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
   }
 }
@@ -94,6 +96,7 @@ function DeviceNode(props: Props) {
 
 function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: NotificationSheet['states'] }) {
   const { node, styles, ink, device, deviceStates, acting } = props
+  const at = useAt()
   const busy = acting.has(node.id)
   const item = node.role === 'listitem' ? node.id : props.item
   const failure = node.role === 'listitem' ? props.failures.get(node.id) : undefined
@@ -111,7 +114,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
   const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined
   const frame = chip ? chip.box : open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
-  const label = chip ? chip.label : textStyle(s, ink)
+  const label = chip ? chip.label : textStyle(s, ink, at)
   const current = device && deviceStates?.[device.status]
   const detail = current?.show_offer_detail ? current.detail : undefined
   if (node.condition === 'device_detail' && !detail) return null
@@ -189,8 +192,11 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
         {node.children?.map(child => renderChild(child, rowMenu))}
       </View>{note(failure)}</View>}
   </RowGestures>
+  const words = node.kind !== 'text' ? null : node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined
+    : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} />
+      : <>{node.local_timestamp ? messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), node.local_timestamp.locale, node.local_timestamp.words).list(new Date(node.local_timestamp.at)) : node.text}{node.children?.map(part => <Text key={part.id} testID={part.id} style={textStyle(part.style ? styles[part.style]! : s, ink, at)}>{part.text}</Text>)}</>
   const children = node.kind === 'text'
-    ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} /> : node.text}</Text>
+    ? <Text style={label}>{words}</Text>
     : node.children?.map(child => renderChild(child))
   // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} compact={props.rowMenu?.compact} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
@@ -237,7 +243,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   }
   if (node.kind === 'text') {
     return <Text {...aria} numberOfLines={s.max_lines} style={[frame, label]}>
-      {node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} /> : node.text}
+      {words}
     </Text>
   }
   // The arrow keys, Home and End move between a tablist's tabs, as Vue's range toggle; only the chosen tab is in the Tab order.

@@ -93,8 +93,8 @@ export function isPublicLocationPath(path: string): boolean {
 
 /**
  * Is this site a legal practice's? A security gate as well as a rendering
- * decision — the consultation, compliance and consent paths read it — so it
- * names Blawby's own site out explicitly: that site is also `service`.
+ * decision — the consultation, compliance and consent paths read it — so
+ * Blawby's own site is never one, whatever its stored vertical.
  */
 export function isLegalPracticeSite(input: { themeId?: string | null; vertical?: string | null }): boolean {
   return !isPlatformSite(input) && isLegalPractice(input.vertical)

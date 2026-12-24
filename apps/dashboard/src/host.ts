@@ -14,6 +14,8 @@ export { changeDocuments } from './shell/documents'
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'compact_sheet' | 'fit_sheet' | 'title_to' | 'auto_open' | 'back_to' | 'artwork_style' | 'back_style' | 'create_open' | 'header_actions' | 'palette' | 'editor_bar'> & { owns_header?: boolean
   step_heading?: boolean
+  /** The screen is drawing its two steps beside each other, each under its own heading and the first with Back, over the whole frame. */
+  steps_beside?: boolean
   /** A form in steps: its header closes it at every width, since its footer's Back only returns to the step before. */
   in_steps?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */

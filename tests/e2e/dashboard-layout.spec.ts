@@ -12,7 +12,7 @@ import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../sha
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { daysSinceSeed, seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
-import { addLocalDays, calendarDayOffset, lastYearBoundary } from '../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset, lastYearBoundary, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarScopeSchema, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, formatCalendarRange, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
@@ -30,6 +30,9 @@ const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const EVIDENCE_PHONE = { ...PHONE, width: 375 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
+
+/** A quick reply's editor on the step it is named for. */
+const quickReply = (page: Page, step: string) => page.locator('#dashboard-panel-quick-reply').filter({ has: page.getByRole('heading', { name: step, exact: true }) })
 
 /** The panes on screen, left to right, by the id of the level each one draws. */
 async function visiblePanes(page: Page): Promise<string[]> {
@@ -1118,9 +1121,19 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize({ width: 375, height: 812 })
+  // The page's own read is the only one: the list arrives with it, and the shell asks for it no more.
+  const listPath = resolveDashboardRoute(`/dashboard/${tenant.slug}/messages`)!.documentPath
+  const listReads: string[] = []
+  page.on('request', request => { const url = new URL(request.url()); if (url.pathname + url.search === listPath) listReads.push(url.href) })
+  const readOnce = async () => {
+    const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as { paint: { documents: Record<string, unknown> } }
+    expect(payload.paint.documents[listPath]).toBeDefined()
+    expect(listReads).toEqual([])
+  }
   await open(page, `/dashboard/${tenant.slug}/messages`)
   const rows = page.locator('[data-testid^="inbox-thread:"]')
   await expect(rows.first()).toBeVisible()
+  await readOnce()
   for (const row of await rows.all()) {
     const title = row.locator('[data-testid^="inbox-name:"]')
     const avatar = row.locator('[data-testid^="inbox-avatar:"]')
@@ -1130,6 +1143,14 @@ test('Messages keep one row layout for every kind at 375 px', async ({ page, bas
     expect((await row.locator('[data-testid^="inbox-time:"]').boundingBox())!.x).toBeGreaterThan((await title.boundingBox())!.x)
   }
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-legal-messages-375.png') })
+  // A browser's first visit, before its cookie names the reader's zone, says the times every later visit does.
+  const times = () => page.locator('[data-testid^="inbox-time:"]').allTextContents()
+  const first = await times()
+  await expect.poll(async () => (await page.context().cookies()).some(cookie => cookie.name === VIEWER_TIMEZONE_COOKIE)).toBe(true)
+  await page.reload()
+  await expect(rows.first()).toBeVisible()
+  expect(await times()).toEqual(first)
+  await readOnce()
   await rows.first().locator('[data-testid^="inbox-open:"]').click()
   await expect(page.getByTestId('conversation-header')).toBeVisible()
   const bubble = page.locator('[data-testid^="conversation-bubble:"]').first()
@@ -1722,6 +1743,41 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
         'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
       FROM product_stay_configs WHERE organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)};
       INSERT INTO review_category_ratings (review_id, category, rating) VALUES (${quote(id)}, 'cleanliness', 4), (${quote(id)}, 'check_in', 4), (${quote(id)}, 'location', 5), (${quote(id)}, 'value', 4);`)
+    // An imported review counts in Insights once it is shown on the site, as every rating the business sees does.
+    await read('0')
+    const reviewList = `/dashboard/${tenant.slug}/website/reviews`
+    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
+    await guest.setViewportSize({ ...EVIDENCE_PHONE, height: 920 })
+    const publicHome = `${seededSiteURL('lodging')}/stays/${home.slug}`
+    const guestReview = guest.getByText('The cabin was spotless and check-in was easy.', { exact: true })
+    const evidence = '.github/pr-evidence/insights-airbnb-parity'
+    const visit = async () => expect((await openTenantPage(guest, publicHome, seededSiteHeaders('lodging')))?.status()).toBe(200)
+    await visit()
+    await expect(guestReview).toHaveCount(0)
+    await guest.screenshot({ path: `${evidence}/airbnb-public-home-before-375.png`, fullPage: true })
+    await open(page, reviewList)
+    const visibility = page.getByRole('switch', { name: 'Show Airbnb reviews on your website' })
+    await expect(visibility).toHaveAttribute('aria-checked', 'false')
+    await expectDashboardFont(page.getByText('Show Airbnb reviews on your website', { exact: true }))
+    await visibility.click()
+    const toggled = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === reviewsPath)
+    const reread = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return response.request().method() === 'GET' && url.pathname === '/api/dashboard/catalog'
+        && url.searchParams.get('org') === tenant.slug && url.searchParams.get('leaf') === 'reviews'
+    })
+    await page.getByTestId('catalog-save').click()
+    expect((await toggled).status()).toBe(200)
+    const reviewsDocument = await reread
+    expect(reviewsDocument.status()).toBe(200)
+    const savedVisibility = catalogScreenDocumentSchema.parse(await reviewsDocument.json())
+    expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
+    await expect(visibility).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
+    await captureWholePage(page, `${evidence}/airbnb-review-switch-375.png`)
+    await visit()
+    await expect(guestReview).toBeVisible()
+    await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
     const after = await read('1')
     await writeFile(testInfo.outputPath('insights-airbnb-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
@@ -1733,7 +1789,6 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     const imported = page.getByTestId(`insights-review-${id}`)
     await expect(imported.getByText('Sample', { exact: true })).toBeVisible()
     await expect(imported.getByRole('img', { name: '4 out of 5 stars' })).toHaveText('★ 4')
-    await expect(imported.getByText('Not published yet', { exact: true })).toBeVisible()
     const text = imported.getByText('The cabin was spotless and check-in was easy.').first()
     await imported.getByRole('button', { name: 'Read more' }).click()
     await expect(imported.getByText(/Cleanliness 4/)).toBeVisible()
@@ -1776,39 +1831,6 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
     await expect(averages.getByRole('link', { name: /Value/ })).toContainText('4.0')
-    const reviewList = `/dashboard/${tenant.slug}/website/reviews`
-    await page.setViewportSize({ ...EVIDENCE_PHONE, height: 820 })
-    await guest.setViewportSize({ ...EVIDENCE_PHONE, height: 920 })
-    const publicHome = `${seededSiteURL('lodging')}/stays/${home.slug}`
-    const guestReview = guest.getByText('The cabin was spotless and check-in was easy.', { exact: true })
-    const evidence = '.github/pr-evidence/insights-airbnb-parity'
-    const visit = async () => expect((await openTenantPage(guest, publicHome, seededSiteHeaders('lodging')))?.status()).toBe(200)
-    await visit()
-    await expect(guestReview).toHaveCount(0)
-    await guest.screenshot({ path: `${evidence}/airbnb-public-home-before-375.png`, fullPage: true })
-    await open(page, reviewList)
-    const visibility = page.getByRole('switch', { name: 'Show Airbnb reviews on your website' })
-    await expect(visibility).toHaveAttribute('aria-checked', 'false')
-    await expectDashboardFont(page.getByText('Show Airbnb reviews on your website', { exact: true }))
-    await visibility.click()
-    const toggled = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === reviewsPath)
-    const reread = page.waitForResponse(response => {
-      const url = new URL(response.url())
-      return response.request().method() === 'GET' && url.pathname === '/api/dashboard/catalog'
-        && url.searchParams.get('org') === tenant.slug && url.searchParams.get('leaf') === 'reviews'
-    })
-    await page.getByTestId('catalog-save').click()
-    expect((await toggled).status()).toBe(200)
-    const reviewsDocument = await reread
-    expect(reviewsDocument.status()).toBe(200)
-    const savedVisibility = catalogScreenDocumentSchema.parse(await reviewsDocument.json())
-    expect(savedVisibility.fields.find(field => field.key === 'show_airbnb_reviews')?.value).toBe('true')
-    await expect(visibility).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByText('Page could not be loaded')).toHaveCount(0)
-    await captureWholePage(page, `${evidence}/airbnb-review-switch-375.png`)
-    await visit()
-    await expect(guestReview).toBeVisible()
-    await guest.screenshot({ path: `${evidence}/airbnb-public-home-after-375.png`, fullPage: true })
 
     await open(page, `${reviewList}/${encodeURIComponent(id)}`)
     const reviewDialog = page.getByRole('dialog', { name: 'Review from Sample Guest' })
@@ -2404,7 +2426,7 @@ test('member hours conflict loads the saved hours and discards the draft', async
   const path = `/dashboard/account/profile/calendar/${tenant.organizationId}/hours/monday`
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
-  const opened = await embeddedDashboardDocument(page, await response?.text(), path, 'member-hours-field', tenant.organizationId)
+  const opened = await embeddedDashboardDocument(page, await response?.text(), path, 'member-hours-field')
   const { updated_at, weekly } = opened.availability_context!.scheduling!
   const pane = page.locator('#dashboard-panel-member-hours-field')
   const field = pane.getByRole('button', { name: 'Starts at', exact: true })
@@ -3623,7 +3645,7 @@ test.describe('dashboard pane hierarchy', () => {
     }
   })
 
-  test('website booking controls follow consultation choices rather than the service vertical', async ({ page }) => {
+  test('a law firm’s website booking screen offers its consultation choices, and Blawby’s own, a contact form, has none', async ({ page }) => {
     const organizations = await page.request.get('/api/auth/organization/list')
     expect(organizations.status(), await organizations.text()).toBe(200)
     const platform = ((await organizations.json()) as Array<{ id: string; slug: string }>).find(row => row.id === seed().platformOrganizationId)
@@ -3634,7 +3656,7 @@ test.describe('dashboard pane hierarchy', () => {
       const response = await page.request.get(`/api/dashboard/settings?org=${slug}&view=website`)
       expect(response.status(), await response.text()).toBe(200)
       const { settings } = await response.json()
-      expect(settings.display.booking_title).toBe(legal ? 'Consultation settings' : 'Booking settings')
+      expect(settings.display.booking_title).toBe(legal ? 'Consultation settings' : 'Contact form')
       if (legal) expect(settings.consultation_choices.length).toBeGreaterThan(0)
       else expect(settings.consultation_choices).toBeNull()
       await open(page, `/dashboard/${slug}/website/booking`)
@@ -4079,15 +4101,82 @@ test.describe('dashboard pane hierarchy', () => {
     await page.setViewportSize(EVIDENCE_PHONE)
     // Past conversations is a page under Messages: its Back returns to the inbox.
     await open(page, messages)
+    await expect(page.locator('[data-testid^="inbox-open:"]').first()).toBeVisible()
+    // Messages opens on the business's guests.
+    await expect(page.getByTestId('inbox-filter-guests')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByLabel('Messaging settings', { exact: true }).locator('svg')).toBeVisible()
+    await expect.poll(() => page.locator('[data-testid^="inbox-avatar:"] img').evaluateAll(images => images.length > 0 && images.every(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath('messages-inbox-375.png') })
     await page.getByText('Past conversations', { exact: true }).click()
     await expect(page).toHaveURL(`${messages}/past`)
     // A covered pane stays mounted under the one drawn over it, so each Back is the one of the pane in front.
     const back = (pane: string) => page.locator(`#dashboard-panel-${pane}`).getByTestId('dashboard-navbar-back')
     await back('messages-past').click()
     await expect(page).toHaveURL(messages)
+    // Messaging settings is a panel over the inbox: its Close returns there.
+    await page.getByLabel('Messaging settings', { exact: true }).click()
+    await expect(page).toHaveURL(settings)
+    const panel = page.getByRole('dialog', { name: 'Messaging settings', exact: true })
+    await expect(panel.getByText('Blocked guests', { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(panel.getByText(/^(Manage quick replies|Suggested replies|Past conversations|Sent and upcoming|Blocked guests)$/)).toHaveText(['Manage quick replies', 'Suggested replies', 'Past conversations', 'Sent and upcoming', 'Blocked guests'])
+    await page.screenshot({ path: testInfo.outputPath('messages-settings-375.png') })
+    await panel.getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(messages)
+    // The settings keep the inbox's filter behind them and give it back.
+    await open(page, `${messages}?unread=1`)
+    await page.getByLabel('Messaging settings', { exact: true }).click()
+    await expect(page).toHaveURL(`${settings}?unread=1`)
+    await panel.getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(`${messages}?unread=1`)
+    // What they open goes back to them, still over the inbox as it was filtered.
+    for (const [name, url, id] of [['Past conversations', 'past?from_settings=unread%3D1', 'messages-past'], ['Blocked guests', 'blocked?from_settings=unread%3D1', 'messages-blocked'],
+      ['Sent and upcoming', 'scheduled?from_settings=unread%3D1', 'scheduled-guest-messages'],
+      ['Manage quick replies', 'settings/quick-replies?unread=1', 'quick-replies']] as const) {
+      await open(page, `${settings}?unread=1`)
+      await panel.getByText(name, { exact: true }).click()
+      await expect(page).toHaveURL(`${messages}/${url}`)
+      await expect(back(id)).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: testInfo.outputPath(`messages-from-settings-${id}-375.png`) })
+      await back(id).click()
+      await expect(page).toHaveURL(`${settings}?unread=1`)
+    }
+    // Suggested replies is on or off in a sheet of its own, which says what the drafts use, and stays as it was left. Its Close returns to the inbox.
+    await open(page, `${settings}?unread=1`)
+    await panel.getByText('Suggested replies', { exact: true }).click()
+    await expect(page).toHaveURL(`${settings}/suggested-replies?unread=1`)
+    const suggestions = page.getByRole('dialog', { name: 'Suggested replies', exact: true })
+    await expect(suggestions.getByTestId('dashboard-navbar-close')).toBeInViewport({ ratio: 1 })
+    await expect(suggestions.getByTestId('dashboard-navbar-back')).toHaveCount(0)
+    await suggestions.getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(`${messages}?unread=1`)
+    await open(page, `${settings}/suggested-replies`)
+    await expect(suggestions.getByText("AI suggests replies using the conversation, the reservation and the information you've provided about the home.", { exact: true })).toBeInViewport({ ratio: 1 })
+    const suggested = suggestions.getByRole('switch', { name: 'Suggested replies', exact: true })
+    await expect(suggested).toBeChecked()
+    await page.screenshot({ path: testInfo.outputPath('messages-suggested-replies-375.png') })
+    await suggested.click()
+    await open(page, `${settings}/suggested-replies`)
+    await expect(suggested).not.toBeChecked()
+    await suggested.click()
+    await expect(suggested).toBeChecked()
+    // On a wide screen the panel closes to the conversation that was open, not the list's first.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, messages)
+    await page.locator('[data-testid^="inbox-open:"]').nth(1).click()
+    await expect(page.locator('#dashboard-panel-organization-messages-thread')).toBeVisible()
+    const second = `${messages}/${(await page.locator('[data-testid^="inbox-open:"]').nth(1).getAttribute('data-testid'))!.replace('inbox-open:', '')}`
+    await expect(page).toHaveURL(url => url.pathname.startsWith(second))
+    await page.getByLabel('Messaging settings', { exact: true }).click()
+    await expect(page).toHaveURL(settings)
+    await expect(page.locator('#dashboard-panel-messaging-settings').getByText('Blocked guests', { exact: true })).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: testInfo.outputPath('messages-settings-1440.png') })
+    await page.locator('#dashboard-panel-messaging-settings').getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(url => url.pathname.startsWith(second))
+    await page.screenshot({ path: testInfo.outputPath('messages-settings-closed-1440.png') })
+    await page.setViewportSize(EVIDENCE_PHONE)
     // Manage quick replies, opened from Messaging settings on a phone, has a back arrow that returns to them.
     await open(page, settings)
-    await page.getByText('Quick replies', { exact: true }).click()
+    await page.getByText('Manage quick replies', { exact: true }).click()
     await expect(page).toHaveURL(path)
     await expect(back('quick-replies')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-row-01-manage-quick-replies-back-375.png') })
@@ -4095,37 +4184,79 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page).toHaveURL(settings)
     await expect(page.getByText('Messaging settings', { exact: true }).first()).toBeVisible()
     await open(page, path + '/new')
-    // The variables a message can carry read as labels, each capitalised.
-    await expect(page.getByRole('button', { name: 'Nights', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'nights', exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Nights', exact: true }).scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath('calendar-row-02-message-variables-375.png') })
+    // The details a message can carry, as Airbnb's dialog groups them.
+    await page.getByRole('button', { name: 'Add details', exact: true }).click()
+    const details = page.getByRole('dialog', { name: 'Add details', exact: true })
+    await expect(details.getByText("Details are shortcuts that are personalized to your guest or home whenever they're used in a message.", { exact: true })).toBeInViewport({ ratio: 1 })
+    // A home detail says how many homes have no value for it.
+    await expect(details.getByRole('button', { name: /^House manual/ })).toHaveText(/^House manual · Not set for \d+ homes$/)
+    expect((await details.getByRole('group').allTextContents()).map(text => text.replaceAll(/ · Not set for \d+ homes?/g, ''))).toEqual([
+      'Most popularGuest first nameGuest last nameCheck-in dateCheck-in timeCheckout dateCheckout time',
+      'Guest informationGuest first nameGuest last nameGuest full name',
+      'Trip informationCheck-in dateCheck-in timeCheckout dateCheckout timeNumber of nightsNumber of guestsConfirmation code',
+      'Home informationHome nameCityAddressWifi networkWifi passwordBedroomsBedsBathroomsHost first nameHost last nameHost phone numberDirectionsGetting aroundNeighborhood descriptionCheck-in methodCheckout instructionsHouse rulesHouse manualGuest accessInteraction with guests',
+    ])
+    await expect(details.getByRole('textbox')).toHaveCount(0)
+    // The longest detail and its note stay inside the sheet.
+    expect(await details.getByRole('group').getByRole('button').evaluateAll(buttons => Math.max(...buttons.map(button => button.getBoundingClientRect().right)))).toBeLessThanOrEqual(EVIDENCE_PHONE.width - 24)
+    await captureWholePage(page, testInfo.outputPath('messages-add-details-375.png'))
+    // Chosen details are put in the text on Done, in the order chosen; Cancel puts none.
+    const message = page.getByRole('textbox', { name: 'Message', exact: true })
+    const trip = details.getByRole('group', { name: 'Trip information', exact: true })
+    await trip.getByRole('button', { name: 'Number of nights', exact: true }).click()
+    await details.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(details).toHaveCount(0)
+    await expect(message).toHaveText('')
+    await page.getByRole('button', { name: 'Add details', exact: true }).click()
+    await expect(trip.getByRole('button', { pressed: true })).toHaveCount(0)
+    await trip.getByRole('button', { name: 'Check-in time', exact: true }).click()
+    await expect(details.getByRole('button', { name: 'Check-in time', exact: true, pressed: true })).toHaveCount(2)
+    await details.getByRole('button', { name: /^Wifi network/ }).click()
+    await details.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(details).toHaveCount(0)
+    await expect(message).toHaveText('Check-in time Wifi network')
     const title = 'Arrival timing'
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Your {{nights}} nights arrival details are ready.')
-    await page.getByRole('button', { name: /^Scheduling/ }).click()
-    await expect(page.getByRole('radio', { name: '5 minutes after a new reservation', exact: true })).toBeInViewport()
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    const review = (row: string) => page.getByTestId(`review-${row}`)
+    const edit = (label: string) => page.getByRole('button', { name: `Edit, ${label}`, exact: true })
+    // Without a schedule a reply is for every home and channel.
+    await expect(review('template')).toContainText(title)
+    await expect(review('channels')).toContainText('All channels')
+    await expect(review('schedule')).toContainText('Not scheduled')
+    await expect(edit('Choose homes')).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('messages-review-unscheduled-375.png') })
+    await edit('Scheduled for').click()
+    await expect(page.getByRole('radio', { name: '5 minutes after a guest books', exact: true })).toBeInViewport()
     await expect(page.getByRole('radio', { name: 'Custom time', exact: true })).toBeInViewport()
-    await expect(page.getByRole('dialog', { name: 'Scheduling', exact: true }).getByRole('button', { name: 'Apply', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('button', { name: 'Apply', exact: true })).toBeInViewport({ ratio: 1 })
     await page.screenshot({ path: testInfo.outputPath('calendar-126-airbnb-scheduled-message-entry-375.png') })
     await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
-    const custom = page.getByRole('dialog', { name: 'Custom time', exact: true })
+    const custom = page.getByRole('dialog', { name: 'Schedule message', exact: true })
     await expect(custom.getByRole('combobox', { name: 'Event', exact: true })).toBeVisible()
-    await expect(custom.getByText('Scheduled for 1 day before check-in at 10:00 AM', { exact: true })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-row-03-schedule-sentence-375.png') })
     await expect(custom.getByRole('checkbox')).toHaveCount(0)
+    await custom.getByRole('switch', { name: 'Send if booked late', exact: true }).click()
     await expect(custom.getByRole('button', { name: 'Apply', exact: true })).toBeInViewport({ ratio: 1 })
     await page.screenshot({ path: testInfo.outputPath('calendar-127-airbnb-schedule-custom-draft-375.png') })
     await custom.getByRole('button', { name: 'Apply', exact: true }).click()
-    const formRead = await page.request.get(`/api/dashboard/message-templates/new?org=${tenant.slug}&kind=quick_reply&view=form`)
+    const formRead = await page.request.get(`/api/dashboard/message-templates/new?org=${tenant.slug}&view=form`)
     expect(formRead.status()).toBe(200)
-    const offering = (await formRead.json()).fields.find((field: { key: string }) => field.key === 'schedule.product_ids').choices.find((choice: { value: string }) => choice.value === home.id)
-    await page.getByRole('switch', { name: 'Send if booked late', exact: true }).click()
-    await expect(page.getByText(/or right after booking if booked later/)).toBeVisible()
-    await page.getByText(/or right after booking if booked later/).scrollIntoViewIfNeeded()
+    const offerings = (await formRead.json()).fields.find((field: { key: string }) => field.key === 'schedule.product_ids').choices
+    const offering = offerings.find((choice: { value: string }) => choice.value === home.id)
+    await expect(review('schedule').getByText('1 day before check-in at 10:00 AM', { exact: true })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('calendar-late-booking-375.png') })
-    await page.getByRole('textbox', { name: 'Search homes', exact: true }).fill(offering.label)
-    await page.getByRole('checkbox', { name: offering.label, exact: true }).click()
+    await edit('Choose homes').click()
+    const homes = page.getByRole('dialog', { name: 'Choose homes', exact: true })
+    await homes.getByRole('button', { name: 'Select none', exact: true }).click()
+    await homes.getByRole('textbox', { name: 'Search homes', exact: true }).fill(offering.label)
+    await homes.getByRole('checkbox', { name: offering.label, exact: true }).click()
+    await page.screenshot({ path: testInfo.outputPath('messages-choose-homes-375.png') })
+    await homes.getByRole('button', { name: 'Apply', exact: true }).click()
+    await expect(homes).toBeHidden()
+    await expect(review('offerings').getByText('1 selected', { exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('messages-review-375.png') })
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(path)
     const response = await page.request.get(api)
@@ -4134,15 +4265,78 @@ test.describe('dashboard pane hierarchy', () => {
     await writeFile(testInfo.outputPath('calendar-saved-message-scheduled.json'), JSON.stringify(created))
     expect(created.schedule).toMatchObject({ trigger: 'check_in', offset_days: -1, local_time: '10:00', send_if_booked_late: true, product_ids: [home.id] })
     await open(page, path)
-    await expect(page.getByText('Nights', { exact: true })).toBeVisible()
-    await expect(page.getByText('Nights', { exact: true })).toHaveCSS('font-weight', '500')
+    await expect(page.getByText('Number of nights', { exact: true })).toBeVisible()
+    await expect(page.getByText('Number of nights', { exact: true })).toHaveCSS('font-weight', '500')
     await page.screenshot({ path: testInfo.outputPath('calendar-walk40-quick-tokens-375.png') })
     const quickDocument = await page.request.get(`/api/dashboard/message-templates?path=${encodeURIComponent(path)}`)
     expect(quickDocument.status()).toBe(200)
     const quickList = await quickDocument.json()
     expect(JSON.stringify(quickList)).toContain(title)
-    expect(JSON.stringify(quickList)).toContain('or right after booking if booked later')
-    expect(JSON.stringify(quickList)).toContain('Scheduled for 1 day before check-in at 10:00 AM')
+    await expect(page.getByTestId(`quick-reply-schedule:${created.id}`)).toHaveText('1 home · Scheduled · 1 day before check-in at 10:00 AM')
+    await expect(page.getByText('Customize and schedule replies to frequently asked questions.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Your quick replies', { exact: true })).toHaveCount(0)
+    await captureWholePage(page, testInfo.outputPath('messages-quick-replies-list-375.png'))
+    // On a wide screen the list is a column beside what to do with it, and the reply it opens is written beside its review.
+    await page.setViewportSize({ width: 1280, height: 900 })
+    // Create floats over the middle of the list's column, inside the window.
+    await expect(page.getByTestId('quick-reply-new')).toBeInViewport({ ratio: 1 })
+    const createButton = (await page.getByTestId('quick-reply-new').boundingBox())!
+    expect(Math.abs(createButton.x + createButton.width / 2 - 240)).toBeLessThanOrEqual(1)
+    await expect(page.getByTestId(`quick-reply-name:${created.id}`)).toHaveCSS('font-size', '17px')
+    await expect(page.getByTestId(`quick-reply-body:${created.id}`)).toHaveCSS('font-size', '16px')
+    await expect(page.getByText('Your quick replies', { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByText('Edit or create a new message template.', { exact: true })).toBeInViewport({ ratio: 1 })
+    const listed = (await page.getByTestId(`quick-reply:${created.id}`).boundingBox())!
+    expect(listed.x + listed.width).toBeLessThanOrEqual(480)
+    await captureWholePage(page, testInfo.outputPath('messages-quick-replies-list-1280.png'))
+    await page.getByTestId(`quick-reply:${created.id}`).click()
+    await expect(page).toHaveURL(`${path}/${created.id}`)
+    await expectPanes(page, ['quick-reply'])
+    await expect(page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(title)
+    await expect(page.getByTestId('step-edit').getByRole('button', { name: 'Add details', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByTestId('step-review').getByText('1 day before check-in at 10:00 AM', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('step-review').getByTestId('catalog-delete')).toHaveText('Delete template')
+    await expect(page.getByTestId('step-review').getByTestId('catalog-save')).toHaveText('Save')
+    await page.getByTestId('step-edit').getByRole('button', { name: 'Add details', exact: true }).click()
+    await expect(details.getByRole('group', { name: 'Most popular', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(details.getByRole('button', { name: 'Done', exact: true })).toBeInViewport({ ratio: 1 })
+    await captureWholePage(page, testInfo.outputPath('messages-add-details-1280.png'))
+    await details.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(details).toHaveCount(0)
+    // Both steps are on screen, so the only way on is Save, filled once there is a change to save.
+    await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0)
+    const save = page.getByTestId('step-review').getByTestId('catalog-save')
+    await expect(save).toBeDisabled()
+    await page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true }).fill('Arrival times')
+    await expect(save).toBeEnabled()
+    await expect(save).toHaveCSS('background-color', 'rgb(31, 37, 71)')
+    await captureWholePage(page, testInfo.outputPath('messages-quick-reply-editor-review-1280.png'))
+    await page.getByTestId('step-edit').getByRole('textbox', { name: 'Name', exact: true }).fill(title)
+    await expect(save).toBeDisabled()
+    // A detail its home has no value for is refused at Save, with the way to the home's own field, and nothing is saved.
+    const text = page.getByTestId('step-edit').getByRole('textbox', { name: 'Message', exact: true })
+    await text.fill('Read this first: {{house_manual}}')
+    await save.click()
+    await expect(page.getByText(`Add “House manual” for ${offering.label}, or take it out of the message.`, { exact: true })).toBeVisible()
+    await expect(page.getByTestId('catalog-remedies').getByText(`House manual · ${offering.label}`, { exact: true })).toBeVisible()
+    await captureWholePage(page, testInfo.outputPath('messages-detail-unset-1280.png'))
+    expect((await (await page.request.get(api)).json()).templates.find((entry: { id: string }) => entry.id === created.id).body).toBe(created.body)
+    // Changing the message takes the refusal away; the same message is refused again.
+    await text.fill('Read this first.')
+    await expect(page.getByTestId('catalog-remedies')).toHaveCount(0)
+    await text.fill('Read this first: {{house_manual}}')
+    await save.click()
+    await page.getByTestId('catalog-remedies').getByText(`House manual · ${offering.label}`, { exact: true }).click()
+    await expect(page).toHaveURL(`/dashboard/${tenant.slug}/products/${home.id}/house-manual`)
+    await open(page, `${path}/${created.id}`)
+    await edit('Scheduled for').click()
+    await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('radio', { name: "Don't schedule", exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByTestId('dashboard-sheet-close')).toBeFocused()
+    await captureWholePage(page, testInfo.outputPath('messages-quick-reply-schedule-1280.png'))
+    await page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await back('quick-reply').click()
+    await expect(page).toHaveURL(path)
+    await page.setViewportSize(EVIDENCE_PHONE)
     await writeFile(testInfo.outputPath('calendar-saved-message-quick-document.json'), JSON.stringify(quickList))
     const nativePage = await page.request.get(api)
     expect(nativePage.status()).toBe(200)
@@ -4163,19 +4357,28 @@ test.describe('dashboard pane hierarchy', () => {
     created.version = held.version
     try {
       await open(page, path + '/' + created.id)
-      await page.getByRole('button', { name: /^Scheduling/ }).click()
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Your Number of nights nights arrival details are ready.')
+      await captureWholePage(page, testInfo.outputPath('messages-quick-reply-editor-375.png'))
+      await page.getByRole('button', { name: 'Next', exact: true }).click()
+      await expect(review('schedule')).toBeVisible()
+      await captureWholePage(page, testInfo.outputPath('messages-quick-reply-review-375.png'))
+      await edit('Scheduled for').click()
+      await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByRole('radio', { name: "Don't schedule", exact: true })).toBeVisible()
+      await expect(page.getByRole('dialog', { name: 'Schedule message', exact: true }).getByTestId('dashboard-sheet-close')).toBeFocused()
+      await captureWholePage(page, testInfo.outputPath('messages-quick-reply-schedule-375.png'))
       await expect(page.getByRole('radio', { name: '1 day before check-in at 10:00 AM', exact: true })).toBeChecked()
       await page.getByRole('radio', { name: '1 day before checkout at 6:00 PM', exact: true }).click()
-      await page.getByRole('button', { name: 'Apply', exact: true }).click()
       await expect(page.getByRole('switch', { name: 'Send if booked late', exact: true })).toHaveCount(0)
-      await page.getByRole('button', { name: /^Scheduling/ }).click()
+      await page.getByRole('button', { name: 'Apply', exact: true }).click()
+      await edit('Scheduled for').click()
       await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
-      const checkout = page.getByRole('dialog', { name: 'Custom time', exact: true })
+      const checkout = page.getByRole('dialog', { name: 'Schedule message', exact: true })
       await expect(checkout.getByRole('combobox', { name: 'Event', exact: true })).toHaveText('Checkout')
-      await expect(checkout.getByText('Scheduled for 1 day before checkout at 6:00 PM', { exact: true })).toBeVisible()
+      await expect(checkout.getByRole('combobox', { name: 'When to send', exact: true })).toHaveText('1 day before')
       await page.screenshot({ path: testInfo.outputPath('calendar-checkout-preset-375.png') })
       await checkout.getByRole('button', { name: 'Cancel', exact: true }).click()
-      await page.getByRole('button', { name: /^Scheduling/ }).click()
+      await expect(review('schedule').getByText('1 day before checkout at 6:00 PM', { exact: true })).toBeVisible()
+      await edit('Scheduled for').click()
       await page.getByRole('radio', { name: "Don't schedule", exact: true }).click()
       await expect(page.getByText(/\d+ scheduled sends? will be cancelled/)).toBeVisible()
       await page.getByText(/\d+ scheduled sends? will be cancelled/).scrollIntoViewIfNeeded()
@@ -4184,6 +4387,8 @@ test.describe('dashboard pane hierarchy', () => {
       await page.getByTestId('catalog-save').click()
       // Saved from Messaging settings' list, the editor returns to that list, whose Back is Messaging settings.
       await expect(page).toHaveURL(path)
+      await expect(page.getByTestId(`quick-reply-schedule:${created.id}`)).toHaveText(`${offerings.length} homes · Not scheduled`)
+      await page.screenshot({ path: testInfo.outputPath('messages-quick-replies-unscheduled-375.png') })
       await back('quick-replies').click()
       await expect(page).toHaveURL(settings)
       const unscheduled = await page.request.get(api + '&kind=quick_reply')
@@ -4203,6 +4408,16 @@ test.describe('dashboard pane hierarchy', () => {
       if (!stay?.conversation_id) throw new Error('The lodging fixture requires a booked conversation')
       const conversation = `${messages}/${stay.conversation_id}`
       await open(page, conversation)
+      await expect(page.getByRole('button', { name: 'Attach', exact: true })).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: testInfo.outputPath('messages-conversation-375.png') })
+      // Everyone in it is listed with what they are here, the guest too.
+      await page.getByRole('button', { name: 'Details', exact: true }).click()
+      const people = page.getByTestId('conversation-details')
+      await expect(people.getByText('Host', { exact: true })).toBeVisible()
+      await expect(people.getByText('Booker', { exact: true })).toBeVisible()
+      await people.getByText('Mute this conversation', { exact: true }).click({ trial: true })
+      await captureWholePage(page, testInfo.outputPath('messages-in-this-conversation-375.png'))
+      await page.getByTestId('conversation-sheet').getByRole('button', { name: 'Close', exact: true }).click()
       await page.getByRole('button', { name: 'Attach', exact: true }).click()
       await page.getByRole('button', { name: 'Quick replies', exact: true }).click()
       await expect(page).toHaveURL(`${conversation}/quick-replies`)
@@ -4217,6 +4432,7 @@ test.describe('dashboard pane hierarchy', () => {
       }
       const renamed = `${title} at the door`
       await page.getByRole('textbox', { name: 'Name', exact: true }).fill(renamed)
+      await page.getByRole('button', { name: 'Next', exact: true }).click()
       await page.getByTestId('catalog-save').click()
       await expect(page).toHaveURL(`${conversation}/quick-replies/manage`)
       await expect(page.getByText(renamed, { exact: true })).toBeVisible()
@@ -4252,7 +4468,7 @@ test.describe('dashboard pane hierarchy', () => {
     }
   })
 
-  test('an automatic message is created, edited and deleted through its form in the vertical’s words', async ({ page }, testInfo) => {
+  test('a scheduled quick reply is created, edited and deleted through its form in the vertical’s words', async ({ page }, testInfo) => {
     const restaurant = seededTenant('restaurant')
     const table = Object.values(restaurant.products).find(product => product.kind === 'table')
     if (!table) throw new Error('No restaurant table in the fixture')
@@ -4263,58 +4479,78 @@ test.describe('dashboard pane hierarchy', () => {
       return (await read.json() as { templates: Array<{ id: string; title: string; body: string; version: number; schedule: Record<string, unknown> }> }).templates
     }
     await page.setViewportSize(PHONE)
-    await open(page, `/dashboard/${restaurant.slug}/messages/automatic`)
-    await page.getByRole('button', { name: 'New automatic message', exact: true }).click()
-    const form = page.getByRole('dialog', { name: 'New automatic message', exact: true })
-    await expect(form.getByRole('group', { name: 'Tables and experiences', exact: true })).toBeVisible()
+    const replies = `/dashboard/${restaurant.slug}/messages/settings/quick-replies`
+    await open(page, replies)
+    await page.getByRole('link', { name: 'Create', exact: true }).click()
+    const form = quickReply(page, 'New quick reply')
+    const editing = quickReply(page, 'Edit template')
+    const reviewing = quickReply(page, 'Review template')
+    const edit = (label: string) => reviewing.getByRole('button', { name: `Edit, ${label}`, exact: true })
     // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
     const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
     expect(formDocument.status()).toBe(200)
     const fields = (await formDocument.json() as { fields: Array<{ key: string; value: string; choices?: Array<{ value: string; label: string }> }> }).fields
     const choiceLabel = (key: string, value: string) => fields.find(field => field.key === key)!.choices!.find(choice => choice.value === value)!.label
     expect(fields.find(field => field.key === 'trigger')!.value).toBe('check_in')
-    await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toHaveText(choiceLabel('trigger', 'check_in'))
     await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
     await form.getByRole('textbox', { name: 'Message', exact: true }).fill('We look forward to seating you.')
-    await form.getByRole('checkbox', { name: table.name, exact: true }).click()
-    await form.getByRole('combobox', { name: 'Timing', exact: true }).click()
+    await form.getByRole('button', { name: 'Next', exact: true }).click()
+    await edit('Scheduled for').click()
+    await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
+    const custom = page.getByRole('dialog', { name: 'Schedule message', exact: true })
+    await expect(custom.getByRole('combobox', { name: 'Event', exact: true })).toHaveText(choiceLabel('trigger', 'check_in'))
+    await custom.getByRole('combobox', { name: 'When to send', exact: true }).click()
     await page.getByRole('option', { name: '1 hour before', exact: true }).click()
-    await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toHaveText(choiceLabel('timing', 'h:-1'))
-    await expect(form.getByRole('textbox', { name: 'Local time', exact: true })).toHaveCount(0)
-    await form.getByTestId('catalog-save').click()
-    await expect(form).toBeHidden()
+    await expect(custom.getByRole('combobox', { name: 'When to send', exact: true })).toHaveText(choiceLabel('timing', 'h:-1'))
+    await expect(custom.getByRole('button', { name: 'Time', exact: true })).toHaveCount(0)
+    await custom.getByRole('button', { name: 'Apply', exact: true }).click()
+    await expect(reviewing.getByTestId('review-schedule').getByText('1 hour before reservation start', { exact: true })).toBeVisible()
+    await edit('Choose tables and experiences').click()
+    const tables = page.getByRole('dialog', { name: 'Choose tables and experiences', exact: true })
+    await tables.getByRole('button', { name: 'Select none', exact: true }).click()
+    await tables.getByRole('checkbox', { name: table.name, exact: true }).click()
+    await tables.getByRole('button', { name: 'Apply', exact: true }).click()
+    await reviewing.getByTestId('catalog-save').click()
+    await expect(reviewing).toBeHidden()
     const created = (await list()).find(template => template.title === title)
     expect(created).toMatchObject({ body: 'We look forward to seating you.', version: 1,
       schedule: { trigger: 'check_in', offset_hours: -1, product_ids: [table.id] } })
 
-    await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
-    const editor = page.getByRole('dialog', { name: title, exact: true })
-    await editor.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
-    await editor.getByRole('combobox', { name: 'When to send', exact: true }).click()
+    await open(page, `${replies}/${created!.id}`)
+    await editing.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
+    await editing.getByRole('button', { name: 'Next', exact: true }).click()
+    await edit('Scheduled for').click()
+    // A custom time opens beneath the other choices, so it can still be changed for one of them or taken off.
+    await expect(custom.getByRole('radio', { name: 'Custom time', exact: true })).toBeChecked()
+    await expect(custom.getByRole('radio', { name: "Don't schedule", exact: true })).toBeVisible()
+    await custom.getByRole('combobox', { name: 'Event', exact: true }).click()
     await page.getByRole('option', { name: 'Reservation end', exact: true }).click()
-    await editor.getByRole('combobox', { name: 'Timing', exact: true }).click()
-    await page.getByRole('option', { name: '1 day after', exact: true }).click()
-    await editor.getByRole('button', { name: 'Local time', exact: true }).click()
+    await custom.getByRole('combobox', { name: 'When to send', exact: true }).click()
+    await page.getByRole('option', { name: 'On the day', exact: true }).click()
+    await custom.getByRole('button', { name: 'Time', exact: true }).click()
     await page.getByTestId('time-09:30').click()
-    await editor.getByTestId('catalog-save').click()
-    await expect(editor).toBeHidden()
+    await custom.getByRole('button', { name: 'Apply', exact: true }).click()
+    await expect(reviewing.getByTestId('review-schedule').getByText('Day of reservation end at 9:30 AM', { exact: true })).toBeVisible()
+    await reviewing.getByTestId('catalog-save').click()
+    await expect(reviewing).toBeHidden()
     expect((await list()).find(template => template.id === created!.id)).toMatchObject({
       body: 'Your table is ready when you are.', version: 2,
-      schedule: { trigger: 'check_out', offset_days: 1, local_time: '09:30', product_ids: [table.id] } })
+      schedule: { trigger: 'check_out', offset_days: 0, local_time: '09:30', product_ids: [table.id] } })
 
-    await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
+    await open(page, `${replies}/${created!.id}`)
+    await editing.getByRole('button', { name: 'Next', exact: true }).click()
     // A confirmation that is cancelled returns focus to the control that opened it.
-    await editor.getByTestId('catalog-delete').click()
-    await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Delete automatic message', exact: true })).toHaveCount(0)
+    await reviewing.getByTestId('catalog-delete').click()
+    await page.getByRole('dialog', { name: 'Delete template', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Delete template', exact: true })).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => { const at = document.activeElement; const opener = document.querySelector('[data-testid="catalog-delete"]'); return at === opener ? 'catalog-delete' : `${at?.getAttribute('role')}|tabindex ${at?.getAttribute('tabindex')}|${at?.textContent?.slice(0, 40)}|opener disabled ${opener?.getAttribute('aria-disabled')}` })).toBe('catalog-delete')
-    await editor.getByTestId('catalog-delete').click()
-    await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByTestId('catalog-confirm').click()
-    await expect(editor).toBeHidden()
+    await reviewing.getByTestId('catalog-delete').click()
+    await page.getByRole('dialog', { name: 'Delete template', exact: true }).getByTestId('catalog-confirm').click()
+    await expect(reviewing).toBeHidden()
     expect((await list()).some(template => template.id === created!.id)).toBe(false)
   })
 
-  test('a host previews a personalized direct-booking message and edits a home fee', async ({ page, baseURL }, testInfo) => {
+  test('a host schedules a personalized direct-booking message and edits a home fee', async ({ page, baseURL }, testInfo) => {
     test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Writes only to the isolated E2E fixture')
     const tenant = seededTenant('lodging')
     const home = tenant.products['cabin-02']
@@ -4327,25 +4563,52 @@ test.describe('dashboard pane hierarchy', () => {
     let restoreFees: { calendar_rules: unknown } | undefined
     try {
       await page.setViewportSize(PHONE)
-      const automatic = `/dashboard/${tenant.slug}/messages/automatic`
-      await open(page, `${automatic}/new?product_id=${home.id}`)
-      const form = page.getByRole('dialog', { name: 'New automatic message', exact: true })
+      const replies = `/dashboard/${tenant.slug}/messages/settings/quick-replies`
+      await open(page, `${replies}/new`)
+      const form = quickReply(page, 'New quick reply')
+      const reviewing = quickReply(page, 'Review template')
+      const edit = (label: string) => reviewing.getByRole('button', { name: `Edit, ${label}`, exact: true })
       await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
       await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey ')
-      await form.getByRole('button', { name: 'First name', exact: true }).click()
-      await expect(form.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Hey First name')
-      await form.getByRole('checkbox', { name: 'Direct', exact: true }).click()
-      await form.getByRole('combobox', { name: 'Timing', exact: true }).click()
+      await form.getByRole('button', { name: 'Add details', exact: true }).click()
+      const details = page.getByRole('dialog', { name: 'Add details', exact: true })
+      await details.getByRole('group', { name: 'Most popular', exact: true }).getByRole('button', { name: 'Guest first name', exact: true }).click()
+      await details.getByRole('button', { name: 'Done', exact: true }).click()
+      await expect(form.getByRole('textbox', { name: 'Message', exact: true })).toHaveText('Hey Guest first name')
+      await expect(page.getByRole('dialog', { name: 'Add details', exact: true })).toHaveCount(0)
+      await form.getByRole('button', { name: 'Next', exact: true }).click({ trial: true })
+      await page.screenshot({ path: testInfo.outputPath('messages-edit-template-390.png') })
+      await form.getByRole('button', { name: 'Next', exact: true }).click()
+      await edit('Scheduled for').click()
+      await page.getByRole('radio', { name: 'Custom time', exact: true }).click()
+      const custom = page.getByRole('dialog', { name: 'Schedule message', exact: true })
+      await custom.getByRole('combobox', { name: 'When to send', exact: true }).click()
       await page.getByRole('option', { name: '10 days after', exact: true }).click()
-      await form.getByRole('button', { name: 'Preview', exact: true }).click()
-      await expect(form.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue('Hey Niran')
-      await captureWholePage(page, testInfo.outputPath('automatic-message-preview.png'))
-      await form.getByRole('button', { name: 'Create automatic message', exact: true }).click()
-      await expect(form).toBeHidden()
+      await custom.getByRole('button', { name: 'Apply', exact: true }).click()
+      // A home is listed by the name its hosts gave it, which the form document holds.
+      const formDocument = await page.request.get(`${templates}/new`, { params: { org: tenant.slug, view: 'form' } })
+      expect(formDocument.status()).toBe(200)
+      const offered = (await formDocument.json() as { fields: Array<{ key: string; choices?: Array<{ value: string; label: string }> }> }).fields
+        .find(field => field.key === 'schedule.product_ids')!.choices!.find(choice => choice.value === home.id)!.label
+      await edit('Choose homes').click()
+      const homes = page.getByRole('dialog', { name: 'Choose homes', exact: true })
+      await homes.getByRole('button', { name: 'Select none', exact: true }).click()
+      await homes.getByRole('textbox', { name: 'Search homes', exact: true }).fill(offered)
+      await homes.getByRole('checkbox', { name: offered, exact: true }).click()
+      await homes.getByRole('button', { name: 'Apply', exact: true }).click()
+      await edit('Booking channels').click()
+      const channels = page.getByRole('dialog', { name: 'Booking channels', exact: true })
+      await channels.getByRole('checkbox', { name: 'Direct', exact: true }).click()
+      await page.screenshot({ path: testInfo.outputPath('messages-booking-channels-390.png') })
+      await channels.getByRole('button', { name: 'Apply', exact: true }).click()
+      await expect(reviewing.getByTestId('review-channels').getByText('Direct', { exact: true })).toBeVisible()
+      await reviewing.getByTestId('catalog-save').click()
+      await expect(reviewing).toBeHidden()
       await page.setViewportSize(EVIDENCE_PHONE)
-      await expect(page.getByText('First name', { exact: true })).toBeVisible()
-      await expect(page.getByText('First name', { exact: true })).toHaveCSS('font-weight', '500')
-      await page.screenshot({ path: testInfo.outputPath('calendar-walk40-automatic-tokens-375.png') })
+      const token = page.locator('[data-testid^="quick-reply:"]').filter({ hasText: title }).getByText('Guest first name', { exact: true })
+      await expect(token).toBeVisible()
+      await expect(token).toHaveCSS('font-weight', '500')
+      await page.screenshot({ path: testInfo.outputPath('quick-reply-tokens-375.png') })
       const list = await page.request.get(templates, { params: { org: tenant.slug, limit: '100', offset: '0' } })
       expect(list.status()).toBe(200)
       const { templates: entries } = await list.json() as { templates: Array<{ id: string; version: number; title: string; body: string; schedule: unknown }> }
@@ -4541,7 +4804,7 @@ test.describe('dashboard pane hierarchy', () => {
       const document = await page.goto(`${services}/products`)
       expect(document?.status()).toBe(200)
       expect(document?.headers()['cache-control']).toContain('no-store')
-      const catalog = await embeddedDashboardDocument(page, await document?.text(), `${services}/products`, 'catalog', legal.organizationId)
+      const catalog = await embeddedDashboardDocument(page, await document?.text(), `${services}/products`, 'catalog')
       expect(catalog.title).toBe('Catalog')
       await expectPanes(page, ['catalog'])
       expect(initialReads).toEqual([])
@@ -4879,12 +5142,22 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await dismissPreviewToolbar(page)
   await page.setViewportSize({ width: 375, height: 812 })
   const today = tenant.seedDay
-  const bookingsResponse = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id]), from: addLocalDays(today, -1), to: addLocalDays(today, 10) } })
+  const bookingsResponse = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([tenant.products['cabin-05']!.id, tenant.products['cabin-60']!.id]), from: addLocalDays(today, -1), to: addLocalDays(today, 10) } })
   expect(bookingsResponse.status()).toBe(200)
   const { bookings } = homeCalendarWindowSchema.parse(await bookingsResponse.json())
   const read = bookings.find(booking => booking.product_id === tenant.products['cabin-05']!.id)!.conversation_id!
-  const unread = page.getByRole('link', { name: 'Cabin 60: unread', exact: true })
-  await page.goto(`/dashboard/${tenant.slug}/messages`)
+  // A clean's row: the home and the stay's dates, the work as its title, then its checkout.
+  const nadia = bookings.find(booking => booking.product_id === tenant.products['cabin-60']!.id)!
+  const unread = page.getByRole('link', { name: 'Clean up after Nadia’s group of 2: unread', exact: true })
+  const expectCleanRow = async () => {
+    await expect(unread.locator('[data-testid^="inbox-home:"]')).toHaveText('Cabin 60')
+    await expect(unread.locator('[data-testid^="inbox-when:"]')).toHaveText(`· ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
+    await expect(unread.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
+    await expect(unread.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
+  }
+  await page.goto(`/dashboard/${tenant.slug}/messages?kind=all`)
+  // A job of a home with no photo draws its art, which the page asks for before the app runs.
+  await expect(page.locator('head link[rel="preload"][as="image"][href="/images/empty-states/homes.webp"]')).toHaveCount(1)
   const rows = page.locator('[data-testid^="inbox-open:"]')
   await expect(rows.first()).toBeVisible()
   while (await page.getByTestId('inbox-more').count()) {
@@ -4895,7 +5168,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
   expect(loaded.length).toBeGreaterThan(15)
   await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva Novak')
-  await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
+  await expectCleanRow()
   const pane = page.locator('#dashboard-panel-organization-messages')
   const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
   await scroller.evaluate(async element => { if (!element) throw new Error('Inbox has no scroll container'); element.scrollTop = 450; element.dispatchEvent(new Event('scroll')); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) })
@@ -4913,7 +5186,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
     await page.getByTestId('inbox-more').dispatchEvent('click')
     await expect.poll(() => rows.count()).toBeGreaterThan(count)
   }
-  await expect(unread).toContainText('Clean Cabin 60 after Nadia checks out')
+  await expectCleanRow()
   await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
   await page.getByTestId('inbox-filter-all').dispatchEvent('click')
@@ -4921,6 +5194,22 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   expect(await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))).toEqual(loaded)
   await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
+  // The filters in order; a clean's conversation is under Jobs and not Team.
+  await expect(page.locator('[data-testid^="inbox-filter-"], [data-testid="inbox-unread"]')).toHaveText(['All', 'Unread', 'Guests', 'Support', 'Team', 'Jobs'])
+  await page.getByTestId('inbox-filter-jobs').click()
+  await expectCleanRow()
+  await page.screenshot({ path: testInfo.outputPath('messages-jobs-375.png') })
+  await page.getByTestId('inbox-filter-team').click()
+  await expect(page).toHaveURL(`/dashboard/${tenant.slug}/messages?kind=team`)
+  await expect(unread).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('messages-team-375.png') })
+  // A clean's conversation says who is in it, and who can be added.
+  await page.getByTestId('inbox-filter-jobs').click()
+  await unread.click()
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  // A trial click waits until the sheet has stopped moving.
+  await page.getByTestId('conversation-details').getByText('Mute this conversation', { exact: true }).click({ trial: true })
+  await page.screenshot({ path: testInfo.outputPath('messages-details-375.png') })
 })
 
 test('a stay with no guest email asks for it in Today, and its check-in instructions go once it is added', async ({ page, baseURL }, testInfo) => {

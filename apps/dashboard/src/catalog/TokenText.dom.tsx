@@ -11,7 +11,7 @@ import { Slice, type Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/m
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 
-export interface TokenTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string; disabled: string }
+export interface TokenTextInk { text: string; secondary: string; border: string; accent: string; tint: string; card: string; disabled: string }
 type Variable = { value: string; label: string }
 
 /**
@@ -74,11 +74,13 @@ function textOf(content: Fragment): string {
 }
 
 /**
- * Plain text with variables, as Airbnb's quick reply editor: the variables are chips inside the text, and the chips above the field put one at the caret.
+ * Plain text with variables, as Airbnb's quick reply editor: the variables are chips inside the text, and `insert` puts the chosen ones at the caret.
  * TipTap with a paragraph a line and one inline node, no marks and no Markdown. An Expo DOM component: the page on web and a web view on iOS and Android run this one editor.
  */
-export default function TokenText({ label, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, onChange, onFocusChange, onFailure, onCaret, onDrawn }: {
+export default function TokenText({ label, canvas, invalid, required, describedBy, value, echo, placeholder, editable, variables, maxLength, ink, insert, onChange, onFocusChange, onFailure, onCaret, onDrawn }: {
   label: string
+  /** Part of a writing canvas: drawn without a frame, as RichText's. */
+  canvas?: boolean
   required: boolean
   describedBy?: string
   invalid: boolean
@@ -91,6 +93,8 @@ export default function TokenText({ label, invalid, required, describedBy, value
   /** The stored text's limit: a variable whose token would pass it cannot be added. */
   maxLength?: number
   ink: TokenTextInk
+  /** Variables to put at the caret, a space between them, or at the end of a text not yet touched, numbered so each choice is put once. */
+  insert?: { variables: Variable[]; number: number }
   /** A change of the text, numbered so its answer can be told from a value set from elsewhere. */
   onChange(text: string, change: number): Promise<void>
   onFocusChange?(active: boolean): Promise<void>
@@ -192,6 +196,7 @@ export default function TokenText({ label, invalid, required, describedBy, value
     }
     // A text this editor cannot give back unchanged is not opened in it.
     if (textOf(created.state.doc.content) !== value) { created.destroy(); void onFailure(errorChainForTelemetry(new Error('The message did not read back as it was stored'), 'expo')); return }
+    created.commands.setTextSelection(created.state.doc.content.size)
     setEditor(created)
     const unfollow = onCaret && followCaret(created, caret => { void onCaret(caret) })
     return () => { unfollow?.(); created.destroy() }
@@ -217,27 +222,20 @@ export default function TokenText({ label, invalid, required, describedBy, value
     }
   }, [editor, label, invalid, required, editable, describedBy])
 
-  const insert = (variable: Variable) => {
-    // The browser announces a moved caret some time after moving it; the editor reads it here, so the variable goes where the caret is.
-    document.dispatchEvent(new Event('selectionchange'))
-    editor?.chain().focus().insertContent({ type: 'variable', attrs: { value: variable.value, label: variable.label } }).run()
-  }
-  const length = editor ? textOf(editor.state.doc.content).length : value.length
+  const inserted = useRef(insert?.number)
+  useEffect(() => {
+    if (!editor || !insert || inserted.current === insert.number) return
+    inserted.current = insert.number
+    editor.commands.insertContent(insert.variables.flatMap((variable, index) => [...index ? [{ type: 'text', text: ' ' }] : [], { type: 'variable', attrs: variable }]))
+  }, [editor, insert])
 
-  return <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8, color: ink.text, fontFamily: dashboardFontFamily }}>
+  return <div style={{ width: '100%', color: ink.text, fontFamily: dashboardFontFamily }}>
     <style>{`${editorFontCss}
-      .token-text .ProseMirror { outline: none; min-height: 128px; padding: 11px 12px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
+      .token-text .ProseMirror { outline: none; min-height: 128px; padding: ${canvas ? '0' : '11px 12px'}; font-size: 16px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word; }
       .token-text .ProseMirror p { margin: 0; min-height: 1.5em; }
-      .token-text .ProseMirror .variable { display: inline-block; padding: 0 8px; margin: 0 1px; border-radius: 999px; background: ${ink.muted}; color: ${ink.text}; font-weight: 500; line-height: 1.4; user-select: none; }
+      .token-text .ProseMirror .variable { display: inline-block; padding: 0 8px; margin: 0 1px; border-radius: 999px; background: ${ink.tint}; color: ${ink.text}; font-weight: 500; line-height: 1.4; user-select: none; }
       .token-text .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: ${ink.secondary}; float: left; height: 0; pointer-events: none; }
     `}</style>
-    {/* Each chip puts its variable at the caret; pressing it leaves the caret in the text. */}
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-      {variables.map(variable => { const disabled = !editable || !editor || maxLength !== undefined && length + variable.value.length > maxLength
-        return <button key={variable.value} type="button" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => insert(variable)}
-        style={{ minHeight: 36, padding: '0 12px', border: `1px solid ${ink.border}`, borderRadius: 18, background: 'transparent', color: disabled ? ink.disabled : ink.text,
-          font: 'inherit', fontSize: 14, cursor: disabled ? 'default' : 'pointer' }}>{variable.label}</button> })}
-    </div>
-    <div ref={element} className="token-text" style={{ border: `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: ink.card }} />
+    <div ref={element} className="token-text" style={{ border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card }} />
   </div>
 }

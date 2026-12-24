@@ -4,7 +4,7 @@ import { isNonIndexableHost, isPrivateSeoPath } from '~/server/utils/seo-policy'
 import { hostnameOf, isNonProductionHost } from '~/server/utils/tenant-hosts'
 import { PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { isDemoHost, isDemoOrganization } from '~/shared/demo'
-import { TENANT_TYPES } from '~/utils/tenant-routing'
+import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 
 const PRODUCTION_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300, max-age=0'
 const NON_PRODUCTION_CACHE_CONTROL = 'private, no-store, max-age=0'

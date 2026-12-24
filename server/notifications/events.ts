@@ -2,7 +2,7 @@ import type { MemberAlertMessage, NotificationFact, NotificationHistory, Notific
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { formatPhone } from '~/utils/phone'
 import { formatCalendarDate, formatCalendarRange } from '~/utils/timezone'
-import type { BookingPresentation } from '~/utils/booking-presentation'
+import type { BookingPresentation } from '~/server/utils/booking-presentation'
 import { stayGuestFirstName } from '~/shared/bookings'
 
 /**

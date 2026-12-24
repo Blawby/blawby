@@ -21,7 +21,7 @@ export function messageTimes(timeZone: string, now: Date, locale: string, words:
     if (days <= 0) return undefined
     if (days === 1) return words.yesterday
     if (days < 7) return dateTimeFormat(locale, { timeZone, weekday }).format(at)
-    return dateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric', ...(day.year !== today.year ? { year: 'numeric' } : {}) }).format(at)
+    return dateTimeFormat(locale, { calendar: 'gregory', timeZone, month: 'short', day: 'numeric', ...(day.year !== today.year ? { year: 'numeric' } : {}) }).format(at)
   }
   return {
     time,

@@ -32,6 +32,14 @@ const nativeIntlRules = ['error', reportedCatch, ...nativeIntl, {
   selector: ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^|\\/)timezone-options(\\.ts)?$/]",
   message: 'Time-zone enumeration belongs in the web and server code that authors picker choices.',
 }]
+const gregorianDate = {
+  selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl']:matches([callee.property.name='DateTimeFormat'], [callee.computed=true][callee.property.value='DateTimeFormat']) > ObjectExpression > Property:matches([key.name=/^(year|dateStyle)$/], [key.value=/^(year|dateStyle)$/]), MemberExpression:matches([property.name='toLocaleDateString'], [computed=true][property.value='toLocaleDateString'])",
+  message: 'Use dateTimeFormat from utils/timezone with calendar: gregory to display Gregorian dates on Hermes.',
+}
+const localizedUnit = {
+  selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name='NumberFormat'] > ObjectExpression > Property:matches([key.name='style'], [key.value='style'])[value.value='unit']",
+  message: 'Hermes does not format all localized units consistently on iOS and Android. Supply localized unit labels in the document.',
+}
 
 export default withNuxt(
   {
@@ -134,20 +142,24 @@ export default withNuxt(
   },
   {
     files: nativeIntlFiles,
-    ignores: nonNativeIntlFiles,
+    // The All Homes month picker is owned by PR #2804.
+    ignores: [...nonNativeIntlFiles, 'apps/dashboard/src/calendar/AllHomesScreen.tsx'],
     rules: {
-      'no-restricted-syntax': nativeIntlRules,
+      'no-restricted-syntax': [...nativeIntlRules, gregorianDate],
     },
   },
   {
     files: nativeIntlFiles,
     // These modules author localized booking policy text for the server and public website.
-    ignores: [...nonNativeIntlFiles, 'shared/availability-settings.ts', 'shared/lodging-booking.ts'],
+    ignores: [...nonNativeIntlFiles, 'shared/availability-settings.ts', 'shared/lodging-booking.ts', 'apps/dashboard/src/calendar/AllHomesScreen.tsx'],
     rules: {
-      'no-restricted-syntax': [...nativeIntlRules, {
-        selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name='NumberFormat'] > ObjectExpression > Property:matches([key.name='style'], [key.value='style'])[value.value='unit']",
-        message: 'Hermes does not format all localized units consistently on iOS and Android. Supply localized unit labels in the document.',
-      }],
+      'no-restricted-syntax': [...nativeIntlRules, gregorianDate, localizedUnit],
+    },
+  },
+  {
+    files: ['apps/dashboard/src/calendar/AllHomesScreen.tsx'],
+    rules: {
+      'no-restricted-syntax': [...nativeIntlRules, localizedUnit],
     },
   },
   {

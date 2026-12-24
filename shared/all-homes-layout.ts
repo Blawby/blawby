@@ -1,3 +1,4 @@
+import { dateTimeFormat } from '../utils/timezone.ts'
 import { addLocalDays } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
@@ -358,13 +359,14 @@ export function reservationCorners(bar: VisibleStay, part: BarPart) {
 }
 
 export function allHomesDateLabels(locale: string) {
+  const at = (options: Intl.DateTimeFormatOptions) => dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone: 'UTC' })
   return {
-    weekday: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }),
-    monthBoundary: new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }),
-    day: new Intl.DateTimeFormat(locale, { day: 'numeric', timeZone: 'UTC' }),
-    date: new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
-    month: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-    compactMonth: new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    weekday: at({ weekday: 'short' }),
+    monthBoundary: at({ month: 'short' }),
+    day: at({ day: 'numeric' }),
+    date: at({ weekday: 'short', month: 'short', day: 'numeric' }),
+    month: at({ month: 'long', year: 'numeric' }),
+    compactMonth: at({ month: 'short', year: 'numeric' }),
   }
 }
 

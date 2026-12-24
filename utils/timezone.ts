@@ -10,14 +10,14 @@ const formats = new Map<string, Intl.DateTimeFormat>()
  * One formatter per locale and options: building one loads ICU's zone and locale data, which a page of dates paid on every call.
  * Keys are the caller's spellings, so the isolate keeps at most 500 and starts over past that.
  */
-export function dateTimeFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = locale + JSON.stringify(options)
+export function dateTimeFormat(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify([locale, options])
   let format = formats.get(key)
   if (!format) {
     if (formats.size >= 500) formats.clear()
     const { calendar, ...fields } = options
     // The locale gives Foundation its Gregorian default even when Hermes passes an unrecognized calendar identifier.
-    const tag = calendar ? new Intl.Locale(locale, { calendar }).toString() : locale
+    const tag = calendar ? new Intl.Locale(locale ?? Intl.DateTimeFormat().resolvedOptions().locale, { calendar }).toString() : locale
     formats.set(key, format = new Intl.DateTimeFormat(tag, fields))
   }
   return format

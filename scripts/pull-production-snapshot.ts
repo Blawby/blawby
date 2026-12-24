@@ -1,7 +1,7 @@
 // Transfer a production snapshot, refresh staging, or catch up a named replacement.
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -42,6 +42,11 @@ if (!productionCatchUp && (beforeSwitch || values.final)) {
 }
 if (deltaFrom && !productionCatchUp) throw new Error('--delta-from is for production catch-ups. Use --staging for a full staging refresh.')
 if (values.recover && !beforeSwitch) throw new Error('--recover requires --production --pre-switch --delta-from.')
+const recoveryPath = values.recover ? resolve(values.recover) : null
+for (const path of [target !== 'production' ? values.out : undefined, values.export]) {
+  if (path && existsSync(resolve(path))) throw new Error(`Target already exists: ${resolve(path)}`)
+}
+if (recoveryPath && !existsSync(recoveryPath)) throw new Error(`Recovery snapshot does not exist: ${recoveryPath}`)
 try { process.loadEnvFile() } catch (error) {
   if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
 }
@@ -58,14 +63,14 @@ if (target === 'production' && values.source === 'DB') {
   throw new Error(`--${target} loads a replacement database; name that environment's previous database with --source <database>.`)
 }
 const wrangler = resolve('node_modules/wrangler/bin/wrangler.js')
-const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_API_TOKEN
 const live = values.source === 'DB' && !values['source-file']
 if (values.export && !values.export.endsWith('.sqlite')) throw new Error('--export keeps the source as SQLite: name it .sqlite.')
 // The database the deployed production Worker is using now, whatever wrangler.toml names.
-const productionDatabaseId = async () => {
+const productionBinding = async () => {
   const workerName = readWranglerConfig({ config: 'wrangler.toml', env: '' }).name
-  if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires a configured Cloudflare account, API token and Worker name.')
+  if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and a Worker name.')
   const workerUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}`
   const get = async <T>(path: string) => {
     const response = await fetch(workerUrl + path, { headers: { authorization: `Bearer ${apiToken}` } })
@@ -84,9 +89,13 @@ const productionDatabaseId = async () => {
     return id
   }))
   if (new Set(databases).size !== 1) throw new Error('Active production Worker versions disagree on the DB binding.')
-  return databases[0]!
+  return { workerName, databaseId: databases[0]! }
 }
-if (live) values.source = await productionDatabaseId()
+if (live) {
+  const { workerName, databaseId } = await productionBinding()
+  console.log(`Verified deployed Worker ${workerName} serves D1 ${databaseId}. Accepted mode: ${target === 'staging' ? 'staging refresh' : 'preflight'} source read.`)
+  values.source = databaseId
+}
 
 /**
  * A failed `d1 execute` prints `✘ [ERROR]` with nothing after it and writes the
@@ -269,7 +278,8 @@ try {
   }
   const checkProductionTarget = async () => {
     if (!productionTargetId) return
-    const serving = productionTargetId === await productionDatabaseId()
+    const { workerName, databaseId } = await productionBinding()
+    const serving = productionTargetId === databaseId
     if (serving && beforeSwitch) throw new Error('--pre-switch requires a target the deployed production Worker is not serving.')
     if (!serving && values.final) throw new Error('--final requires the deployed production Worker to be serving the target.')
     if (serving && !deltaFrom) throw new Error('The production Worker is already serving the database this bulk load would clear.')
@@ -280,24 +290,29 @@ try {
           database.binding === 'DB' && database.database_id === productionTargetId),
       )) throw new Error('A bulk load or pre-switch catch-up requires a --target that no environment in wrangler.toml binds as DB.')
     }
+    const mode = recoveryPath ? 'pre-switch recovery' : beforeSwitch ? 'pre-switch' : values.final ? 'final' : 'bulk load'
+    console.log(`Verified deployed Worker ${workerName} serves D1 ${databaseId}. Accepted mode: ${mode} for D1 ${productionTargetId}.`)
   }
   await checkProductionTarget()
   const destination = productionTargetId ? [productionTargetId, ...productionEnv, '--remote'] : ['DB', '--env', target, '--remote']
   const query = <T>(sql: string) => (JSON.parse(run(['d1', 'execute', ...destination, '--command', sql, '--json'], true)) as Array<{ results: T[] }>)[0]?.results ?? []
   const out = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
   const receiptPath = productionTargetId ? join(dirname(out), `.confirmed-${productionTargetId}.json`) : null
-  if (receiptPath && deltaFrom) requireConfirmedSnapshot(receiptPath, deltaFrom)
-  if (values.recover && productionTargetId && receiptPath) {
-    if (!accountId || !apiToken) throw new Error('Recovery requires Cloudflare credentials.')
-    const pending = resolve(values.recover)
+  const verifyStartingPoint = () => {
+    if (!receiptPath || !deltaFrom) return
+    if (recoveryPath === deltaFrom && !existsSync(receiptPath)) return
+    requireConfirmedSnapshot(receiptPath, deltaFrom)
+  }
+  verifyStartingPoint()
+  if (recoveryPath && productionTargetId && receiptPath) {
+    if (!accountId || !apiToken) throw new Error('Recovery requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.')
     const remote = join(directory, 'recovery.sqlite')
     await readLiveDatabase(productionTargetId, remote)
-    compareSnapshots(pending, remote)
+    compareSnapshots(recoveryPath, remote)
     await checkProductionTarget()
-    requireConfirmedSnapshot(receiptPath, deltaFrom)
-    const confirmed = join(dirname(pending), basename(out))
-    confirmSnapshot(receiptPath, pending, confirmed)
-    console.log(`Zero content differences. Pass this exact path next: --delta-from ${JSON.stringify(confirmed)}`)
+    verifyStartingPoint()
+    confirmSnapshot(receiptPath, null, recoveryPath)
+    console.log(`Zero content differences. Pass this exact path next: --delta-from ${JSON.stringify(recoveryPath)}`)
   } else {
     const runDirectory = receiptPath ? mkdtempSync(join(dirname(out), `${basename(out, '.sqlite')}-${new Date().toISOString().replaceAll(':', '-')}-`)) : dirname(out)
     const confirmedPath = join(runDirectory, basename(out))
@@ -372,7 +387,7 @@ try {
           await applyFinalInserts(JSON.parse(readFileSync(payloadPath, 'utf8')), execute, record => {
             if (record.status === 'refused') appendFileSync(refused, JSON.stringify(record) + '\n')
             if (record.status !== 'inserted' || ['bookings', 'stay_nights'].includes(record.table)) {
-              console.log(JSON.stringify(record, (key, value) => key === 'sql' ? undefined : value))
+              console.log(JSON.stringify(record, (key, value) => key === 'sql' || key === 'row' ? undefined : value))
             }
           })
         } else {

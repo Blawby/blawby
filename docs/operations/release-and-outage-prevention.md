@@ -195,9 +195,22 @@ foreign-key actions during the rebuild. When a CHECK constraint on a referenced
 table must change, either rebuild and drop every child first, or use a
 replacement database.
 
+### Replacement database prerequisites
+
 A replacement database gets a new generated baseline and moves the previous
 migrations to `migrations-history/<version>/`. Set `OLD_DB` and `NEW_DB` to the
-old and replacement database names and `PRIVATE_DIR` to a private directory.
+old and replacement database names and `PRIVATE_DIR` to an existing private
+directory. Use the same directory for all `--out` paths. Load the Cloudflare
+credentials into this shell before starting. If your `.env` uses
+`CF_ACCOUNT_ID`, rename that entry to `CLOUDFLARE_ACCOUNT_ID` before loading
+it. Wrangler, the snapshot script, the review loop, and
+`adopt-pending-work.mjs` use the exported names below.
+
+```bash
+export CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
+: "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${OLD_DB:?}" "${NEW_DB:?}" "${PRIVATE_DIR:?}"
+```
+
 Wrangler requires the migration target in its config. In the local
 `wrangler.toml`, add a temporary top-level entry with the replacement's name
 and verified WNAM database ID:
@@ -240,10 +253,23 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite"
 ```
 
-If the pre-switch apply response was lost, set `PENDING` to the printed pending
-snapshot path and use the same source, target, comparison and output directory.
-Recovery reads the replacement and confirms the pending snapshot only when
-its schema and table contents match the replacement.
+If D1 explicitly refused a pre-switch batch, rerun the same command with the
+same `EARLIER` and `--out`. The failed run's pending snapshot, manifest, and
+payload remain for inspection. The script creates a fresh run directory and
+keeps using the last confirmed comparison.
+
+Use recovery in either of these cases:
+
+- The apply response was lost or a rerun hit a unique-key failure. Keep
+  `EARLIER` set to the last confirmed path and set `PENDING` to the candidate
+  printed by the original run, before the retry.
+- An older bulk load left no confirmation. Set both `EARLIER` and `PENDING`
+  to the older **transformed replacement snapshot** that was loaded.
+
+Run this while the replacement is unbound. The command compares the candidate
+with the replacement and confirms its existing path only when the schema
+and all table contents match. On a mismatch with no confirmed starting copy,
+complete a bulk load. Use the printed path as `EARLIER` after recovery.
 
 ```bash
 node --experimental-strip-types scripts/pull-production-snapshot.ts \
@@ -251,28 +277,40 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite" --recover "$PENDING"
 ```
 
-Pause delivery on `blawby-events`,
-`blawby-reservation-webhooks`, and `blawby-airbnb-sync` before the **last**
-pre-switch catch-up. Use `npx wrangler queues pause-delivery <queue>` for each.
-Wait for in-flight deliveries to finish. Keep accepting user writes.
-Messages enqueued during the switch wait for the
-new database, subject to queue retention. Leave the dead-letter queues alone.
-[Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
+### Cutover order
 
-The pre-switch catch-up prints the earliest pending scheduled-message due
-time and how many are due within 30 minutes of the read. **Switch only if that
-count is zero and there are still 30 minutes until the printed earliest due
-time.** Otherwise let the messages send and run another pre-switch catch-up.
-Have the deployment and final catch-up ready. Repoint `DB` to `NEW_DB` and
-deploy. Wait for old invocations to finish, then run the final catch-up against
-the last successful pre-switch output. Set `EARLIER` to the exact path
-printed by that run:
+1. **Hold queue delivery.** Once the replacement matches a confirmed comparison,
+   pause `blawby-events`, `blawby-reservation-webhooks`, and `blawby-airbnb-sync`
+   using `npx wrangler queues pause-delivery <queue>`. Wait for in-flight
+   deliveries to finish. Keep accepting user writes and leave the dead-letter
+   queues alone. [Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
+2. **Run the last pre-switch catch-up.** With delivery held, run the pre-switch
+   command again and set `EARLIER` to its printed path. Repoint only if the
+   printed count due within 30 minutes is zero and there are still at least
+   30 minutes before the earliest pending send. Otherwise let those scheduled
+   messages send and repeat the catch-up.
+3. **Repoint and apply final inserts.** Deploy the Worker with `DB` bound to
+   `NEW_DB`. Wait for old invocations to finish. Keep the queues held and run:
 
-```bash
-node --experimental-strip-types scripts/pull-production-snapshot.ts \
-  --production --source "$OLD_DB" --target "$NEW_DB" \
-  --final --delta-from "$EARLIER" --out "$PRIVATE_DIR/final.sqlite"
-```
+   ```bash
+   node --experimental-strip-types scripts/pull-production-snapshot.ts \
+     --production --source "$OLD_DB" --target "$NEW_DB" \
+     --final --delta-from "$EARLIER" --out "$PRIVATE_DIR/final.sqlite"
+   ```
+
+4. **Reconcile and check the held queues.** After the final insert pass has
+   finished, keep both review files private. Follow the review and writer
+   checks below, including checking reservation events before allowing delivery.
+   Apply reviewed scheduled-message changes before the printed due time.
+5. **Queue adoption.** After reconciliation and the writer checks, run
+   `node scripts/adopt-pending-work.mjs main` with the queues still held, so
+   the calendars carried by the catch-up are included. The command enqueues work
+   on `blawby-events`. Confirm it reports that the work was queued.
+6. **Resume delivery.** After the checks pass and adoption is queued, run
+   `npx wrangler queues resume-delivery <queue>` for each of the three queues.
+   Held messages then process against the new database, subject to queue retention.
+
+### Final insert and review checks
 
 The script verifies the selected mode against the deployed production
 Worker's D1 binding before reading the source and again before applying.
@@ -296,12 +334,27 @@ not carried. The final catch-up also leaves out rate-limit counters.
 
 The script sends each new row in a separate D1 request, parents first. D1
 batches roll back their neighbours on a failure. A refused row goes into
-the printed local refused-inserts file with the database error, key and full
-INSERT. Review it before applying any refused SQL. Resolve missing parents
+the printed local refused-inserts file with the database error, key, full row,
+and its INSERT. Review it before applying any refused SQL. Resolve missing parents
 before relying on their dependents, including references without declared
 foreign keys. If the run stops or a response is lost, rerun the same command.
 A refused insert whose existing row matches is reported as already applied.
 [Cloudflare D1 batch semantics](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch)
+
+To apply a single refusal after resolving its cause, set `REFUSED` to the
+printed refused-inserts path, `ROW_NUMBER` to the reviewed line number
+(starting at 1), and `NEW_DB_ID` to the printed replacement ID. Submit only
+that row's INSERT and check the returned result.
+
+```bash
+jq -sce --argjson n "$ROW_NUMBER" \
+  'select($n >= 1) | .[$n - 1] | select(.status == "refused") | {sql}' "$REFUSED" |
+  curl --silent --show-error --fail-with-body \
+    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    -H 'Content-Type: application/json' --data-binary @- \
+    "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query" |
+  jq -e '.success and (.result | length == 1 and all(.[]; .success))'
+```
 
 Use the booking and night records in the summary to open each affected home
 in the calendar. Both stays can be present on the same night. The calendar
@@ -320,13 +373,11 @@ Apply the reviewed changes and deletes **before the earliest pending due time
 printed by the last pre-switch catch-up**. A message whose due time is edited
 into the window during the window itself remains a risk. Set `REVIEW` and
 `NEW_DB_ID` to the exact review file path and replacement ID printed by the
-script. Set and export the Cloudflare account ID and API token in your shell
-before running the review loop. Each row has its own request. A parent delete
+script. Each row has its own request. A parent delete
 is refused while a referencing child remains.
 
 ```bash
-export CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
-: "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${NEW_DB_ID:?}" "${REVIEW:?}"
+: "${NEW_DB_ID:?}" "${REVIEW:?}"
 while IFS= read -r row; do
   key=$(jq -r '[.table, .key] | @tsv' <<<"$row")
   result=$(jq -c '{sql}' <<<"$row" |
@@ -342,10 +393,6 @@ while IFS= read -r row; do
   fi
 done < "$REVIEW"
 ```
-
-Keep both local review files private. Resume delivery on all three queues with
-`npx wrangler queues resume-delivery <queue>` after the final insert pass and
-the reservation delivery check above.
 
 Durable Object alarms and cron continue to run throughout the switch. Review
 the following before resuming ordinary operations:
@@ -372,16 +419,15 @@ Run it again with a fresh `--export` path if you gave one. The load invalidates 
 Complete a bulk reload before using another pre-switch catch-up.
 A failed source read, including HTTP 429, or a failed media audit before the
 load can be rerun with the same source, target, and options. No remote rows
-were written. Use fresh paths for any local artifacts already created.
+were written. A preflight refuses existing `--out` and `--export` files before reading the source. Use fresh paths for artifacts you want to keep.
 Staging refreshes always use the full `--staging` load. It leaves out every business's webhook endpoints and the events
 still to be sent to them.
 
 A transfer carries each member's chosen Google busy calendars without a watch
 channel; the transfer report lists any selection whose Google account is no
 longer the member's, which is not carried. The deploy that repoints the binding
-runs `adopt-pending-work`, whose business wake opens each business's channels.
-After the delta load, run `node scripts/adopt-pending-work.mjs main` once more so
-calendars the delta carried open theirs too.
+queues adoption work. The post-reconciliation adoption in step 5 also includes
+calendars carried by the final catch-up.
 
 Before dropping a table or writer, remove every runtime reader and writer, map
 any records the canonical schema still needs, and fail on unmapped records

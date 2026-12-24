@@ -441,7 +441,7 @@ export async function applyFinalInserts(entries, execute, report) {
     if (!existing.error && existing.rows.some(live => JSON.stringify(names.map(name => live[name])) === JSON.stringify(values))) {
       report({ table, key: id, status: 'already applied' })
     } else {
-      report({ table, key: id, status: 'refused', error: result.error, ...(existing.error ? { read_error: existing.error } : {}), sql: prefix + `(${values.map(sqlLiteral).join(', ')});` })
+      report({ table, key: id, status: 'refused', row, error: result.error, ...(existing.error ? { read_error: existing.error } : {}), sql: prefix + `(${values.map(sqlLiteral).join(', ')});` })
     }
   }
 }

@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "事務所を利用できません",
   "cms.payments_powered_by_stripe": "決済はStripeが処理します。",
   "cms.payment_fees_deducted": "決済時に差し引かれた手数料",
   "cms.payment_net_credited": "決済時の入金純額",

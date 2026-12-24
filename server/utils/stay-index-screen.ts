@@ -1,11 +1,12 @@
 import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-setup'
+import { stayWebsiteStatus } from '~/server/utils/stay-publication-screen'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
-import { unitHomePresent, unitHomeStaysSql, unitHomePresentSql, stayHomeMemberScope, prepareStayHomeCore, stayAccessFor, stayHomeStatus } from '~/server/domain/stays'
+import { unitHomePresent, unitHomeStaysSql, unitHomePresentSql, stayHomeMemberScope, prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { STAY_ALARM_AMENITIES, stayAmenityAvailability, stayAmenities, stayCancellationPolicies, stayLongTermCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -168,8 +169,8 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   ]
   const iconRows = (features: Array<{ label: string; icon?: string }>) => ({ features: features.slice(0, 3), ...features.length > 3 ? { more_label: t('value_1_more', { value_1: features.length - 3 }) } : {} })
   const place = (locations ?? []).find(entry => entry.id === stay.location_id)
-  const published = product.publications.some(entry => entry.organization_id === organization.id && entry.published)
-  const state = stayHomeStatus({ live: stay.live, published })
+  const state = stayWebsiteStatus(product, organization.id)
+  const published = state === 'listed'
   const draft = state === 'draft'
   const hasPrice = Boolean(nightly)
   const typeLabel = stay.listing_type ? `${stayListingTypes(locale)[stay.listing_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}`

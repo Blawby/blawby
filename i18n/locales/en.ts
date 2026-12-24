@@ -5317,6 +5317,7 @@ export default {
     "use_this_account": "Use this account",
     "connect_this_value_1": "Connect this {value_1}",
     "location_not_found": "Location not found",
+    "office_unavailable": "Office unavailable",
     "not_connected": "Not connected",
     "not_named_yet": "Not named yet",
     "choose_the_time_zone": "Choose the time zone",

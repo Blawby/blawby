@@ -114,11 +114,11 @@ jobs:
         run: |
           mkdir -p .github/pr-evidence/stay-host-parity
           find test-results -name 'stay-host-parity-*.png' -exec cp {} .github/pr-evidence/stay-host-parity/ \;
-      - name: Collect consultation form screenshot
+      - name: Collect listing setup and form screenshots
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |
           mkdir -p .github/pr-evidence/listing-setup-forms
-          find test-results -name 'consultation-office-after-375.png' -exec cp {} .github/pr-evidence/listing-setup-forms/ \;
+          find test-results -name '*-after-375.png' \( -name 'consultation-office-*' -o -name 'account-setup-address-*' -o -name 'listing-editor-unlisted-*' \) -exec cp {} .github/pr-evidence/listing-setup-forms/ \;
       - name: Save dashboard screenshots for pull request review
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

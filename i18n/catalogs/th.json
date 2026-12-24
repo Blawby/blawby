@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "ไม่สามารถใช้สำนักงานนี้ได้",
   "cms.payments_powered_by_stripe": "ประมวลผลการชำระเงินโดย Stripe",
   "cms.payment_fees_deducted": "ค่าธรรมเนียมที่หักเมื่อเรียกเก็บเงิน",
   "cms.payment_net_credited": "ยอดสุทธิที่ได้รับเมื่อเรียกเก็บเงิน",

@@ -468,7 +468,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       ? { label: labels.businesses_label, go: () => void host.dismiss('/dashboard/select-organization').catch(report) }
       : { label: labels.back_label, go: () => void host.dismiss(to).catch(report) }
     return <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
-      <NotFound origin={host.apiBaseUrl} ink={ink} title={labels.not_found_label} detail={details.detail ?? labels.not_found_detail} back={back} />
+      <NotFound origin={host.apiBaseUrl} ink={ink} title={details.title ?? labels.not_found_label} detail={details.detail ?? labels.not_found_detail} back={back} />
     </View>
   }
   return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>

@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "办公室不可用",
   "cms.payments_powered_by_stripe": "由 Stripe 处理付款。",
   "cms.payment_fees_deducted": "收款时扣除的费用",
   "cms.payment_net_credited": "收款时入账净额",

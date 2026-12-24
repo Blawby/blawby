@@ -22,9 +22,12 @@ export type DashboardNotFound = 'business' | 'page'
 export type DashboardUnavailable = DashboardNotFound | 'read' | 'forbidden'
 
 /** A refused document may supply customer-facing wording and a Back destination. */
-export function dashboardRefusalDetails(data: unknown) {
-  const refusal = data as { detail?: unknown; return_to?: unknown } | null | undefined
+export interface DashboardRefusalDetails { title?: string; detail?: string; return_to?: string }
+
+export function dashboardRefusalDetails(data: unknown): DashboardRefusalDetails {
+  const refusal = data as { title?: unknown; detail?: unknown; return_to?: unknown } | null | undefined
   return {
+    ...typeof refusal?.title === 'string' && { title: refusal.title },
     ...typeof refusal?.detail === 'string' && { detail: refusal.detail },
     ...typeof refusal?.return_to === 'string' && { return_to: refusal.return_to },
   }
@@ -42,8 +45,7 @@ export interface DashboardPage {
   context: unknown
   app_words: ReturnType<typeof dashboardAppWords>
   paint?: DashboardFirstPaint
-  /** `detail`: the screen's own sentence for what is missing, in place of the generic one. */
-  unavailable?: { url: string; state: DashboardUnavailable; return_to?: string; detail?: string }
+  unavailable?: { url: string; state: DashboardUnavailable } & DashboardRefusalDetails
   read_failure?: { title: string; image: string; retry_label: string }
   /** The public half of the Worker's web push key; null where web push is not configured. */
   vapid_public_key: string | null

@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "Studio non disponibile",
   "cms.payments_powered_by_stripe": "Pagamenti elaborati da Stripe.",
   "cms.payment_fees_deducted": "Commissioni detratte all’incasso",
   "cms.payment_net_credited": "Netto accreditato all’incasso",

@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "Despacho no disponible",
   "cms.payments_powered_by_stripe": "Pagos procesados por Stripe.",
   "cms.payment_fees_deducted": "Comisiones deducidas al cobrar",
   "cms.payment_net_credited": "Neto abonado al cobrar",

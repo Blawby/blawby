@@ -56,7 +56,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   const failure = 'unavailable' in answer && answer.unavailable === 'read' ? personalWorkspace(locale).chrome : undefined
   const unavailable = 'unavailable' in answer ? answer.unavailable : 'notFound' in answer ? answer.notFound : undefined
   const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint },
-    ...unavailable && { unavailable: { url: url.pathname + url.search, state: unavailable, ...'return_to' in answer && { return_to: answer.return_to }, ...'detail' in answer && { detail: answer.detail } } },
+    ...unavailable && { unavailable: { url: url.pathname + url.search, state: unavailable, ...'return_to' in answer && { return_to: answer.return_to }, ...'title' in answer && { title: answer.title }, ...'detail' in answer && { detail: answer.detail } } },
     ...failure && { read_failure: { title: failure.page_failure_label, image: failure.load_failure_image, retry_label: failure.retry_label } },
     vapid_public_key: vapidPublicKey }
   const paneScripts = [...levels, ...opened].flatMap(level => {

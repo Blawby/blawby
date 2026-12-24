@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "Cabinet indisponible",
   "cms.payments_powered_by_stripe": "Paiements traités par Stripe.",
   "cms.payment_fees_deducted": "Frais déduits à l’encaissement",
   "cms.payment_net_credited": "Montant net crédité à l’encaissement",

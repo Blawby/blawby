@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "이 사무실을 이용할 수 없습니다",
   "cms.payments_powered_by_stripe": "Stripe에서 결제를 처리합니다.",
   "cms.payment_fees_deducted": "매입 시 차감된 수수료",
   "cms.payment_net_credited": "매입 시 입금된 순액",

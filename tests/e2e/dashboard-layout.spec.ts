@@ -1564,6 +1564,7 @@ test('dashboard document 404s render the existing Expo states and return actions
   }, `${calendar}/sessions/new?${query}`)
   expect((await refused).status()).toBe(404)
   const officeUnavailable = page.locator('#dashboard-panel-calendar-session').getByTestId('dashboard-not-found')
+  await expect(officeUnavailable.getByRole('heading', { name: 'Office unavailable', exact: true })).toBeVisible()
   await expect(officeUnavailable.getByText("This office isn't available for this consultation.", { exact: true })).toBeVisible()
   await officeUnavailable.screenshot({ path: testInfo.outputPath('consultation-office-after-375.png') })
   await officeUnavailable.getByRole('button', { name: 'Back', exact: true }).click()

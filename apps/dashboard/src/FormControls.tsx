@@ -274,7 +274,7 @@ export function SearchField({ label, placeholder = label, value, setValue, submi
     <Search size={20} color={ink.secondary} />
     <TextInput accessibilityLabel={label} placeholder={placeholder} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
       autoFocus={autoFocus} editable={!disabled} maxLength={maxLength} value={value} onChangeText={setValue} onSubmitEditing={submit} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 9, backgroundColor: 'transparent', ...Platform.OS === 'web' && { outlineStyle: 'solid', outlineColor: 'transparent' } }} />
+      style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, ...Platform.OS === 'ios' ? { height: 42, paddingVertical: 0 } : { paddingVertical: 9 }, backgroundColor: 'transparent', ...Platform.OS === 'web' && { outlineStyle: 'solid', outlineColor: 'transparent' } }} />
     {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
       style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
       <X size={18} color={ink.text} /></Pressable> : null}

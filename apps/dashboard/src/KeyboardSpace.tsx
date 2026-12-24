@@ -27,9 +27,10 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   return <KeyboardAvoidingView behavior="padding" enabled={!idle} keyboardVerticalOffset={top} style={{ flex: 1, minHeight: 0 }}
     onLayout={({ nativeEvent: { layout } }) => {
       if (pageSheet && Platform.OS === 'ios') setTop(window.height - layout.height)
+      else if (Platform.OS === 'ios') content.current?.measureInWindow((_x, y) => setTop(y - layout.y))
       else content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
     }}>
-    <View ref={content} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}><Moved.Provider value={moved}>{children}</Moved.Provider></View>
+    <View ref={content} collapsable={false} onLayout={() => moved.forEach(measure => measure())} style={{ flex: 1, minHeight: 0 }}><Moved.Provider value={moved}>{children}</Moved.Provider></View>
   </KeyboardAvoidingView>
 }
 

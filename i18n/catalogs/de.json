@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "Kanzlei nicht verfügbar",
   "cms.payments_powered_by_stripe": "Zahlungsabwicklung durch Stripe.",
   "cms.payment_fees_deducted": "Bei Zahlung abgezogene Gebühren",
   "cms.payment_net_credited": "Bei Zahlung gutgeschriebener Nettobetrag",

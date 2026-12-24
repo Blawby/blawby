@@ -1,4 +1,5 @@
 {
+  "cms.office_unavailable": "Văn phòng không khả dụng",
   "cms.payments_powered_by_stripe": "Thanh toán do Stripe xử lý.",
   "cms.payment_fees_deducted": "Phí được khấu trừ khi thu tiền",
   "cms.payment_net_credited": "Số tiền thực nhận khi thu tiền",

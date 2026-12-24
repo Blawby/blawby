@@ -292,6 +292,7 @@ Three separate questions:
 - A root's exit is its `back`, on standalone destination roots only. `menu`
   exits to the shell's Menu; a named route is a specific exit (Payments exits
   to Earnings). The five tabs have no exit, and nested levels never declare one.
+  Insights is one level at all its addresses: its pages exit to it, and it exits to the Menu.
 
 A booking opened from Today lights Today; the same booking under a calendar day
 lights Calendar.

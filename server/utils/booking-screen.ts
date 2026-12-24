@@ -31,8 +31,8 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
   if (concern !== null && !schedule && !(BOOKING_CONCERNS as readonly string[]).includes(concern)) return null
   const place = concern === null && locationId !== 'online' ? locationId : schedule?.[0] && schedule[0] !== 'online' ? schedule[0] : null
   const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
-  const rules = place ? availabilityRulesQuery({ sql: '(SELECT organization_id FROM editor_product)' }, productId, place) : null
-  const plan = concern === 'payment' ? prepareOrganizationPlan({ sql: '(SELECT organization_id FROM editor_product)' }) : null
+  const rules = place ? availabilityRulesQuery({ sql: 'editor_product.organization_id' }, productId, place) : null
+  const plan = concern === 'payment' ? prepareOrganizationPlan({ sql: 'editor_product.organization_id' }) : null
   const editor = editorProductPane(slug, productId, [...members.queries, ...rules ? [rules] : [], ...plan ? [plan.query] : []])
   return { slug, statements: editor.statements, read: async resources => {
     const { organization, product, places: locations, rows } = await editor.read(resources)

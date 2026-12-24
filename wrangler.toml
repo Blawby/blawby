@@ -39,7 +39,7 @@ upstream_protocol = "http"
 [triggers]
 # Every expression is dispatched through Nitro's cloudflare:scheduled hook.
 # Keep this list in sync with SCHEDULED_TASKS in server/scheduled-tasks.ts.
-crons = ["0 0 * * SUN", "0 */3 * * *"]
+crons = ["0 0 * * SUN", "0 */3 * * *", "* * * * *"]
 
 # Retired *.krabiclaw.com sites redirect to their successors from
 # organization_domains. A krabiclaw.com zone rule redirects the apex itself.
@@ -173,6 +173,19 @@ max_retries = 5
 max_concurrency = 1
 dead_letter_queue = "blawby-airbnb-sync-dlq"
 
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks"
+
+[[queues.consumers]]
+queue = "blawby-reservation-webhooks"
+# A failing endpoint retries independently of other recipients.
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "blawby-reservation-webhooks-dlq"
+
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
 bucket_name = "blawby-media"
@@ -265,6 +278,11 @@ queue = "blawby-events-local"
 binding = "AIRBNB_SYNC"
 queue = "blawby-airbnb-sync-local"
 
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.dev.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-local"
+
 [[env.dev.r2_buckets]]
 binding = "MEDIA_BUCKET"
 bucket_name = "blawby-media"
@@ -295,12 +313,12 @@ routes = [
   { pattern = "*-staging.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging's D1 primary moved from LAX to DEN on 2026-12-22; azure:westcentralus is Wyoming,
-# the region nearest Denver. From gcp:us-west2 (Los Angeles) a small screen's round trip
-# went from about 20 ms beyond its SQL to about 50 ms.
+# Staging's D1 primary moved from LAX to DEN on 2026-12-22, which took a round trip from
+# about 16 ms beyond its SQL to about 54 ms. No region measured is served from DEN:
+# azure:westcentralus (Wyoming) runs in SLC, where the same round trip cost about 60 ms.
 [env.staging.placement]
 mode = "targeted"
-region = "azure:westcentralus"
+region = "gcp:us-west2"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production
@@ -400,6 +418,19 @@ max_retries = 5
 max_concurrency = 1
 dead_letter_queue = "blawby-airbnb-sync-staging-dlq"
 
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.staging.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-staging"
+
+[[env.staging.queues.consumers]]
+queue = "blawby-reservation-webhooks-staging"
+# A failing endpoint retries independently of other recipients.
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "blawby-reservation-webhooks-staging-dlq"
+
 [[env.staging.r2_buckets]]
 binding = "MEDIA_BUCKET"
 bucket_name = "blawby-media-staging"
@@ -440,12 +471,12 @@ routes = [
   { pattern = "*-staging2.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging's D1 primary moved from LAX to DEN on 2026-12-22; azure:westcentralus is Wyoming,
-# the region nearest Denver. From gcp:us-west2 (Los Angeles) a small screen's round trip
-# went from about 20 ms beyond its SQL to about 50 ms.
+# Staging's D1 primary moved from LAX to DEN on 2026-12-22, which took a round trip from
+# about 16 ms beyond its SQL to about 54 ms. No region measured is served from DEN:
+# azure:westcentralus (Wyoming) runs in SLC, where the same round trip cost about 60 ms.
 [env.staging2.placement]
 mode = "targeted"
-region = "azure:westcentralus"
+region = "gcp:us-west2"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production
@@ -520,6 +551,11 @@ queue = "blawby-events-staging"
 [[env.staging2.queues.producers]]
 binding = "AIRBNB_SYNC"
 queue = "blawby-airbnb-sync-staging"
+
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.staging2.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-staging"
 
 [[env.staging2.r2_buckets]]
 binding = "MEDIA_BUCKET"
@@ -630,6 +666,18 @@ max_batch_size = 10
 max_batch_timeout = 1
 max_retries = 5
 max_concurrency = 1
+
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.e2e.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-local"
+
+[[env.e2e.queues.consumers]]
+queue = "blawby-reservation-webhooks-local"
+# A failing endpoint retries independently of other recipients.
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
 
 [[env.e2e.r2_buckets]]
 binding = "MEDIA_BUCKET"

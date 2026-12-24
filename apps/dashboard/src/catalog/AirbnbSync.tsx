@@ -194,7 +194,9 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     const result = new URL(returned).searchParams
     await complete(result.get('success'), result.get('token'), result.get('channel_id'))
   })
+  const accountName = (channelId: string) => listings.find(listing => listing.channel_id === channelId)?.title ?? text('airbnb')
   const disconnect = (account: Account & { channel_id: string }) => run(async () => {
+    if (!await confirm({ title: text('disconnect'), description: text('disconnect_detail', accountName(account.channel_id), count(account.listing_count)), confirmLabel: text('disconnect'), cancelLabel: text('cancel') })) return
     const result = await host.request(`${api}/disconnect`, 'POST', { channel_id: account.channel_id, retry: Boolean(account.disconnect_error) })
     if (!isRecord(result) || typeof result.disconnected !== 'boolean') throw new Said(text('disconnect_failed'))
     await read()
@@ -202,7 +204,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   })
   const stopListing = (id: string) => submit({ stop_listing_ids: [id] })
 
-  const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable key={label} accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
+  const button = (label: string, onPress: () => void, primary = false, disabled = false, name = label) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={name} disabled={busy || disabled} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: busy || disabled ? ink.disabled_fill : primary ? ink.text : ink.card }}><Text style={{ color: busy || disabled ? ink.disabled : primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const heading = (value: string) => <SectionHeading label={value} ink={ink} />
 
@@ -230,6 +232,11 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     const idle = !(job && (job.status === 'queued' || job.status === 'running'))
     const actions: Array<[string, () => void]> = idle && needsDetails(listing)
       ? [[text('add_details'), () => setPanel(listing.id)]] : []
+    // A synced home not yet taking bookings here is opened to them, or kept off, from its own setting.
+    if (control.can_manage && listing.import.status === 'imported' && listing.import.stage === 'draft') {
+      const to = `${control.products_to}/${listing.import.product_id}/publication/availability`
+      actions.push([text('booking_settings'), () => void host.openRoute({ to, presentation: 'page' })])
+    }
     return <View key={listing.id} style={{ gap: 6, paddingVertical: 8 }}>
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: checked.includes(listing.id), disabled: busy || pending }} disabled={busy || pending} onPress={() => void toggle(listing)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', backgroundColor: checked.includes(listing.id) ? ink.text : undefined }}>
@@ -253,10 +260,11 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   return <View style={{ gap: 16 }}>
     <View style={{ gap: 8 }}>{accounts.length ? heading(accounts.length > 1 ? text('accounts') : text('account')) : null}
       {accounts.map(account => <View key={account.channel_id} style={{ gap: 2 }}>
-        <Text style={{ color: ink.text, fontWeight: '600' }}>{listings.find(listing => listing.channel_id === account.channel_id)?.title ?? text('airbnb')}</Text>
+        <Text style={{ color: ink.text, fontWeight: '600' }}>{accountName(account.channel_id)}</Text>
         <Text style={{ color: ink.secondary }}>{text('linked', account.listing_count)}</Text>
         {account.disconnect_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{text('status_attention')}</Text> : null}
-        {control.can_manage ? button(`${account.disconnect_error ? text('retry_disconnecting') : text('disconnect')} ${accounts.length > 1 ? listings.find(listing => listing.channel_id === account.channel_id)?.title ?? '' : text('airbnb')}`.trim(), () => void disconnect(account), false, pending || account.status === 'disconnecting') : null}
+        {control.can_manage ? button(account.disconnect_error ? text('retry_disconnecting') : text('disconnect'), () => void disconnect(account), false, pending || account.status === 'disconnecting',
+          `${account.disconnect_error ? text('retry_disconnecting') : text('disconnect')}: ${accountName(account.channel_id)}`) : null}
       </View>)}
       {control.can_manage && control.entitled ? connected ? button(text('connect_another'), () => void connect())
         : <PrimaryButton label={text('connect')} disabled={busy} ink={ink} pressable={{ onPress: () => void connect() }} /> : null}

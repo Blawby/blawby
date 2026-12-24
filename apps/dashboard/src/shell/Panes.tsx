@@ -1,7 +1,7 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { readRefused, useMessage } from '../catalog/ink'
+import { isWritten, readRefused, useMessage } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -137,6 +137,13 @@ interface PaneProps {
   openSearch(): void
 }
 
+/** Opens what a pane names beside it, in the address's place. A reader already on the way to another screen is not taken from it: their address would be the one replaced. */
+function OpensBeside({ host, to, open }: { host: DashboardHost; to: string; open(to: string): void }) {
+  const navigating = host.useNavigating()
+  useEffect(() => { if (!navigating) open(to) }, [to, navigating])
+  return null
+}
+
 /** One level of the chain: its header from the document it reads, and the screen itself. */
 function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
   const say = useMessage()
@@ -185,8 +192,12 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
       const read = async (signal?: AbortSignal) => {
-        if (path !== documentPath || method && method !== 'GET') return host.request(path, method, body, signal)
-        const arriving = !signal && (path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting')
+        if (method && method !== 'GET') return host.request(path, method, body, signal).catch((cause: unknown) => {
+          if (isWritten(cause)) cause.reread = () => host.changed?.(writeDocuments(scope.current.level, scope.current.parents, host.organizationId))
+          throw cause
+        })
+        if (path !== documentPath) return host.request(path, method, body, signal)
+        const arriving = path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting'
         if (arriving) arrivalRead.current = undefined
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
         const head = lastHead.current
@@ -249,14 +260,14 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const been = useRef(false)
   if (!deepest) been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
-  useEffect(() => {
-    if (!target || !deepest || query.has('editMode') || level.autoOpenOnce && been.current) return
+  const openTarget = (target: string) => {
+    if (query.has('editMode') || level.autoOpenOnce && been.current) return
     if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
     const beside = resolveDashboardRoute(target)
     if (beside?.thirdPane) store.openBeside(beside.documentPath)
     openingFrom(level, target)
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
-  }, [target, deepest])
+  }
   // Focus goes only to a pane on screen: the width decides which panes those are.
   const focusTitle = () => {
     const frame = frameRef.current as unknown as Element | null
@@ -418,7 +429,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         </View>
         {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
         {backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
-          onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
+          onPress={() => void host.dismiss(backTo).catch(report)}><X size={20} color={ink.text} /></Round> : null}
       </View>
       : backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
         <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
@@ -455,6 +466,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       : { label: labels.back_label, go: () => void host.dismiss(way).catch(report) }} />
   </View> : null
   return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
+    {target && deepest ? <OpensBeside host={host} to={target} open={openTarget} /> : null}
     {sheetable && !level.sheet ? <SheetHandle ink={ink} display={sheet} compact={head?.compact_sheet} /> : null}
     {header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}

@@ -1,6 +1,6 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useMessage, Said } from './catalog/ink'
+import { isWritten, useMessage, Said, writeDone } from './catalog/ink'
 import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
@@ -51,7 +51,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   // The height of what floats over the content, which scrolls clear of it.
   const [floatingHeight, setFloatingHeight] = useState(0)
   const [path, setPath] = useState(documentPath)
-  // The inline document arrives with the page. API documents use the decoder when the browser first has one to read.
+  // The inline document draws before the decoder downloads and is read by it once drawn. Every other document is read before it draws.
   const seedReader = initialDocument !== undefined && !served
     ? Platform.OS === 'web' ? readyLayoutReader ?? use(loadLayoutReader())
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -145,9 +145,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (seededPath.current !== path) {
       seededPath.current = undefined
       void refresh()
+    } else if (served) {
+      const read = latest.current
+      loadLayoutReader().then(({ readLayout }) => readLayout(kind, lastRead.current)).catch((cause: unknown) => {
+        if (latest.current === read) setDocumentError(say(cause, 'document'))
+      })
     }
     return () => { latest.current++ }
-  }, [path, refresh])
+  }, [path, refresh, served, kind, say])
   useEffect(() => subscribeRefresh(() => void refresh()), [subscribeRefresh, refresh])
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds
@@ -218,8 +223,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
           await host.openRoute(action)
         }
       } else if (action.kind === 'submit') {
-        const response = await host.request(action.endpoint, action.method, action.body)
-        if (!matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
+        const response = await host.request(action.endpoint, action.method, action.body).catch(writeDone(host))
+        if (!isWritten(response) && !matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
         const task = action.expect.task
         const workspace = route?.split('?')[0]?.split('/').slice(0, 3).join('/')
         const documents = workspace && task && typeof task === 'object' && typeof task.id === 'string'

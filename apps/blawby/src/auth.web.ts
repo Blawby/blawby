@@ -1,4 +1,4 @@
-import { networkFetch } from './network'
+import { networkFetch } from '@blawby/dashboard/host'
 import { VIEWER_TIMEZONE_COOKIE } from '../../../shared/calendar-date'
 import { createAuthClient } from 'better-auth/react'
 import { adminClient } from 'better-auth/client/plugins/admin'

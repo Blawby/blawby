@@ -2,7 +2,7 @@ import { parsePostInput, PostValidationError, providerCaption } from '../../../.
 import React, { Suspense, lazy, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
-import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
+import { resolveDashboardLevels, resolveDashboardRoute } from '../../../../shared/dashboard-route'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { catalogStepsSchema, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -12,7 +12,7 @@ import { approvalRoute, receiveRouteDraft, refusal, refusedField, type Dashboard
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
-import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
+import { isWritten, responseRefusal, useMessage, Said, writeDone, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { FieldScroll } from '../KeyboardSpace'
 import { slugifyTitle } from '../../../../shared/slug'
@@ -20,6 +20,7 @@ import { youTubeVideoId } from '../../../../shared/youtube-video'
 import { isSiteLink, isInternalRoute } from '../../../../shared/site-link'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
+import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { ValuesWaiting } from './RowsFrom'
 import { TextLeafEditor, textCount } from './TextLeafEditor'
 import { enteredFigureAmount, HeroValueEditor } from './HeroValueEditor'
@@ -28,6 +29,8 @@ import { isCurrencyCode } from '../../../../shared/currencies'
 import { useAt, useBreakpoints } from '../shell/breakpoints'
 import { ChoiceCards } from './ChoiceCards'
 import { GroupedFields } from './GroupedFields'
+import RichText from './RichText'
+import TokenText from './TokenText'
 import { ColorField } from '../ColorField'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 import { PhotosControl } from './Photos'
@@ -54,10 +57,7 @@ import { useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
 import { articleBlocksRequest, articleOf, blockProblem, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
 
-// TipTap is its own chunk: only a screen with a rich text field loads it.
-const RichText = lazy(() => import('./RichText'))
 const ArticleCanvas = lazy(() => import('./ArticleCanvas'))
-const TokenText = lazy(() => import('./TokenText'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 const sectionDraftSchema = z.object({ before: z.string(), after: z.string(), revision: z.string() })
@@ -382,7 +382,7 @@ function formCommit(doc: CatalogScreenDocument) {
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
-export function CatalogForm({ route, doc, host, ink, saved, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: DocumentChange): Promise<void>; savedBefore(to: string | undefined, change?: DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const at = useAt()
   // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
@@ -731,7 +731,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
    */
   async function finishSocialCards(path: string, refreshId: string): Promise<boolean> {
     for (;;) {
-      const batch = await host.request(path, 'POST', { refresh_id: refreshId }) as { refresh: { status: string }; next_cursor?: unknown }
+      const batch = await host.request(path, 'POST', { refresh_id: refreshId }).catch(writeDone(host)) as { refresh: { status: string }; next_cursor?: unknown } | Error
+      // Retry asks for this same refresh, whose stored status is the answer.
+      if (batch instanceof Error) return false
       if (batch.refresh.status !== 'pending' || !batch.next_cursor) return batch.refresh.status !== 'failed'
     }
   }
@@ -740,7 +742,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     if (!control || busy) return
     setBusy(true); setFailure('')
     try {
-      await host.request(control.path, 'PATCH', { palette: null })
+      await host.request(control.path, 'PATCH', { palette: null }).catch(writeDone(host))
       await saved()
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
@@ -777,11 +779,18 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
     setOverride(null)
     setRemedies(null)
     const editedDraft = draft, editedLists = lists
-    const savedForm: typeof saved = change => {
+    const savedForm = (change?: DocumentChange, to?: string) => {
       touched.current.clear()
       // What was typed is saved: the emptied form is a new one, checked again as it is filled in.
       setChecked(new Set())
-      return saved(change)
+      return savedBefore(to, change)
+    }
+    const listed = async (lost: Error) => {
+      const list = route && resolveDashboardLevels(route).at(-2)?.path
+      if (!list) throw lost
+      await savedForm(commit.kind === 'submit_request' && commit.refresh_documents ? { documents: commit.refresh_documents } : undefined, list)
+      go(list, true)
+      return true
     }
     try {
       const draft = keepDraft(initial({ ...doc, steps }), editedDraft)
@@ -858,7 +867,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
             if (typeof value !== 'string') throw new Error('A multipart photo form needs text fields')
             fields[key] = value
           }
-          response = await host.photos.post(commit.path, fields, pendingPhotos.map(photo => [photoParts.field, photo]))
+          response = await host.photos.post(commit.path, fields, pendingPhotos.map(photo => [photoParts.field, photo])).catch(writeDone(host))
           setPhotoDraft(current => current?.path === commit.path ? null : current)
         } else response = await host.request(commit.path, commit.method, body).catch(async (cause: unknown) => {
           // An earlier send of this form made the record and its answer was lost: what is written now is saved to that record.
@@ -866,9 +875,14 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           if (!made || made.code !== commit.resume!.code) throw cause
           const { [commit.idempotency_key!]: _key, ...changes } = body
           const { id, updated_at } = made.data
-          const updated = await host.request(commit.resume!.path.replace('{id}', encodeURIComponent(String(id))), 'PATCH', { ...changes, updated_at })
-          return { ...updated as object, id }
-        })
+          const updated = await host.request(commit.resume!.path.replace('{id}', encodeURIComponent(String(id))), 'PATCH', { ...changes, updated_at }).catch(writeDone(host))
+          return { ...isWritten(updated) ? {} : updated as object, id }
+        }).catch(writeDone(host))
+        if (isWritten(response)) {
+          // A record made without its id is in the list this form was opened from; any other answer that says where to go next is needed.
+          if (commit.return_to?.includes('/{id}')) return await listed(response)
+          if (publishing || commit.step_key && step && !lastStep && !leaving || commit.return_key || commit.return_to?.includes('{id}')) throw response
+        }
         if (publishing && publish) {
           const id = isRecord(response) ? getPath(response, publish.id_key) : undefined
           const revision = isRecord(response) ? getPath(response, publish.revision_key) : undefined
@@ -876,7 +890,8 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           const result = await host.request(publish.path.replace('{id}', encodeURIComponent(id)), 'POST', {
             updated_at: revision,
             ...(publish.targets ? { targets: (lists[publish.targets.field] ?? []).map(key => publish.targets!.values[key]!) } : {}),
-          }).catch(async (cause: unknown) => {
+          // Each destination's outcome is stored with the post, whose own screen opens next and says it.
+          }).catch(writeDone(host)).catch(async (cause: unknown) => {
             // The record itself was saved: it is read again, so trying again starts from the saved one.
             if (commit.method === 'PATCH') await saved()
             throw cause
@@ -907,12 +922,6 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           setStepId(next.id)
           return true
         }
-        // The last step completes what its document sets up, and the response names where to go: read again, that document would send its reader elsewhere.
-        if (commit.step_key && commit.return_key && !leaving) {
-          touched.current.clear()
-          setChecked(new Set())
-          host.changed?.(commit.refresh_documents && { documents: commit.refresh_documents })
-        } else await savedForm(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
@@ -922,13 +931,14 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
         const to = opens === false ? undefined : typeof named === 'string' ? named : (opens ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
         const replaces = !opens || opens.includes('{id}')
+        await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
         if (!announce(response, () => { if (to) go(to, replaces) }) && to) go(to, replaces)
         return true
       }
       if (commit.kind === 'save_notification_preferences') {
         const channels = Object.fromEntries(doc.fields.filter(field => field.kind === 'toggle').map(field =>
           [field.key, (field.disabled ? initialValue(field) : draft[field.key]) === 'true']))
-        await host.request(commit.path, commit.method, { ...commit.body, ...channels })
+        await host.request(commit.path, commit.method, { ...commit.body, ...channels }).catch(writeDone(host))
         await savedForm()
         if (doc.close_on_save) host.closed?.()
         return true
@@ -936,8 +946,9 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
       if (commit.kind === 'save_organization_settings') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         for (const field of sent) setPath(body, field.key, field.value)
-        const { settings } = await host.request(commit.path, commit.method, body) as { settings: Record<string, unknown> }
-        const refresh = settings.social_card_refresh
+        const answer = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as { settings: Record<string, unknown> } | Error
+        // The server draws the social cards by itself too, and one that fails is said, with Retry, where the sharing image is set.
+        const refresh = answer instanceof Error ? undefined : answer.settings.social_card_refresh
         if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
           setUnfinishedRefresh(refresh.id)
           if (!await finishSocialCards(commit.social_cards.path, refresh.id)) {
@@ -946,7 +957,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
           }
           setUnfinishedRefresh('')
         }
-        await savedForm()
+        await savedForm(undefined, commit.return_to)
         if (commit.return_to) go(commit.return_to, true)
         else if (doc.close_on_save) host.closed?.()
         return true
@@ -955,10 +966,10 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
       const details = Object.fromEntries(sent.filter(field => field.section === 'details').map(field => [field.key, field.value]))
       if (Object.keys(details).length) body.details = details
       for (const field of sent) if (!field.section) body[field.key] = field.value
-      const response = await host.request(commit.path, commit.method, body) as Record<string, { id: string }>
-      const record = response[commit.resource]!
-      await savedForm()
-      const to = commit.return_path_template?.replace('{record_id}', record.id)
+      const response = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as Record<string, { id: string }> | Error
+      if (response instanceof Error && commit.return_path_template) return await listed(response)
+      const to = response instanceof Error ? undefined : commit.return_path_template?.replace('{record_id}', response[commit.resource]!.id)
+      await savedForm(undefined, to)
       if (to) go(to, true)
       else if (doc.close_on_save) host.closed?.()
       return true
@@ -1183,8 +1194,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
                 await host.openRoute({ to, presentation: 'page', draft: JSON.stringify({ before, after, revision }) })
               } catch (cause) { setFailure(say(cause)) }
             }}
-            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
-            dom={{ matchContents: true, scrollEnabled: false }} />
+            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))} />
         </Suspense></EditorBoundary>
         : field.article_blocks && field.upload ? <EditorBoundary failed={cause => editorFailed(field.key, cause)}><Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <ArticleCanvas during={during} controls={setWriting} refused={refusedBlock} field={{ ...field, article_blocks: field.article_blocks, upload: field.upload }} value={draft[field.key] ?? initialValue(field)} change={next => change(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink}
@@ -1197,8 +1207,7 @@ export function CatalogForm({ route, doc, host, ink, saved, go, announce, confir
             <TokenField insertions={field.insertions} chrome={ink} canvas={field.canvas === 'body'} open={addingTo === field.key} setOpen={open => setAddingTo(open ? field.key : undefined)} onFocusChange={async active => trackFocus(field.key, active)} label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''}
               placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} maxLength={field.max_length}
               ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, tint: ink.today_fill, card: ink.card, disabled: ink.disabled }}
-              echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
-              dom={{ matchContents: true, scrollEnabled: false }} />
+              echo={echoes[field.key]} onChange={async (next, number) => { setEchoes(current => ({ ...current, [field.key]: number })); change(field, next) }} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))} />
           </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => change(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />

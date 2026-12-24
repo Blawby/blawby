@@ -1,5 +1,5 @@
 import { reportExpoError } from '../error-report'
-import type { DashboardHost, DeviceCommand, DeviceSnapshot } from '@blawby/dashboard/host'
+import { networkFetch, type DashboardHost, type DeviceCommand, type DeviceSnapshot } from '@blawby/dashboard/host'
 import type { DeviceNotificationState } from '../../../../shared/device-notifications'
 import { authClient } from '../auth.web'
 import { readDashboardPage } from '../page.web'
@@ -114,7 +114,7 @@ async function unsubscribe(manager: PushManager, current: PushSubscription) {
 
 /** The session's device row: the status the server answered, one of `statuses`. A refusal carries the server's error body as `data`. */
 async function devices(method: 'POST' | 'DELETE', body: Record<string, unknown>, statuses: string[]): Promise<string> {
-  const response = await fetch('/api/dashboard/devices', {
+  const response = await networkFetch('/api/dashboard/devices', {
     method, body: JSON.stringify(body), headers: { accept: 'application/json', 'content-type': 'application/json' },
   })
   const value: unknown = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null

@@ -43,7 +43,7 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
     if (staffAttorney.status !== 'published') throw new Error('The seeded staff attorney role was not published')
     tenant.careerJobs.staffAttorney = { id: staffAttorney.id, slug: staffAttorney.slug, title: staffAttorney.title }
     const logo = await seedMedia(owner, tenant, 'logo', 'office.avif', 'Harbor Legal Aid')
-    await tool('set_media', { placement: { owner_type: 'organization', owner_id: tenant.organizationId, slot: 'logo' }, asset_id: logo.id })
+    await tool('set_media', { placement: { owner_type: 'organization', owner_id: tenant.organizationId, slot: 'logo' }, asset_ids: [logo.id] })
     const officeImage = await seedMedia(owner, tenant, 'office', 'office.avif', 'The Raleigh office reception')
     await seedMedia(owner, tenant, 'attorney', 'portrait.avif', 'Dana Brooks')
 
@@ -75,12 +75,11 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
     await tool('set_consultation_mode', { mode: 'native' })
 
     // Family law has a photo and a gallery of seven more; its page shows them.
-    await tool('set_media', { placement: { owner_type: 'product', owner_id: familyLaw.id, slot: 'image' }, asset_id: officeImage.id })
+    await tool('set_media', { placement: { owner_type: 'product', owner_id: familyLaw.id, slot: 'image' }, asset_ids: [officeImage.id] })
     const galleryFiles: Array<[string, string]> = [['class.avif', 'A client meeting'], ['dish.avif', 'The waiting room'], ['room.avif', 'The conference room'], ['venue.avif', 'The library'], ['social.avif', 'Our community clinic'], ['poster.avif', 'The front desk'], ['portrait.avif', 'An attorney at work']]
-    for (const [index, [file, altText]] of galleryFiles.entries()) {
-      const asset = await seedMedia(owner, tenant, `family-gallery-${index + 1}`, file, altText)
-      await tool('attach_media', { placement: { owner_type: 'product', owner_id: familyLaw.id, slot: 'gallery' }, asset_id: asset.id })
-    }
+    const gallery: string[] = []
+    for (const [index, [file, altText]] of galleryFiles.entries()) gallery.push((await seedMedia(owner, tenant, `family-gallery-${index + 1}`, file, altText)).id)
+    await tool('set_media', { placement: { owner_type: 'product', owner_id: familyLaw.id, slot: 'gallery' }, asset_ids: gallery })
 
     // What consultations cost, with the questions clients ask on that page.
     await tool('create_site_page', {
@@ -105,7 +104,7 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
     await tool('append_content_block', {
       document_id: page.document.id, type: 'contact_cta',
       data: { title: 'Talk to an attorney', description: 'Request a free consultation about your situation.', label: 'Request a consultation', url: '/schedule' },
-      media: [{ asset_id: officeImage.id, slot: 'featured' }],
+      media: [{ asset_id: officeImage.id, slot: 'gallery' }],
     })
     const { category } = await tool<{ category: { id: string } }>('create_article_category', { collection: 'blog', name: 'Client guides' })
     await tool('create_site_page', { path: '/blog', title: 'Legal guides', summary: 'Practical information from our legal team.', blocks: [] })

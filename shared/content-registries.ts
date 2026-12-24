@@ -52,6 +52,7 @@ export type LocalizedResourceType = typeof LOCALIZED_RESOURCE_TYPES[number]
 
 /** JSON Schema comes from the same field registry the editor and writer use. */
 function fieldSchema(key: string, field: TenantPageField): Record<string, unknown> {
+  if (field.definition) return { $ref: `#/$defs/content_${field.definition}` }
   if (field.kind === 'record') return fieldsSchema(field.of ?? {})
   if (field.kind === 'list') return { type: 'array', ...(field.min !== undefined ? { minItems: field.min } : {}), items: field.of ? fieldsSchema(field.of) : { type: 'string' } }
   if (field.kind === 'number') return { type: 'integer', ...(field.min !== undefined ? { minimum: field.min } : {}), ...(field.max !== undefined ? { maximum: field.max } : {}) }
@@ -66,9 +67,13 @@ function fieldsSchema(fields: Readonly<Record<string, TenantPageField>>): Record
     required: dataFields.filter(([, field]) => field.required && !field.availableWhen).map(([key]) => key), additionalProperties: false }
 }
 
-const blockDataDefinitions = Object.fromEntries(
-  CONTENT_BLOCK_TYPES.map(type => [`content_${type}`, fieldsSchema(tenantPageBlockRegistry()[type].fields)]),
-)
+// A record every block shares is defined once, beside the blocks that name it.
+const sharedDefinitions = Object.fromEntries(CONTENT_BLOCK_TYPES.flatMap(type => Object.values(tenantPageBlockRegistry()[type].fields))
+  .filter(field => field.definition).map(field => [`content_${field.definition}`, fieldsSchema(field.of ?? {})]))
+const blockDataDefinitions = {
+  ...sharedDefinitions,
+  ...Object.fromEntries(CONTENT_BLOCK_TYPES.map(type => [`content_${type}`, fieldsSchema(tenantPageBlockRegistry()[type].fields)])),
+}
 
 export function contentBlockDataSchema(type: ContentBlockType) {
   return { $ref: `#/$defs/content_${type}` }

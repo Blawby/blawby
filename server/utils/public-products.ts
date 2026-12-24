@@ -228,9 +228,11 @@ async function loadPublicProductCollection(
     catalogProducts.filter(product => product.locations.some(entry => entry.location_id === location.id && entry.published)))
   // Offered with no place: held online, booked elsewhere, or a membership joined from anywhere.
   const onlineProducts = locationSlug ? [] : catalogProducts.filter(product => Boolean(product.booking?.held_online || product.order_url) || (isMembershipProduct(product) && !product.locations.length))
+  // A published page shows its own offering whether or not it is booked anywhere yet; booking appears only where it is offered.
+  const pageProduct = target && 'id' in target ? catalogProducts.filter(product => product.id === target.id) : []
   const seen = new Set<string>()
   // Collections and detail routes use the same explicit product kind.
-  const products = (await hydrateProductMedia(db, organizationId, [...perLocation.flat(), ...onlineProducts].filter((product) => {
+  const products = (await hydrateProductMedia(db, organizationId, [...perLocation.flat(), ...onlineProducts, ...pageProduct].filter((product) => {
     if (seen.has(product.id)) return false
     seen.add(product.id)
     return productSurfaceOf(resolved.organization.vertical, product) === routeKind

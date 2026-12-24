@@ -81,8 +81,9 @@ const label = computed(() => targetsSchedule.value && props.page.recipe === 'sch
 const priceLine = computed(() => blockTextOrNull(props.block.data.price_line))
 const notice = computed(() => blockTextOrNull(props.block.data.notice))
 const backgroundUrl = computed(() => blockMedia(props.block, 'media')[0]?.public_url ?? null)
-const featuredMedia = computed(() => blockMedia(props.block, 'featured')[0] ?? null)
 const collage = computed(() => blockMedia(props.block, 'gallery').filter(picture => picture.public_url))
+// One picture beside the words is shown whole, as a cut-out; several make the collage.
+const featuredMedia = computed(() => collage.value.length === 1 ? collage.value[0]! : null)
 
 const emit = defineEmits<{ click: [] }>()
 const { trackConsultationClick } = useOrganizationConversionTracking()

@@ -16,7 +16,7 @@ import { listChannelPosts, deleteChannelPost } from '../../server/utils/social-c
 import { remainingMetaSubjectData } from '../../server/utils/integration-release.ts'
 import { deleteIntegration, readIntegration, storeIntegration } from '../../server/utils/organization-integrations.ts'
 import { verifyMetaSignedRequest, configuredMetaApps } from '../../server/utils/meta-graph.ts'
-import { attachMediaPlacement } from '../../server/utils/media-placement.ts'
+import { setMediaPlacements } from '../../server/utils/media-placement.ts'
 import connectionAuthorization from '../../server/api/dashboard/connection-authorization.ts'
 import deauthorizeCallback from '../../server/api/integrations/meta/deauthorize.post.ts'
 import deleteCallback from '../../server/api/integrations/meta/data-deletion.post.ts'
@@ -693,7 +693,7 @@ test('channel inventory and deletion stay separate from authored website content
     assert.equal((await repeatedDeletion.json() as { detached_publications: number }).detached_publications, 0)
     assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length, 0)
     const beforeGallery = (await getPost(db, env, 'org-a', own.post.id))!
-    await attachMediaPlacement(db, { organizationId: 'org-a', env: cardless, placement: { owner_type: 'content_document', owner_id: own.post.id, slot: 'gallery' }, assetId: 'own' })
+    await setMediaPlacements(db, { organizationId: 'org-a', env: cardless, placement: { owner_type: 'content_document', owner_id: own.post.id, slot: 'gallery' }, assetIds: ['own'] })
     const afterGallery = (await getPost(db, env, 'org-a', own.post.id))!
     assert.notEqual(afterGallery.updated_at, beforeGallery.updated_at)
   } finally {

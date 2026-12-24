@@ -1,15 +1,17 @@
 import type { DbClient } from '~/server/db'
 import { badRequest } from '~/server/utils/api-response'
-import { buildSingleMediaPlacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
 
 /**
- * A document's cover is its `cover` picture: the one `cover` placement on the
- * document, set by `cover_asset_id` on the article and page writes or by
- * set_media. A translation has no cover of its own; it shows its source's.
+ * A document's cover is its one picture: the picture of the practice area,
+ * dish or home a page sells (that offering's first photo, the way a store's
+ * product owns its photos), otherwise the document's own `cover` placement, set
+ * by `cover_asset_id` on the article and page writes or by set_media. A
+ * translation has no cover of its own; it shows its source's.
  *
- * The cover is drawn above an article's blocks, on its cards, in its email and
- * on its share card. Nothing else is a cover: an image block is a picture in
- * the text wherever it sits.
+ * The cover is drawn above an article's blocks, on page and article cards, in
+ * the article email and on the share card. Nothing else is a cover: an image
+ * block is a picture in the text wherever it sits.
  */
 
 export interface CoverMedia {
@@ -34,9 +36,20 @@ export function coverOwnerSql(document: string) {
 
 /** Joins the cover placement and its active asset for the document aliased `document`. */
 export function coverJoinSql(document: string) {
-  return `LEFT JOIN media_placements cover_placement ON cover_placement.owner_type = 'content_document' AND cover_placement.owner_id = ${coverOwnerSql(document)}
-      AND cover_placement.slot = 'cover' AND cover_placement.sort_order = 0 AND cover_placement.status = 'active'
-    LEFT JOIN media_assets cover_asset ON cover_asset.id = cover_placement.asset_id AND cover_asset.status = 'active'`
+  const owner = coverOwnerSql(document)
+  return `LEFT JOIN media_placements cover_placement ON cover_placement.id = (
+      SELECT pick.id FROM (
+        SELECT 0 AS rank, mp.id, mp.asset_id, mp.organization_id, mp.sort_order FROM content_documents od
+          JOIN media_placements mp ON mp.owner_type = 'product' AND mp.owner_id = od.product_id AND mp.slot = 'image' AND mp.status = 'active'
+          WHERE od.id = ${owner}
+        UNION ALL SELECT 1, mp.id, mp.asset_id, mp.organization_id, mp.sort_order FROM content_documents od
+          JOIN media_placements mp ON mp.owner_type = 'product' AND mp.owner_id = od.product_id AND mp.slot = 'gallery' AND mp.status = 'active'
+          WHERE od.id = ${owner}
+        UNION ALL SELECT 2, mp.id, mp.asset_id, mp.organization_id, mp.sort_order FROM media_placements mp
+          WHERE mp.owner_type = 'content_document' AND mp.owner_id = ${owner} AND mp.slot = 'cover' AND mp.status = 'active'
+      ) pick JOIN media_assets picked ON picked.id = pick.asset_id AND picked.organization_id = pick.organization_id AND picked.status = 'active'
+      ORDER BY pick.rank, pick.sort_order LIMIT 1)
+    LEFT JOIN media_assets cover_asset ON cover_asset.id = cover_placement.asset_id`
 }
 
 type CoverColumns = {
@@ -73,7 +86,7 @@ export async function documentCoverQueries(db: DbClient, input: { organizationId
   const assetId = input.assetId === null ? null : input.assetId.trim()
   if (assetId === '') badRequest('cover_asset_id must name a picture, or be null to remove the cover')
   if (assetId) await hydrateMediaPlacementRefs(db, { organizationId: input.organizationId, refs: [{ asset_id: assetId, slot: 'cover' }], allowedKinds: ['image'], fieldName: 'cover_asset_id' })
-  return buildSingleMediaPlacementQueries({ organizationId: input.organizationId,
+  return buildMediaPlacementReplacementQueries({ organizationId: input.organizationId,
     placement: { owner_type: 'content_document', owner_id: input.documentId, slot: 'cover' },
     media: assetId ? [{ asset_id: assetId }] : [], now: input.now })
 }

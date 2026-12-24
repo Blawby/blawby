@@ -90,12 +90,25 @@ const isBlockUnion = (branches: unknown): branches is JsonSchema[] => Array.isAr
 const isBlockData = (branches: unknown): branches is JsonSchema[] => Array.isArray(branches) && branches.length > 1
   && branches.every(branch => String(branch.$ref).startsWith('#/$defs/content_') && branch.title)
 
-// A type that repeats an earlier type's fields says only what it adds or leaves out.
+// A field three in four types share is listed once; a type that repeats an earlier
+// type's fields says only what it adds or leaves out.
 function blockDataSchema(fields: [unknown, JsonSchema][], root: JsonSchema): JsonSchema {
   const { first } = nowhere()
-  const lines = fields.map(([type, data]) => {
-    const schema = resolveSchema(data, root)
-    return { type, schema, fields: Object.entries((schema.properties ?? {}) as Record<string, JsonSchema>), line: schemaLine(schema, root, { tool: type as string, near: true, first }) }
+  const schemas = fields.map(([type, data]) => [type, resolveSchema(data, root)] as const)
+  const fieldsOf = (schema: JsonSchema) => Object.entries((schema.properties ?? {}) as Record<string, JsonSchema>)
+  const shared = [...new Set(schemas.flatMap(([, schema]) => fieldsOf(schema).map(([name]) => name)))].filter((name) => {
+    const found = schemas.map(([, schema]) => fieldsOf(schema).find(([other]) => other === name)?.[1]).filter(Boolean)
+    return found.length >= schemas.length * 3 / 4 && found.every(field => size(field!) === size(found[0]!))
+  })
+  const sharedLine = shared.map((name) => {
+    const [, schema] = schemas.find(([, schema]) => fieldsOf(schema).some(([other]) => other === name))!
+    const lacking = schemas.filter(([, without]) => !fieldsOf(without).some(([field]) => field === name)).map(([type]) => type)
+    const line = schemaLine({ type: 'object', required: schema.required, properties: { [name]: (schema.properties as Record<string, JsonSchema>)[name]! } }, root).slice(1, -1)
+    return `${lacking.length ? `All but ${lacking.join(', ')}` : 'All'} also take ${line}. `
+  }).join('')
+  const lines = schemas.map(([type, full]) => {
+    const schema: JsonSchema = { ...full, properties: Object.fromEntries(fieldsOf(full).filter(([name]) => !shared.includes(name))) }
+    return { type, schema, fields: fieldsOf(schema), line: schemaLine(schema, root, { tool: type as string, near: true, first }) }
   })
   const described = lines.map(({ type, schema, fields: own, line }, index) => {
     const shorter = lines.slice(0, index).map((earlier) => {
@@ -108,7 +121,7 @@ function blockDataSchema(fields: [unknown, JsonSchema][], root: JsonSchema): Jso
     })
     return `${type} ${[line, ...shorter].sort((a, b) => a.length - b.length)[0]}`
   })
-  return { type: 'object', description: `${BLOCK_FIELDS}${described.join('; ')}` }
+  return { type: 'object', description: `${BLOCK_FIELDS}${sharedLine}${described.join('; ')}` }
 }
 const BLOCK_FIELDS = 'By type; ? is optional, ?? also takes null, no type shown is text. '
 
@@ -119,7 +132,11 @@ function listedInputSchema(value: unknown, root: JsonSchema): unknown {
   const schema = value as JsonSchema
   if (isBlockUnion(schema.anyOf)) {
     const { anyOf, ...wrapper } = schema
-    if (wrapper.properties) return listedInputSchema(wrapper, root)
+    if (wrapper.properties) {
+      // Its data already names every type, so type is not listed a second time.
+      const listed = listedInputSchema(wrapper, root) as JsonSchema
+      return { ...listed, properties: { ...listed.properties as Record<string, JsonSchema>, type: { type: 'string' } } }
+    }
     const properties = Object.assign({}, ...anyOf.map(branch => branch.properties)) as Record<string, JsonSchema>
     return {
       ...wrapper, type: 'object', required: anyOf[0]!.required,

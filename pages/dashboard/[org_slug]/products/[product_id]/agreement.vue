@@ -109,7 +109,7 @@ async function run(work: () => Promise<void>, message: string) {
 
 const placePdf = (assetId: string | null) => dashboardApi(`${api}/media/placements`, {
   method: 'PUT', validate: isRecord,
-  body: { placement: { owner_type: 'product', owner_id: product.value!.id, slot: 'agreement' }, asset_id: assetId },
+  body: { placement: { owner_type: 'product', owner_id: product.value!.id, slot: 'agreement' }, asset_ids: assetId ? [assetId] : [] },
 })
 const isTemplateAnswer = (value: unknown): value is { text: string | null } => isRecord(value) && (value.text === null || typeof value.text === 'string')
 const putTemplate = (text: string | null) => dashboardApi(templateApi.value, { method: 'PUT', body: { text }, validate: isTemplateAnswer })

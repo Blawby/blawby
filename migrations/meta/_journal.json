@@ -148,6 +148,13 @@
       "when": 1797916668319,
       "tag": "0020_reservation_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798077129433,
+      "tag": "0021_block_picture_slots",
+      "breakpoints": true
     }
   ]
 }

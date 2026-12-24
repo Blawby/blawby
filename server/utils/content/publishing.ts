@@ -35,10 +35,9 @@ import { creationDedupeKey, creationRequestHash, organizationEventQuery, readCre
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
-import { buildSingleMediaPlacementQueries, hydrateMediaPlacementRefs, insertInitialMediaPlacements } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries } from '~/server/utils/content/cover'
 import { attachPageQa } from '~/server/utils/location-qa'
-import { isSingleMediaPlacement } from '~/shared/media-placement-contract'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -269,11 +268,8 @@ async function contentBlockPlacementQueries(
         const current = currentBySlot.get(slot) ?? []
         const requested = (bySlot.get(slot) ?? []).map(item => item.asset_id)
         if (current.length === requested.length && current.every((assetId, index) => assetId === requested[index])) continue
-        if (current.length && !isSingleMediaPlacement({ owner_type: 'content_block', slot })) {
-          badRequest(`Block ${block.id} already has ${current.length} picture${current.length === 1 ? '' : 's'} in its ${slot}; send them back as read, or change them with attach_media, remove_media and reorder_media on owner_type content_block, owner_id ${block.id}, slot ${slot}`)
-        }
-        // An empty gallery takes its first pictures as a new one does.
-        queries.push(...(isSingleMediaPlacement({ owner_type: 'content_block', slot }) ? buildSingleMediaPlacementQueries : insertInitialMediaPlacements)({
+        // The block's pictures in each slot are the list it was saved with.
+        queries.push(...buildMediaPlacementReplacementQueries({
           ...scope,
           placement: { owner_type: 'content_block', owner_id: block.id, slot },
           media: bySlot.get(slot) ?? [],
@@ -282,7 +278,7 @@ async function contentBlockPlacementQueries(
       }
       continue
     }
-    queries.push(...[...bySlot.keys()].flatMap(slot => insertInitialMediaPlacements({
+    queries.push(...[...bySlot.keys()].flatMap(slot => buildMediaPlacementReplacementQueries({
         ...scope,
         placement: { owner_type: 'content_block', owner_id: block.id, slot },
         media: bySlot.get(slot) ?? [],

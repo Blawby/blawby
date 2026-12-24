@@ -1,5 +1,6 @@
 <template>
-  <section class="bg-elevated px-6 pb-24 sm:pb-32" :aria-labelledby="headingId">
+  <section class="relative isolate bg-elevated px-6 pb-24 sm:pb-32" :aria-labelledby="headingId">
+    <TenantBlockBackground :block="block" />
     <div class="mx-auto grid max-w-3xl gap-5 rounded-2xl border border-default bg-elevated p-8 shadow-sm sm:p-10">
       <h2 :id="headingId" class="tenant-display text-3xl font-bold text-highlighted">{{ title || t('forms.default_title') }}</h2>
       <p v-if="description" class="whitespace-pre-line text-base leading-7 text-muted">{{ description }}</p>

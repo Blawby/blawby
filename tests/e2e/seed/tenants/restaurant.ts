@@ -74,9 +74,9 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     const margherita = await seedMedia(owner, tenant, 'margherita', 'dish.avif', 'Margherita pizza with basil')
     const burrata = await seedMedia(owner, tenant, 'burrata', 'venue.avif', 'Burrata with tomatoes')
     const diningRoom = await seedMedia(owner, tenant, 'dining-room', 'room.avif', 'The Brooklyn dining room')
-    await tool('set_media', { placement: { owner_type: 'business_location', owner_id: brooklyn.id, slot: 'hero' }, asset_id: diningRoom.id })
+    await tool('set_media', { placement: { owner_type: 'business_location', owner_id: brooklyn.id, slot: 'hero' }, asset_ids: [diningRoom.id] })
     const logo = await seedMedia(owner, tenant, 'logo', 'dish.avif', 'Ember & Slice')
-    await tool('set_media', { placement: { owner_type: 'organization', owner_id: tenant.organizationId, slot: 'logo' }, asset_id: logo.id })
+    await tool('set_media', { placement: { owner_type: 'organization', owner_id: tenant.organizationId, slot: 'logo' }, asset_ids: [logo.id] })
 
     const dish = async (key: string, name: string, cents: number, image?: { id: string }, order_url?: string) => {
       const { product } = await tool<{ product: { id: string; slug: string; name: string; kind: string } }>('create_product', {
@@ -87,8 +87,8 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
         ] : [{ name, prices: [{ unit_amount: cents, currency: 'USD' }] }],
       })
       if (image) {
-        await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, asset_id: image.id })
-        await tool('attach_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'gallery' }, asset_id: image.id })
+        await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, asset_ids: [image.id] })
+        await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'gallery' }, asset_ids: [image.id] })
       }
       await tool('set_product_location', { product_id: product.id, location_id: brooklyn.id, active: true, published: true })
       await tool('set_product_publication', { product_id: product.id, published: true })
@@ -120,7 +120,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
       variants: [{ name: 'One guest', prices: [{ unit_amount: 6500, currency: 'USD' }] }],
       booking: { location_id: brooklyn.id, duration_minutes: 120, default_capacity: 12, confirmation_mode: 'instant', scheduling_mode: 'business', assigned_member_id: chefMemberId, weekly_slots: [{ weekday: 6, start_time: '11:00' }] },
     })
-    await tool('set_media', { placement: { owner_type: 'product', owner_id: pizzaClass.id, slot: 'image' }, asset_id: diningRoom.id })
+    await tool('set_media', { placement: { owner_type: 'product', owner_id: pizzaClass.id, slot: 'image' }, asset_ids: [diningRoom.id] })
     await tool('set_product_location', { product_id: pizzaClass.id, location_id: brooklyn.id, active: true, published: true })
     await tool('set_product_publication', { product_id: pizzaClass.id, published: true })
     recordProduct(tenant, 'pizza-class', pizzaClass)

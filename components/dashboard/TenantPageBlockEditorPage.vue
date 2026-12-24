@@ -169,6 +169,11 @@ function sectionSummary(section: TenantPageBlockSection): { summary: string; pla
   }
   const summary = tenantPageBlockFieldsForSection(current, section.key, registryLocale.value).map(({ key, field }) => {
     const value = field.store === 'level' ? current.level : current.data[key]
+    // A picture field counts its pictures.
+    if (field.kind === 'media') {
+      const pictures = current.media.filter(item => item.slot === field.slot).length
+      return pictures ? t('cms.value_1_selected', { value_1: pictures }) : ''
+    }
     if (field.kind === 'enum') return field.options?.find(option => option.value === value)?.label ?? ''
     if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
     if (Array.isArray(value)) return value.length ? t('cms.value_1_selected', { value_1: value.length }) : ''

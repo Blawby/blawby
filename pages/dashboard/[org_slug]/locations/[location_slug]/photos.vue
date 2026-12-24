@@ -317,19 +317,14 @@ async function attachPhotoById(assetId: string): Promise<boolean> {
   galleryMutating.value = true
   attachError.value = null
   try {
-    await dashboardApi(`${organizationApiBase}/media/placements/attach`, {
-      method: 'POST',
-      body: { placement: GALLERY_PLACEMENT(), asset_id: assetId },
+    await dashboardApi(`${organizationApiBase}/media/placements`, {
+      method: 'PUT',
+      body: { placement: GALLERY_PLACEMENT(), asset_ids: [...assets.value.map(asset => asset.id).filter(id => id !== assetId), assetId] },
       validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids),
     })
     await loadPhotos()
     return true
   } catch (error) {
-    if (error instanceof ApiClientError && error.statusCode === 409) {
-      attachError.value = t('cms.this_photo_is_already_attached')
-      await loadPhotos()
-      return false
-    }
     attachError.value = error instanceof Error ? error.message : t('cms.failed_to_attach_media')
     return false
   } finally {
@@ -349,18 +344,17 @@ async function detachMany(ids: string[]) {
   galleryMutating.value = true
   detachError.value = null
   try {
-    await Promise.all(ids.map(assetId => dashboardApi(`${organizationApiBase}/media/placements/remove`, {
-      method: 'POST',
-      body: { placement: GALLERY_PLACEMENT(), asset_id: assetId },
+    await dashboardApi(`${organizationApiBase}/media/placements`, {
+      method: 'PUT',
+      body: { placement: GALLERY_PLACEMENT(), asset_ids: assets.value.map(asset => asset.id).filter(id => !ids.includes(id)) },
       validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids),
-    })))
+    })
     selecting.value = false
   } catch (error) {
     detachError.value = error instanceof Error ? error.message : t('cms.failed_to_remove_media')
   } finally {
     galleryMutating.value = false
-    // Reload whatever the outcome. A rejected batch may still have detached some
-    // of its photos, and the grid is the only thing telling the user which.
+    // Reload whatever the outcome, so the grid is the saved list.
     await loadPhotos()
   }
 }

@@ -1,12 +1,12 @@
+import { blockMediaSlots, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { assertResourceAccess, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import {
   hydrateMediaAssetRefs,
   MAX_ORDERED_MEDIA_ASSETS,
-  buildSingleMediaPlacementQueries,
   buildMediaPlacementReplacementQueries,
   mediaPlacementOwnerQuery,
   isSingleMediaPlacement,
@@ -15,7 +15,6 @@ import {
   addStayPhotoRoomPlacementsQuery,
   stayAccessibilityEvidenceGuardQueries,
   stayAccessibilityEvidenceWriteError,
-  type MediaAssetRefInput,
   type StoredMediaPlacementItem,
 } from '~/server/utils/media-asset-manager'
 import { isEditableMediaPlacement, isEditableMediaPlacementOwnerType, uniqueMediaAssets, type EditableMediaPlacementOwnerType, type LogoPresentation, type MediaPlacementOwnerType } from '~/shared/media-placement-contract'
@@ -65,35 +64,6 @@ export function parseMediaPlacementKey(value: unknown): MediaPlacementKey {
   return { owner_type: ownerType, owner_id: ownerId, slot }
 }
 
-export function parseMediaPlacementMoves(value: unknown): MediaPlacementMove[] {
-  if (!Array.isArray(value)) {
-    throw new HTTPError({ statusCode: 400, statusMessage: 'moves must be an array' })
-  }
-  return value.map((item) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      throw new HTTPError({ statusCode: 400, statusMessage: 'each move must be an object' })
-    }
-    const record = item as Record<string, unknown>
-    if (typeof record.asset_id !== 'string' || !record.asset_id.trim()) {
-      throw new HTTPError({ statusCode: 400, statusMessage: 'each move requires asset_id' })
-    }
-    const move: MediaPlacementMove = { asset_id: record.asset_id }
-    if (record.before_asset_id !== undefined) {
-      if (typeof record.before_asset_id !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'before_asset_id must be a string' })
-      move.before_asset_id = record.before_asset_id
-    }
-    if (record.after_asset_id !== undefined) {
-      if (typeof record.after_asset_id !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'after_asset_id must be a string' })
-      move.after_asset_id = record.after_asset_id
-    }
-    return move
-  })
-}
-
-function isUniqueConstraintError(error: unknown): boolean {
-  return /UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error))
-}
-
 function allowedKindsFor(placement: MediaPlacementKey): Array<'image' | 'video' | 'file'> {
   // A document slot holds a PDF: a firm's compliance document, or the agreement a listing's guests sign.
   return (placement.owner_type === 'organization' && placement.slot === 'compliance_document') || (placement.owner_type === 'product' && placement.slot === 'agreement') ? ['file'] : ['image', 'video']
@@ -111,12 +81,17 @@ async function postMediaQueries(db: DbClient, input: PlacementAuthInput): Promis
 async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput, adding = false): Promise<string | null> {
   const locationId = await requirePlacementOwner(db, input)
   if (input.placement.owner_type === 'content_document' || input.placement.owner_type === 'content_block') {
-    const document = await queryFirst<{ kind: string; product_id: string | null; root_id: string | null }>(db,
+    const document = await queryFirst<{ kind: string; product_id: string | null; root_id: string | null; block_type?: TenantPageBlockType }>(db,
       input.placement.owner_type === 'content_document'
         ? "SELECT d.kind, root.product_id, CASE WHEN d.row_role = 'representation' THEN d.root_id END AS root_id FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE d.id = ?"
-        : 'SELECT d.kind, NULL AS product_id, NULL AS root_id FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
+        : "SELECT d.kind, NULL AS product_id, NULL AS root_id, b.type AS block_type FROM content_blocks b JOIN content_documents d ON d.id = b.document_id JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE b.id = ?",
       [input.placement.owner_id])
     if (document?.kind === 'qa') throw new HTTPError({ statusCode: 403, statusMessage: 'Q&A is read-only' })
+    // A block takes the pictures its own fields declare; a picture in any other slot is one its page never draws.
+    if (adding && document?.block_type && !blockMediaSlots(document.block_type).accepts(input.placement.slot)) {
+      const slots = blockMediaSlots(document.block_type).names
+      throw new HTTPError({ statusCode: 409, message: `A ${document.block_type} block has no "${input.placement.slot}" picture. Its pictures go in: ${slots.join(', ') || 'none'}.`, data: { code: 'BLOCK_SLOT_UNDECLARED', field: 'slot', slots } })
+    }
     // A translation shows its source's cover (content/cover.ts).
     if (adding && document?.root_id && input.placement.slot === 'cover') {
       throw new HTTPError({ statusCode: 409, message: `A translation shows its source's cover. Set the cover on ${document.root_id}.`, data: { code: 'TRANSLATION_COVER_IS_THE_SOURCE', field: 'owner_id', root_id: document.root_id } })
@@ -143,10 +118,8 @@ async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput, 
   return locationId
 }
 
-// The canonical, server-authoritative state of one owner+slot's media after
-// a mutation. Every attach/remove/reorder response returns this so callers
-// replace their local list wholesale rather than trying to reconcile it
-// against whatever they sent — the response, not the request, is the truth.
+// The saved state of one owner+slot's media after a write: callers show this
+// list rather than what they sent.
 async function canonicalPlacementState(db: DbClient, input: {
   organizationId: string
   placement: MediaPlacementKey
@@ -167,30 +140,36 @@ async function canonicalPlacementState(db: DbClient, input: {
   }
 }
 
-// Single-value slots (logo, cover, hero, featured, thumbnail, ...): cardinality
-// is always <= 1, so a plain replace is the correct, safe semantic — there is
-// no ordering and nothing to resurrect. Throws for an ordered collection; use
-// attachMediaPlacement/removeMediaPlacement/reorderMediaPlacements for those.
-export async function setSingleMediaPlacement(db: DbClient, input: {
+// The one write for a placement: the slot's whole ordered list, as Shopify
+// writes a section setting. A one-picture slot takes a list of one, or none
+// to clear it; a gallery takes its pictures in their order. The response is
+// the saved list, which the caller shows rather than what it sent.
+export async function setMediaPlacements(db: DbClient, input: {
   organizationId: string
   env: CloudflareEnv
   // Optional: the internal seeding paths have no caller to authorize. When it
   // is present it is a resolved principal, never loose role/organization fields.
   principal?: MemberAccessPrincipal
   placement: MediaPlacementKey
-  assetId: string | null
+  assetIds: string[]
   imageOnly?: true
   /** A logo placement's shape and focal point. */
   presentation?: LogoPresentation | null
 }) {
-  const locationId = await authorizePlacementWrite(db, input, input.assetId !== null)
+  const assetIds = [...new Set(input.assetIds)]
+  if (assetIds.length > 1 && isSingleMediaPlacement(input.placement)) {
+    throw new HTTPError({ statusCode: 400, statusMessage: `The ${input.placement.slot} slot holds one picture`, data: { code: 'SINGLE_MEDIA_SLOT', field: 'asset_ids' } })
+  }
+  if (assetIds.length > MAX_ORDERED_MEDIA_ASSETS) {
+    throw new HTTPError({ statusCode: 422, statusMessage: `A placement holds at most ${MAX_ORDERED_MEDIA_ASSETS} assets`, data: { code: 'PHOTO_LIMIT', field: 'asset_ids' } })
+  }
+  const locationId = await authorizePlacementWrite(db, input, assetIds.length > 0)
   const postQueries = await postMediaQueries(db, input)
-  const refs: MediaAssetRefInput[] = input.assetId ? [{ asset_id: input.assetId }] : []
   const media = await hydrateMediaAssetRefs(db, {
     organizationId: input.organizationId,
-    refs,
+    refs: assetIds.map(asset_id => ({ asset_id })),
     allowedKinds: input.imageOnly ? allowedKindsFor(input.placement).filter(kind => kind === 'image') : allowedKindsFor(input.placement),
-    fieldName: 'asset_id',
+    fieldName: 'asset_ids',
   })
   const current = await canonicalPlacementState(db, input)
   const presentation = input.presentation ?? null
@@ -198,16 +177,16 @@ export async function setSingleMediaPlacement(db: DbClient, input: {
     && current.asset_ids.every((id, index) => id === media[index]?.asset_id)
     && JSON.stringify(current.media[0]?.presentation ?? null) === JSON.stringify(presentation)) {
     await refreshSocialCardForPlacement(db, input)
-    return canonicalPlacementState(db, input)
+    return current
   }
   await executeBatch(db, [
     ...postQueries,
-    ...buildSingleMediaPlacementQueries({ ...input, media: media.map(item => ({ ...item, presentation: input.presentation })) }),
+    ...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: input.placement, media: media.map(item => ({ ...item, presentation: input.presentation })) }),
     organizationEventQuery({ organizationId: input.organizationId, locationId, actorId: input.principal?.userId,
       eventType: 'media.placement_changed', entityType: input.placement.owner_type, entityId: input.placement.owner_id,
       metadata: { operation: 'set', slot: input.placement.slot, changed_fields: [`media.${input.placement.slot}`] },
-      afterState: { asset_id: input.assetId, presentation }, onlyIfPreviousChangedOneRow: true }),
-    ...(input.placement.owner_type === 'product' && input.placement.slot === 'image' ? [pruneStayPhotoRoomMembershipsQuery(input.organizationId, input.placement.owner_id), ...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.placement.owner_id })] : []),
+      afterState: { asset_ids: media.map(item => item.asset_id), presentation } }),
+    ...(input.placement.owner_type === 'product' && ['image', 'gallery'].includes(input.placement.slot) ? [pruneStayPhotoRoomMembershipsQuery(input.organizationId, input.placement.owner_id), ...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.placement.owner_id })] : []),
   ]).catch((error: unknown) => { throw stayAccessibilityEvidenceWriteError(error) })
   await refreshSocialCardForPlacement(db, input)
   return canonicalPlacementState(db, input)
@@ -234,240 +213,6 @@ async function refreshSocialCardForPlacement(db: DbClient, input: {
   for (const owner of owners) await refreshSocialCard({ db, env: input.env, owner, actorId: input.principal?.userId })
 }
 
-// Append a new asset atomically; an existing membership remains in its current position.
-export async function attachMediaPlacement(db: DbClient, input: {
-  organizationId: string
-  env: CloudflareEnv
-  // Optional: the internal seeding paths have no caller to authorize. When it
-  // is present it is a resolved principal, never loose role/organization fields.
-  principal?: MemberAccessPrincipal
-  placement: MediaPlacementKey
-  assetId: string
-}) {
-  if (isSingleMediaPlacement(input.placement)) {
-    throw new HTTPError({ statusCode: 400, statusMessage: 'This placement is single-valued; use setSingleMediaPlacement instead' })
-  }
-  const locationId = await authorizePlacementWrite(db, input, true)
-  const postQueries = await postMediaQueries(db, input)
-  const [asset] = await hydrateMediaAssetRefs(db, {
-    organizationId: input.organizationId,
-    refs: [{ asset_id: input.assetId }],
-    allowedKinds: allowedKindsFor(input.placement),
-    fieldName: 'asset_id',
-  })
-  if (!asset) throw new HTTPError({ statusCode: 400, statusMessage: 'asset_id is required' })
-  const current = await canonicalPlacementState(db, input)
-  // Already attached: a retry after the card failed to render repairs the card.
-  if (current.asset_ids.includes(input.assetId)) {
-    await refreshSocialCardForPlacement(db, input)
-    return canonicalPlacementState(db, input)
-  }
-  const now = new Date().toISOString()
-  const scopeParams = [input.organizationId, input.placement.owner_type, input.placement.owner_id, input.placement.slot]
-  const owner = mediaPlacementOwnerQuery({ ...input, ownerType: input.placement.owner_type, ownerId: input.placement.owner_id })
-  let results
-  try {
-    results = await executeBatch(db, [...postQueries, {
-      query: `INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order, status, created_at, updated_at)
-        SELECT ?, ?, ?, ?, ?, ?,
-          COALESCE((SELECT MAX(sort_order) + 1 FROM media_placements WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ?), 0),
-          'active', ?, ?
-        WHERE (SELECT COUNT(*) FROM media_placements WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ?) < ?
-          AND EXISTS (${owner.query})
-          AND EXISTS (SELECT 1 FROM media_assets WHERE id = ? AND organization_id = ? AND status = 'active')`,
-      params: [
-        crypto.randomUUID(), ...scopeParams, asset.asset_id,
-        ...scopeParams,
-        now, now,
-        ...scopeParams,
-        MAX_ORDERED_MEDIA_ASSETS,
-        ...owner.params!,
-        asset.asset_id, input.organizationId,
-      ],
-    }, organizationEventQuery({ organizationId: input.organizationId, locationId, actorId: input.principal?.userId,
-      eventType: 'media.placement_changed', entityType: input.placement.owner_type, entityId: input.placement.owner_id,
-      metadata: { operation: 'attach', slot: input.placement.slot, asset_id: input.assetId, changed_fields: [`media.${input.placement.slot}`] },
-      onlyIfPreviousChangedOneRow: true })])
-  } catch (error) {
-    if (isUniqueConstraintError(error)) {
-      const saved = await canonicalPlacementState(db, input)
-      if (saved.asset_ids.includes(input.assetId)) {
-        await refreshSocialCardForPlacement(db, input)
-        return canonicalPlacementState(db, input)
-      }
-    }
-    throw error
-  }
-  if (Number(results[postQueries.length]?.meta?.changes ?? 0) === 0) {
-    const saved = await canonicalPlacementState(db, input)
-    if (!saved.asset_ids.includes(input.assetId)) {
-      throw new HTTPError({ statusCode: 422, statusMessage: `The owner no longer accepts media or has reached ${MAX_ORDERED_MEDIA_ASSETS} assets` })
-    }
-  }
-  await refreshSocialCardForPlacement(db, input)
-  return canonicalPlacementState(db, input)
-}
-
-// Detaches one asset from an ordered collection. Idempotent: removing an
-// asset that's already gone (or was never attached) affects zero rows and
-// is not an error — it never mutates anything else in the collection, so
-// unmentioned assets keep their exact position.
-export async function removeMediaPlacement(db: DbClient, input: {
-  organizationId: string
-  env: CloudflareEnv
-  // Optional: the internal seeding paths have no caller to authorize. When it
-  // is present it is a resolved principal, never loose role/organization fields.
-  principal?: MemberAccessPrincipal
-  placement: MediaPlacementKey
-  assetId: string
-}) {
-  const locationId = await authorizePlacementWrite(db, input)
-  const existing = await queryFirst<{ id: string }>(db, `SELECT id FROM media_placements
-    WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ? AND asset_id = ?`,
-  [input.organizationId, input.placement.owner_type, input.placement.owner_id, input.placement.slot, input.assetId])
-  if (!existing) {
-    await refreshSocialCardForPlacement(db, input)
-    return canonicalPlacementState(db, input)
-  }
-  await executeBatch(db, [...await postMediaQueries(db, input), { query: `
-    DELETE FROM media_placements
-     WHERE organization_id = ?  AND owner_type = ? AND owner_id = ? AND slot = ? AND asset_id = ?
-  `, params: [input.organizationId, input.placement.owner_type, input.placement.owner_id, input.placement.slot, input.assetId] },
-  organizationEventQuery({ organizationId: input.organizationId, locationId, actorId: input.principal?.userId,
-    eventType: 'media.placement_changed', entityType: input.placement.owner_type, entityId: input.placement.owner_id,
-    metadata: { operation: 'remove', slot: input.placement.slot, asset_id: input.assetId, changed_fields: [`media.${input.placement.slot}`] },
-    onlyIfPreviousChangedOneRow: true }),
-  ...(input.placement.owner_type === 'product' && ['image', 'gallery'].includes(input.placement.slot) ? [pruneStayPhotoRoomMembershipsQuery(input.organizationId, input.placement.owner_id), ...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.placement.owner_id })] : []),
-  ]).catch((error: unknown) => { throw stayAccessibilityEvidenceWriteError(error) })
-  await refreshSocialCardForPlacement(db, input)
-  return canonicalPlacementState(db, input)
-}
-
-export interface MediaPlacementMove {
-  asset_id: string
-  before_asset_id?: string
-  after_asset_id?: string
-}
-
-// Rewrites positions within an ordered collection without ever changing
-// membership. Moves are anchored (before/after another asset already in the
-// collection) rather than numeric, since a numeric index is only meaningful
-// against a snapshot the caller may no longer hold; moves apply sequentially
-// in the order given, each against the result of the previous one.
-//
-// Membership can never change here: every referenced asset (moved or anchor)
-// must already be in the collection or the whole call is rejected before any
-// write happens. The write itself is guarded atomically against the exact
-// live membership read moments earlier — if anything attached or detached in
-// between, the guard row's deliberately invalid lifecycle status fails the retained
-// media_placements_status_check,
-// the whole batch (including every position update) rolls back, and the
-// caller gets a 409 to re-read and retry. This is stricter than checking just
-// the moved assets: it also catches an unrelated concurrent attach/remove
-// that this reorder's plan never accounted for.
-//
-// Positions are dense integers with a unique(owner, sort_order) constraint,
-// so a straight per-row UPDATE to final positions can collide mid-batch
-// (e.g. swapping two rows). Every affected row is first moved to a negative,
-// collision-free temporary position, then to its final dense position — two
-// full passes, not a partial per-row update.
-export async function reorderMediaPlacements(db: DbClient, input: {
-  organizationId: string
-  env: CloudflareEnv
-  // Optional: the internal seeding paths have no caller to authorize. When it
-  // is present it is a resolved principal, never loose role/organization fields.
-  principal?: MemberAccessPrincipal
-  placement: MediaPlacementKey
-  moves: MediaPlacementMove[]
-  expectedAssetIds?: readonly string[]
-}) {
-  if (isSingleMediaPlacement(input.placement)) {
-    throw new HTTPError({ statusCode: 400, statusMessage: 'This placement is single-valued and has no order' })
-  }
-  const locationId = await authorizePlacementWrite(db, input)
-  if (input.moves.length === 0) return canonicalPlacementState(db, input)
-
-  const scopeParams = [input.organizationId, input.placement.owner_type, input.placement.owner_id, input.placement.slot]
-  const currentRows = await queryAll<{ asset_id: string }>(db, `
-    SELECT asset_id FROM media_placements
-     WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ?
-     ORDER BY sort_order ASC
-  `, scopeParams)
-  const currentOrder = currentRows.map(row => row.asset_id)
-  const currentSet = new Set(currentOrder)
-  if (input.expectedAssetIds && JSON.stringify(input.expectedAssetIds) !== JSON.stringify(currentOrder)) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'This collection changed while reordering. Reload and try again.' })
-  }
-
-  for (const move of input.moves) {
-    if (!currentSet.has(move.asset_id)) {
-      throw new HTTPError({ statusCode: 409, statusMessage: `Media asset is no longer attached to this placement: ${move.asset_id}` })
-    }
-    if (move.before_asset_id && move.after_asset_id) {
-      throw new HTTPError({ statusCode: 400, statusMessage: 'A move may specify before_asset_id or after_asset_id, not both' })
-    }
-    const anchor = move.before_asset_id ?? move.after_asset_id
-    if (anchor && !currentSet.has(anchor)) {
-      throw new HTTPError({ statusCode: 409, statusMessage: `Media asset is no longer attached to this placement: ${anchor}` })
-    }
-  }
-
-  let order = [...currentOrder]
-  for (const move of input.moves) {
-    if (move.before_asset_id === move.asset_id || move.after_asset_id === move.asset_id) continue
-    order = order.filter(assetId => assetId !== move.asset_id)
-    if (move.before_asset_id) {
-      const anchorIndex = order.indexOf(move.before_asset_id)
-      order.splice(anchorIndex, 0, move.asset_id)
-    } else if (move.after_asset_id) {
-      const anchorIndex = order.indexOf(move.after_asset_id)
-      order.splice(anchorIndex + 1, 0, move.asset_id)
-    } else {
-      order.push(move.asset_id)
-    }
-  }
-
-  if (order.every((assetId, index) => assetId === currentOrder[index])) {
-    await refreshSocialCardForPlacement(db, input)
-    return canonicalPlacementState(db, input)
-  }
-
-  const queries: BatchQuery[] = [...await postMediaQueries(db, input), buildMembershipGuardQuery({
-    organizationId: input.organizationId,
-    placement: input.placement,
-    expectedAssetIds: currentOrder,
-  })]
-  order.forEach((assetId) => {
-    queries.push({
-      query: `UPDATE media_placements SET sort_order = (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM media_placements WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ?) WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ? AND asset_id = ?`,
-      params: [...scopeParams, ...scopeParams, assetId],
-    })
-  })
-  order.forEach((assetId, index) => {
-    queries.push({
-      query: `UPDATE media_placements SET sort_order = ?, updated_at = ? WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ? AND asset_id = ?`,
-      params: [index, new Date().toISOString(), ...scopeParams, assetId],
-    })
-  })
-  queries.push(organizationEventQuery({ organizationId: input.organizationId, locationId, actorId: input.principal?.userId,
-    eventType: 'media.placement_changed', entityType: input.placement.owner_type, entityId: input.placement.owner_id,
-    metadata: { operation: 'reorder', slot: input.placement.slot, moves: input.moves, changed_fields: [`media.${input.placement.slot}`] }, afterState: { asset_ids: order } }))
-
-  try {
-    await executeBatch(db, queries)
-  } catch (error) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'This collection changed while reordering. Reload and try again.', cause: error })
-  }
-  await refreshSocialCardForPlacement(db, input)
-  return canonicalPlacementState(db, input)
-}
-
-/**
- * A product's photos as one ordered list: its `image` (the cover every
- * surface shows first) followed by its `gallery` in order. A product with no
- * cover but a gallery lists the gallery alone. An asset reused across the two
- * slots appears once, in its first position.
- */
 export async function readProductPhotos(db: DbClient, input: { organizationId: string; productIds: string[] }): Promise<Map<string, MediaPlacementItem[]>> {
   const placements = await getMediaPlacements(db, { organizationId: input.organizationId, ownerType: 'product', ownerIds: input.productIds })
   return productPhotosFromPlacements(placements)
@@ -708,27 +453,6 @@ export async function arrangeProductPhotos(db: DbClient, input: Parameters<typeo
   const plan = await prepareArrangeProductPhotos(db, input)
   await executeBatch(db, plan.queries, { operation: 'Arrange product photos' }).catch((error: unknown) => { throw plan.writeError(error) })
   await plan.complete()
-}
-
-function buildMembershipGuardQuery(input: {
-  organizationId: string
-  placement: MediaPlacementKey
-  expectedAssetIds: string[]
-}): BatchQuery {
-  const scopeParams = [input.organizationId, input.placement.owner_type, input.placement.owner_id, input.placement.slot]
-  const expectedAssetIds = d1JsonStringSet(input.expectedAssetIds)
-  const now = new Date().toISOString()
-  return {
-    query: `INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order, status, created_at, updated_at)
-      SELECT ?, ?, ?, ?, ?, '__reorder_guard__', 0, '__reorder_guard__', ?, ?
-       WHERE (SELECT json_group_array(asset_id) FROM (
-         SELECT asset_id FROM media_placements WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = ? ORDER BY sort_order ASC
-       )) <> ?`,
-    params: [
-      crypto.randomUUID(), input.organizationId, input.placement.owner_type, input.placement.owner_id, input.placement.slot, now, now,
-      ...scopeParams, expectedAssetIds,
-    ],
-  }
 }
 
 async function requirePlacementOwner(db: DbClient, input: {

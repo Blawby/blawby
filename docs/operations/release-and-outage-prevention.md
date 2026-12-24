@@ -235,10 +235,11 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
   --delta-from "$PRIVATE_DIR/initial.sqlite" --out "$PRIVATE_DIR/catch-up.sqlite"
 ```
 
-Drain in-flight deliveries and pause delivery on `blawby-events`,
+Pause delivery on `blawby-events`,
 `blawby-reservation-webhooks`, and `blawby-airbnb-sync` before the **last**
 pre-switch catch-up. Use `npx wrangler queues pause-delivery <queue>` for each.
-Keep accepting user writes. Messages enqueued during the switch wait for the
+Wait for in-flight deliveries to finish. Keep accepting user writes.
+Messages enqueued during the switch wait for the
 new database, subject to queue retention. Leave the dead-letter queues alone.
 [Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
 
@@ -319,7 +320,8 @@ the following before resuming ordinary operations:
 | Reservation webhook cron | It marks activity entries enqueued and puts deliveries on the held reservation queue. Check for the same event in the queue before re-enqueuing a reviewed row. |
 
 A production bulk load refuses a database the production Worker is already
-serving or any database configured as `DB` in `wrangler.toml`. A bulk load is
+serving. Both bulk loads and pre-switch catch-ups refuse a destination bound
+as `DB` in any environment in `wrangler.toml`. A bulk load is
 sent as several files in order; if one fails,
 the load stops and names it. Run it again with a new `--out` path, and a new
 `--export` path if you gave one: the new load starts by clearing the database.

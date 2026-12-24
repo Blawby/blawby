@@ -283,17 +283,19 @@ try {
     const replacement = databaseInfo(values.target)
     if (!replacement.uuid || replacement.name !== values.target) throw new Error('--target must name the replacement database itself.')
     if (replacement.running_in_region !== 'WNAM') throw new Error('The production replacement must be in WNAM.')
-    const { rawConfig } = readRawWranglerConfig({ config: 'wrangler.toml', env: '' })
-    if (!deltaFrom && [rawConfig, ...Object.values(rawConfig.env ?? {})].some(env =>
-      env.d1_databases?.some((database: { binding: string; database_id?: string }) =>
-        database.binding === 'DB' && database.database_id === replacement.uuid),
-    )) throw new Error('A production bulk load requires a --target that no environment in wrangler.toml binds as DB.')
     productionTargetId = replacement.uuid
   }
   const checkProductionTarget = async () => {
     if (!productionTargetId) return false
     const serving = productionTargetId === await productionDatabaseId()
     if (serving && !deltaFrom) throw new Error('The production Worker is already serving the database this bulk load would clear.')
+    if (!serving) {
+      const { rawConfig } = readRawWranglerConfig({ config: 'wrangler.toml', env: '' })
+      if ([rawConfig, ...Object.values(rawConfig.env ?? {})].some(env =>
+        env.d1_databases?.some((database: { binding: string; database_id?: string }) =>
+          database.binding === 'DB' && database.database_id === productionTargetId),
+      )) throw new Error('A bulk load or pre-switch catch-up requires a --target that no environment in wrangler.toml binds as DB.')
+    }
     return serving
   }
   const serving = await checkProductionTarget()

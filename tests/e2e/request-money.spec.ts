@@ -97,18 +97,24 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('manage')
     await page.getByTestId('catalog-request-money').click()
     await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
-    // The balance is paid in cash while the sheet is open: the reason Send is refused is in view, over the button that was pressed.
-    const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {
-      amount_minor: 1_500_000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),
-    } })
-    expect(cash.ok(), await cash.text()).toBe(true)
+    // Stripe stops the business's card payments while the sheet is open: the reason Send is refused is in view, over the button that was pressed.
+    const cardPayments = (status: string) => localSql(baseURL!, `UPDATE stripe_connected_accounts SET card_payments_status = '${status}' WHERE id = '${fixture}'`)
+    cardPayments('restricted')
     await page.setViewportSize({ width: 1024, height: 768 })
     await page.getByRole('button', { name: 'Send', exact: true }).click()
-    const refusal = page.getByRole('alert').filter({ hasText: 'Nothing is left to pay on this stay.' })
+    const refusal = page.getByRole('alert').filter({ hasText: 'Set up payments to request money from your guests.' })
     await expect(refusal).toBeInViewport({ ratio: 1 })
     const [said, button] = [(await refusal.boundingBox())!, (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!]
     expect(said.y + said.height).toBeLessThanOrEqual(button.y)
     await page.screenshot({ path: `${directory}/request-money-refused-1024.png` })
+    cardPayments('active')
+    // The balance is paid in cash while the sheet is open: the sheet says there is nothing left to ask for, and no longer offers Send.
+    const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {
+      amount_minor: 1_500_000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),
+    } })
+    expect(cash.ok(), await cash.text()).toBe(true)
+    await expect(page.getByText('Nothing is left to pay on this stay.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0)
 
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto(`/dashboard/${tenant.slug}`)

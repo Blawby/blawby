@@ -92,7 +92,7 @@
         <USelect
           v-if="child.kind === 'enum'"
           :model-value="recordValue(String(childKey)) || undefined"
-          :items="child.options ?? []"
+          :items="[...child.options ?? []]"
           value-key="value"
           label-key="label"
           class="w-full"

@@ -746,10 +746,10 @@ function buildAuth(env: CloudflareEnv) {
     rateLimit: {
       enabled: true,
       customRules: {
-        // Cloudflare gives every request a client address. The local E2E Worker has none, so Better Auth would count all
-        // of its browsers in one shared bucket per path; with E2E routes on, such a request is not limited.
+        // The local E2E Worker sees every browser and test as loopback, so Better Auth would count them all in one bucket
+        // per path. With E2E routes on, a loopback or address-less client is not limited; Cloudflare reports neither.
         '/**': (request, currentRule) => shouldBypassE2eAuthRateLimit(env, request)
-          || (env.E2E_ALLOW_DEV_ROUTES === 'true' && !request.headers.get('cf-connecting-ip'))
+          || (env.E2E_ALLOW_DEV_ROUTES === 'true' && ['', '127.0.0.1', '::1'].includes(request.headers.get('cf-connecting-ip') ?? ''))
           ? false
           : currentRule,
       },

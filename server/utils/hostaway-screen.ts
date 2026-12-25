@@ -33,6 +33,7 @@ function guide(locale: string) {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const steps: Step[] = ids.map((id, index): Step => ({
     id, title: t(titles[index]!), progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: ids.length }),
+    ...(['columns', 'homes', 'review'].includes(id) && { back_label: t('back') }),
     fields: [], controls: [], ...(id !== 'handover' ? { next_label: t(id === 'review' ? 'hostaway_import' : id === 'verify' ? 'check_airbnb_calendars' : 'next') } : {}),
   }))
   const by = (id: StepId) => steps[ids.indexOf(id)]!

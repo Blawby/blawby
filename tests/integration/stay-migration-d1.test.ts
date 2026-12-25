@@ -9,6 +9,8 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { getStay, readStayHome, setStayUnit, updateStay, type StayAccess } from '../../server/domain/stays.ts'
 import { importStayMigration, previewStayMigration } from '../../server/domain/stay-migration.ts'
 import { advanceHostawayScreen } from '../../server/utils/hostaway-screen.ts'
+import { STAY_CALENDAR_DAYS } from '../../shared/bookings.ts'
+import { addLocalDays } from '../../utils/timezone.ts'
 import previewRoute from '../../server/api/dashboard/stays/migration/preview.post.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -133,12 +135,43 @@ test('a reviewed Hostaway export moves a stay and a closure without provider cre
     const fingerprint = review.steps.find(step => step.id === 'review')?.base?.fingerprint
     const result = await advanceHostawayScreen(db, env, access, 'en', { ...move, fingerprint, step: 'review' })
     assert.equal(result.next, 'verify')
+    const verifyStep = result.steps.find(step => step.id === 'verify')!
+    assert.equal(verifyStep.back_label, undefined)
     const row = await db.prepare('SELECT id FROM bookings WHERE idempotency_key = ?').bind('hostaway:1').first<{ id: string }>()
     assert.ok(row)
     const saved = await getStay(db, access, row.id)
     assert.deepEqual([saved.product_id, saved.check_in_date, saved.check_out_date, saved.total_minor], [home.id, '2026-12-01', '2026-12-24', 370_000])
     assert.equal((await readStayHome(db, access, home.id)).min_nights, 2)
     assert.deepEqual((await db.prepare('SELECT date, closed FROM product_nights WHERE product_id = ?').bind(home.id).all()).results, [{ date: '2026-12-26', closed: 1 }])
+    await db.batch([
+      db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
+        VALUES (?, ?, 'channex', 'property', 'room', 'rate', 'complete', 1)`).bind(ORG, home.id),
+      db.prepare(`INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, enabled)
+        VALUES (?, ?, 'listing', 'channel', 'complete', 1)`).bind(ORG, home.id),
+      db.prepare(`INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
+        VALUES ('connection', ?, 'connected', 'channel', ?)`).bind(ORG, NOW),
+    ])
+    const fetch = globalThis.fetch
+    context.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname !== 'channex.test') return fetch(input, init)
+      assert.equal(url.pathname, '/api/v1/channels/channel/action/get_listing_calendar')
+      const from = url.searchParams.get('date_from')!
+      return Response.json({ data: { calendar: {
+        listing_id: 'listing', start_date: from, end_date: url.searchParams.get('date_to'),
+        days: Array.from({ length: STAY_CALENDAR_DAYS }, (_, offset) => {
+          const date = addLocalDays(from, offset)
+          const occupied = (date >= '2026-12-01' && date < '2026-12-24') || date === '2026-12-26'
+          return { date, availability: occupied ? 'unavailable' : 'available', daily_price: 150, min_nights: 2, max_nights: 700, closed_to_arrival: false, closed_to_departure: false }
+        }),
+      } } })
+    })
+    const handover = await advanceHostawayScreen(db, { ...env, CHANNEX_BASE_URL: 'https://channex.test/api/v1', CHANNEX_API_KEY: 'fixture-key' }, access, 'en',
+      { ...move, ...verifyStep.base, step: 'verify' })
+    assert.equal(handover.next, 'handover')
+    const completed = handover.steps.find(step => step.id === handover.next)!
+    assert.equal(completed.rows?.[0]?.summary, 'Occupied dates are protected')
+    assert.equal(completed.back_label, undefined)
   } finally { await runtime.dispose() }
 })
 

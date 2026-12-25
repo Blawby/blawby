@@ -640,7 +640,7 @@ const catalogReviewSchema = z.object({
 })
 
 const catalogStepSchema = z.object({
-  id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
+  id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), back_label: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
   introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string(), progress: z.optional(z.object({ label: z.string(), position: z.int().check(z.gte(0)), total: z.int().check(z.positive()), segmented: z.optional(z.boolean()) })) })),
   controls: z.optional(z.array(catalogFieldSchema)),
   base: z.optional(formBodySchema),
@@ -780,6 +780,7 @@ const catalogScreenSchema = z.object({
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),
   active_step: z.optional(z.string()),
+  /** Retains the guided form's header and dismissal presentation for installed clients. */
   back_step_label: z.optional(z.string()),
   /** A screen with nothing to show opens this dashboard path in its place. */
   redirect_to: z.optional(z.string().check(z.startsWith('/dashboard/'))),

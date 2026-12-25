@@ -29,6 +29,9 @@ const inventoryColumns = `m.organization_id, m.product_id, m.property_id, m.rate
     FROM product_airbnb_listings l WHERE l.organization_id = m.organization_id AND l.product_id = m.product_id AND l.enabled = 1) AS airbnb,
   (SELECT json_group_array(json_object('channel_id', c.channel_id, 'checked_at', c.checked_at))
     FROM json_each(m.hosted_channel_ids) i JOIN channex_connections c ON c.organization_id = m.organization_id AND c.channel_id = i.value) AS hosted`
+/** A Channex mapping whose booking channels the daily check observes: connected or ever set up, until its channels are all gone. */
+export const observedMappingSql = (m: string) => `${m}.provider = 'channex' AND ${m}.property_id IS NOT NULL AND ${m}.rate_plan_id IS NOT NULL
+  AND (${m}.hosted_channel_ids IS NULL OR ${m}.enabled = 1 OR ${m}.hosted_setup_at IS NOT NULL OR json_array_length(${m}.hosted_channel_ids) > 0)`
 const inventoryFrom = `FROM product_channel_mappings m
   JOIN products p ON p.organization_id = m.organization_id AND p.id = m.product_id AND ${presentProductSql('p')}
   JOIN product_stay_configs h ON h.organization_id = m.organization_id AND h.product_id = m.product_id
@@ -141,8 +144,7 @@ async function refreshProperty(env: CloudflareEnv, home: Inventory, at: string, 
 
 export async function observeDailyChannels(env: CloudflareEnv, organizationId: string, now: number, failures: unknown[]) {
   const rows = await queryAll<Inventory>(env.DB, `SELECT ${inventoryColumns} ${inventoryFrom}
-    WHERE m.organization_id = ? AND m.provider = 'channex' AND m.property_id IS NOT NULL AND m.rate_plan_id IS NOT NULL
-      AND (m.hosted_channel_ids IS NULL OR m.enabled = 1 OR m.hosted_setup_at IS NOT NULL OR json_array_length(m.hosted_channel_ids) > 0)`, [organizationId])
+    WHERE m.organization_id = ? AND ${observedMappingSql('m')}`, [organizationId])
   const at = new Date(now).toISOString()
   let next = Infinity
   for (const row of rows) {

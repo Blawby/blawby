@@ -178,9 +178,7 @@ Do not default, placeholder or fabricate state that could not be read. Missing
 or invalid required state fails visibly — a manufactured value is worse than an
 error because it is indistinguishable from a real one.
 
-Trust the provider. Do not add claims, leases, retry ledgers, re-drive jobs or
-"ambiguous outcome" handling around a configured provider's call: it owns its
-retries and idempotency, and a failed call fails visibly.
+Trust the provider. Do not add claims, leases, retry ledgers, re-drive jobs, polls, scheduled re-reads of provider state or "ambiguous outcome" handling around a configured provider's call: it owns its retries and idempotency, and a failed call fails visibly. Provider state reaches us through the provider's webhooks and through its response to an action we take; a state no webhook reports is listed for the owner, not covered by a poll.
 
 An operation includes every write it needs, in one batch where possible, and
 fails as a whole: a row saved while a later write of the same operation failed

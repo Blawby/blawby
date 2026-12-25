@@ -428,6 +428,13 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       const reviews = readFileSync(delta.payload!.review_path!, 'utf8').trim().split('\n').map(line => JSON.parse(line))
       const changed = reviews.find(row => row.table === 'scheduled_guest_messages' && row.kind === 'changed')
       const deleted = reviews.find(row => row.table === 'bookings' && row.kind === 'deleted')
+      const task = reviews.find(row => row.table === 'tasks' && row.kind === 'changed')
+      assert.ok(task)
+      await batch(task.sql)
+      assert.deepEqual(await d1.prepare("SELECT status, updated_at FROM tasks WHERE id = 'delivery-follow-up'").first(),
+        { status: 'cancelled', updated_at: '2026-01-02T00:00:00.000Z' })
+      assert.deepEqual((await d1.prepare("SELECT * FROM public_resource_cache_invalidations WHERE reason = 'block_picture_slots' ORDER BY id").all()).results,
+        invalidations(source))
       for (const [review, reason] of [[changed, 'replacement row changed'], [deleted, 'referencing live child remains']]) {
         const results = await batch(review.sql)
         assert.equal(results.flatMap(result => result.results).find(row => row && 'reason' in row)?.reason, reason)

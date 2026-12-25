@@ -422,7 +422,9 @@ script. Each row has its own request. A parent delete
 is refused while a referencing child remains.
 
 ```bash
+(
 : "${NEW_DB_ID:?}" "${REVIEW:?}"
+failures=0
 while IFS= read -r row; do
   key=$(jq -r '[.table, .key] | @tsv' <<<"$row")
   result=$(jq -c '{sql}' <<<"$row" |
@@ -430,13 +432,19 @@ while IFS= read -r row; do
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
       -H 'Content-Type: application/json' --data-binary @- \
       "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query") ||
-    { printf '%s\t%s\n' "$key" 'D1 request failed; verify the live row'; continue; }
+    { printf '%s\t%s\n' "$key" 'D1 request failed; verify the live row' >&2; exit 1; }
+  if ! jq -e 'type == "object" and has("success")' <<<"$result" >/dev/null; then
+    printf '%s\t%s\n' "$key" "$result" >&2
+    exit 1
+  fi
   if ! jq -e '.success and any(.result[]?.results[]?; has("reason") and .reason == null)' <<<"$result" >/dev/null 2>&1; then
-    reason=$(jq -r 'first(.result[]?.results[]? | .reason // empty) // .errors[0].message // "D1 did not confirm the write"' <<<"$result" 2>/dev/null) ||
-      reason='D1 returned an unreadable response; verify the live row'
-    printf '%s\t%s\n' "$key" "$reason"
+    reason=$(jq -r 'first(.result[]?.results[]? | .reason // empty) // .errors[0].message // tostring' <<<"$result")
+    printf '%s\t%s\n' "$key" "$reason" >&2
+    failures=$((failures + 1))
   fi
 done < "$REVIEW"
+test "$failures" -eq 0
+)
 ```
 
 For `replacement row changed`, compare both versions and resolve the change

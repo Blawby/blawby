@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "Standard",
   "cms.payment_fees_standard_detail": "Déduit les deux frais de chaque paiement.",
   "cms.payment_fees_separate": "Facturation séparée des frais",
-  "cms.payment_fees_separate_detail": "{value_1} % du volume capturé, facturé chaque mois. Les coûts Blawby de votre compte sont facturés sur le même abonnement Business.",
+  "cms.payment_fees_separate_detail": "{value_1} % du volume capturé, facturé chaque mois. Les coûts de traitement des paiements sont facturés sur le même abonnement Business.",
   "cms.blawby_payment_terms": "Conditions de Blawby Payments",
   "cms.accept_blawby_payment_terms": "J’accepte les conditions de Blawby Payments pour le mode sélectionné.",
   "cms.verify_your_business": "Vérifier votre entreprise",

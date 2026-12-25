@@ -86,10 +86,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (leaf === 'refund') {
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
+    if (!booked.booking_id) return refundScreen(locale, slug, base, paid.payment, { name: paid.payer_name, image: purchase.guest_image_url })
     const trip = [bookedDays(booked, locale, true), booked.party_size === null ? null : tx('cms_metadata.stay.value_guest_value_guests', { count: booked.party_size, value: booked.party_size })].filter(Boolean).join(' • ')
-    return refundScreen(locale, slug, base, paid.payment, booked.booking_id
-      ? { name: booked.guest_name, image: booked.guest_image_url, listing: booked.booked_name ?? purchase.name, trip }
-      : { name: paid.payer_name, image: purchase.guest_image_url })
+    return refundScreen(locale, slug, base, paid.payment, { name: booked.guest_name, image: booked.guest_image_url, listing: booked.booked_name ?? purchase.name, trip })
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })

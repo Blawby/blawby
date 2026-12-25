@@ -975,6 +975,8 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     const prepared = await preparing
     expect(prepared.status()).toBe(200)
     await expect(page.getByRole('button', { name: 'Approve and send money', exact: true })).toBeVisible()
+    await expect(page.getByText('Send THB 1.00?', { exact: true })).toBeVisible()
+    await expect(visibleRow(page, 'note')).toHaveText('“Partial refund for the stay”')
     await expect(visibleRow(page, 'recipient')).toContainText(payer.name)
     await expect(visibleRow(page, 'guest')).toContainText(guest)
     await wholePicture(page, info, 'refund-approval')

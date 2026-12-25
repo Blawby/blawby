@@ -180,6 +180,8 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Thank you for staying with us.')
     const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
     await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ state: 'visible' })
+    await picture('sheet-review')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const answer = await sent
     expect(answer.status(), await answer.text()).toBe(200)

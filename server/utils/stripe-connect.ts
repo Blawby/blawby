@@ -161,7 +161,7 @@ export function paymentsStripeKeys(env: PaymentsStripeEnv, livemode: boolean) {
 
 export function paymentsStripe(env: PaymentsStripeEnv, livemode: boolean): Stripe {
   const keys = paymentsStripeKeys(env, livemode)
-  if (!keys) throw new HTTPError({ statusCode: 503, statusMessage: `Stripe ${livemode ? 'live' : 'test'} mode is not configured` })
+  if (!keys) throw new HTTPError({ statusCode: 503, statusMessage: 'Payments are unavailable in this mode' })
   return createStripeClient(keys.secretKey, 'payments', env.DB)
 }
 
@@ -342,7 +342,7 @@ export async function reserveStripeConnectedAccount(
   const row = await getStripeConnectedAccount(db, input.organizationId)
   if (!row) throw new Error('Stripe Connect account reservation was not persisted')
   if (row.livemode !== input.livemode) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Stripe Connect account belongs to a different Stripe mode' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Your payments account can’t be used in this mode' })
   }
   if (input.feeMode !== undefined && row.fee_mode !== input.feeMode) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Contact Blawby to change your payment fee method.' })

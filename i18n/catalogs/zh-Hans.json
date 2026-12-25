@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "标准",
   "cms.payment_fees_standard_detail": "从每笔付款中扣除两项费用。",
   "cms.payment_fees_separate": "手续费单独结算",
-  "cms.payment_fees_separate_detail": "已收款金额的 {value_1}%，按月计费。您账户的 Blawby 费用通过同一 Business 订阅计费。",
+  "cms.payment_fees_separate_detail": "按已收款金额的 {value_1}% 每月计费。付款处理费用计入同一个 Business 订阅。",
   "cms.blawby_payment_terms": "Blawby Payments 条款",
   "cms.accept_blawby_payment_terms": "我接受所选结算方式的 Blawby Payments 条款。",
   "cms.verify_your_business": "验证您的商家信息",

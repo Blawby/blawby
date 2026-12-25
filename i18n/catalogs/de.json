@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "Standard",
   "cms.payment_fees_standard_detail": "Zieht beide Gebühren von jeder Zahlung ab.",
   "cms.payment_fees_separate": "Separate Gebührenabrechnung",
-  "cms.payment_fees_separate_detail": "{value_1} % des erfassten Volumens, monatlich abgerechnet. Die Blawby-Kosten für Ihr Konto werden über dasselbe Business-Abonnement abgerechnet.",
+  "cms.payment_fees_separate_detail": "{value_1} % des eingezogenen Zahlungsvolumens, monatlich abgerechnet. Die Zahlungsabwicklungskosten werden über dasselbe Business-Abonnement abgerechnet.",
   "cms.blawby_payment_terms": "Bedingungen für Blawby Payments",
   "cms.accept_blawby_payment_terms": "Ich akzeptiere die Bedingungen für das gewählte Gebührenmodell.",
   "cms.verify_your_business": "Unternehmen verifizieren",

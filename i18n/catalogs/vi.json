@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "Tiêu chuẩn",
   "cms.payment_fees_standard_detail": "Khấu trừ cả hai loại phí từ mỗi khoản thanh toán.",
   "cms.payment_fees_separate": "Tính phí riêng",
-  "cms.payment_fees_separate_detail": "{value_1}% khối lượng thanh toán đã thu, tính phí hằng tháng. Chi phí Blawby cho tài khoản của bạn được tính trên cùng đăng ký Business.",
+  "cms.payment_fees_separate_detail": "{value_1}% tổng số tiền đã thu, tính phí hằng tháng. Chi phí xử lý thanh toán được tính trong cùng gói Business.",
   "cms.blawby_payment_terms": "Điều khoản Blawby Payments",
   "cms.accept_blawby_payment_terms": "Tôi đồng ý với điều khoản Blawby Payments cho cách thu phí đã chọn.",
   "cms.verify_your_business": "Xác minh doanh nghiệp",

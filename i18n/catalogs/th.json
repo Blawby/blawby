@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "มาตรฐาน",
   "cms.payment_fees_standard_detail": "หักค่าธรรมเนียมทั้งสองรายการจากการชำระเงินแต่ละครั้ง",
   "cms.payment_fees_separate": "เรียกเก็บค่าธรรมเนียมแยก",
-  "cms.payment_fees_separate_detail": "{value_1}% ของยอดที่เรียกเก็บสำเร็จ เรียกเก็บรายเดือน ค่าใช้จ่ายของ Blawby สำหรับบัญชีของคุณจะเรียกเก็บในการสมัครใช้แพ็กเกจ Business เดียวกัน",
+  "cms.payment_fees_separate_detail": "เรียกเก็บ {value_1}% ของยอดที่รับชำระแล้วทุกเดือน ค่าใช้จ่ายในการประมวลผลการชำระเงินจะเรียกเก็บในแพ็กเกจ Business เดียวกัน",
   "cms.blawby_payment_terms": "ข้อกำหนดของ Blawby Payments",
   "cms.accept_blawby_payment_terms": "ฉันยอมรับข้อกำหนด Blawby Payments สำหรับวิธีที่เลือก",
   "cms.verify_your_business": "ยืนยันธุรกิจของคุณ",

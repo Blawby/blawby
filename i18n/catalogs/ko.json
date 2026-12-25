@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "표준",
   "cms.payment_fees_standard_detail": "각 결제에서 두 수수료를 모두 차감합니다.",
   "cms.payment_fees_separate": "수수료 별도 청구",
-  "cms.payment_fees_separate_detail": "매입된 거래액의 {value_1}%가 매월 청구됩니다. 계정의 Blawby 비용도 같은 Business 구독에 청구됩니다.",
+  "cms.payment_fees_separate_detail": "승인 후 매입한 결제액의 {value_1}%를 매월 청구합니다. 결제 처리 비용은 같은 Business 구독에 청구돼요.",
   "cms.blawby_payment_terms": "Blawby Payments 약관",
   "cms.accept_blawby_payment_terms": "선택한 수수료 방식에 대한 Blawby Payments 약관에 동의합니다.",
   "cms.verify_your_business": "사업체 인증",

@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "標準",
   "cms.payment_fees_standard_detail": "從每筆付款中扣除兩項費用。",
   "cms.payment_fees_separate": "手續費獨立結算",
-  "cms.payment_fees_separate_detail": "已收款金額的 {value_1}%，按月計費。您帳戶的 Blawby 費用透過同一 Business 訂閱計費。",
+  "cms.payment_fees_separate_detail": "按已收款金額的 {value_1}% 每月計費。付款處理費用計入同一個 Business 訂閱。",
   "cms.blawby_payment_terms": "Blawby Payments 條款",
   "cms.accept_blawby_payment_terms": "我同意所選結算方式的 Blawby Payments 條款。",
   "cms.verify_your_business": "驗證您的商家資料",

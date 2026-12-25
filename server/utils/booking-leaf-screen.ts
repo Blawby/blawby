@@ -234,7 +234,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const rentAction = query.get('rent_action')
     const { row: owing, ask = null, asked = null } = asking ?? {}
     const guest = stayGuestFirstName(night?.guest_name ?? null) ?? platformText(locale, 'cms_metadata.today.the_guest')
-    const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', ...(night.guest_name ? { avatar: true as const } : {}), image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: night.guest_name ?? guest,
+    const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows: [{ id: 'guest', ...(night.guest_name ? { avatar: true as const } : {}), image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: night.guest_name ?? guest,
       summary: [`${formatCalendarRange(night.check_in_date, night.check_out_date, locale)} • ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: night.adults + night.children + night.infants, value: night.adults + night.children + night.infants })}`, read.home?.internal_name ?? read.home?.name].filter(Boolean).join('\n') }] } : undefined
     // A stay whose guest cannot be asked for money says why, over the one thing that would change it.
     if (rentAction === 'request' && night?.total_minor !== undefined && asking?.refusal) {

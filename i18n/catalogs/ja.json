@@ -16,7 +16,7 @@
   "cms.payment_fees_standard": "標準",
   "cms.payment_fees_standard_detail": "各支払いから両方の手数料を差し引きます。",
   "cms.payment_fees_separate": "手数料の別請求",
-  "cms.payment_fees_separate_detail": "キャプチャされた取引額の{value_1}%を毎月請求します。アカウントのBlawby費用も同じBusinessサブスクリプションで請求されます。",
+  "cms.payment_fees_separate_detail": "売上確定額の{value_1}%を毎月請求します。決済処理費用は同じBusinessサブスクリプションで請求されます。",
   "cms.blawby_payment_terms": "Blawby Paymentsの利用規約",
   "cms.accept_blawby_payment_terms": "選択した手数料の支払い方法に関するBlawby Paymentsの規約に同意します。",
   "cms.verify_your_business": "事業者情報を確認する",

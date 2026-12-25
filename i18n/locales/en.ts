@@ -2481,7 +2481,7 @@ export default {
     "payment_fees_standard": "Standard",
     "payment_fees_standard_detail": "Deducts both fees from each payment.",
     "payment_fees_separate": "Separate fee billing",
-    "payment_fees_separate_detail": "{value_1}% of captured volume, billed monthly. Blawby costs for your account are billed on the same Business subscription.",
+    "payment_fees_separate_detail": "{value_1}% of captured volume, billed monthly. Payment processing costs are billed on the same Business subscription.",
     "payments_not_offered": "Blawby Payments is for businesses that take bookings or sell on their website.",
     "payment_terms_not_yet_published": "Payments setup is unavailable until the updated terms are published.",
     "blawby_payment_terms": "Blawby Payments terms",

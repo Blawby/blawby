@@ -24,7 +24,7 @@ import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
 import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
-import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
@@ -805,6 +805,13 @@ test('a task due on a date is due at the end of that date where the task is, wha
       const page = async (reader: string) => catalogScreenDocumentSchema.parse(await request(`/api/dashboard/catalog?${new URLSearchParams({ org: 'inn', document: 'true', view: 'tasks', leaf: 'task', task_id: task.id })}`, reader)).rows.find(row => row.id === 'summary')?.summary
       assert.match(String(await page(device)), zone === ZONE ? /Done at \d+:\d\d\s[AP]M PT$/ : /Done at \d+:\d\d\s[AP]M Thailand Time$/)
       assert.match(String(await page(zone)), /Done at \d+:\d\d\s[AP]M$/)
+
+      // Beside its own day, a task done on a later day says the day it was done.
+      const { task: late } = await request('/api/organizations/inn/tasks', device, { title: 'Return the keys', due_at: addLocalDays(day, -1), ...place, idempotency_key: `keys-${zone}` }) as { task: { id: string } }
+      await request(`/api/organizations/inn/tasks/${late.id}/complete`, device, {})
+      const finished = formatTimestamp(new Date().toISOString(), 'en', zone, { weekday: 'short', month: 'short', day: 'numeric' })
+      const lateSummary = catalogScreenDocumentSchema.parse(await request(`/api/dashboard/catalog?${new URLSearchParams({ org: 'inn', document: 'true', view: 'tasks', leaf: 'task', task_id: late.id })}`, zone)).rows.find(row => row.id === 'summary')?.summary
+      assert.equal(String(lateSummary).split('\n').at(-1), `Done ${finished}`)
     }
   } finally { await runtime.dispose() }
 })

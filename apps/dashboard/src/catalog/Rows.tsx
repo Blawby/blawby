@@ -209,7 +209,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={bodyText} /> : <>
-        {shown ? <Text numberOfLines={row.summary_lines} style={bodyText}>{shown}</Text> : null}
+        {/* One unbroken word, as an email address, is never split across lines: it stays on one and ends in an ellipsis when it cannot fit. */}
+        {shown ? <Text numberOfLines={row.summary_lines ?? (/\s/.test(shown) ? undefined : 1)} ellipsizeMode="tail" style={bodyText}>{shown}</Text> : null}
         {row.note && !foot ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <View aria-hidden style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
           <Text style={bodyText}>{row.note.label}</Text>

@@ -71,9 +71,7 @@ const loginUrl = buildLoginUrl({ redirect: invitationPath })
 const signupUrl = { path: '/signup', query: { redirect: invitationPath } }
 const appUrl = 'krabiclaw://invitation?id=' + encodeURIComponent(invitationId)
 
-const session = await applicationFetch<typeof authClient.$Infer.Session | null>('/api/auth/get-session', {
-  validate: (value): value is typeof authClient.$Infer.Session | null => value === null || isRecord(value),
-})
+const session = await readAuthSession()
 const signedInEmail = session && !session.user.isAnonymous ? session.user.email : null
 const lookupError = ref<{ code: string; message: string } | null>(null)
 const invitation = ref<Invitation | null>(null)

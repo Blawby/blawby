@@ -34,10 +34,9 @@ export async function credentialSession(baseURL, options = {}) {
   if (!email || !password) throw new Error('Configure CANARY_LOGIN_EMAIL and CANARY_LOGIN_PASSWORD, or supply the requested explicit credential.')
 
   const origin = new URL(baseURL).origin
-  const secret = process.env.E2E_DEV_ROUTE_SECRET
   const signIn = await expectOk(await fetch(new URL('/api/auth/sign-in/email', baseURL), {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin, ...secret ? { 'x-dev-route-secret': secret } : {} },
+    headers: { 'content-type': 'application/json', origin },
     body: JSON.stringify({ email, password, rememberMe: false }),
   }), 'Better Auth credential sign-in')
   let cookie = mergeCookieHeader('', signIn)

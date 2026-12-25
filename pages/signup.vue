@@ -74,13 +74,7 @@ const resending = ref(false)
 const resendNotice = ref<string | null>(null)
 const resendError = ref<string | null>(null)
 
-// The session is read through applicationFetch, which forwards the visitor's
-// cookie during SSR: Better Auth's client resolves an absolute base URL on the
-// server, and useFetch does not forward cookies to one, so the server never saw
-// the session and the redirect only ever happened after hydration.
-const session = await applicationFetch<typeof authClient.$Infer.Session | null>('/api/auth/get-session', {
-  validate: (value): value is typeof authClient.$Infer.Session | null => value === null || typeof value === 'object',
-})
+const session = await readAuthSession()
 // Keep an anonymous session while signing up so Better Auth can link its purchases.
 const isAuthenticated = computed(() => Boolean(session?.user?.id && !session.user.isAnonymous))
 if (isAuthenticated.value) await navigateTo(postLoginUrl.value, { external: true, redirectCode: 302 })

@@ -67,22 +67,7 @@ else if (route.query.reset === 'success') notice.value = 'Your password was upda
 
 // Use Better Auth in the current Worker request during SSR. A dashboard deep
 // link can reach this page before the browser has its own session.
-const session = await readSession()
-
-async function readSession() {
-  if (import.meta.server) {
-    const event = useRequestEvent()
-    if (!event) throw new Error(t('cms.sign_in_requires_the_current_request'))
-    const [{ getAuthSession }, { cloudflareEnv }] = await Promise.all([
-      import('~/server/utils/auth'),
-      import('~/server/utils/api-response'),
-    ])
-    return await getAuthSession(event, cloudflareEnv(event))
-  }
-  return await applicationFetch<typeof authClient.$Infer.Session | null>('/api/auth/get-session', {
-    validate: (value): value is typeof authClient.$Infer.Session | null => value === null || typeof value === 'object',
-  })
-}
+const session = await readAuthSession()
 // Keep an anonymous session while signing in so Better Auth can link its purchases.
 const isAuthenticated = computed(() => Boolean(session?.user?.id && !session.user.isAnonymous))
 if (isAuthenticated.value) await navigateTo(postLoginUrl.value, { external: true, redirectCode: 302 })

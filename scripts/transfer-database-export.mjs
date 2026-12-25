@@ -434,13 +434,13 @@ export async function readD1QueryResponse(response) {
 }
 
 /**
- * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null>, eventIds?: string[], parents?: Array<{table: string, key: unknown[], columns: string[], values: Array<string | number | null>}>, expressionKeys?: Record<string,string> }[]} entries
+ * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null>, events?: Array<{names: string[], row: Record<string, string | number | null>}>, parents?: Array<{table: string, key: unknown[], columns: string[], values: Array<string | number | null>}>, expressionKeys?: Record<string,string> }[]} entries
  * @param {(request: {sql: string, params: string[]} | {batch: Array<{sql: string, params: string[]}>}) => Promise<{ rows: object[], error?: string }>} execute
  * @param {(row: { table: string, key: Array<string | number | null>, status: string }) => void} report
  * @param {Set<string>} applied
  */
 export async function applyFinalInserts(entries, execute, report, applied = new Set()) {
-  for (const { table, names, key, row, eventIds, parents = [], expressionKeys = {} } of entries) {
+  for (const { table, names, key, row, events = [], parents = [], expressionKeys = {} } of entries) {
     const id = key.map(name => row[name])
     const identity = JSON.stringify([table, id])
     if (applied.has(identity)) {
@@ -451,15 +451,19 @@ export async function applyFinalInserts(entries, execute, report, applied = new 
     const values = names.map(name => row[name])
     const bind = values => values.map(value => typeof value === 'string' ? '?' : sqlLiteral(value))
     const strings = values => values.filter(value => typeof value === 'string')
-    const insert = { sql: `INSERT INTO ${qi(table)} (${fields}) VALUES (${bind(values).join(', ')});`, params: strings(values) }
+    const statement = (table, names, row) => {
+      const values = names.map(name => row[name])
+      return { sql: `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${bind(values).join(', ')});`, params: strings(values) }
+    }
+    const insert = statement(table, names, row)
+    // A booking, the removal of the event its live trigger appends when endpoints
+    // exist, and the booking's own source events commit or are refused together.
     const request = table === 'bookings' ? { batch: [insert, {
-      // The booking trigger appends one activity row only when endpoints exist.
       sql: `DELETE FROM activity_entries WHERE rowid = (SELECT max(rowid) FROM activity_entries)
         AND organization_id = ? AND EXISTS (SELECT 1 FROM webhook_endpoints WHERE organization_id = ?)
-        AND event_name = 'reservation.created' AND json_extract(payload_json, '$.data.booking_id') = ?
-        AND id NOT IN (SELECT value FROM json_each(?))`,
-      params: [String(row.organization_id), String(row.organization_id), String(row.id), JSON.stringify(eventIds ?? [])],
-    }] } : insert
+        AND event_name = 'reservation.created' AND json_extract(payload_json, '$.data.booking_id') = ?`,
+      params: [String(row.organization_id), String(row.organization_id), String(row.id)],
+    }, ...events.map(event => statement('activity_entries', event.names, event.row))] } : insert
     let status = 'applied', refusal
     try {
       const result = await execute(request)
@@ -633,8 +637,6 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   const delta = {}
   const reviewedDeletes = new Map()
   const inserts = [], reviewRows = []
-  const bookingEvents = final && target.prepare(`SELECT id FROM activity_entries WHERE organization_id = ?
-    AND event_name = 'reservation.created' AND json_extract(payload_json, '$.data.booking_id') = ?`).pluck()
   const reviewPath = payloadPath + '.review.jsonl'
   const match = (sql, names, prefix) => names.map(name => `${qi(name)} IS ${sql[`${prefix}_${name}`]}`).join(' AND ')
   const fields = (row, names, prefix) => Object.fromEntries(names.map(name => [`${prefix}_${name}`, row[name]]))
@@ -690,8 +692,7 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
               WHERE name IN (SELECT l.name FROM pragma_index_list(?) l
                 WHERE l."unique" = 1 AND l.partial = 0 AND EXISTS (SELECT 1 FROM pragma_index_xinfo(l.name) WHERE cid = -2))`).all(table)
               .map(index => [index.name, index.sql?.match(/\bON\s+[^\s(]+\s*\(([\s\S]+)\)$/iu)?.[1]]).filter(([, expression]) => expression))
-            inserts.push({ table, names, key, row: Object.fromEntries(names.map(name => [name, row[name]])), parents, expressionKeys,
-              ...(table === 'bookings' ? { eventIds: bookingEvents.all(row.organization_id, row.id) } : {}) })
+            inserts.push({ table, names, key, row: Object.fromEntries(names.map(name => [name, row[name]])), parents, expressionKeys })
           }
           else insertRow(table, names, row)
         } else {
@@ -744,9 +745,17 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
     }
   }
   if (final) {
-    writeFileSync(payloadPath, JSON.stringify(inserts), { mode: 0o600 })
+    // An event naming a late booking travels in that booking's request, so a
+    // refused booking leaves no event for a booking the replacement lacks.
+    const bookings = new Map(inserts.filter(entry => entry.table === 'bookings').map(entry => [entry.row.id, entry]))
+    const requests = inserts.filter(entry => {
+      const booking = entry.table === 'activity_entries' && bookings.get(JSON.parse(entry.row.payload_json).data?.booking_id)
+      if (booking) (booking.events ??= []).push({ names: entry.names, row: entry.row })
+      return !booking
+    })
+    writeFileSync(payloadPath, JSON.stringify(requests), { mode: 0o600 })
     writeFileSync(reviewPath, reviewRows.map(row => JSON.stringify(row) + '\n').join(''), { mode: 0o600 })
-    return { tables: tables.length, statements: inserts.length, files: [payloadPath], delta, review_path: reviewPath }
+    return { tables: tables.length, statements: requests.length, files: [payloadPath], delta, review_path: reviewPath }
   }
   finishFile()
   const replay = new Database(':memory:')

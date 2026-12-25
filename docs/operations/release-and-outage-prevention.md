@@ -377,8 +377,8 @@ not carried. The final catch-up also leaves out rate-limit counters.
 
 Each unlogged row makes one insert request. Each constraint refusal adds one
 read to check for an exact match, so a final pass for N unlogged rows makes
-N to 2N requests after capture and verification. A booking's insert and its
-webhook cleanup share one request. The script checks the worst case against
+N to 2N requests after capture and verification. A booking's insert, its
+webhook cleanup and the booking's own events share one request. The script checks the worst case against
 the 1,200-request five-minute limit, accounting for its direct API requests and
 the remaining quota Cloudflare reports. The quota is shared with other use of
 the same account or user. [Cloudflare API rate limits](https://developers.cloudflare.com/fundamentals/api/reference/limits/)
@@ -393,8 +393,8 @@ applied. The run exits non-zero if it records any refusals.
 To apply a single refusal after resolving its cause, set `REFUSED`,
 `APPLIED_LOG`, and `NEW_DB_ID` to the paths and replacement ID printed by
 the script. Set `ROW_NUMBER` to the reviewed line number (starting at 1).
-A confirmed replay adds the row to the applied log. Booking requests
-include the atomic event cleanup.
+A confirmed replay adds the row to the applied log. A booking request
+includes its event cleanup and the booking's own events.
 
 ```bash
 (
@@ -426,7 +426,7 @@ The live INSERT triggers have these effects during the final pass:
 | Trigger | Effect |
 | --- | --- |
 | `search_index_conversations_insert`, `search_index_messages_insert`, `search_index_products_insert`, `search_index_product_stay_configs_insert`, `search_index_business_locations_insert`, `search_index_bookings_insert` | Index the inserted rows. The catch-up excludes search-index rows. |
-| `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert and removal of that generated event share one D1 batch so cron cannot see it. The source event carries the original delivery state. |
+| `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert, removal of that generated event and the booking's own source events share one D1 batch, so cron cannot see the generated event and a refused booking leaves no event naming it. The source events carry their original delivery state. |
 | `apply_invited_listing_access` | The invite trigger creates listing grants with a fresh `created_at`. Its corresponding source grants are refused on the existing key. Take no action on these invite-created grant refusals. |
 
 Apply the reviewed changes and deletes **before the earliest pending due time
@@ -480,7 +480,8 @@ For a booking UNIQUE refusal on `(organization_id, channel, channel_booking_id)`
 or a message UNIQUE refusal on `dedupe_key`, use the reported live primary key
 to open the booking or conversation on the live site. When it shows the
 complete booking or conversation, keep the live row and discard the refused
-source row and its refused dependants. For a FOREIGN KEY refusal, follow the
+source row and its refused dependants. A refused booking's events were refused
+with it. For a FOREIGN KEY refusal, follow the
 reported missing parent's table and source key to its refusal, including up
 successive parent links. If there is no parent refusal to follow, check for
 a live deletion before restoring anything. For any other UNIQUE refusal, compare the source
@@ -506,9 +507,10 @@ the following before resuming ordinary operations:
 
 A production bulk load refuses a database the production Worker is already
 serving, and refuses a target that the local Wrangler config binds as `DB`
-in any environment. For a pre-switch catch-up, a checkout may already name
-the replacement. The deployed production Worker determines whether the
-target is serving. A bulk load sends several files in order. If one fails, the load stops and names it.
+in any environment. Catch-ups read only the Worker name from the local
+`wrangler.toml`. The deployed production Worker decides whether the target
+is serving, so either catch-up can run from a checkout that already binds
+the replacement. A bulk load sends several files in order. If one fails, the load stops and names it.
 Run it again with a fresh `--export` path if you gave one. The load invalidates the old comparison before clearing the database.
 Complete a bulk reload before using another pre-switch catch-up.
 A failed source read, including HTTP 429, or a failed media audit during

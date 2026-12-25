@@ -431,6 +431,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       assert.deepEqual(await d1.prepare("SELECT organization_id, title, path FROM content_documents WHERE id = 'late-page'").first(),
         { organization_id: 'org', title: 'Late page', path: '/late' })
       assert.equal(await d1.prepare("SELECT id FROM bookings WHERE id = 'source-booking'").first('id'), null)
+      const refusedEvents = "SELECT count(*) AS n FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'source-booking'"
+      assert.equal(source.prepare(refusedEvents).get()!.n, 1)
+      assert.equal(await d1.prepare(refusedEvents).first('n'), 0, 'a refused booking leaves no event naming it')
       assert.equal(await d1.prepare("SELECT booking_id FROM stay_nights WHERE booking_id = 'source-booking'").first('booking_id'), null)
       assert.equal(await d1.prepare("SELECT id FROM guest_thread_deliveries WHERE id = 'source-delivery'").first('id'), null)
       assert.equal(await d1.prepare("SELECT count(*) AS n FROM stay_nights WHERE date = '2099-05-01'").first('n'), 2)

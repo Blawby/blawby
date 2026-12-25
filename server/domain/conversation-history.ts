@@ -136,6 +136,7 @@ function presentEntries(
   const guestViewer = role === 'guest'
   const items: Exclude<ConversationEntry, { type: 'day' }>[] = []
   let newestBusiness: ConversationMessage | undefined
+  const times = messageTimes(context.timezone, now, locale, messageDayWords(locale))
   for (const message of history.entries) {
     const mirrored = message.event_name === MIRRORED_EVENT
     const scheduled = message.event_name === SCHEDULED_MESSAGE_EVENT
@@ -183,6 +184,8 @@ function presentEntries(
       const checklist = submissionView(payload.checklist, history.photos.get(message.id) ?? [], context.references)
       if (!checklist) throw new HTTPError({ statusCode: 500, message: `Message ${message.id} carries a checklist that cannot be read`, data: { code: 'INVALID_CHECKLIST_SUBMISSION', entry_id: message.id } })
       projected.checklist = checklist
+      // Its photos were taken when Done was tapped, on the home's clock; every reader reads that time.
+      projected.time = times.time(new Date(projected.sent_at))
       if (message.assigned_user_id && role === 'member') projected.assigned_user_id = message.assigned_user_id
     }
     // An Instagram or Facebook comment says it is one, and links the post it is under.
@@ -195,7 +198,7 @@ function presentEntries(
     }
     items.push(projected)
   }
-  return groupConversationEntries(items, messageTimes(context.timezone, now, locale, messageDayWords(locale)))
+  return groupConversationEntries(items, times)
 }
 
 /** One authorization snapshot, indexed window and roster for web, native and MCP. */

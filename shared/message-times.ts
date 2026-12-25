@@ -53,9 +53,8 @@ export function groupConversationEntries(entries: readonly ConversationEntry[], 
       continue
     }
     const sameSender = previous?.author === entry.author && previous.author_user_id === entry.author_user_id && previous.side === entry.side
-    // A submitted checklist keeps its own time, said once by the server in the home's zone: its photos were taken then, on the clock its Done reads.
-    // A reader's regrouping in another zone leaves it as the server said it.
-    rows.push(entry.checklist ? { ...entry, time: entry.time ?? times.time(at) } : { ...entry, time: sameSender && previous && !previous.automatic && !entry.automatic ? null : times.time(at) })
+    // A submitted checklist carries the time the server said in the home's zone, which no reader's regrouping changes.
+    rows.push(entry.checklist ? entry : { ...entry, time: sameSender && previous && !previous.automatic && !entry.automatic ? null : times.time(at) })
     previous = entry
   }
   return rows

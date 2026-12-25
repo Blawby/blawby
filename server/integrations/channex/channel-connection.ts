@@ -33,7 +33,7 @@ import { syncChannexReviews, type ReviewSyncResult } from '~/server/utils/review
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { requireStays, staysRequired, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
-import { airbnbObservationQuery, hostedChannelQueries } from './channel-observations'
+import { activatedListingQueries, airbnbObservationQuery, connectedChannelQuery, hostedChannelQueries } from './channel-observations'
 import { airbnbListingObservation } from './airbnb-listing'
 import { isEmailAddress } from '~/shared/email-address'
 
@@ -468,10 +468,14 @@ export class ChannexConnection {
     if (channel.attributes.title !== row.authorization_title || channel.active || channel.ratePlans.length !== 0) {
       fail(403, 'SIGN_IN_MISMATCH', 'Airbnb returned a different connection. Nothing was imported.')
     }
-    await this.save(row, {
-      channel_id: channel.id, status: 'connected', connected_at: now(), authorization_url: null,
-      state_hash: null, authorization_expires_at: null, authorization_user_id: null, authorization_title: null,
-    })
+    // The connection and the channel as Channex answered the sign-in are one write.
+    const at = now()
+    const [saved] = await executeBatch(this.db, [{
+      query: `UPDATE channex_connections SET channel_id = ?, status = 'connected', connected_at = ?, authorization_url = NULL, state_hash = NULL,
+        authorization_expires_at = NULL, authorization_user_id = NULL, authorization_title = NULL, updated_at = ? WHERE organization_id = ? AND id = ?`,
+      params: [channel.id, at, at, this.organizationId, row.id],
+    }, connectedChannelQuery(this.organizationId, channel, at)], { operation: 'Connect an Airbnb account' })
+    if (!saved?.meta.changes) fail(409, 'CONNECTION_CHANGED', 'The Airbnb connection changed. Refresh and try again.')
     return { connected: true }
   }
 
@@ -807,6 +811,10 @@ export class ChannexConnection {
         if ((await channexGet(account, path, 'channel')).attributes.is_active === false) await channexRequest(account, `${path}/activate`, 'POST')
         // The real provider mapping now exists: publish any draft edits before enabling the home.
         if ((await this.deliverCalendar(mapping)).state === 'pending') return { product_id: productId, stage, waiting: true, content: null }
+        // What Channex and Airbnb answer to the activation is stored with the enabling, stamped before the reads.
+        const observedAt = now()
+        const observations = await activatedListingQueries(this.env, { organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id!, rate_plan_id: mapping.rate_plan_id! },
+          { listing_id: listingId, channel_id: channelId }, await channexGet(account, path, 'channel'), observedAt)
         // Enabling the mapping makes the home live: guarded and billed as a home going live.
         const [enabled] = await executeWithinCapacity(this.env, this.db, this.organizationId, [{
           query: "UPDATE product_airbnb_listings SET import_stage = 'reservations', enabled = 1, updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'activate'",
@@ -814,7 +822,7 @@ export class ChannexConnection {
         }, {
           query: "UPDATE product_channel_mappings SET enabled = 1 WHERE organization_id = ? AND product_id = ? AND EXISTS (SELECT 1 FROM product_airbnb_listings WHERE listing_id = ? AND enabled = 1)",
           params: [this.organizationId, productId, listingId],
-        }], { operation: 'Enable an imported Airbnb listing', action: 'sync it with Airbnb' })
+        }, ...observations], { operation: 'Enable an imported Airbnb listing', action: 'sync it with Airbnb' })
         if (!enabled?.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
         Object.assign(mapping, { import_stage: 'reservations', enabled: 1 })
         break

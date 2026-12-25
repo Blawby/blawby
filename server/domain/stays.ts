@@ -1,4 +1,3 @@
-import { observeDailyChannels } from '~/server/integrations/channex/channel-observations'
 import { homeListingChannelsSql, homeListingStatus, PUBLIC_STAY_SQL, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
@@ -2860,7 +2859,7 @@ async function reconcileCalendar(env: CloudflareEnv, organizationId: string, map
   await importStayNights(db, env, access, productId, changes, undefined, { guard, confirm, log, priceDates })
 }
 
-/** Deliver pending and missing nights and refresh booking-channel observations. */
+/** Deliver pending and missing nights. */
 export async function deliverPendingChannelNights(env: CloudflareEnv, organizationId: string, now: number): Promise<number | null> {
   const db = env.DB
   const homes = (await queryAll<{ product_id: string; timezone: string; due: number }>(db, `SELECT m.product_id, l.timezone,
@@ -2876,8 +2875,8 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     FROM json_each(?) home LEFT JOIN channel_night_pushes p ON p.organization_id = ? AND p.provider = 'channex'
       AND p.product_id = json_extract(home.value, '$.product_id') AND p.date >= json_extract(home.value, '$.from') AND p.date < json_extract(home.value, '$.to')
     GROUP BY 1`, [JSON.stringify(homes.map(({ product_id, from, to }) => ({ product_id, from, to }))), organizationId])).map(row => [row.product_id, row.nights]))
+  let next = Infinity
   const syncFailures: unknown[] = []
-  let next = await observeDailyChannels(env, organizationId, now, syncFailures)
   for (const row of homes) {
     // A home's calendar gains its next night at its own midnight.
     next = Math.min(next, localDateTimeToInstant(addLocalDays(row.from, 1), '00:00', row.timezone, 'compatible').getTime())
@@ -2901,7 +2900,7 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     const upcoming = await reconcileNextCalendar(env, organizationId, now, syncFailures)
     if (upcoming !== null) next = Math.min(next, upcoming)
   }
-  if (syncFailures.length) throw new BusinessWakeFailure(syncFailures, 'Could not read an Airbnb listing’s status or calendar', Number.isFinite(next) ? next : null)
+  if (syncFailures.length) throw new BusinessWakeFailure(syncFailures, 'Could not read an Airbnb calendar', Number.isFinite(next) ? next : null)
   return Number.isFinite(next) ? next : null
 }
 

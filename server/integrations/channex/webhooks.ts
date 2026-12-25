@@ -11,18 +11,19 @@ import { CHANNEX_WEBHOOK_CALLER } from '~/server/utils/internal-secret'
  * Channex delivers only to the property's own.
  */
 
-/** Channel health and setup events, recorded by channel-observations.ts. */
+/** The channel events whose channel, read again, is what a home's booking status shows. */
 export const CHANNEL_WEBHOOK_EVENTS = ['new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel',
-  'disconnect_channel', 'disconnect_listing', 'sync_error', 'sync_warning', 'rate_error', 'booking_unmapped_room',
-  'booking_unmapped_rate', 'channel_removal_warning', 'property_removal_warning'] as const
+  'disconnect_channel', 'disconnect_listing', 'channel_removal_warning'] as const
 
 /**
  * Every event the webhook subscribes to: each one's handler changes what a
  * screen shows. Not subscribed: booking_new, booking_modification and
  * booking_cancellation (`booking` delivers the same revision), and the events
- * no handler applies yet (ari, reservation_request, accepted_reservation,
- * declined_reservation, published_review, booking_invalid_guarantee,
- * airbnb_notification, message_sent, message_failed, message_updated).
+ * no handler applies to anything a screen reads (ari, reservation_request,
+ * accepted_reservation, declined_reservation, published_review,
+ * booking_invalid_guarantee, airbnb_notification, message_sent,
+ * message_failed, message_updated, sync_error, sync_warning, rate_error,
+ * booking_unmapped_room, booking_unmapped_rate, property_removal_warning).
  */
 export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
   ...CHANNEL_WEBHOOK_EVENTS] as const

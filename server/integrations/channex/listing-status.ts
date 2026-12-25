@@ -63,15 +63,18 @@ export function homeListingChannelsSql(organization: string, product: string) {
 export function homeListingStatus(website: boolean, observations: string | null, timezone: string, now = new Date()): HomeListingStatus {
   const stored = observations === null ? { channels: [], unknown: 0 } : JSON.parse(observations) as { channels: ChannelRow[]; unknown: number }
   const today = localDateAt(now, timezone)
-  const recent = (at: string | null | undefined) => Boolean(at && localDateAt(new Date(at), timezone) >= today)
+  // A hosted channel's setup counts as in progress only on the home-local day the host opened it.
+  const startedToday = (at: string | null | undefined) => Boolean(at && localDateAt(new Date(at), timezone) >= today)
   const groups = Map.groupBy(stored.channels, row => row.channel)
   const channels: Channel[] = [{ channel: 'website', status: website ? 'listed' : 'unlisted' }]
   for (const [channel, rows] of groups) {
     const states = rows.map((row): Status => {
-      if (row.installing && (channel === 'AirBNB' || recent(row.checked_at))) return 'in_progress'
-      if (row.not_found || row.is_active !== 1 || row.token_invalid === 1 || !row.mapped || !recent(row.channel_checked_at)) return 'unlisted'
+      // Channex answering 404 for the channel outranks a setup in progress.
+      if (row.not_found) return 'unlisted'
+      if (row.installing && (channel === 'AirBNB' || startedToday(row.checked_at))) return 'in_progress'
+      if (row.is_active !== 1 || row.token_invalid === 1 || !row.mapped) return 'unlisted'
       if (channel === 'AirBNB' && (row.token_invalid !== 0 || row.has_availability !== 1 ||
-        row.synchronization_category !== 'sync_all' || !recent(row.checked_at))) return 'unlisted'
+        row.synchronization_category !== 'sync_all')) return 'unlisted'
       return 'listed'
     })
     channels.push({ channel, status: states.includes('unlisted') ? 'unlisted' : states.includes('in_progress') ? 'in_progress' : 'listed' })

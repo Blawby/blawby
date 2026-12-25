@@ -1,5 +1,4 @@
 import { execute, queryAllPages, queryFirst } from '~/server/db'
-import { observedMappingSql } from '~/server/integrations/channex/channel-observations'
 import { publishAirbnbSync, publishEvent, type DomainEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { taxedStandardInstallmentBusinessesSql } from '~/server/domain/payments/installments'
@@ -33,7 +32,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       UNION ALL SELECT organization_id, 'checkout' FROM checkout_businesses
       UNION ALL SELECT DISTINCT organization_id, 'busy_calendars' FROM member_busy_calendars
       UNION ALL SELECT DISTINCT organization_id, 'channex_ari'
-      FROM product_channel_mappings m WHERE ${observedMappingSql('m')}
+      FROM product_channel_mappings WHERE provider = 'channex' AND enabled = 1
       UNION ALL SELECT organization_id, 'ad_spend' FROM (
         SELECT s.organization_id
         FROM organization_services s JOIN organization_integrations i

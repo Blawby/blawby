@@ -17,13 +17,13 @@ export function listingBadge(label: string, tone: HomeListingStatus['tone']): No
 
 const CHANNEL_NAMES: Record<string, string> = { AirBNB: 'Airbnb', VRBO: 'Vrbo', BookingCom: 'Booking.com', Expedia: 'Expedia' }
 
-/** One row per place the home should be bookable; a red or amber row opens what fixes it, the website's being its paused bookings when it is published. */
-export function listingChannelRows(status: HomeListingStatus, slug: string, base: string, locale: string, manage: boolean, paused: boolean): NonNullable<CatalogRow['status_rows']> {
+/** One row per place the home should be bookable; a red or amber row opens what fixes it, the website's its visibility (Accept bookings sits beside it). */
+export function listingChannelRows(status: HomeListingStatus, slug: string, base: string, locale: string, manage: boolean): NonNullable<CatalogRow['status_rows']> {
   const dashboard = `/dashboard/${encodeURIComponent(slug)}`
   return status.channels.map(row => {
     const website = row.channel === 'website'
     const channel = row.channel
-    const destination = website ? `${base}/publication/${paused ? 'availability' : 'visibility'}`
+    const destination = website ? `${base}/publication/visibility`
       : `${dashboard}/integrations${channel === 'AirBNB' ? '/airbnb' : channel === 'VRBO' ? '/vrbo' : ''}`
     return { id: `channel-${channel}`, label: website ? platformText(locale, 'cms.your_website') : CHANNEL_NAMES[channel] ?? channel,
       badge: listingBadge(platformText(locale, row.status === 'in_progress' ? 'cms.listing_in_progress' : `cms.${row.status}`),
@@ -67,7 +67,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       const urls = public_url ? [['item', public_url] as const] : Object.entries(public_urls)
       const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? t('link_value_1', { value_1: place.title }) : t('link'), url, labelled: true as const, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
       const availability = leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused'))
-      const card = { id: 'listing-status', label: t(status.status), status_rows: listingChannelRows(status, slug, base, locale, owner, published && !product.active) }
+      const card = { id: 'listing-status', label: t(status.status), status_rows: listingChannelRows(status, slug, base, locale, owner) }
       // An unpublished home lists its steps to publish under its channels, the last opening Publish listing once the others are done.
       if (!published) {
         const host = product.stay.assigned_member_id

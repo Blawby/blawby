@@ -501,7 +501,6 @@ the following before resuming ordinary operations:
 | Channex availability alarm | It sends pending night changes. Check the channel state and pending sends alongside the live rows. |
 | Calendar alarm | It enqueues calendar work on `blawby-events`. Keep that queue held through the final catch-up. |
 | Busy-calendar alarm | It refreshes watches and busy times. Check the persisted watch, token and intervals together if a refresh ran on both databases. |
-| Connected-calendar cron | It refreshes feeds and night blocks. Check the feed result and the live home calendar together. |
 | Google Places cron | It updates location sync state, reviews and usage events. Check the provider refresh before reconciling a source row. |
 | Reservation webhook cron | It marks activity entries enqueued and puts deliveries on the held reservation queue. Check for the same event in the queue before re-enqueuing a reviewed row. |
 

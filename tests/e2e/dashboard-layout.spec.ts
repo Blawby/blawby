@@ -716,7 +716,7 @@ test('each calendar setting of a home opens from its settings list', async ({ pa
     'restricted-check-in-checkout': ['group', 'Restricted check-in'], 'non-refundable': ['radiogroup', 'Additional policy options'],
   } as const
   for (const [name, section, category, control] of [
-    ['pricing', '', 'pricing', 'catalog-nightly'], ['availability', '', 'availability', 'catalog-connected-calendars'], ['cancellations', '', 'cancellations', 'catalog-additional'],
+    ['pricing', '', 'pricing', 'catalog-nightly'], ['availability', '', 'availability', 'catalog-restricted-check-in-checkout'], ['cancellations', '', 'cancellations', 'catalog-additional'],
     ...Object.keys(editors).map(id => id === 'non-refundable' ? [id, '/cancellation-additional', 'cancellations', 'catalog-save'] as const : [id, `/${id}`, 'availability', 'catalog-save'] as const),
     ['discounts', '', 'discounts', 'catalog-trip-length'],
   ] as const) {

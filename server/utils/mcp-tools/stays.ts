@@ -1,5 +1,3 @@
-import { addConnectedCalendar, listConnectedCalendars, removeConnectedCalendar, replaceStayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
-import { CALENDAR_READ_FAILURES } from '~/server/domain/stay-ical'
 import { negotiatePlatformLocale } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -204,7 +202,7 @@ export const stayHomeObject = {
   required: ['product_id', 'updated_at', 'name', 'internal_name', 'location_id', 'timezone', 'currency', 'airbnb_listings', 'airbnb_listing_id', 'airbnb_editor_url', 'base_price_minor', 'base_price_tax_behavior', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'confirmation_mode', 'calendar_rules',
     'description', 'published', 'address', 'latitude', 'longitude', 'stay_map_sharing', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(STAY_ARRIVAL_SCHEMA), 'smoke_detector_details', 'carbon_monoxide_detector_details', 'assigned_member_id', 'channel', 'photos', 'photo_rooms', 'accessibility'] }
 const nightCancellationPolicy = { type: ['string', 'null'], enum: [...STAY_NIGHT_CANCELLATION_POLICIES, null], description: 'For arrivals on these dates; null: the home’s.' }
-const night = { type: 'object', properties: { connected_calendar: { type: 'object', properties: { name: nullableText }, required: ['name'], description: 'The calendar holding this night closed. Its name is null when it belongs to a home the caller cannot read.' }, closed_on_home: { type: 'boolean' }, sibling_closure: { type: ['object', 'null'], properties: { product_id: nullableText, internal_name: nullableText, booking_id: nullableText, code: { type: 'string', enum: ['booked', 'blocked'] } }, required: ['product_id', 'internal_name', 'booking_id', 'code'] }, date: day, available: { type: 'boolean' }, booking_id: nullableText, closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'] }, min_stay_arrival: { type: 'integer' }, max_stay: { type: ['integer', 'null'] }, cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, source: { type: ['string', 'null'], enum: ['host', 'import', null] },
+const night = { type: 'object', properties: { closed_on_home: { type: 'boolean' }, sibling_closure: { type: ['object', 'null'], properties: { product_id: nullableText, internal_name: nullableText, booking_id: nullableText, code: { type: 'string', enum: ['booked', 'blocked'] } }, required: ['product_id', 'internal_name', 'booking_id', 'code'] }, date: day, available: { type: 'boolean' }, booking_id: nullableText, closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'] }, min_stay_arrival: { type: 'integer' }, max_stay: { type: ['integer', 'null'] }, cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, source: { type: ['string', 'null'], enum: ['host', 'import', null] },
   channel: { type: ['object', 'null'], properties: { state: { type: 'string', enum: ['pending', 'pushed', 'needs_review'] }, detail: nullableText }, required: ['state', 'detail'] } },
   required: ['date', 'available', 'booking_id', 'closed', 'price_minor', 'min_stay_arrival', 'max_stay', 'cancellation_policy', 'closed_to_arrival', 'closed_to_departure', 'source', 'channel'] }
 // The home's calendar as the host Calendar reads it: the home's name, clock, price, minimum nights, rules, address and cancellation terms, and its stays.
@@ -262,20 +260,7 @@ export function nightBookingMutation(stay: StayDetail, extension?: StayExtension
     ...extension && { extension, total_minor: stay.total_minor, monthly_rate_minor: stay.monthly_rate_minor } }
 }
 
-const calendarConnection = { type: 'object', properties: {
-  id: text, product_id: text, organization_id: text, name: text, url: text, last_read_at: nullableText, last_failure: { ...nullableText, enum: [...CALENDAR_READ_FAILURES, null], description: 'Why the last read failed, as a message key. Null after a successful read.' },
-}, required: ['id', 'product_id', 'organization_id', 'name', 'url', 'last_read_at', 'last_failure'] }
 export const STAYS_TOOLS: McpToolDefinition[] = [
-  organizationTool({ name: 'list_connected_calendars', domain: 'stays', minimumRole: 'admin', description: 'List the outside calendars connected to a home and any failure reading them.',
-    inputSchema: { product_id: productId }, required: ['product_id'], outputSchema: { type: 'object', properties: { calendars: { type: 'array', items: calendarConnection } }, required: ['calendars'] } }),
-  organizationTool({ name: 'add_connected_calendar', domain: 'stays', minimumRole: 'admin', description: 'Block this home’s nights from another website’s HTTPS calendar link. To sync the other way, give that website the home’s calendar_export_url from get_product.',
-    inputSchema: { product_id: productId, url: { ...text, format: 'uri' }, name: { ...text, minLength: 1, maxLength: 100 } }, required: ['product_id', 'url', 'name'],
-    outputSchema: { type: 'object', properties: { id: text, name: text, last_read_at: text, nights_found: { type: 'integer' } }, required: ['id', 'name', 'last_read_at', 'nights_found'] } }),
-  organizationTool({ name: 'remove_connected_calendar', domain: 'stays', minimumRole: 'admin', description: 'Stop reading an outside calendar and free the nights it blocked.',
-    inputSchema: { product_id: productId, id: { ...text, description: 'ID from list_connected_calendars.' } }, required: ['product_id', 'id'],
-    outputSchema: { type: 'object', properties: { id: text, removed: { const: true } }, required: ['id', 'removed'] } }),
-  organizationTool({ name: 'replace_stay_calendar_address', domain: 'stays', minimumRole: 'admin', description: 'Replace a home’s calendar export link. The old one stops working at once.',
-    inputSchema: { product_id: productId }, required: ['product_id'], outputSchema: { type: 'object', properties: { calendar_export_url: text }, required: ['calendar_export_url'] } }),
   organizationTool({ name: 'get_stay_calendar', domain: 'stays', minimumRole: 'member', description: 'Read a home’s nights in a date range: availability, price, stay rules and the stays holding them. sibling_closure means another home in the same unit holds the night.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive.' } }, required: ['product_id', 'from', 'to'], outputSchema: calendar }),
   organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.',
@@ -314,11 +299,6 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
     tool: toolName, oauth_client_id: organization.oauthClientId ?? null,
   }
   switch (toolName) {
-    case 'list_connected_calendars': return { calendars: await listConnectedCalendars(db, access, requiredString(args, 'product_id')) }
-    case 'add_connected_calendar': return addConnectedCalendar(db, env, access, requiredString(args, 'product_id'), { name: args.name, url: args.url },
-      ctx.event ? applicationLocale(ctx.event) : negotiatePlatformLocale(await getSourceLocale(db, organization.organizationId)))
-    case 'remove_connected_calendar': return removeConnectedCalendar(db, env, access, requiredString(args, 'product_id'), requiredString(args, 'id'))
-    case 'replace_stay_calendar_address': return { calendar_export_url: await replaceStayCalendarExportAddress(db, env, access, requiredString(args, 'product_id')) }
     case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to })
     case 'update_home_rooms': {
       const home = await saveStayPhotoRooms(db, env, access, requiredString(args, 'product_id'), { rooms: args.rooms, removed_room_ids: args.removed_room_ids })

@@ -190,7 +190,6 @@ const LOCALIZED_OWNER_TABLES = {
 /** What the data-changing migrations must have done to every copied row; checked again on the loaded database. */
 export const MIGRATED_ROW_QUERIES = {
   weekend_prices_are_adjustments: 'SELECT id FROM prices WHERE weekend = 1',
-  every_home_has_a_calendar_export_address: 'SELECT product_id FROM product_stay_configs WHERE calendar_export_token IS NULL',
   every_cancelled_message_has_a_reason_code: "SELECT id FROM scheduled_guest_messages WHERE status = 'cancelled' AND error_code IS NULL",
 }
 
@@ -912,14 +911,6 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
         for (const row of earlier.prepare(select).iterate()) {
           if (shouldKeep(row)) keep.run(row)
         }
-      }
-      // 0024 draws a random address on every run. A home the earlier transfer
-      // gave one keeps it: it may already be in someone's calendar.
-      if (!columns(source, 'product_stay_configs').includes('calendar_export_token')) {
-        keepEarlierValues(
-          'SELECT organization_id, product_id, calendar_export_token FROM product_stay_configs',
-          'UPDATE product_stay_configs SET calendar_export_token = @calendar_export_token WHERE organization_id = @organization_id AND product_id = @product_id',
-        )
       }
       // 0018 timestamps a closure on every run. Reuse the earlier timestamps
       // when the source still has the open version that this migration closed.

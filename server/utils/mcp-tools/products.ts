@@ -45,7 +45,6 @@ import type { McpExecutorContext } from './execution'
 import { executeBatch, queryFirst } from '~/server/db'
 import { NOT_HANDLED, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
-import { stayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
 import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 
 /**
@@ -355,7 +354,7 @@ const productWrite = {
 } as const
 
 const productResult = { type: 'object', properties: { product: productObject }, required: ['product'] } as const
-const getProductResult = { type: 'object', properties: { product: productObject, products: { type: 'array', items: productObject }, airbnb_finish: AIRBNB_FINISH_SCHEMA, calendar_export_url: { type: 'string', description: 'Private shareable .ics address for a home, available to its managers.' } } } as const
+const getProductResult = { type: 'object', properties: { product: productObject, products: { type: 'array', items: productObject }, airbnb_finish: AIRBNB_FINISH_SCHEMA } } as const
 const productMutationObject = { ...productObject, properties: { ...productObject.properties, channel_push: CHANNEL_PUSH_SCHEMA }, required: [...productObject.required, 'channel_push'] } as const
 const productUpdateResult = { type: 'object', properties: { product: { ...productMutationObject, properties: { ...productMutationObject.properties, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA, airbnb_finish: AIRBNB_FINISH_SCHEMA }, required: [...productMutationObject.required, 'airbnb_unsynced'] } }, required: ['product'] } as const
 
@@ -582,16 +581,13 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       }
       const productId = requiredString(args, 'product_id')
       const [product] = await presentProducts(ctx, { ids: [productId] })
-      const access = product!.kind === 'stay' && managesCatalog ? await stayAccessFor(principal) : undefined
-      const response = access?.manage && !access.operationalOnly
-        ? { product: product!, calendar_export_url: await stayCalendarExportAddress(organization.db, organization.env, access, productId) } : { product: product! }
-      if (!fields) return response
+      if (!fields) return { product: product! }
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
       if (product!.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
-      const finishAccess = access ?? await stayAccessFor(principal)
+      const finishAccess = await stayAccessFor(principal)
       // The finish names the home's Wi-Fi, directions and arrival guide: owners and admins only, not a role that runs operations.
       requireManager(finishAccess)
-      return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, finishAccess, productId), fields) }
+      return { product: product!, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, finishAccess, productId), fields) }
     }
 
     case 'create_product': {

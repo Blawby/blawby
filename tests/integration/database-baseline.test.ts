@@ -269,7 +269,6 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.deepEqual(live.prepare('SELECT id, status, version FROM tasks ORDER BY id').all(), [
       { id: 'delivery-follow-up', status: 'cancelled', version: 2 }, { id: 'delivery-message', status: 'cancelled', version: 2 }])
     assert.equal(live.prepare("SELECT vertical FROM organization WHERE id = 'platform'").pluck().get(), 'agency')
-    for (const token of live.prepare('SELECT calendar_export_token FROM product_stay_configs').pluck().all() as string[]) assert.match(token, /^[a-f0-9]{32}$/)
     source.exec(`DELETE FROM media_placements WHERE id = 'decoration';
       INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id)
       VALUES ('replacement-picture', 'org', 'content_block', 'faq', 'background', 'art');
@@ -668,33 +667,4 @@ test('the Airbnb category migration preserves every existing review category row
     assert.throws(() => addCategory.run('older', 'unknown', 4), /CHECK constraint failed/)
     assert.deepEqual(db.pragma('foreign_key_check'), [])
   } finally { db.close() }
-})
-
-test('the connected calendars migration gives each existing home its own export address', () => {
-  const db = new Database(':memory:')
-  try {
-    db.pragma('foreign_keys = ON')
-    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
-    const migration = journal.entries.findIndex(entry => entry.tag.endsWith('_connected_calendars'))
-    assert(migration > 0)
-    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
-    journal.entries.slice(0, migration).forEach(apply)
-    db.exec(`
-      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Homes', 'homes', 'USD', 'UTC');
-      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Homes', 'UTC');
-      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
-        ('a', 'org', 'stay', 'Home A', 'a', 'fixture', 'fixture'), ('b', 'org', 'stay', 'Home B', 'b', 'fixture', 'fixture');
-      INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES
-        ('org', 'a', 'location', 'fixture', 'fixture'), ('org', 'b', 'location', 'fixture', 'fixture');
-      INSERT INTO product_stay_configs (product_id, organization_id, location_id, created_by, updated_by) VALUES
-        ('a', 'org', 'location', 'fixture', 'fixture'), ('b', 'org', 'location', 'fixture', 'fixture');
-    `)
-    apply(journal.entries[migration]!)
-    const rows = db.prepare('SELECT calendar_export_token FROM product_stay_configs ORDER BY product_id').pluck().all() as string[]
-    assert.equal(rows.length, 2)
-    for (const token of rows) assert.match(token, /^[a-f0-9]{32}$/)
-    assert.notEqual(rows[0], rows[1])
-  } finally {
-    db.close()
-  }
 })

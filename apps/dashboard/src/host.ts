@@ -89,8 +89,6 @@ export interface DashboardHost {
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread' | 'has_today_work'>): void
   /** A write invalidates the named documents. The shell supplies a pane's scope. */
   changed?(scope?: DocumentChange): void
-  /** A panel beside this screen saved: the screen redraws what the panel changed. Only a screen with a panel beside it is told. */
-  subscribeBeside?(listener: () => void): () => void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */

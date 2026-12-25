@@ -178,7 +178,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     },
     refresh(scope: DocumentChange) {
       for (const listener of listeners) {
-        if (listener.id !== scope.writer && listener.path !== scope.refreshBeside && affectedDocument(scope, listener.path)) listener.refresh()
+        if (listener.id !== scope.writer && affectedDocument(scope, listener.path)) listener.refresh()
       }
     },
     subscribe(id: symbol, path: string, refresh: () => void) {

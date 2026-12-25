@@ -412,8 +412,10 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const list = useRef<FlatList<CalendarRow>>(null)
   const alignedCellWidth = useRef<number | null>(null)
+  // An Animated.ScrollView detaches and reattaches the same scroller when its props change; only a new one starts unaligned.
+  const attachedScroll = useRef<React.ComponentRef<typeof ScrollView> | null>(null)
   const setScroll = useCallback((next: React.ComponentRef<typeof ScrollView> | null) => {
-    if (!next) alignedCellWidth.current = null
+    if (next && next !== attachedScroll.current) { attachedScroll.current = next; alignedCellWidth.current = null }
     scroll.current = next
   }, [])
   const pendingRow = useRef(restored?.position.row)
@@ -454,7 +456,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
   const paged = Boolean(firstDates?.pagination) || new URLSearchParams(viewport.endpoint.split('?')[1]).get('view') === 'homes_page'
   const data = useHomeCalendar({ scope, operation: viewport, todayByTimezone: document.today_by_timezone, viewport: refreshing ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
-  // The panel saved: its dates are read again, so the cells it changed redraw and nothing else does. A failed read is the grid's to show.
+  // Dates read again on a pull or a refresh. A failed read is the grid's to show.
   const { reread } = data
   // The document carries the first page's opening dates: the ones on screen are read with it, and the pull ends once both are drawn.
   const [pull, setPull] = useState<'document' | 'grid'>()
@@ -472,9 +474,6 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     const { window: dates, pages } = drawn.current
     if (dates && firstDates && (pages > 1 || dates.from < firstDates.from || dates.to > firstDates.to)) reread(dates)
   }), [reload, subscribeRefresh, reread, firstDates])
-  useEffect(() => host.subscribeBeside?.(() => {
-    if (routed) void reread({ from: routed.start, to: addLocalDays(routed.end, 1) })
-  }), [host, reread, routedKey])
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
     return term && !paged ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows

@@ -254,14 +254,10 @@ test('a guest change request lands once in the stay conversation, survives a rel
     const setup = ['payments.connect:org', 'Blawby Payments', 'Set up payments', '/dashboard/org/billing/payments?from=today']
     const homeId = await db.prepare('SELECT product_id FROM bookings WHERE id = ?').bind(stayId).first<string>('product_id')
     assert.ok(homeId)
-    // A home's photos and description are the listing's; its address record has no public page to photograph.
-    const quietSuggestions = [setup,
-      [`product.photo:${homeId}`, 'Add photos of “Cabin”', 'Help people see what to expect', `/dashboard/org/products/${homeId}/photo`],
-      [`product.description:${homeId}`, 'Describe “Cabin”', 'Help people decide whether it’s right for them', `/dashboard/org/products/${homeId}/description`],
-    ]
-    // Its Airbnb listing has no observation yet, so the home is Unlisted and Today says so.
-    assert.deepEqual(await today(), [[`task:${changeTask}`, 'Lee’s group of 2 asked to change their stay', 'Review the change', `/dashboard/org/messages/${stay.conversation_id}`],
-      [`listing:${homeId}`, 'Cabin', 'Listing status', `/dashboard/org/products/${homeId}/publication`], setup])
+    // Its Airbnb listing has no observation yet, so the home is Unlisted and Today says so until a check sees it accepting bookings.
+    const unlisted = [`listing:${homeId}`, 'Cabin', 'Listing status', `/dashboard/org/products/${homeId}/publication`]
+    const quietSuggestions = [unlisted, setup]
+    assert.deepEqual(await today(), [[`task:${changeTask}`, 'Lee’s group of 2 asked to change their stay', 'Review the change', `/dashboard/org/messages/${stay.conversation_id}`], ...quietSuggestions])
 
     // Assignment allows the conversation and turnover to be read. Deciding the request is still a stay manager's action.
     await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'assigned-member-membership' WHERE organization_id = ?").bind(ORG).run()

@@ -326,12 +326,7 @@ test('an Airbnb alteration to another listing keeps one confirmed stay and one c
     provider.bookingId = 'booking-cabin'
     provider.messages = history()
     const stay = await applyChannelBooking(db, env, ORG, productId, booking('booking-cabin'))
-    // Each message is its own webhook event, delivered after the thread's assignment.
-    const delivered = async (propertyId: string) => {
-      for (const message of provider.messages) await mirrorChannexMessageEvent(db, env, { event: 'message', property_id: propertyId, payload: { id: message.id, property_id: propertyId, message_thread_id: provider.threadId } })
-    }
     await mirrorChannexMessageEvent(db, env, { event: 'message_thread_booking_assigned', property_id: 'property', payload: { booking_id: 'booking-cabin', message_thread_id: 'thread-cabin' } })
-    await delivered('property')
     const conversation = stay.conversation_id
     // The host answered through Blawby; Channex holds that reply under the id it returned.
     await appendMessage(db, { conversationId: conversation, authorKind: 'member', authorUserId: OWNER, body: 'Sent through Blawby', channel: 'airbnb',
@@ -353,7 +348,6 @@ test('an Airbnb alteration to another listing keeps one confirmed stay and one c
     provider.bookingId = 'booking-sky'
     provider.messages = [...history(), provider.message('thread-sky-3', 'property', 'Sent through Blawby', [], '2026-10-16T20:00:02.000000')]
     await mirrorChannexMessageEvent(db, env, { event: 'message_thread_booking_assigned', property_id: 'property-sky', payload: { booking_id: 'booking-sky', message_thread_id: 'thread-sky' } })
-    await delivered('property-sky')
     assert.deepEqual(await db.prepare("SELECT id FROM conversations WHERE kind = 'booking'").all().then(rows => rows.results), [{ id: conversation }])
     assert.deepEqual(await db.prepare('SELECT external_thread_id, product_id, conversation_id, moved_from_thread_id FROM channel_threads').all().then(rows => rows.results),
       [{ external_thread_id: 'thread-sky', product_id: sky.id, conversation_id: conversation, moved_from_thread_id: 'thread-cabin' }])

@@ -438,11 +438,26 @@ async function adoptProviderThread(db: DbClient, env: ChannelEnv, home: HomeMapp
   return { mapping: original ?? await adoptThread(db, env, home, thread), original }
 }
 
-/** The conversation a thread already has on this home, or the thread adopted from Channex. */
-async function threadAddress(db: DbClient, env: ChannelEnv, home: HomeMapping, threadId: string): Promise<ThreadAddress> {
+/** The conversation a thread already has on this home, or none yet. */
+async function knownThread(db: DbClient, home: HomeMapping, threadId: string): Promise<ThreadAddress | null> {
   const mapped = await queryFirst<ChannelThreadMapping>(db, "SELECT * FROM channel_threads WHERE provider = 'channex' AND external_thread_id = ?", [threadId])
-  if (mapped && mapped.organization_id === home.organization_id && mapped.product_id === home.product_id) return { mapping: mapped }
-  return adoptProviderThread(db, env, home, threadId)
+  return mapped && mapped.organization_id === home.organization_id && mapped.product_id === home.product_id ? { mapping: mapped } : null
+}
+
+/**
+ * Every message of a thread, in Channex's order: a thread is read whole once,
+ * when Blawby first adopts it, since its earlier messages (written before the
+ * home was connected, or replayed when Airbnb moved the reservation to another
+ * listing) arrive as no event of their own. Returns whether the host wrote.
+ */
+async function mirrorHistory(db: DbClient, env: ChannelEnv, propertyId: string, threadId: string, mapping: ChannelThreadMapping): Promise<{ hostWrote: boolean; messages: number }> {
+  const messages = await listChannexMessages(channexAccount(env, propertyId), threadId)
+  // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
+  // ordering by converting offset-free timestamps through the server's timezone.
+  // The host's own message on Airbnb closes a failed automatic message's task and the welcome Today suggests.
+  let hostWrote = false
+  for (const message of messages) hostWrote = await mirrorMessage(db, env, mapping, message) || hostWrote
+  return { hostWrote, messages: messages.length }
 }
 
 /** An open conversation learns of what landed; a booked one is the stay's, so its scheduled messages follow it. */
@@ -463,14 +478,9 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
   const home = await threadHome(db, env, expectedPropertyId, threadId)
   if ('status' in home) return home
   const address = await adoptProviderThread(db, env, home, threadId)
-  const messages = await listChannexMessages(channexAccount(env, expectedPropertyId), threadId)
-  // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
-  // ordering by converting offset-free timestamps through the server's timezone.
-  // The host's own message on Airbnb closes a failed automatic message's task and the welcome Today suggests.
-  let hostWrote = false
-  for (const message of messages) hostWrote = await mirrorMessage(db, env, address.mapping, message) || hostWrote
+  const { hostWrote, messages } = await mirrorHistory(db, env, expectedPropertyId, threadId, address.mapping)
   await settleThread(db, env, address, hostWrote)
-  return { status: 'mirrored', conversation_id: address.mapping.conversation_id, messages: messages.length }
+  return { status: 'mirrored', conversation_id: address.mapping.conversation_id, messages }
 }
 
 /**
@@ -478,7 +488,8 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
  *
  * `message` is one new message (docs.channex.io Webhook Collection: "new chat
  * message from a guest"), read by its id for the time and attachment links the
- * payload leaves out, and mirrored alone. `message_thread_booking_assigned`
+ * payload leaves out, and mirrored alone; a thread Blawby has not adopted yet
+ * is read whole. `message_thread_booking_assigned`
  * names the booking a thread now belongs to. `inquiry` carries the inquiry's
  * dates, party and Airbnb's reply deadline in `booking_details`, and is
  * alerted beside the guest message it came with. A redelivered event finds the
@@ -499,15 +510,20 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   if (body.event !== 'message_thread_booking_assigned' && required(payload.property_id, 'payload.property_id') !== propertyId) fail(400, 'INVALID_WEBHOOK', 'Webhook property IDs disagree', 'payload.property_id')
   const home = await threadHome(db, env, propertyId, threadId)
   if ('status' in home) return home
+  const known = await knownThread(db, home, threadId)
   if (body.event === 'message_thread_booking_assigned') {
     const address = await adoptProviderThread(db, env, home, threadId, required(payload.booking_id, 'payload.booking_id'))
-    await settleThread(db, env, address, false)
-    return { status: 'mirrored' as const, conversation_id: address.mapping.conversation_id, messages: 0 }
+    const history = known ? { hostWrote: false, messages: 0 } : await mirrorHistory(db, env, propertyId, threadId, address.mapping)
+    await settleThread(db, env, address, history.hostWrote)
+    return { status: 'mirrored' as const, conversation_id: address.mapping.conversation_id, messages: history.messages }
   }
-  const address = await threadAddress(db, env, home, threadId)
+  const address = known ?? await adoptProviderThread(db, env, home, threadId)
+  // A thread first seen here is read whole; its webhook's own message is among them.
+  const history = known ? null : await mirrorHistory(db, env, propertyId, threadId, address.mapping)
   const conversationId = address.mapping.conversation_id
   if (body.event === 'inquiry') {
-    const inquiry = airbnbInquiry({ id: required(payload.live_feed_event_id, 'payload.live_feed_event_id'), type: 'live_feed_event', attributes: { event: 'inquiry', property_id: propertyId, payload } })
+    if (history) await settleThread(db, env, address, history.hostWrote)
+    const inquiry = airbnbInquiry({ id: required(payload.live_feed_event_id, 'payload.live_feed_event_id'), type: 'live_feed_event', attributes: { event: 'inquiry', property_id: propertyId, payload }, relationships: undefined })
     // Channex raises a new inquiry event each time the conversation moves (the
     // host's reply raised one a second time), so an inquiry is one per
     // conversation and dates: a later event for the same dates is the same
@@ -533,9 +549,9 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
     return { status: 'mirrored' as const, conversation_id: conversationId, messages: 0 }
   }
   const messageId = required(payload.id, 'payload.id')
-  const hostWrote = await mirrorMessage(db, env, address.mapping, await getChannexMessage(channexAccount(env, propertyId), threadId, messageId))
+  const hostWrote = history ? history.hostWrote : await mirrorMessage(db, env, address.mapping, await getChannexMessage(channexAccount(env, propertyId), threadId, messageId))
   await settleThread(db, env, address, hostWrote)
-  const mirrored = { status: 'mirrored' as const, conversation_id: conversationId, messages: 1 }
+  const mirrored = { status: 'mirrored' as const, conversation_id: conversationId, messages: history?.messages ?? 1 }
   // A moved conversation's history redelivered under new ids records no entry: there is nothing new to tell.
   const entry = await findMessageByDedupeKey(db, `channex-message:${messageId}`)
   // The guest's and Airbnb Support's messages alert the owners; the host's own Airbnb messages do not.

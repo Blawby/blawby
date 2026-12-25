@@ -294,7 +294,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          read -ra properties <<< "$CHANNEX_WEBHOOK_PROPERTY_IDS"
+          # Property IDs separated by spaces or new lines.
+          read -r -d '' -a properties <<< "$CHANNEX_WEBHOOK_PROPERTY_IDS" || true
           (( ${#properties[@]} )) || { echo 'CHANNEX_WEBHOOK_PROPERTY_IDS names no Channex property for the staging webhook'; exit 1; }
           corepack yarn channex:webhook --env staging --apply "${properties[@]/#/--property=}"
       # A Worker version reaches colos gradually. Until every colo serves the new

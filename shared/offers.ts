@@ -2,6 +2,8 @@ import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, PAYMENTS_FEE_RATE, formatPlanPrice, ratePercent, services, type NewSalePlanId } from './billing-model'
 import type { CatalogRow } from './catalog-screen'
+import { connectStatusPresentation } from './payment-display'
+import type { StripeConnectStatus } from '~/server/utils/stripe-connect'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import type { OrganizationVertical } from '~/utils/vertical-copy'
 
@@ -89,17 +91,18 @@ const STRATEGY_COPY: Record<OrganizationVertical, string> = {
 /** Whether a kind of business is offered payments: one that lists something it can be paid for. */
 export const offersPayments = (vertical: OrganizationVertical) => VERTICAL_PRODUCT_KINDS[vertical].length > 0
 
-/** The offers that apply to a kind of business, in the order they are made. */
-export function offers(vertical: OrganizationVertical, locale = 'en'): Offer[] {
+/** The offers that apply to a kind of business, in the order they are made. Once Stripe setup has started, payments says where Stripe has it (`paymentsStatus`). */
+export function offers(vertical: OrganizationVertical, locale = 'en', paymentsStatus: StripeConnectStatus | null = null): Offer[] {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.registry.${key}`, values)
   const { managed_ads, strategy } = services(locale)
   const business = formatPlanPrice(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly)
   // Only a business that lists homes is billed for them.
   const homes = VERTICAL_PRODUCT_KINDS[vertical].includes('stay')
   const payments = offersPayments(vertical) ? PAYMENTS_COPY[vertical as keyof typeof PAYMENTS_COPY] : null
+  const paymentsLine = !payments ? '' : paymentsStatus && paymentsStatus !== 'ready' ? connectStatusPresentation(paymentsStatus, locale).description : t(payments.line)
   return [
     ...payments ? [{
-      id: 'payments' as const, name: PAYMENTS_NAME, line: t(payments.line), detail: t(payments.line), illustration: PAYMENTS_ILLUSTRATION, artwork: `${ILLUSTRATIONS}/payments-intro.webp`, path: 'billing/payments' as const,
+      id: 'payments' as const, name: PAYMENTS_NAME, line: paymentsLine, detail: paymentsLine, illustration: PAYMENTS_ILLUSTRATION, artwork: `${ILLUSTRATIONS}/payments-intro.webp`, path: 'billing/payments' as const,
       benefits: [
         { title: t(payments.as_they_book), text: t('cards_wallets_and_local_methods_with_a_receipt_they_can_find_again_00e15f') },
         { title: t('refunds_and_payouts_in_one_place_73e1ed'), text: t('earnings_shows_every_payment_refund_dispute_and_payout_8301c7') },
@@ -144,8 +147,8 @@ export function paymentsSetup(state: { vertical: OrganizationVertical; connected
 }
 
 /** Blawby Payments, while a kind of business that takes payment has not had its charges enabled by Stripe; Stripe's review is not the end of it. */
-export function paymentsOffer(vertical: OrganizationVertical, status: string | null, locale = 'en'): Offer | null {
-  return status === 'ready' ? null : offers(vertical, locale).find(isPayments) ?? null
+export function paymentsOffer(vertical: OrganizationVertical, status: StripeConnectStatus | null, locale = 'en'): Offer | null {
+  return status === 'ready' ? null : offers(vertical, locale, status).find(isPayments) ?? null
 }
 
 /** An offer's introduction, which returns to `from`, the screen under the dashboard it was opened on. */
@@ -156,15 +159,15 @@ export interface OfferState {
   vertical: OrganizationVertical
   /** The plan includes payments. */
   payments_entitled: boolean
-  /** The Stripe account as stored: `ready` once Stripe has enabled its charges. */
-  payments_status: string | null
+  /** Where Stripe has the account (`connectStatus`): `ready` once it has enabled charges. */
+  payments_status: StripeConnectStatus | null
   services: Record<'managed_ads' | 'strategy', boolean>
   can: { update_billing: boolean; connect_payments: boolean }
 }
 
 /** The first offer the business does not have and its reader can take up. Payments is one until Stripe has enabled charges, its review included. */
 export function nextOffer(state: OfferState, locale = 'en'): Offer | null {
-  return offers(state.vertical, locale).find(item => item.id === 'payments'
+  return offers(state.vertical, locale, state.payments_status).find(item => item.id === 'payments'
     ? !(state.payments_entitled && state.payments_status === 'ready') && (state.payments_entitled ? state.can.connect_payments : state.can.update_billing)
     : !state.services[item.id] && state.can.update_billing) ?? null
 }

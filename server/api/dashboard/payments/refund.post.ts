@@ -1,3 +1,4 @@
+import {applicationLocale} from '~/server/utils/localization'
 import {requireFinancialBrowserOrAppRequest} from '~/server/utils/financial-browser'
 import {defineHandler,HTTPError} from 'nitro'
 import {getDashboardContext} from '~/server/utils/dashboard-context'
@@ -37,7 +38,7 @@ export default defineHandler(async event=>{
  const {env,db,organization,userId}=await getDashboardContext(event,{})
  const principal={organizationId:organization.id,userId,role:organization.role}
  const body=await readRequiredBody<{payment_id?:string;amount?:number;authorization_id?:string;action?:string;note?:string}>(event)
- if(body.action==='prepare' && body.payment_id && typeof body.amount==='number') return jsonResponse(await requestRefundAuthorization(db,principal,body.payment_id,body.amount,'refund',typeof body.note==='string'?body.note:undefined))
+ if(body.action==='prepare' && body.payment_id && typeof body.amount==='number') return jsonResponse(await requestRefundAuthorization(db,principal,body.payment_id,body.amount,'refund',typeof body.note==='string'?body.note:undefined,applicationLocale(event)))
  if(body.action!=='approve' || !body.authorization_id) throw new HTTPError({statusCode:400,statusMessage:'Explicit refund approval required'})
  await approveRefundAuthorization(db,principal,body.authorization_id)
  const authorization=await queryFirst<{action:string;payment_id:string;amount:number|null;note:string|null}>(db,'SELECT action,payment_id,amount,note FROM payment_authorizations WHERE id=? AND organization_id=? AND user_id=?',[body.authorization_id,organization.id,userId])

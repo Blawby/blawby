@@ -5167,7 +5167,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(catalogService).toContainText(renamed)
       await expect(catalogService).toContainText('Add a photo')
       await expect(catalogService).toHaveAccessibleName(/ Unlisted$/)
-      await page.screenshot({ path: testInfo.outputPath('listing-editor-catalog-offerings.png'), animations: 'disabled' })
+      await page.screenshot({ path: info.outputPath('listing-editor-catalog-offerings.png'), animations: 'disabled' })
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()

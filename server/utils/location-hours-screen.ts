@@ -2,7 +2,7 @@ import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { parseOpeningHours, parseSpecialHours, weeklyHoursForEditing } from '~/shared/reservation-hours'
-import { WEEK_ROWS, dayHoursSummary } from '~/lib/components/workspace/location/hours'
+import { WEEK_ROWS, dayHoursSummary } from '~/server/utils/location-hours'
 import { timezoneLabel } from '~/utils/timezone'
 import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 

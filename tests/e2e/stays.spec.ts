@@ -1574,6 +1574,11 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
     const photo = image as HTMLImageElement
     return [photo.naturalWidth, photo.naturalHeight]
   })).toEqual([1067, 1600])
+  // The photo was taken at the home's time, as its Done says, whatever zone the reader's browser is in.
+  const submissions = await call<{ submissions: Array<{ task_id: string; submitted_at: string }> }>('list_turnover_submissions', { from: localDay(0), to: localDay(0) })
+  expect(submissions.error).toBeNull()
+  const submittedAt = submissions.data!.submissions.find(submission => submission.task_id === jobId)!.submitted_at
+  await expect(receipt.getByText(/^Taken /)).toHaveText(`Taken ${new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(submittedAt))}`)
   await page.screenshot({ path: info.outputPath('turnover-checklist-photo-submitted-375.png') })
 })
 

@@ -2383,7 +2383,10 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const approval = await db.prepare(`SELECT json_extract(m.payload_json, '$.subject') AS subject, json_extract(m.payload_json, '$.email.html') AS html,
       d.status FROM messages m JOIN guest_thread_deliveries d ON d.message_id=m.id WHERE m.conversation_id=? AND m.event_name='booking.confirm'`).bind(approved.conversation_id).first<{ subject: string; html: string; status: string }>()
     // The approval names the stay, its nights and guests, and the deadline to pay by.
-    assert.match(approval!.subject, /^Stay request approved: Cabin - Org @ Jan 1 – 3 · 2 guests · Pay by .+ to confirm your stay$/u)
+    const approvalDates = formatCalendarRange(date(8), date(10), 'en')
+    const approvalPrefix = `Stay request approved: Cabin - Org @ ${approvalDates} · 2 guests · Pay by `
+    assert.equal(approval!.subject.slice(0, approvalPrefix.length), approvalPrefix)
+    assert.match(approval!.subject.slice(approvalPrefix.length), /^.+ to confirm your stay$/u)
     assert(approval?.html.includes(`/dashboard/account/messages/${approved.conversation_id}/reservation`))
     assert.equal(approval?.status, 'sent')
     assert.equal(await db.prepare('SELECT status FROM tasks WHERE dedupe_key=?').bind(`booking_review:${approved.id}`).first('status'), 'done')

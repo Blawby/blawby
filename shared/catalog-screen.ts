@@ -320,8 +320,6 @@ const catalogFieldSchema = z.object({
   excluded_ranges: z.optional(z.array(z.object({ from: z.int(), to: z.int(), label: z.string() }))),
   /** The least step between two amounts a money field takes, in minor units, with what to enter instead of one between them. */
   amount_step: z.optional(z.object({ minor: z.int().check(z.positive()), label: z.string() })),
-  /** What a money field's amount also does from this many minor units up, said under it only then. */
-  amount_note: z.optional(z.object({ from: z.int(), label: z.string() })),
   /** Needed once the other field has a value, as a size its unit; the label says so under this one. */
   required_with: z.optional(z.object({ field: z.string(), label: z.string() })),
   /** A number no higher than the other field's, as a home's floor in its building. */

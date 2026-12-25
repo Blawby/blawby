@@ -22,7 +22,7 @@ import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/sha
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { paymentMoney } from '~/shared/payment-display'
+import { paymentHistoryMoney, paymentMoney } from '~/shared/payment-display'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingScreenEndpoint } from '~/shared/catalog-routes'
 import { agreementStatusLine } from '~/shared/agreements'
@@ -235,7 +235,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const rentAction = query.get('rent_action')
     const { row: owing, ask = null, asked = null } = asking ?? {}
     const guest = stayGuestFirstName(night?.guest_name ?? null) ?? platformText(locale, 'cms_metadata.today.the_guest')
-    const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', avatar: true, image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: guest,
+    const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows: [{ id: 'guest', ...(night.guest_name ? { avatar: true as const, avatar_name: night.guest_name } : {}), image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: guest,
       summary: [`${formatCalendarRange(night.check_in_date, night.check_out_date, locale)} • ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: night.adults + night.children + night.infants, value: night.adults + night.children + night.infants })}`, read.home?.internal_name ?? read.home?.name].filter(Boolean).join('\n') }] } : undefined
     // A stay whose guest cannot be asked for money says why, over the one thing that would change it.
     if (rentAction === 'request' && night?.total_minor !== undefined && asking?.refusal) {
@@ -265,22 +265,27 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const requestOpen = Boolean(asked) || (owing?.money_request_open_minor ?? null) !== null
     if (rentAction === 'request') {
       if (!stay || !ask) throw notFound(t('no_future_rent_to_collect'))
-      return form(t('request_money'), [
-        { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: t('amount_value_1', { value_1: currency }), placeholder: t('amount_value_1', { value_1: currency }),
+      const title = t('request_money')
+      const amountLabel = t('amount_value_1', { value_1: currency })
+      return form(title, [
+        { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: amountLabel, placeholder: amountLabel,
           kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(asked?.amount_minor ?? ask.due_minor, currency),
-          min: ask.minimum_minor, max: ask.owed_minor,
+          min: ask.minimum_minor, max: ask.owed_minor, // Less owed than the minimum charge leaves no amount that can be sent: the refusal names the minimum, not the amount owed.
+          invalid_label: ask.owed_minor < ask.minimum_minor ? t('request_money_minimum_help', { value_1: formatMinorAmount(ask.minimum_minor, currency, locale) }) : t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) }),
           ...(ask.step_minor > 1 ? { amount_step: { minor: ask.step_minor, label: t('request_money_multiple_of', { value_1: formatMinorAmount(ask.step_minor, currency, locale) }) } } : {}),
           excluded_ranges: ask.gaps.map(({ from, to, below, above }) => { const least = formatMinorAmount(above, currency, locale); return { from, to,
-            label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: least }) : t('request_money_at_least', { value_1: least }) } }),
-          // What the amount covers, then its bounds. Less owed than Stripe's minimum leaves no amount that can be sent.
-          note: [...ask.due.map(due => ask.reason === 'rent' && due.period_start && due.period_end
-            ? t('value_1_value_2_left', { value_1: formatCalendarRange(due.period_start, due.period_end, locale), value_2: formatMinorAmount(due.owed_minor, currency, locale) }) : due.label),
-          ask.owed_minor < ask.minimum_minor ? t('request_money_minimum_help', { value_1: formatMinorAmount(ask.minimum_minor, currency, locale) }) : t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) })].join('\n'),
-          ...(ask.autopay ? { amount_note: { from: ask.due_minor, label: t('request_money_autopay_help', { value_1: guest }) } } : {}) },
-        { key: 'note', section_heading: t('note'), label: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
+            label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: least }) : t('request_money_at_least', { value_1: least }) } }) },
+        { key: 'note', label: t('note'), hint: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
           character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true },
       ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },
-      { save_label: t('send'), cancel_label: t('back'), intro: requestFrom })
+      { save_label: t('send'), cancel_label: t('back'), back_step_label: t('back'), intro: requestFrom, steps: [
+        { id: 'request', title, progress: '', fields: ['amount_minor', 'note'], next_label: t('next') },
+        { id: 'review', title, progress: '', back_label: t('back'), fields: [], review: {
+          edit_label: t('edit'), apply_label: t('apply'), cancel_label: t('back'), close_label: t('close'),
+          rows: [{ id: 'amount', label: amountLabel, step: 'request', value: { field: 'amount_minor' } },
+            { id: 'note', label: t('note'), step: 'request', value: { field: 'note' } }],
+        } },
+      ] })
     }
     if (canConfirm && stay && rentAction === 'terms') {
       const contractual = { field: 'rent_full_installments', values: ['true'] }
@@ -336,7 +341,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       // Each request for money and where it stands: the one waiting, then the payments that answered one.
       const day = (at: string) => formatCalendarDate(localDateAt(new Date(at), timezone), locale, { month: 'short', day: 'numeric' })
       const requested = (id: string, amount: number, to: string, state: Pick<CatalogRow, 'note' | 'value_detail'>): CatalogRow => ({ id, avatar: true, avatar_name: stay.guest_name ?? undefined, image_size: 48, image: stay.guest_image_url ?? null,
-        label: t('you_requested_value_1_from_value_2', { value_1: formatMinorAmount(amount, currency, locale), value_2: stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest') }), summary: t(periods ? 'rent' : 'balance'),
+        label: t('you_requested_value_1_from_value_2', { value_1: paymentHistoryMoney(amount, currency, locale), value_2: stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest') }), summary: t(periods ? 'rent' : 'balance'),
         lines: [`${stay.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()} · ${formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)}`, owing.product_name], ...state, to, open_label: t('review_details') })
       if (asked && owing.conversation_id) actions.push(requested('money-request', asked.amount_minor, `/dashboard/${org}/messages/${encodeURIComponent(owing.conversation_id)}`,
         { note: { label: t('awaiting_payment_since_value_1', { value_1: day(asked.sent_at) }), status: 'warning' } }))
@@ -395,9 +400,13 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
 
   if (leaf === 'refund') {
     const paymentId = query.get('payment')
-    const paid = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)
+    if (!timed) throw notFound(t('payment_not_found_on_this_booking'))
+    const paid = typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)
     if (!paid) throw notFound(t('payment_not_found_on_this_booking'))
-    return refundScreen(locale, slug, back, paid.payment, paid.payer_name)
+    return refundScreen(locale, slug, back, paid.payment, {
+      name: timed.guest_name, image: timed.guest_image_url, listing: timed.name,
+      trip: [formatCalendarDate(timed.booking_date, locale, { dateStyle: 'medium' }), timed.party_size === null ? null : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: timed.party_size, value: timed.party_size })].filter(Boolean).join(' • '),
+    })
   }
 
   // The agreement the booking carries now: its file, who signed and what the viewer can do with it. Preparing one is its own screen.
@@ -650,16 +659,26 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
   }
 }
 
-/** The form that prepares a refund of one payment; the owner approves it on the next screen. The reason goes to `payer`, who made the payment. */
-export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, payer: string | null): CatalogScreenDocument {
+/** The refund is for the booking guest. Stripe sends the money back to the payer shown at approval. */
+export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, guest?: { name: string | null; image: string | null; listing?: string | null; trip?: string }): CatalogScreenDocument {
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
   const org = encodeURIComponent(slug)
-  return { title: t('send_a_refund'), presentation: dashboardPresentation, rows: [], save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
-    lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
+  const firstName = stayGuestFirstName(guest?.name ?? null)
+  const currency = payment.currency
+  const max = payment.captured_amount - payment.refunded_amount
+  const amountLabel = t('amount_value_1', { value_1: currency })
+  return { title: t('send_a_refund'), presentation: dashboardPresentation, rows: [],
+    ...(guest && firstName ? { intro: { rows_label: t('send_to'), rows: [{ id: 'guest', label: firstName, avatar: true as const, image: guest.image,
+      summary: [guest.trip, guest.listing].filter(Boolean).join('\n') }] } } : {}),
+    save_label: t('next'), cancel_label: t('back'), back_to: back,
     fields: [
-      { key: 'amount', label: t('amount'), kind: 'money', suffix: payment.currency, value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
-      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: payer?.trim() ? t('value_1_will_see_this', { value_1: payer.trim().split(/\s+/)[0]! }) : t('the_person_who_paid_will_see_this') },
+      { key: 'amount', section_heading: firstName ? t('send_money_to_guest_amount', { guest: firstName }) : amountLabel, hide_label: true, label: amountLabel, kind: 'money',
+        placeholder: amountLabel, prefix: currencySymbol(currency), value: '', minor_digits: currencyFractionDigits(currency), max,
+        invalid_label: t('send_money_maximum', { amount: paymentMoney(max, currency, locale) }) },
+      { key: 'note', label: firstName ? t('send_money_to_guest_note', { guest: firstName }) : t('note'), kind: 'textarea', value: '', rows: 5, max_length: 1000,
+        character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true,
+        hint: t('tell_them_why_you_re_sending_this_refund') },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
       return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }

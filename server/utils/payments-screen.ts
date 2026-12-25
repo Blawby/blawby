@@ -61,7 +61,9 @@ export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsL
 async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, resources: MemberResources, connect: ReturnType<typeof prepareConnect>, opened: Record<string, unknown>): Promise<CatalogScreenDocument> {
   const unpaidOf = async () => {
     await assertUnpaidReader({ organizationId: resources.organization.id, role: resources.organization.role })
-    return unpaidBookings(resources.rows.at(-1)!.results as UnpaidRow[])
+    const rows = resources.rows.at(-1)!.results as UnpaidRow[]
+    const images = new Map(rows.map(row => [row.id, row.guest_image_url]))
+    return unpaidBookings(rows).map(row => ({ ...row, guest_image_url: images.get(row.booking_id) ?? null }))
   }
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
@@ -73,7 +75,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const bookings = await unpaidOf()
     return { title: t('cms.payments_to_collect'), lead: t('cms.rent_past_its_due_day_stays_that_began_unpaid_and_deposits_or'), presentation: dashboardPresentation, fields: [],
       empty_title: t('cms.no_overdue_payments'), empty_illustration: '/images/empty-states/payments.webp',
-      rows: bookings.map(row => ({ id: row.booking_id, label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'credit-card', status: 'error' as const,
+      rows: bookings.map(row => ({ id: row.booking_id, label: row.guest_name ?? t('cms.no_name_recorded'), ...(row.guest_name ? { avatar: true, image: row.guest_image_url } : { icon: 'credit-card' }), status: 'error' as const,
         lines: [
           [row.product_name, row.unit === 'slot' ? row.location_title ?? 'Online' : null].filter(Boolean).join(' · '),
           t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: formatCalendarDate(row.owed_since, locale, { month: 'short', day: 'numeric' }) }),
@@ -119,8 +121,8 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
     if (paid) rows.push({ id: 'returned', status: 'success', label: t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription') })
-    if (account?.requirements.length && !reviewing) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
-    else if (account) rows.push({ id: 'status', label: status.label, summary: status.description, ...(ready ? { status: 'success' as const } : {}) })
+    if (account) rows.push({ id: 'status', label: status.label, summary: status.description,
+      ...(ready ? { status: 'success' as const } : state === 'action_required' || state === 'restricted' ? { status: 'error' as const } : {}) })
     if (canManage && ready) rows.push({ ...stripeDashboardRow(locale, slug), summary: t('cms.manage_your_stripe_account_and_payouts') })
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
     const disclosures = canManage && entitled && !account
@@ -137,7 +139,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     const help = paymentsHelp(locale)
     const form: Partial<CatalogScreenDocument> = !canManage || ready || reviewing || enrollmentUnavailable || paid || setup === 'none' ? {}
       : setup === 'upgrade' ? { pinned_action: { id: 'next', label: t('cms_metadata.today.set_up_payments'), to: introduction } }
-      : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.verify_your_business'),
+      : { save_label: account ? status.action : t('cms.verify_your_business'),
         commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url', 
           // Opened from the iPhone app: Stripe hands the host back there.
           base: { ...(!account ? { fee_terms_version: PAYMENTS_FEE_TERMS_VERSION } : {}), ...(opened.return_to === 'app' ? { return_to: 'app' } : {}), ...(from ? { from } : {}) } } }

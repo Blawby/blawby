@@ -18,9 +18,10 @@ import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
 import type { CaptureBalance, PaymentFeeCredit } from '~/shared/earnings-display'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { stayGuestFirstName } from '~/shared/bookings'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentMoney, paymentReceiptLabel, paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentHistoryMoney, paymentMoney, paymentReceiptLabel, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { purchaseScreenEndpoint } from '~/shared/catalog-routes'
@@ -86,7 +87,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (leaf === 'refund') {
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    return refundScreen(locale, slug, base, paid.payment, paid.payer_name)
+    if (!booked.booking_id) return refundScreen(locale, slug, base, paid.payment, { name: paid.payer_name, image: purchase.guest_image_url })
+    const trip = [bookedDays(booked, locale, true), booked.party_size === null ? null : tx('cms_metadata.stay.value_guest_value_guests', { count: booked.party_size, value: booked.party_size })].filter(Boolean).join(' • ')
+    return refundScreen(locale, slug, base, paid.payment, { name: booked.guest_name, image: booked.guest_image_url, listing: booked.booked_name ?? purchase.name, trip })
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })
@@ -113,15 +116,16 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const whole = paid.payment.captured_amount > 0 && paid.payment.refunded_amount === paid.payment.captured_amount
     add({ id: 'amount', group: 'amount', heading: true, portrait: true, label: received!, icon: whole ? 'i-lucide-undo-2' : 'i-lucide-credit-card', ...(paid.payment.captured_amount && !whole ? { status: 'success' as const } : {}) })
     const guest = booked.guest_name ?? purchase.guest_name, home = booked.booked_name ?? purchase.name
-    add({ id: 'state', group: 'state', label: state!, summary: madeOn, ...(purchase.guest_name && purchase.guest_name !== guest ? { lines: [t('paid_by_value_1', { value_1: purchase.guest_name })] } : {}), ...(paid.payment.receipt_url ? { external_url: paid.payment.receipt_url, open_label: paymentReceiptLabel(locale) } : {}) })
+    add({ id: 'state', group: 'state', label: state!, summary: madeOn, ...(paid.payment.receipt_url ? { external_url: paid.payment.receipt_url, open_label: paymentReceiptLabel(locale) } : {}) })
+    if (purchase.guest_name && purchase.guest_name !== guest) add({ id: 'payer', group: 'state', label: t('paid_by_value_1', { value_1: purchase.guest_name }), avatar: true, avatar_name: purchase.guest_name, image: purchase.guest_image_url })
     const picture = booked.product_id && mediaStillUrl(groupMediaPlacements(JSON.parse(booked.pictures) as unknown[]).get(booked.product_id)?.[0])
     add({ id: 'summary', group: 'summary', heading: true, portrait: true, image_size: 64, label: guest ?? home, summary: [booked.booked_kind === 'stay' ? t('home') : null, bookedDays(booked, locale)].filter(Boolean).join(' · '),
-      ...(guest ? { lines: [home], avatars: [{ label: guest, image: guest === purchase.guest_name ? purchase.guest_image_url : null }], ...(picture ? { image: cfImageVariant(picture, { width: 96, height: 96, fit: 'cover' }) } : {}) } : {}) })
+      ...(guest ? { lines: [home], avatars: [{ label: guest, image: booked.guest_name ? booked.guest_image_url : purchase.guest_image_url }], ...(picture ? { image: cfImageVariant(picture, { width: 96, height: 96, fit: 'cover' }) } : {}) } : {}) })
     add({ id: 'booking', group: 'summary', label: t('confirmation_code'), summary: booked.channel_booking_id ?? booking.slice(0, 8).toUpperCase(), open_label: t('details'), to: destination.to })
   } else add({ id: 'summary', group: 'summary', label: [state, madeOn].filter(Boolean).join(' · ') })
   // Who paid. A booking's payment names them on its first card, and only when they are not the guest.
   if (purchase.guest_name && !booking) {
-    add({ id: 'buyer', group: 'buyer', label: purchase.guest_name, avatar: true })
+    add({ id: 'buyer', group: 'buyer', label: purchase.guest_name, avatar: true, image: purchase.guest_image_url })
     if (purchase.conversation_id) add({ id: 'message', group: 'buyer', label: t('message_value_1', { value_1: t('buyer') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(purchase.conversation_id)}` })
     if (purchase.guest_phone) add({ id: 'call', group: 'buyer', label: t('call_value_1', { value_1: t('buyer') }), icon: 'i-lucide-phone', external_url: `tel:${purchase.guest_phone}` })
   }
@@ -202,6 +206,12 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const lines = [...(made.length ? made : booking && !changes.length ? [] : [amountPaid!]), ...changes]
     rows.push(...[...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,
       booked.net_amount)] : []), ...other, ...billed].map(row => booking ? { ...row, ledger: row.id === `${payment.id}-total` ? 'total' as const : 'line' as const } : row), ...booking ? [] : rest.filter(row => !row.value))
+    const recipient = stayGuestFirstName(entry.payer_name)
+    for (const refunded of entry.refunds) {
+      if (recipient && refunded.status === 'succeeded' && refunded.amount !== null) add({ id: `sent-${refunded.id}`, group: booking ? 'refund' : 'payments',
+        label: t('you_sent_value_1_to_value_2', { value_1: paymentHistoryMoney(refunded.amount, payment.currency, locale), value_2: recipient }),
+        avatar: true, avatar_name: entry.payer_name!, image: purchase.guest_image_url })
+    }
     if (payment.captured_amount > payment.refunded_amount) add({ id: `${payment.id}-refund`, label: t('send_a_refund'), ...(booking ? { group: 'refund', button: 'quiet' as const } : { group: 'payments', icon: 'i-lucide-undo-2' }), ...link('refund', { payment: payment.id }) })
   }
 

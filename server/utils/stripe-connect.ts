@@ -10,6 +10,7 @@ import { attachPaymentMeterPrices } from '~/server/utils/better-auth-stripe'
 import { paymentUsagePricing } from '~/server/domain/payments/usage'
 import { isDemoOrganization } from '~/shared/demo'
 import { paymentsSetup } from '~/shared/offers'
+import { connectStatusPresentation } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 
@@ -98,7 +99,7 @@ export interface StripeConnectProjection {
   financialContractSupported?: boolean
 }
 
-function parseRequirements(value: string): StripeConnectRequirement[] {
+export function parseRequirements(value: string): StripeConnectRequirement[] {
   const parsed = JSON.parse(value) as unknown
   if (!Array.isArray(parsed)) throw new Error('Stored Stripe Connect requirements are invalid')
   for (const item of parsed) {
@@ -129,7 +130,7 @@ export function stripeLivemodeFromKey(secretKey: string): boolean {
 
 /** The platform's own mode, set by its key. Platform billing and usage only ever run in this mode. */
 export function platformLivemode(env: CloudflareEnv): boolean {
-  if (!env.STRIPE_SECRET_KEY) throw new HTTPError({ statusCode: 503, statusMessage: 'Stripe is not configured' })
+  if (!env.STRIPE_SECRET_KEY) throw new HTTPError({ statusCode: 503, statusMessage: 'Payments are unavailable' })
   return stripeLivemodeFromKey(env.STRIPE_SECRET_KEY)
 }
 
@@ -160,7 +161,7 @@ export function paymentsStripeKeys(env: PaymentsStripeEnv, livemode: boolean) {
 
 export function paymentsStripe(env: PaymentsStripeEnv, livemode: boolean): Stripe {
   const keys = paymentsStripeKeys(env, livemode)
-  if (!keys) throw new HTTPError({ statusCode: 503, statusMessage: `Stripe ${livemode ? 'live' : 'test'} mode is not configured` })
+  if (!keys) throw new HTTPError({ statusCode: 503, statusMessage: 'Payments are unavailable in this mode' })
   return createStripeClient(keys.secretKey, 'payments', env.DB)
 }
 
@@ -258,7 +259,7 @@ export async function getStripeConnectedAccount(
  * What setup shows for a stored account. Stripe is reviewing it only once Stripe has answered about its card payments and asks the business for
  * nothing; before that setup is still the business's to finish.
  */
-export function connectStatus(account: StripeConnectedAccount | null | undefined): StripeConnectStatus | undefined {
+export function connectStatus(account: Pick<StripeConnectedAccount, 'status' | 'card_payments_status' | 'requirements' | 'stripe_refreshed_at'> | null | undefined): StripeConnectStatus | undefined {
   if (account?.status !== 'pending_review') return account?.status
   if (!account.stripe_refreshed_at || !account.card_payments_status) return 'creating'
   return account.requirements.some(requirement => requirement.awaiting_action_from === 'user') ? 'action_required' : 'pending_review'
@@ -281,6 +282,16 @@ export async function readStripeCheckoutSetup(db: DbClient, organizationId: stri
   else if (connected.status !== 'ready' || connected.card_payments_status !== 'active' || !connected.stripe_refreshed_at) missing.push('payments.account_ready')
   if (connected && livemode !== null && connected.livemode !== livemode) missing.push('payments.account_mode')
   return { connected, slug, missing, livemode, subscription, plan, stripeCustomerId }
+}
+
+/** The next step a booking that waits on payments names: a plan that has them first, then where Stripe's setup stands. */
+export function paymentsNextStep(setup: Pick<Awaited<ReturnType<typeof readStripeCheckoutSetup>>, 'connected' | 'missing'> | null, locale: string, slug: string, from: string) {
+  const status = setup?.missing.includes('payments.entitlement') ? undefined : connectStatus(setup?.connected)
+  const words = connectStatusPresentation(status, locale)
+  const reviewing = status === 'pending_review'
+  const path = reviewing ? 'payments/payout-method' : 'billing/payments'
+  return { label: reviewing ? words.label : words.action,
+    to: `/dashboard/${encodeURIComponent(slug)}/${path}?${new URLSearchParams({ from })}` }
 }
 
 /** Why a business cannot set up payments on Stripe now, or null when it can: its kind is not offered them, or its plan has none and `upgrade` leads there. */
@@ -331,10 +342,10 @@ export async function reserveStripeConnectedAccount(
   const row = await getStripeConnectedAccount(db, input.organizationId)
   if (!row) throw new Error('Stripe Connect account reservation was not persisted')
   if (row.livemode !== input.livemode) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Stripe Connect account belongs to a different Stripe mode' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Your payments account can’t be used in this mode' })
   }
   if (input.feeMode !== undefined && row.fee_mode !== input.feeMode) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Changing your payment fee method requires a new Stripe account. Contact Blawby.' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Contact Blawby to change your payment fee method.' })
   }
   if (!row.stripe_account_id && Number(claim.meta.changes) !== 1) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Payout setup is already starting for this business. Finish it in the window where it opened, or try again in a minute.', data: { code: 'CONNECT_SETUP_IN_PROGRESS' } })
@@ -550,7 +561,7 @@ export async function ensureStripeConnectedAccount(
   },
 ): Promise<StripeConnectedAccount> {
   if (input.country !== null && !STRIPE_CONNECT_ONBOARDING_COUNTRIES.includes(input.country)) {
-    throw new HTTPError({ statusCode: 422, statusMessage: 'Stripe does not support online payment setup in this business country.', data: { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' } })
+    throw new HTTPError({ statusCode: 422, statusMessage: 'Online payment setup is not available in this business country.', data: { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' } })
   }
   const reservation = await reserveStripeConnectedAccount(db, input)
   const contract = CONNECT_ACCOUNT_CONTRACT[reservation.fee_mode]
@@ -620,7 +631,7 @@ export async function startStripeConnectOnboarding(
     return { account, url }
   } catch (error) {
     if (error instanceof HTTPError) throw error
-    if (error instanceof stripe.errors.StripeError) throw new HTTPError({ statusCode: 502, statusMessage: error.message, data: { code: 'STRIPE_ONBOARDING_FAILED' }, cause: error })
+    if (error instanceof stripe.errors.StripeError) throw new HTTPError({ statusCode: 502, statusMessage: 'We couldn’t open Stripe setup. Try again.', data: { code: 'STRIPE_ONBOARDING_FAILED' }, cause: error })
     throw error
   }
 }

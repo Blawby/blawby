@@ -42,7 +42,7 @@ test('every way a member leaves clears their homes, tables and cleaning orders a
     const db = await runtime.getD1Database('DB')
     const cache = await runtime.getKVNamespace('ORGANIZATION_CACHE')
     const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, MEDIA_BASE_URL: 'https://media.example.test', BETTER_AUTH_SECRET: 'departure-proof-secret-long-enough', BETTER_AUTH_URL: BASE,
-      NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, STRIPE_SECRET_KEY: 'sk_test_departure_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', E2E_ALLOW_DEV_ROUTES: 'true' } as CloudflareEnv
+      NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, STRIPE_SECRET_KEY: 'sk_test_departure_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', E2E_ALLOW_DEV_ROUTES: 'true', E2E_DEV_ROUTE_SECRET: 'sign-in-proof-secret' } as CloudflareEnv
     await applySchema(db)
     await db.prepare(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
       VALUES (?, 'Departures', 'departures', 'departures', '{}', 'tenant-theme-v1', 'USD', 'active', 'active', 'flat', 'lodging', '2026-10-15T00:00:00.000Z', 'America/Denver')`).bind(ORG).run()
@@ -56,7 +56,7 @@ test('every way a member leaves clears their homes, tables and cleaning orders a
 
     const auth = createAuth(env)
     const post = (path: string, token: string | null, body: unknown) => auth.handler(new Request(`${BASE}/api/auth${path}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', ...token ? { authorization: `Bearer ${token}` } : {} }, body: JSON.stringify(body),
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-dev-route-secret': 'sign-in-proof-secret', ...token ? { authorization: `Bearer ${token}` } : {} }, body: JSON.stringify(body),
     }))
     const tokens: Record<string, string> = {}
     for (const person of PEOPLE) {

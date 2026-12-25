@@ -94,6 +94,8 @@ export default defineConfig({
     : [['list'], ['./tests/e2e/progress-reporter.ts']],
   use: {
     baseURL,
+    // The local Worker's sign-in rate limit exempts this secret; pages sign in and read the session on every visit.
+    ...localDevRouteSecret && { extraHTTPHeaders: { 'x-dev-route-secret': localDevRouteSecret } },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off'

@@ -26,10 +26,10 @@ test('sign-in does not apply the password policy; choosing a password does', asy
       BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
       STRIPE_SECRET_KEY: 'sk_test_password_policy_no_provider_requests',
       EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
-      E2E_ALLOW_DEV_ROUTES: 'true',
+      E2E_ALLOW_DEV_ROUTES: 'true', E2E_DEV_ROUTE_SECRET: 'sign-in-proof-secret',
     } as CloudflareEnv)
     const post = async (path: string, body: Record<string, unknown>) => {
-      const response = await auth.handler(new Request(`${BASE}/api/auth${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify(body) }))
+      const response = await auth.handler(new Request(`${BASE}/api/auth${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-dev-route-secret': 'sign-in-proof-secret' }, body: JSON.stringify(body) }))
       return { status: response.status, code: (await response.json() as { code?: string }).code }
     }
 
@@ -39,7 +39,7 @@ test('sign-in does not apply the password policy; choosing a password does', asy
     for (const email of ['without-password@proof.example', 'with-password@proof.example', 'nobody@proof.example']) {
       assert.deepEqual(await post('/sign-in/email', { email, password: 'lowercaseonly' }), rejected, email)
     }
-    const signedIn = await auth.handler(new Request(`${BASE}/api/auth/sign-in/email`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ email: 'with-password@proof.example', password: 'ProofPassword123!' }) }))
+    const signedIn = await auth.handler(new Request(`${BASE}/api/auth/sign-in/email`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-dev-route-secret': 'sign-in-proof-secret' }, body: JSON.stringify({ email: 'with-password@proof.example', password: 'ProofPassword123!' }) }))
     assert.equal(signedIn.status, 200)
     const cookie = signedIn.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
     const session = await auth.handler(new Request(`${BASE}/api/auth/get-session`, { headers: { cookie } }))
@@ -51,6 +51,46 @@ test('sign-in does not apply the password policy; choosing a password does', asy
     assert.deepEqual(await post('/reset-password', { token: 'any', newPassword: 'lowercaseonly' }), { status: 400, code: 'INVALID_PASSWORD' })
     assert.equal((await post('/sign-up/email', { name: 'C', email: 'new@proof.example', password: 'NewPassword123!' })).status, 200)
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM account a JOIN user u ON u.id = a.userId WHERE u.email = 'new@proof.example' AND a.providerId = 'credential'").first('n'), 1)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+// Better Auth keys sign-in attempts on the address Cloudflare reports in cf-connecting-ip: one address's fourth attempt
+// within ten seconds is refused while another address still signs in, and every request with no address shares one count.
+test('sign-in attempts are limited per client address', async () => {
+  const runtime = new Miniflare({ workers: [{ config: {
+    name: 'sign-in-limit-proof', compatibilityDate: '2024-11-01',
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
+    env: { DB: { type: 'd1' } },
+  } }] })
+  try {
+    const db = await runtime.getD1Database('DB')
+    await applySchema(db)
+    const auth = createAuth({
+      DB: db, BETTER_AUTH_SECRET: 'sign-in-limit-proof-secret-long-enough-for-auth',
+      BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
+      STRIPE_SECRET_KEY: 'sk_test_sign_in_limit_no_provider_requests',
+      EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+    } as CloudflareEnv)
+    const attempt = async (address: string | null) => {
+      const response = await auth.handler(new Request(`${BASE}/api/auth/sign-in/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE, ...address ? { 'cf-connecting-ip': address } : {} },
+        body: JSON.stringify({ email: 'nobody@proof.example', password: 'WrongPassword123!' }),
+      }))
+      return { status: response.status, retryAfter: response.headers.get('x-retry-after') }
+    }
+    const refused = (seconds: string | null) => Number(seconds) > 0 && Number(seconds) <= 10
+
+    for (let i = 0; i < 3; i++) assert.deepEqual(await attempt('203.0.113.1'), { status: 401, retryAfter: null })
+    const fourth = await attempt('203.0.113.1')
+    assert.equal(fourth.status, 429)
+    assert.ok(refused(fourth.retryAfter), `X-Retry-After ${fourth.retryAfter}`)
+    assert.deepEqual(await attempt('203.0.113.2'), { status: 401, retryAfter: null })
+
+    for (let i = 0; i < 3; i++) assert.deepEqual(await attempt(null), { status: 401, retryAfter: null })
+    assert.equal((await attempt(null)).status, 429)
   } finally {
     await runtime.dispose()
   }

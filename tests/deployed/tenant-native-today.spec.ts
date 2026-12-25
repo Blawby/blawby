@@ -13,6 +13,24 @@ const nullableText = text.nullable()
 const assignee = z.object({ type: z.literal('member'), id: text, name: text, initial: text, you: z.boolean() })
 const feed = z.object({ assignees: z.array(assignee), resolved_at: text })
 
+// The suite signs the canary in three times in all (here, the browser test and Redirects): Better Auth allows three
+// sign-ins from one address before a 10-second pause. This file's tests share one worker and one native sign-in.
+test.describe.configure({ mode: 'default' })
+let nativeSignIn: Promise<string> | undefined
+// Native clients take the token from the sign-in response and send no browser cookies.
+function nativeToken(origin: string, email: string, password: string) {
+  nativeSignIn ??= fetch(new URL('/api/auth/sign-in/email', origin), {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', Origin: origin },
+    body: JSON.stringify({ email, password, rememberMe: false }), redirect: 'error', signal: AbortSignal.timeout(12_000),
+  }).then((signIn) => {
+    expect(signIn.status, 'Native canary sign-in').toBe(200)
+    const token = signIn.headers.get('set-auth-token')
+    if (!token) throw new Error('Better Auth did not issue a native bearer token')
+    return token
+  })
+  return nativeSignIn
+}
+
 test('the deployed dashboard reconnects and refreshes its inbox without a global warning', async ({ page, baseURL }) => {
   test.setTimeout(90_000)
   if (!baseURL) throw new Error('Set PLAYWRIGHT_PREVIEW_URL for the deployed environment')
@@ -106,14 +124,7 @@ test('native Today and Upcoming support the shipped and candidate iOS builds', a
   const password = process.env.CANARY_LOGIN_PASSWORD
   if (!email || !password) throw new Error('Configure the deployed canary login')
 
-  // Native clients take the token from the sign-in response and send no browser cookies.
-  const signIn = await fetch(new URL('/api/auth/sign-in/email', origin), {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', Origin: origin },
-    body: JSON.stringify({ email, password, rememberMe: false }), redirect: 'error', signal: AbortSignal.timeout(12_000),
-  })
-  expect(signIn.status, 'Native canary sign-in').toBe(200)
-  const token = signIn.headers.get('set-auth-token')
-  if (!token) throw new Error('Better Auth did not issue a native bearer token')
+  const token = await nativeToken(origin, email, password)
 
   await Promise.all(['today', 'upcoming'].map(async (range) => {
     const url = new URL('/api/dashboard/today', origin)
@@ -139,13 +150,7 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
   const origin = new URL(baseURL).origin
   const email = process.env.CANARY_LOGIN_EMAIL, password = process.env.CANARY_LOGIN_PASSWORD
   if (!email || !password) throw new Error('Configure the deployed canary login')
-  const signIn = await fetch(new URL('/api/auth/sign-in/email', origin), {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
-    body: JSON.stringify({ email, password, rememberMe: false }), redirect: 'error', signal: AbortSignal.timeout(12_000),
-  })
-  expect(signIn.status).toBe(200)
-  const token = signIn.headers.get('set-auth-token')
-  if (!token) throw new Error('Better Auth did not issue a native bearer token')
+  const token = await nativeToken(origin, email, password)
   const read = async (path: string, query: Record<string, string> = {}) => {
     const url = new URL(path, origin)
     url.search = new URLSearchParams({ org: 'saltleaf-stays-demo', ...query }).toString()

@@ -3285,7 +3285,7 @@
   "cms.the_product_this_page_shows": "このページに表示する商品",
   "cms.blawby_payment_fee_returned": "Blawby 決済手数料の返還",
   "cms.refund_returns_blawby_fee_on_eligible_payments": "返金は Blawby 残高から行われます。Blawby は、改定後の決済規約が適用される支払いについて手数料を返金額に応じて返還します。",
-  "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "返金や異議申し立ての後も決済手数料は返還されません。",
+  "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "返金は Blawby 残高から行われます。返金や異議申し立ての後も決済手数料は返還されません。",
   "cms.the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part": "新しい滞在ごとに求める返金可能な保証金です。各滞在で受領し、一部を留保または返却します。賃料には含まれません。",
   "cms.the_reply_could_not_be_sent_again": "返信を再送できませんでした",
   "cms.the_report_could_not_be_sent": "報告を送信できませんでした",

@@ -3285,7 +3285,7 @@
   "cms.the_product_this_page_shows": "สินค้าที่หน้านี้แสดง",
   "cms.blawby_payment_fee_returned": "คืนค่าธรรมเนียมการชำระเงินของ Blawby แล้ว",
   "cms.refund_returns_blawby_fee_on_eligible_payments": "ระบบจะคืนเงินจากยอดคงเหลือ Blawby ของคุณ Blawby จะคืนค่าธรรมเนียมตามสัดส่วนสำหรับรายการที่อยู่ภายใต้ข้อกำหนดการชำระเงินฉบับปรับปรุง",
-  "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "ระบบจะไม่คืนค่าธรรมเนียมการชำระเงินหลังการคืนเงินหรือข้อโต้แย้ง",
+  "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "ระบบจะคืนเงินจากยอดคงเหลือ Blawby ของคุณ ระบบจะไม่คืนค่าธรรมเนียมการชำระเงินหลังการคืนเงินหรือข้อโต้แย้ง",
   "cms.the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part": "เงินประกันที่คืนได้ซึ่งเรียกเก็บในการเข้าพักใหม่แต่ละครั้ง คุณรับ เก็บบางส่วน และคืนในแต่ละการเข้าพัก โดยไม่รวมเป็นค่าเช่า",
   "cms.the_reply_could_not_be_sent_again": "ไม่สามารถส่งคำตอบอีกครั้งได้",
   "cms.the_report_could_not_be_sent": "ไม่สามารถส่งรายงานได้",

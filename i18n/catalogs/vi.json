@@ -3285,7 +3285,7 @@
   "cms.the_product_this_page_shows": "Sản phẩm trang này hiển thị",
   "cms.blawby_payment_fee_returned": "Đã hoàn phí thanh toán Blawby",
   "cms.refund_returns_blawby_fee_on_eligible_payments": "Các khoản hoàn tiền được trích từ số dư Blawby. Blawby hoàn phí theo tỷ lệ cho các khoản thanh toán thuộc điều khoản thanh toán sửa đổi.",
-  "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "Phí thanh toán không được hoàn lại sau khi hoàn tiền hoặc có tranh chấp.",
+  "cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t": "Khoản hoàn tiền được trích từ số dư Blawby. Phí thanh toán không được hoàn lại sau khi hoàn tiền hoặc có tranh chấp.",
   "cms.the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part": "Tiền đặt cọc có thể hoàn cho mỗi kỳ lưu trú mới. Bạn nhận, giữ một phần và trả lại theo từng kỳ; khoản này không bao giờ thuộc tiền thuê.",
   "cms.the_reply_could_not_be_sent_again": "Không thể gửi lại trả lời",
   "cms.the_report_could_not_be_sent": "Không thể gửi báo cáo",

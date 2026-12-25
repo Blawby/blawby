@@ -989,6 +989,9 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await picture(page, info, 'row-07-transactions-local-day')
     // The search finds a payment by its reservation's confirmation code, and closing it lists the month again.
     const [{ subject_id: booking }] = await readSql(baseURL!, `SELECT subject_id FROM payments WHERE id = '${fixture}-stay'`) as [{ subject_id: string }]
+    const [{ guest_name: guest }] = await readSql(baseURL!, `SELECT json_extract(payload_json, '$.guest.name') AS guest_name FROM conversations
+      WHERE organization_id = '${tenant.organizationId}' AND booking_id = '${booking}' AND kind = 'booking'`) as [{ guest_name: string }]
+    expect(guest).toBeTruthy()
     const search = page.getByRole('searchbox', { name: 'Search by guest or confirmation code', exact: true })
     await page.getByRole('button', { name: 'Search by guest or confirmation code', exact: true }).click()
     await search.fill(booking.slice(0, 8).toUpperCase())
@@ -998,6 +1001,9 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await wholePicture(page, info, 'transactions-search')
     await page.getByRole('button', { name: 'Close', exact: true }).filter({ visible: true }).click()
     await expect(visibleRow(page, fixture)).toBeVisible()
+    await page.goto(`/dashboard/${tenant.slug}/bookings/${booking}`)
+    await page.getByText(guest, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible' })
+    await wholePicture(page, info, 'reservation-payment')
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     const refund = visibleRow(page, `${fixture}-stay-refund`)
     await expect(refund).toBeVisible()
@@ -1005,17 +1011,37 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await expect(page.getByText('Service fee', { exact: true })).toBeVisible()
     await wholePicture(page, info, 'payment')
     await refund.click()
-    await expect(page.getByText(/can be refunded/)).toBeVisible()
+    await expect(page.getByText('Send to', { exact: true })).toBeVisible()
+    await expect(visibleRow(page, 'guest')).toContainText(guest.trim().split(/\s+/)[0]!)
     await wholePicture(page, info, 'refund-form')
     // One refund sent, one on its way and one Stripe refused: each is a line of its own. Somebody other than the guest paid, so the page names them too.
     const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
-    await localSql(baseURL!, `UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}' WHERE id = '${fixture}-stay'`)
+    await localSql(baseURL!, `UPDATE payments SET refunded_amount = 50000, buyer_user_id = '${payer.id}', stripe_payment_intent_id = 'pi_menu_parity' WHERE id = '${fixture}-stay'`)
     await localSql(baseURL!, `INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at) VALUES
       ('${fixture}-sent', '${fixture}-stay', '${fixture}-sent', 50000, 'business', 'succeeded', '${paidAt}', '${paidAt}'), ('${fixture}-pending', '${fixture}-stay', '${fixture}-pending', 30000, 'business', 'pending', '${paidAt}', '${paidAt}'), ('${fixture}-refused', '${fixture}-stay', '${fixture}-refused', 20000, 'business', 'failed', '${paidAt}', '${paidAt}')`)
     await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     for (const label of ['Refund sent', 'Refund on its way', 'Refund failed', `Paid by ${payer.name}`]) await expect(page.getByText(label, { exact: true })).toBeVisible()
     await expect(page.getByText('Details', { exact: true }).filter({ visible: true })).toHaveCount(1)
     await wholePicture(page, info, 'payment-refunded')
+    await refund.click()
+    const firstName = guest.trim().split(/\s+/)[0]!
+    await expect(visibleRow(page, 'guest')).toContainText(firstName)
+    await expect(page.getByText('Let them know why you’re sending money.', { exact: true })).toBeVisible()
+    await wholePicture(page, info, 'refund-form')
+    await page.getByRole('textbox', { name: /^Amount/ }).fill('1')
+    await page.getByRole('textbox', { name: `Note to ${firstName}`, exact: true }).fill('Partial refund for the stay')
+    const preparing = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/payments/refund')
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    const prepared = await preparing
+    expect(prepared.status()).toBe(200)
+    await expect(page.getByRole('button', { name: 'Approve and send money', exact: true })).toBeVisible()
+    await expect(page.getByText('Send THB 1.00?', { exact: true })).toBeVisible()
+    await expect(visibleRow(page, 'note')).toHaveText('“Partial refund for the stay”')
+    await expect(visibleRow(page, 'recipient')).toContainText(payer.name)
+    await expect(visibleRow(page, 'guest')).toContainText(guest)
+    await wholePicture(page, info, 'refund-approval')
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await page.goto(`/dashboard/${tenant.slug}/bookings/payment/${fixture}-stay`)
     // Only the refund Stripe confirmed is taken away: the one on its way and the one it refused read as their amounts alone.
     await page.setViewportSize({ width: 1280, height: 900 })
     await expect(page.getByText('Refund failed', { exact: true }).filter({ visible: true })).toBeVisible()
@@ -1032,6 +1058,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await wholePicture(page, info, 'refunds')
   } finally {
     try {
+      await localSql(baseURL!, `DELETE FROM payment_authorizations WHERE payment_id = '${fixture}-stay'`)
       await localSql(baseURL!, `DELETE FROM payment_refunds WHERE payment_id = '${fixture}-stay'`)
       await localSql(baseURL!, `DELETE FROM payments WHERE id IN ('${fixture}', '${fixture}-abandoned', '${fixture}-stay')`)
     } finally { await release() }

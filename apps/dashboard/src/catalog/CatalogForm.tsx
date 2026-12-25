@@ -937,6 +937,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
         const replaces = !opens || opens.includes('{id}')
         const resume = await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
+        // A form that leads out of the app, to Stripe, is under it on the way back as the record now stands: read from its top, not where the button was.
+        if (to && !to.startsWith('/dashboard/')) toTop()
         if (!announce(response, () => { if (to) go(to, replaces, resume) }) && to) go(to, replaces, resume)
         return true
       }
@@ -1110,7 +1112,14 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       return template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '')
     }
     const chosen = lists[value.field!]
-    if (!chosen) return draft[value.field!] ?? ''
+    if (!chosen) {
+      const text = draft[value.field!] ?? ''
+      const source = doc.fields.find(field => field.key === value.field)
+      // A money field reads back as the amount it sends: its currency sign and its digits.
+      if (source?.kind !== 'money' || !text || !Number.isFinite(Number(text))) return text
+      const digits = source.minor_digits ?? 2
+      return `${source.prefix ?? ''}${new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(text))}${source.suffix ? ` ${source.suffix}` : ''}`
+    }
     if (value.count) return value.count.replace('{count}', String(chosen.length))
     return doc.fields.find(field => field.key === value.field)?.choices?.filter(choice => chosen.includes(choice.value)).map(choice => choice.label).join(', ') || value.empty || ''
   }
@@ -1306,7 +1315,6 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         {field.character_count.label.replace('{remaining}', Math.max(limit - length, 0).toLocaleString(field.character_count.locale)).replace('{length}', length.toLocaleString(field.character_count.locale)).replace('{limit}', limit.toLocaleString(field.character_count.locale))}
       </Text> : null}
       {choiceNote ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choiceNote}</Text> : null}
-      {field.amount_note && fieldValid(field) && minorAmount((draft[field.key] ?? '').trim(), field.minor_digits ?? 2)! >= field.amount_note.from ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.amount_note.label}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
       </Pressable> : null}
@@ -1404,7 +1412,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       {/* Back alone: a form in steps is left from its header, on every step. */}
       {stepBackLabel ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={stepBackLabel} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
-      {doc.cancel_label && !(steps && doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
+      {doc.cancel_label && !stepBackLabel && (!steps || !doc.back_step_label || doc.cancel_label === doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
       {footAction && footerAction ? <TextStep testID={`catalog-${footAction.id}`} ink={ink} disabled={busy || settling || Boolean(waiting)} label={footAction.label} onPress={() => footerAction(footAction)} /> : null}
   </SheetFooter> : null)
   if (!beside) return form

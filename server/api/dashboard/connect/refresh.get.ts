@@ -17,11 +17,11 @@ export default defineHandler(async (event) => {
   // owner and admin, per utils/organization-access.ts.
   await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['integration'] } })
   if (!env.NUXT_PUBLIC_PLATFORM_DOMAIN) {
-    throw new HTTPError({ statusCode: 503, statusMessage: 'Stripe Connect is not configured', data: { code: 'CONNECT_NOT_CONFIGURED' } })
+    throw new HTTPError({ statusCode: 503, statusMessage: 'Payment setup is unavailable', data: { code: 'CONNECT_NOT_CONFIGURED' } })
   }
   const setup = await readStripeCheckoutSetup(db, organization.id, env)
   const account = setup.connected
-  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } })
+  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment setup has not started', data: { code: 'CONNECT_NOT_STARTED' } })
   const from = requestedFrom(organization.slug, event.url.searchParams.get('from') ?? undefined)
   // Stripe sends the owner here in the browser: a plan without payments leads to the introduction, which says so and has the upgrade.
   const refusal = connectSetupRefusal(organization, setup, applicationLocale(event))

@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { STRIPE_METADATA_KEY, stripeMetadataId } from './stripe-metadata'
 import type Stripe from 'stripe'
 import { publishEvent } from '~/server/events'
@@ -12,7 +13,7 @@ import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isRecord } from '~/server/utils/type-guards'
-import { paymentDisplay, paymentRefundsDisplay } from '~/shared/payment-display'
+import { paymentMoney, paymentDisplay, paymentRefundsDisplay } from '~/shared/payment-display'
 
 export interface ApprovedStayBooking {
   bookingId: string
@@ -236,13 +237,23 @@ export async function paymentSummary(db: DbClient, principal: FinancialPrincipal
 export type RefundAuthorizationAction = 'refund' | 'reject_booking' | 'cancel_booking'
 /** How long a business has to approve a refund it asked for. */
 export const AUTHORIZATION_WINDOW_SECONDS = 600
-export async function requestRefundAuthorization(db: DbClient, principal: FinancialPrincipal, paymentId: string, amount: number | null, action: RefundAuthorizationAction = 'refund', note?: string) {
+export async function requestRefundAuthorization(db: DbClient, principal: FinancialPrincipal, paymentId: string, amount: number | null, action: RefundAuthorizationAction = 'refund', note?: string, locale = 'en') {
   await authorizePayments(principal, 'refund')
   if (amount !== null) assertMinorAmount(amount)
-  const payment = await requirePayment(db, principal.organizationId, paymentId)
-  if (!payment.stripe_payment_intent_id || payment.captured_amount === 0) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment has no captured provider object' })
   const id = crypto.randomUUID()
-  await execute(db, `INSERT INTO payment_authorizations(id,organization_id,user_id,payment_id,action,amount,note,expires_at) VALUES(?,?,?,?,?,?,?,?)`, [id, principal.organizationId, principal.userId, paymentId, action, amount, note?.trim() || null, new Date(Date.now()+AUTHORIZATION_WINDOW_SECONDS*1000).toISOString()])
+  const paymentKey = [principal.organizationId, paymentId]
+  const available = 'captured_amount - refunded_amount'
+  const eligible = "stripe_payment_intent_id IS NOT NULL AND stripe_payment_intent_id <> '' AND captured_amount <> 0"
+  const [found] = await executeBatch(db, [
+    { query: `SELECT currency, ${available} AS available, ${eligible} AS refundable FROM payments WHERE organization_id = ? AND id = ?`, params: paymentKey },
+    { query: `INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, note, expires_at)
+      SELECT ?, organization_id, ?, id, ?, ?, ?, ? FROM payments WHERE organization_id = ? AND id = ? AND ${eligible} AND (? IS NULL OR ? <= ${available})`,
+    params: [id, principal.userId, action, amount, note?.trim() || null, new Date(Date.now() + AUTHORIZATION_WINDOW_SECONDS * 1000).toISOString(), ...paymentKey, amount, amount] },
+  ], { operation: 'Prepare a refund authorization' })
+  const payment = found!.results[0] as { currency: string; available: number; refundable: number } | undefined
+  if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
+  if (!payment.refundable) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment has no captured provider object' })
+  if (amount !== null && amount > payment.available) throw new HTTPError({ statusCode: 409, message: platformText(locale, 'cms.send_money_maximum', { amount: paymentMoney(payment.available, payment.currency, locale) }), data: { code: 'REFUND_AMOUNT_TOO_HIGH', field: 'amount' } })
   return { authorization_id: id, payment_id: paymentId, amount, currency: payment.currency, confirmation_required: true }
 }
 export async function approveRefundAuthorization(db: DbClient, principal: FinancialPrincipal, id: string) {
@@ -279,7 +290,7 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
   if (existing?.stripe_refund_id) return await reconcileRefundState(db,stripe,payment,existing.stripe_refund_id,env)
   if (existing && existing.amount !== amount) throw new HTTPError({statusCode:409,statusMessage:'Refund retry amount differs from durable intent'})
   if (existing?.attempted_at && Date.now() - Date.parse(existing.attempted_at) > REFUND_IDEMPOTENCY_WINDOW_MS) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'An earlier refund request for this payment was not completed and is past Stripe’s idempotency window. Check the payment’s refunds in Stripe before refunding it again.' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'An earlier refund request is unresolved. Check this payment in the Stripe Dashboard before sending money again.' })
   }
   const now = new Date().toISOString(), id = existing?.id ?? crypto.randomUUID()
   if (!existing) await execute(db, `INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,'creating',?,?,?)`, [id,payment.id,key,amount,reason ?? 'business',note,actor,now,now])

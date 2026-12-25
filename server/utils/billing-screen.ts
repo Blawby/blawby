@@ -9,6 +9,7 @@ import { billingScreenEndpoint, type BillingLeaf, type CatalogRow, type CatalogS
 import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, billingPlanActions, billingServiceScreen, formatPlanPrice, formatPlanRecurring, isNewSalePlan, ratePercent, PAYMENTS_FEE_RATE, services as servicesRegistry } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { offers, planFeature, type OfferId } from '~/shared/offers'
+import { connectStatusPresentation } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { classifyStripePlanChange } from '~/shared/stripe-ga4'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
@@ -117,7 +118,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
 
   const introduced = INTRODUCTIONS[leaf]
   if (introduced) {
-    const shown = offers(vertical, locale).find(item => item.id === introduced)
+    const shown = offers(vertical, locale, payments.entitled ? payments.status : null).find(item => item.id === introduced)
     if (!shown) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     const rows: CatalogRow[] = shown.benefits.map((benefit, index) => ({ id: `benefit:${index}`, group: 'about', label: benefit.title, summary: benefit.text }))
     const introduction: CatalogScreenDocument = { title: shown.name, lead: shown.detail, artwork: shown.artwork, artwork_style: 'panel', presentation: dashboardPresentation, fields: [], rows,
@@ -133,10 +134,9 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
       : actions.changes.some(change => change.timing === 'immediate') ? { id: 'next', label, to: step(upgrade) } : { id: 'plan', label: t('cms.plan_and_billing'), to: base }
     if (introduced === 'payments') {
       if (payments.entitled ? !payments.can_connect : !canUpdate) return { ...introduction, rows: [...rows, { id: 'owners', group: 'state', label: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: document.organization_name }) }] }
-      const setUp = t('cms_metadata.today.set_up_payments')
       return { ...introduction, pinned_action: payments.entitled
-        ? { id: 'next', label: payments.status === 'ready' ? t('cms.how_you_get_paid') : setUp, to: step(`${dashboard}/payments/payout-method`) }
-        : planStep(`${base}/upgrade?service=payments`, setUp) }
+        ? { id: 'next', label: connectStatusPresentation(payments.status ?? undefined, locale).action, to: step(`${dashboard}/payments/payout-method`) }
+        : planStep(`${base}/upgrade?service=payments`, t('cms_metadata.today.set_up_payments')) }
     }
     const registry = servicesRegistry(locale)[introduced]
     const on = Boolean(services[introduced])

@@ -2602,9 +2602,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.equal(detail.rows.find(row => row.id === 'state')?.lines, undefined)
     const ledger = (doc: typeof detail) => doc.rows.filter(row => row.group === 'payments' && row.value).map(row => [row.label, row.value])
     assert.deepEqual(ledger(detail), [['Amount paid', '$450.00'], ['Service fee', '-$13.35'], ['Total (USD)', '$436.65']])
-    // The refund form says how much can go back and what it costs, and asks who paid by name.
+    // The refund form introduces its note without a lead paragraph.
     const form = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'refund', { payment: 'family-paid' }))
-    assert.deepEqual([form.lead, form.fields.find(field => field.key === 'note')?.hint], ['Up to $450.00 can be refunded. It comes from your Stripe balance; Blawby Payments fees aren’t returned.', 'Priya will see this'])
+    assert.deepEqual([form.lead, form.fields.find(field => field.key === 'note')?.hint], [undefined, 'Let them know why you’re sending money.'])
     // Two months of rent on one lease with no last month read as two different payments wherever money is listed or given back.
     const villa = await home(db, env, { name: 'Villa', location: 'lake-site' })
     const [first, second, third, end] = [1, 2, 3, 4].map(ahead => { const day = new Date(`${date(0).slice(0, 7)}-01T00:00:00Z`); day.setUTCMonth(day.getUTCMonth() + ahead); return day.toISOString().slice(0, 10) }) as [string, string, string, string]
@@ -2643,8 +2643,8 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     // Its line and its page both name the guest; the page adds who paid.
     const other = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))
     const payer = await db.prepare('SELECT name FROM user WHERE id = ?').bind(CLEANER).first<string>('name')
-    assert.deepEqual([(await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))).rows.find(row => row.id === 'family-paid')?.summary, other.rows.find(row => row.id === 'summary')?.label, other.rows.find(row => row.id === 'state')?.lines],
-      ['Paid · Priya Nair', 'Priya Nair', [`Paid by ${payer}`]])
+    assert.deepEqual([(await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))).rows.find(row => row.id === 'family-paid')?.summary, other.rows.find(row => row.id === 'summary')?.label, other.rows.find(row => row.id === 'payer')?.label],
+      ['Paid · Priya Nair', 'Priya Nair', `Paid by ${payer}`])
     // The landing draws the chosen month alone, a bar for each of its sources, and opens Performance; it lists no payments.
     const landing = await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
     const [card] = landing.cards!

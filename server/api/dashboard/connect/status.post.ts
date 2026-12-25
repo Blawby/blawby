@@ -12,7 +12,7 @@ export default defineHandler(async (event) => {
   await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['integration'] } })
   const connected = await getStripeConnectedAccount(db, organization.id)
   if (!connected?.stripe_account_id) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Payment setup has not started', data: { code: 'CONNECT_NOT_STARTED' } })
   }
   let account
   try {
@@ -23,7 +23,7 @@ export default defineHandler(async (event) => {
       stripeAccountId: connected.stripe_account_id,
       error: error instanceof Error ? error.message : String(error),
     })
-    throw new HTTPError({ statusCode: 502, statusMessage: 'Stripe account status could not be refreshed', data: { code: 'STRIPE_STATUS_FAILED' } })
+    throw new HTTPError({ statusCode: 502, statusMessage: 'Payment setup status could not be refreshed', data: { code: 'STRIPE_STATUS_FAILED' } })
   }
   // Today's payment setup reads the account; open dashboards read it again.
   await publishBusinessInvalidation(env, organization.id)

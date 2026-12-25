@@ -110,6 +110,7 @@ async function createStayHome(page: Page, baseURL: string, options: { selectDiff
   expect(productId).toMatch(/^[0-9a-f-]{36}$/)
   const unknownPropertyFacts = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
   const home = await call<{ product: { kind: string; slug: string; unit_label: string; stay: Record<string, unknown> } }>('get_product', { product_id: productId })
+  expect((await call<{ products: Product[] }>('get_product', { product_ids: [productId] })).data!.products.map(product => product.id)).toEqual([productId])
   expect(home.error).toBeNull()
   expect(home.data!.product).toMatchObject({ kind: 'stay', unit_label: 'night', stay: { internal_name: internalName, location_id: location.id, check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, ...unknownPropertyFacts } })
   const api = (path: string) => `${baseURL}/api/dashboard/${path}${path.includes('?') ? '&' : '?'}org=${encodeURIComponent(slug)}`

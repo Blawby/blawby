@@ -29,11 +29,11 @@ type FailureWords = { unreachable: string; write?: string; unconfirmed?: string;
 export const Unreachable = createContext<FailureWords | undefined>(undefined)
 /** The address of the pane a screen draws in. A screen outside any pane has none: its reads are always its own. */
 export const DocumentReadAddress = createContext<string | undefined>(undefined)
-const documentReadAddresses = new WeakMap<object, string>()
+const documentReadAddresses = new WeakMap<object, Set<string>>()
 
-/** A pane can be at another address by the time one of its reads is refused: its request tags every read with the address it was made at. */
+/** A pane can be at another address by the time one of its reads is refused: its request tags every read with the addresses that asked for it. */
 export function refusedAt(cause: unknown, address: string): never {
-  if (cause && typeof cause === 'object') documentReadAddresses.set(cause, address)
+  if (cause && typeof cause === 'object') documentReadAddresses.set(cause, (documentReadAddresses.get(cause) ?? new Set<string>()).add(address))
   throw cause
 }
 
@@ -45,7 +45,7 @@ export function refusedAt(cause: unknown, address: string): never {
 export class RefusedRead extends Error {
   readonly details: ReturnType<typeof dashboardRefusalDetails>
 
-  constructor(readonly status: 401 | 403 | 404, readonly code: string | undefined, cause: unknown, readonly address: string | undefined) {
+  constructor(readonly status: 401 | 403 | 404, readonly code: string | undefined, cause: unknown, readonly addresses: ReadonlySet<string> | undefined) {
     super(`Dashboard document read refused (${status})`, { cause })
     this.details = dashboardRefusalDetails((cause as { data?: unknown } | undefined)?.data)
   }
@@ -106,8 +106,8 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
   const [defect, setDefect] = useState<{ cause: unknown }>()
   if (defect) {
     const refused = readRefused(defect.cause)
-    if (!refused || refused.address === address) throw defect.cause
-    if (refused.address === undefined) throw new Error('A pane screen read its document without its pane\'s request', { cause: defect.cause })
+    if (!refused || address === undefined || refused.addresses?.has(address)) throw defect.cause
+    if (!refused.addresses) throw new Error('A pane screen read its document without its pane\'s request', { cause: defect.cause })
     // The refusal of a read made at an address this pane has left.
     setDefect(undefined)
   }
@@ -129,8 +129,8 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
       const status = responseStatus(cause)
       if (action === 'document' && (status === 401 || status === 403 || status === 404)) {
         const code = (cause as { code?: unknown }).code
-        const readAddress = cause && typeof cause === 'object' ? documentReadAddresses.get(cause) : undefined
-        setDefect({ cause: new RefusedRead(status, typeof code === 'string' ? code : undefined, cause, readAddress) })
+        const addresses = cause && typeof cause === 'object' ? documentReadAddresses.get(cause) : undefined
+        setDefect({ cause: new RefusedRead(status, typeof code === 'string' ? code : undefined, cause, addresses) })
         return ''
       }
       const said = (isUnreachable(cause) && unreachable) || fallback || read

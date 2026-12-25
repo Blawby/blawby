@@ -21,12 +21,12 @@ export default defineHandler(async (event) => {
   // Connecting the merchant account requires an explicit financial integration grant.
   await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['integration'] } })
   if (!env.NUXT_PUBLIC_PLATFORM_DOMAIN) {
-    throw new HTTPError({ statusCode: 503, statusMessage: 'Stripe Connect is not configured', data: { code: 'CONNECT_NOT_CONFIGURED' } })
+    throw new HTTPError({ statusCode: 503, statusMessage: 'Payment setup is unavailable', data: { code: 'CONNECT_NOT_CONFIGURED' } })
   }
 
   const userEmail = session.user.email
   if (typeof userEmail !== 'string' || !userEmail) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Your account needs an email address before Stripe onboarding', data: { code: 'ACCOUNT_EMAIL_REQUIRED' } })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Add an email address to your account before setting up payments', data: { code: 'ACCOUNT_EMAIL_REQUIRED' } })
   }
 
   const body = await readBody(event) as { country?: unknown; return_to?: unknown; fee_mode?: unknown; accept_fee_terms?: unknown; fee_terms_version?: unknown; from?: unknown } | undefined

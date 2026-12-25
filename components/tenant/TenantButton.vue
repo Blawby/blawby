@@ -43,7 +43,7 @@
     @click="handleClick"
   >
     <TenantIcon v-if="loading" name="arrow-path" class="size-4 animate-spin" />
-    <slot v-else name="leading"><TenantIcon v-if="contact" name="envelope" solid class="size-4" aria-hidden="true" /></slot>
+    <slot v-else name="leading"><TenantIcon v-if="contact" name="envelope" class="size-4" aria-hidden="true" /></slot>
     <slot />
   </component>
 </template>

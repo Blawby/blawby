@@ -63,7 +63,7 @@ test('connected account reservation is organization-scoped and claimed by one st
     assert.equal(await db.prepare("SELECT country FROM stripe_connected_accounts WHERE organization_id='org'").first('country'), null)
     await assert.rejects(
       reserveStripeConnectedAccount(db, { organizationId: 'org', livemode: true }),
-      /different Stripe mode/i,
+      /payments account can’t be used in this mode/i,
     )
   })
 })
@@ -223,7 +223,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.deepEqual(await payoutSheet('nowhere'), [422, 'from'])
       assert.deepEqual(await payoutSheet('messages/%'), [422, 'from'])
       // Before onboarding there is no account to refresh: a coded refusal.
-      assert.deepEqual(await call('/status', app_), { status: 409, body: { status: 409, statusText: 'Stripe onboarding has not started', message: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } } })
+      assert.deepEqual(await call('/status', app_), { status: 409, body: { status: 409, statusText: 'Payment setup has not started', message: 'Payment setup has not started', data: { code: 'CONNECT_NOT_STARTED' } } })
       // A cookie session still needs a same-origin browser request; the app's bearer session does not.
       assert.equal((await call('', { cookie })).status, 403)
       assert.equal((await call('', app_, { return_to: 'web' })).status, 422)
@@ -260,7 +260,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.deepEqual((unentitled.body.data as { missing: string[] }).missing, ['payments.entitlement', 'payments.account'])
       assert.equal(created, false)
       assert.equal((await payoutSheet())[1], '/dashboard/cliff/billing/payments?from=menu')
-      assert.deepEqual(await payoutSheet('menu', '&success=true'), ['Payment is processing. Your plan will activate after Stripe confirms the subscription.', undefined, undefined])
+      assert.deepEqual(await payoutSheet('menu', '&success=true'), ['Payment is processing. Your plan will activate after Blawby confirms the subscription.', undefined, undefined])
       await db.prepare("UPDATE subscription SET plan='business' WHERE id='sub'").run()
       const starting = call('', app_, { country: 'US', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
       await Promise.race([createStarted, starting.then(result => assert.fail(`Stripe creation did not start: ${JSON.stringify(result)}`))])
@@ -283,10 +283,10 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       const status = await call('/status', app_)
       assert.equal(status.status, 200)
       assert.deepEqual((status.body.account as { requirements: unknown }).requirements, [{ awaiting_action_from: 'user', deadline_status: 'currently_due', description: 'Provide a bank account for payouts', errors: [] }])
-      assert.deepEqual(await payoutSheet(), ['Stripe needs more information', 'Continue Stripe setup', undefined])
+      assert.deepEqual(await payoutSheet(), ['We need more information', 'Continue setup', undefined])
       account.requirements.entries[0]!.minimum_deadline.status = 'eventually_due'
       assert.equal((await call('/status', app_)).status, 200)
-      assert.deepEqual(await payoutSheet(), ['Stripe needs more information', 'Continue Stripe setup', undefined], 'what Stripe still asks the business for is not under review')
+      assert.deepEqual(await payoutSheet(), ['We need more information', 'Continue setup', undefined], 'what Stripe still asks the business for is not under review')
       account.requirements.entries = []
       const pending = await call('/status', app_)
       assert.equal(pending.status, 200)

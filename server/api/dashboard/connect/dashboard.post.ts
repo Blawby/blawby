@@ -11,7 +11,7 @@ export default defineHandler(async event=>{
  const {env,db,organization,userId}=await getDashboardContext(event,{})
  await authorizePayments({organizationId:organization.id,userId,role:organization.role},'integration')
  const account=await getStripeConnectedAccount(db,organization.id)
- if(!account?.stripe_account_id)throw new HTTPError({statusCode:409,statusMessage:'Scoped Stripe account is unavailable',data:{code:'CONNECT_NOT_STARTED',field:'account.stripe_account_id'}})
+ if(!account?.stripe_account_id)throw new HTTPError({statusCode:409,statusMessage:'Set up payments before opening the Stripe Dashboard',data:{code:'CONNECT_NOT_STARTED',field:'account.stripe_account_id'}})
  const failure=platformText(applicationLocale(event),'cms.stripe_dashboard_could_not_be_opened')
  const stripe=paymentsStripe(env,account.livemode)
  try {

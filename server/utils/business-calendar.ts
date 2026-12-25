@@ -472,10 +472,11 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     }
   }
   if (view === 'availability' && !product && !day) {
+    // An offering opens on its own places: the workspace's place filter may name one it is not held at.
     screen.empty_title = 'No session calendars'
     screen.rows = offeringChoices.flatMap(item => item.booking && (item.kind === 'experience' || item.kind === 'service') ? [
       { id: item.id, label: item.name, summary: item.booking.held_online ? text('online') : undefined, icon: 'i-lucide-calendar-clock',
-        symbol: 'calendar.badge.clock', ...root({ product_id: item.id, kind: 'offering', view: 'month' }) },
+        symbol: 'calendar.badge.clock', ...root({ product_id: item.id, location_id: undefined, kind: 'offering', view: 'month' }) },
     ] : [])
     if (!await roleAllows({ ...principal, permissions: { products: ['read'] } })) {
       if (!await roleAllows({ ...principal, permissions: { products: ['assigned'] } })) throw new HTTPError({ statusCode: 403, message: 'The workspace does not grant access to bookable times' })

@@ -43,7 +43,7 @@ function ScreenBoundary({ address, children, failed, fallback, refused }: { addr
     const shown = !refusal ? fallback(() => void retry()) : refusal.status === 401 || refusal.code === 'ORGANIZATION_NOT_FOUND' ? null : refused(refusal)
     if (shown === null) throw error
     return shown
-  }}><DocumentReadAddress.Provider value={address}>{children}</DocumentReadAddress.Provider></AddressBoundary>
+  }}>{children}</AddressBoundary>
 }
 
 /** What a screen threw belongs to its address: another address draws the screen again, as Try again does, without remounting what did not fail. */
@@ -189,7 +189,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     formCommit: setFormCommit,
     formExit: setFormExit,
     heldDocument: store.held,
-    readValues: store.read,
+    readValues: (path, signal) => store.read(path, signal).catch((cause: unknown) => refusedAt(cause, documentPath)),
     subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
       const read = async (signal?: AbortSignal) => {
@@ -492,6 +492,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
+        {/* Everything here reads through the pane's request, which tags a refusal with this address. */}
+        <DocumentReadAddress.Provider value={documentPath}>
         {drawn ? <ScreenBoundary address={documentPath} failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
           <SurfaceBack.Provider value={stepBack ?? close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
@@ -499,6 +501,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
         </View> : null}
+        </DocumentReadAddress.Provider>
       </View>
     </View>
   </View>

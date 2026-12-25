@@ -65,10 +65,12 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       const place = (locations ?? []).find(entry => entry.id === product.stay!.location_id)
       const urls = public_url ? [['item', public_url] as const] : Object.entries(public_urls)
       const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? t('link_value_1', { value_1: place.title }) : t('link'), url, labelled: true as const, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
-      if (screen === 'publication/visibility') {
+      const card = { id: 'listing-status', label: t(status.status), status_rows: listingChannelRows(status, slug, base, locale, owner) }
+      // An unpublished home lists its steps to publish under its channels, the last opening Publish listing once the others are done.
+      if (!published) {
         const host = product.stay.assigned_member_id
         const counted = t(photos === 1 ? 'value_1_photo' : 'value_1_photos', { value_1: photos })
-        return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
+        return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [card,
           leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price/nightly`, document: document('price/nightly') }),
           { id: 'photo', label: hasPhotos ? t('photos_5e3147') : t('add_count_photos', { count: STAY_SETUP_MIN_PHOTOS }), summary: hasPhotos ? counted : [t('required_to_publish'), photos ? counted : null].filter(Boolean).join(' · '),
             icon: hasPhotos ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPhotos ? 'success' : 'neutral', to: `${base}/photo`, document: document('photo') },
@@ -78,8 +80,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
           ...(publishable && owner ? [leaf('visibility', t('publish_listing'), t('show_on_your_website'))] : []),
         ] }
       }
-      return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, row_style: 'cards', rows: [
-        { id: 'listing-status', label: t(status.status), status_rows: listingChannelRows(status, slug, base, locale, owner) },
+      return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, artwork: '/images/empty-states/homes.webp', row_style: 'cards', rows: [card,
         { ...leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused')), outlined: true },
       ] }
     }
@@ -109,7 +110,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       const disclosure = await billing()
       const planLink = disclosure ? { link: { label: t('plan_and_billing'), to: `/dashboard/${encodeURIComponent(slug)}/billing` } } : {}
       const reservations = t('unlisting_keeps_existing_reservations')
-      const title = t('website_visibility')
+      const title = t(published ? 'website_visibility' : 'publish_listing')
       return { ...form(title, [{
         key: 'published', label: title, kind: 'radio', value: published ? 'listed' : 'unlisted',
         choices: [

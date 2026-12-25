@@ -176,7 +176,7 @@ class FakeChannex {
       const rows = this.roomTypes.filter(room => room.property_id === url.searchParams.get('filter[property_id]'))
       return json({ data: rows.map(room => ({ id: room.id, type: 'room_type', attributes: room, relationships: { property: { data: { type: 'property', id: room.property_id } } } })), meta: { total: rows.length } })
     }
-    if (method === 'GET' && path === '/channels' && url.searchParams.get('filter[channel]') === 'VRB') return Response.json({ data: [], meta: { total: 0 } })
+    if (method === 'GET' && path === '/channels' && url.searchParams.get('filter[channel]') === 'VRBO') return Response.json({ data: [], meta: { total: 0 } })
     if (method === 'GET' && path === '/rate_plans') {
       const rows = [...this.ratePlans].filter(([, plan]) => plan.property_id === url.searchParams.get('filter[property_id]'))
       return json({ data: rows.map(([id, plan]) => ({ id, type: 'rate_plan', attributes: plan,

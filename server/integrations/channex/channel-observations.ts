@@ -154,7 +154,8 @@ export async function observeDailyChannels(env: CloudflareEnv, organizationId: s
     const today = localDateAt(new Date(now), row.timezone)
     next = Math.min(next, localDateTimeToInstant(addLocalDays(today, 1), '00:00', row.timezone, 'compatible').getTime())
     const checks = [...JSON.parse(row.airbnb), ...JSON.parse(row.hosted)] as Array<{ checked_at: string | null }>
-    if (row.hosted_channel_ids !== null && checks.every(check => check.checked_at && localDateAt(new Date(check.checked_at), row.timezone) >= today)) continue
+    // A mapping with nothing discovered yet is read again: an empty set is not a completed check.
+    if (row.hosted_channel_ids !== null && checks.length && checks.every(check => check.checked_at && localDateAt(new Date(check.checked_at), row.timezone) >= today)) continue
     try {
       const observation = await refreshProperty(env, row, at)
       await executeBatch(env.DB, observation.queries, { operation: 'Record channel observations' })
@@ -184,7 +185,7 @@ export async function recordChannelWebhook(env: CloudflareEnv, kind: ChannelEven
   const audit = organizationEventQuery({
     organizationId: row.organization_id, eventType: 'stay.channel_observed', entityType: 'product', entityId: row.product_id,
     metadata: { event: kind, channel_id: channelId, listing_id: listingId, timestamp: eventAt, error_type: errorType },
-    dedupeKey: JSON.stringify(['channex', propertyId, kind, eventAt, channelId, listingId, [fields.channel_event_id, fields.booking_revision_id].find(id => typeof id === 'string') ?? null]),
+    dedupeKey: JSON.stringify(['channex', propertyId, kind, new Date(Date.parse(timestamp)).toISOString(), channelId, listingId, [fields.channel_event_id, fields.booking_revision_id].find(id => typeof id === 'string') ?? null]),
   })
   await executeBatch(env.DB, [...observation.queries, { ...audit, query: audit.query + ' ON CONFLICT(dedupe_key) DO NOTHING' }], { operation: 'Apply Channex channel event' })
   await publishBusinessInvalidation(env, row.organization_id)

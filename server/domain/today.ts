@@ -128,8 +128,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   queries.push(...[...(tasks?.queries ?? []), ...(input.document ? [stayHomesPresenceQuery()] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
-    const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; published: number; listing_channels: string | null }>)
-      .map(home => ({ ...home, listing_status: homeListingStatus(home.published === 1, home.listing_channels, home.timezone, now) }))
+    const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
+      .map(home => ({ ...home, listing_status: homeListingStatus(home.website === 1, home.listing_channels, home.timezone, now) }))
     return presentToday(results.slice(0, count), input, {
       work,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
@@ -523,7 +523,8 @@ async function presentToday(
       refreshSeconds = Math.min(refreshSeconds, Math.ceil((state.expiresAt.getTime() - now.getTime()) / 1000))
     }
   }
-  const listingHomes = context.homes ?? context.listingHomes
+  // The operator's name for each home, whichever read supplied it.
+  const listingHomes = context.homes?.map(home => ({ ...home, name: home.internal_name })) ?? context.listingHomes
   if (range === 'today' && administration) for (const home of listingHomes) {
     if (!home.listing_status.channels.some(channel => channel.channel === 'AirBNB' && channel.status === 'unlisted')) continue
     add({ id: `listing:${home.product_id}`, noun: 'task', order: [1, home.name], bookings: [],

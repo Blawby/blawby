@@ -1,5 +1,5 @@
 import { observeDailyChannels } from '~/server/integrations/channex/channel-observations'
-import { homeListingChannelsSql, homeListingStatus, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
+import { homeListingChannelsSql, homeListingStatus, PUBLIC_STAY_SQL, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
@@ -761,7 +761,7 @@ export function prepareStayHomeNames() {
 function stayHomeCardState(row: Record<string, unknown>) {
   return {
     live: Number(row.live) === 1, published: Number(row.published) === 1,
-    listing_status: homeListingStatus(Number(row.published) === 1, row.listing_channels as string | null, String(row.timezone)),
+    listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null, String(row.timezone)),
     channel: row.channel_stage === null ? null : {
       provider: 'channex' as const, status: Number(row.channel_enabled) === 1 ? 'connected' as const
         : row.channel_stage !== 'complete' || Number(row.channel_importing) === 1 ? 'importing' as const : 'disconnected' as const,
@@ -811,13 +811,12 @@ export function prepareStayHomeCore(productId: string) {
 /** The viewer's homes and their stored booking-channel observations for Today. */
 export function stayHomesPresenceQuery(): BatchQuery {
   const scope = `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})`
-  return { query: `SELECT c.product_id, ${homeDisplayNameSql} AS name, l.timezone, COALESCE(pub.published, 0) AS published,
+  return { query: `SELECT c.product_id, ${homeDisplayNameSql} AS name, l.timezone, ${PUBLIC_STAY_SQL} AS website,
     ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
     FROM product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
     JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-    LEFT JOIN product_publications pub ON pub.organization_id = c.organization_id AND pub.product_id = c.product_id
     WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope}` }
 }
 
@@ -859,7 +858,7 @@ function stayHomeQueries(
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
            p.name, ${includeRemovedWithStays === true ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency
-           ${projection === 'name' ? '' : `, ${scope.sql === PUBLIC_STAY_SQL ? '' : `${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels,`} b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
+           ${projection === 'name' ? '' : `, ${scope.sql === PUBLIC_STAY_SQL ? '' : `${PUBLIC_STAY_SQL} AS website, ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels,`} b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -955,7 +954,7 @@ function stayHomeDetailsFrom(home: StayHomeSelection, row: Record<string, unknow
     ...home, confirmation_mode: stayConfirmationMode(row.confirmation_mode), updated_at: String(row.updated_at),
     check_in_time: nullableText(row.check_in_time), check_in_end_time: nullableText(row.check_in_end_time), check_out_time: nullableText(row.check_out_time), max_guests: Number(row.max_guests),
     description: String(row.description), published: Number(row.published) === 1, live: Number(row.live) === 1,
-    listing_status: homeListingStatus(Number(row.published) === 1, row.listing_channels as string | null, home.timezone),
+    listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
     latitude: nullableNumber(row.latitude), longitude: nullableNumber(row.longitude), stay_map_sharing: parseStayMapSharing(row.stay_map_sharing),
     property_type_group: nullableText(row.property_type_group) as StayPropertyTypeGroup | null,
     property_type: nullableText(row.property_type) as StayPropertyType | null,
@@ -2213,7 +2212,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
       const calendarHome = (home: StayHomeSelection, row: Record<string, unknown>) => ({
-        ...home, listing_status: homeListingStatus(Number(row.published) === 1, row.listing_channels as string | null, home.timezone),
+        ...home, listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
         can_edit_nights: manage || Number(row.can_edit_nights) === 1,
       })
       const listed: Array<ReturnType<typeof calendarHome> & Partial<Pick<StayHome, 'photos'>>> = input.stays === false
@@ -5381,11 +5380,6 @@ export function publicStayHomeFrom(rows: D1Result, prices: D1Result) {
   return { ...terms, tax_code: nullableText(row.tax_code), guestTerms }
 }
 
-/** The published, active, located home `p` with stay settings `c`, as one predicate a write can repeat. */
-export const PUBLIC_STAY_SQL = `p.kind = 'stay' AND p.active = 1
-  AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = p.organization_id AND pub.product_id = p.id AND pub.published = 1)
-  AND EXISTS (SELECT 1 FROM product_locations pl JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id AND l.status = 'active'
-    WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = c.location_id AND pl.active = 1 AND pl.published = 1)`
 
 /** One night as a guest sees it: whether it can be part of a stay, its price, and the home's rules for it. */
 export interface PublicStayNight {

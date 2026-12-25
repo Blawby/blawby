@@ -1,5 +1,11 @@
 import { localDateAt } from '~/utils/timezone'
 
+/** The published, active, located home `p` with stay settings `c`, as one predicate a write can repeat: where a guest can book it on the website. */
+export const PUBLIC_STAY_SQL = `p.kind = 'stay' AND p.active = 1
+  AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = p.organization_id AND pub.product_id = p.id AND pub.published = 1)
+  AND EXISTS (SELECT 1 FROM product_locations pl JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id AND l.status = 'active'
+    WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = c.location_id AND pl.active = 1 AND pl.published = 1)`
+
 type Status = 'listed' | 'unlisted' | 'in_progress'
 type Channel = { channel: string; status: Status }
 
@@ -53,12 +59,13 @@ export function homeListingChannelsSql(organization: string, product: string) {
     ) FROM product_channel_mappings m WHERE m.organization_id = ${organization} AND m.product_id = ${product} AND m.provider = 'channex')`
 }
 
-export function homeListingStatus(published: boolean, observations: string | null, timezone: string, now = new Date()): HomeListingStatus {
+/** `website` is whether a guest can book the home on the website (PUBLIC_STAY_SQL); `observations` is homeListingChannelsSql. */
+export function homeListingStatus(website: boolean, observations: string | null, timezone: string, now = new Date()): HomeListingStatus {
   const stored = observations === null ? { channels: [], unknown: 0 } : JSON.parse(observations) as { channels: ChannelRow[]; unknown: number }
   const today = localDateAt(now, timezone)
   const recent = (at: string | null | undefined) => Boolean(at && localDateAt(new Date(at), timezone) >= today)
   const groups = Map.groupBy(stored.channels, row => row.channel)
-  const channels: Channel[] = [{ channel: 'website', status: published ? 'listed' : 'unlisted' }]
+  const channels: Channel[] = [{ channel: 'website', status: website ? 'listed' : 'unlisted' }]
   for (const [channel, rows] of groups) {
     const states = rows.map((row): Status => {
       if (row.installing && (channel === 'AirBNB' || recent(row.checked_at))) return 'in_progress'

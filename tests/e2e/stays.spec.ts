@@ -1279,7 +1279,12 @@ test('a manager turns on every draft from Catalog after reviewing what they add 
   await expectStatus(await activated, 200)
   await expect(review).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Turn on 2 drafts', exact: true })).toHaveCount(0)
-  for (const id of [cabin, lake]) await expect(page.getByTestId(`selector-item-${id}`).filter({ visible: true })).toHaveAccessibleName(/ Listed$/)
+  for (const id of [cabin, lake]) {
+    // Catalog draws the status as a dot alone, as Airbnb's listings do; its word is the tile's accessible name.
+    const tile = page.getByTestId(`selector-item-${id}`).filter({ visible: true })
+    await expect(tile).toHaveAccessibleName(/ Listed$/)
+    await expect(tile.getByTestId('status-dot')).toBeVisible()
+  }
   await captureWholePage(page, testInfo.outputPath('menu-parity-turn-on-drafts-listed-375.png'))
   const after = await read()
   expect({ ...after, quote: undefined }).toEqual({

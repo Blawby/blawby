@@ -438,7 +438,7 @@ const AIRBNB_LABELS = {
 export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const business = organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })
-  const channel = { query: `SELECT status FROM channex_connections WHERE organization_id = ${BATCH_VIEWER.organization} AND channel = 'AirBNB' ORDER BY status = 'connected' DESC, connected_at, id LIMIT 1`, params: [] }
+  const channel = { query: `SELECT status FROM channex_connections WHERE organization_id = ${BATCH_VIEWER.organization} ORDER BY status = 'connected' DESC, connected_at, id LIMIT 1`, params: [] }
   return { slug, statements: [plan.query, business, channel], read: async resources => {
     await assertWorkspaceWide(event, resources)
     const { organization, rows: batch } = resources

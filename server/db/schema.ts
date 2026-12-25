@@ -1734,7 +1734,8 @@ export const product_channel_mappings = sqliteTable("product_channel_mappings", 
 	rate_plan_id: text(),
 	import_stage: text().$type<'property' | 'room' | 'rate' | 'inventory' | 'verify_inventory' | 'complete'>().notNull(),
 	import_property: text(),
-	hosted_channel_ids: text(),
+	// The non-Airbnb channels Channex reports for this home's property, as it reported them: [{ channel_id, channel, is_active, token_invalid, rate_plan_ids, checked_at, not_found_at, last_sync_error, last_sync_error_at }].
+	hosted_channels: text(),
 	hosted_setup_at: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
@@ -1813,20 +1814,17 @@ export const airbnb_sync_jobs = sqliteTable("airbnb_sync_jobs", {
 // Every exchange with a channel that changed or refused something: a booking
 // revision applied (then acknowledged once Channex confirms it), one ignored because its home is not
 // connected, one that failed and will come back through the feed, an ARI push
-// and its warnings, and each Channex webhook event that is a fact of its own
-// (kind webhook_event): a warning Channex raised (needs_review), or an event
-// recorded as it arrived (recorded), its detail the event name, the provider
-// ids it carried and its payload's field names. It records ids and outcomes,
-// never guest names or messages. A revision for a home nobody connected has no organization.
+// and its warnings. It records ids and outcomes, never guest names or
+// messages. A revision for a home nobody connected has no organization.
 export const channel_sync_log = sqliteTable("channel_sync_log", {
 	id: text().primaryKey(),
 	organization_id: text().references(() => organization.id, { onDelete: "cascade" }),
 	product_id: text(),
 	provider: text().$type<'channex' | 'google_calendar'>().notNull(),
 	direction: text().$type<'inbound' | 'outbound'>().notNull(),
-	kind: text().$type<'booking_revision' | 'availability' | 'restrictions' | 'calendar_event' | 'webhook_event'>().notNull(),
+	kind: text().$type<'booking_revision' | 'availability' | 'restrictions' | 'calendar_event'>().notNull(),
 	external_id: text().notNull(),
-	status: text().$type<'applied' | 'acknowledged' | 'ignored_disconnected' | 'failed' | 'needs_review' | 'pushed' | 'recorded'>().notNull(),
+	status: text().$type<'applied' | 'acknowledged' | 'ignored_disconnected' | 'failed' | 'needs_review' | 'pushed'>().notNull(),
 	detail: text(),
 	// The task Channex created for an outbound ARI call (its answer's data[].id); null for a
 	// booking revision and for a call Channex rejected without creating one.
@@ -1838,8 +1836,8 @@ export const channel_sync_log = sqliteTable("channel_sync_log", {
 	index("channel_sync_log_org_idx").on(table.organization_id, table.created_at),
 	check("channel_sync_log_provider_check", sql`provider IN ('channex', 'google_calendar')`),
 	check("channel_sync_log_direction_check", sql`direction IN ('inbound', 'outbound')`),
-	check("channel_sync_log_kind_check", sql`kind IN ('booking_revision', 'availability', 'restrictions', 'calendar_event', 'webhook_event')`),
-	check("channel_sync_log_status_check", sql`status IN ('applied', 'acknowledged', 'ignored_disconnected', 'failed', 'needs_review', 'pushed', 'recorded')`),
+	check("channel_sync_log_kind_check", sql`kind IN ('booking_revision', 'availability', 'restrictions', 'calendar_event')`),
+	check("channel_sync_log_status_check", sql`status IN ('applied', 'acknowledged', 'ignored_disconnected', 'failed', 'needs_review', 'pushed')`),
 	check("channel_sync_log_failed_check", sql`status NOT IN ('failed', 'needs_review') OR detail IS NOT NULL`),
 	check("channel_sync_log_created_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at`),
 ]);
@@ -1954,13 +1952,14 @@ export const channex_connections = sqliteTable("channex_connections", {
 	authorization_title: text(),
 	authorization_expires_at: text(),
 	channel_id: text(),
-	channel: text().default('AirBNB').notNull(),
 	is_active: integer({ mode: "boolean" }),
 	token_invalid: integer({ mode: "boolean" }),
 	rate_plans: text(),
 	checked_at: text(),
 	last_sync_error: text(),
 	last_sync_error_at: text(),
+	// When Channex last answered 404 for this channel; cleared by the next read that finds it.
+	not_found_at: text(),
 	connected_at: text(),
 	// Why the last disconnect failed, shown with the connection; cleared when Disconnect is asked again.
 	disconnect_error: text(),

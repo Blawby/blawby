@@ -1,8 +1,6 @@
 import { channexList, channexRequest, type ChannexEnv } from './client'
 import { ChannexDataError, object, resource, string, type Resource } from './data'
 import { CHANNEX_WEBHOOK_CALLER } from '~/server/utils/internal-secret'
-import { CHANNEX_PROPERTY_HOME } from './listing-mappings'
-import type { BatchQuery } from '~/server/db'
 
 /**
  * Blawby's webhook in a Channex account (docs.channex.io webhook-collection):
@@ -16,58 +14,25 @@ import type { BatchQuery } from '~/server/db'
 /** Channel health and setup events, recorded by channel-observations.ts. */
 export const CHANNEL_WEBHOOK_EVENTS = ['new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel',
   'disconnect_channel', 'disconnect_listing', 'sync_error', 'sync_warning', 'rate_error', 'booking_unmapped_room',
-  'booking_unmapped_rate', 'channel_removal_warning', 'property_removal_warning', 'airbnb_notification'] as const
+  'booking_unmapped_rate', 'channel_removal_warning', 'property_removal_warning'] as const
 
 /**
- * Events recorded as they arrive and applied to nothing yet: Channex documents
- * no payload for them (or none that names what it belongs to), so what each
- * means for a home is read from the deliveries recorded here first. `ari`
- * echoes every change Blawby sends, so it is counted per property and day.
- */
-export const CHANNEX_RECORDED_EVENTS = ['ari', 'reservation_request', 'accepted_reservation', 'declined_reservation', 'published_review',
-  'booking_invalid_guarantee', 'message_sent', 'message_failed', 'message_updated'] as const
-
-/**
- * Every event the webhook subscribes to, each with its handler. booking_new,
- * booking_modification and booking_cancellation are not: `booking` delivers
- * the same revision, and taking both would apply it twice.
+ * Every event the webhook subscribes to: each one's handler changes what a
+ * screen shows. Not subscribed: booking_new, booking_modification and
+ * booking_cancellation (`booking` delivers the same revision), and the events
+ * no handler applies yet (ari, reservation_request, accepted_reservation,
+ * declined_reservation, published_review, booking_invalid_guarantee,
+ * airbnb_notification, message_sent, message_failed, message_updated).
  */
 export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
-  ...CHANNEL_WEBHOOK_EVENTS, ...CHANNEX_RECORDED_EVENTS] as const
+  ...CHANNEL_WEBHOOK_EVENTS] as const
 
-export type ChannexWebhookEvent = typeof CHANNEX_WEBHOOK_EVENTS[number]
+const PROVIDER_IDS = ['id', 'live_feed_event_id', 'booking_id', 'booking_revision_id', 'revision_id', 'message_thread_id', 'channel_id', 'listing_id']
 
-const PROVIDER_IDS = ['id', 'live_feed_event_id', 'booking_id', 'booking_revision_id', 'revision_id', 'message_thread_id', 'channel_id', 'room_type_id', 'rate_plan_id', 'notification_id', 'ota_message_id', 'ota_review_id']
-
-/** The provider ids an event's payload carries, and the names of its fields: never a guest's name or words. */
-export function webhookIds(payload: unknown): { ids: Record<string, string>; fields: string[] } {
+/** The provider ids an event's payload carries, for its log line: never a guest's name or words. */
+export function webhookIds(payload: unknown): Record<string, string> {
   const record = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : {}
-  return {
-    ids: Object.fromEntries(PROVIDER_IDS.filter(key => typeof record[key] === 'string' && record[key]).map(key => [key, record[key] as string])),
-    fields: Array.isArray(payload) ? ['[]'] : Object.keys(record).sort(),
-  }
-}
-
-/**
- * The channel_sync_log row a webhook event is, for the home its property is
- * connected to (none for a property no home is), about the property Channex
- * names. `ari` adds one to its property's count for the day, with the dates
- * it named; a non_acked_booking warning is about the revision it names.
- */
-export function webhookEventQuery(input: { event: ChannexWebhookEvent; propertyId: string; payload: unknown; status: 'recorded' | 'needs_review'; now: string }): BatchQuery {
-  const home = (column: string) => `(SELECT ${column} FROM (${CHANNEX_PROPERTY_HOME}))`
-  if (input.event === 'ari') {
-    if (!Array.isArray(input.payload)) throw new ChannexDataError('An ari event needs its payload of changed dates')
-    return { query: `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail, created_at)
-        VALUES (?, ${home('organization_id')}, ${home('product_id')}, 'channex', 'inbound', 'webhook_event', ?, 'recorded', json_object('event', 'ari', 'deliveries', 1, 'dates', CAST(? AS INTEGER)), ?)
-      ON CONFLICT (id) DO UPDATE SET detail = json_set(detail, '$.deliveries', json_extract(detail, '$.deliveries') + 1, '$.dates', json_extract(detail, '$.dates') + CAST(? AS INTEGER))`,
-    params: [`ari:${input.propertyId}:${input.now.slice(0, 10)}`, input.propertyId, input.propertyId, input.propertyId, input.payload.length, input.now, input.payload.length] }
-  }
-  const { ids, fields } = webhookIds(input.payload)
-  const subject = input.event === 'non_acked_booking' ? string(ids.booking_revision_id, 'non_acked_booking payload.booking_revision_id') : input.propertyId
-  return { query: `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail, created_at)
-      VALUES (?, ${home('organization_id')}, ${home('product_id')}, 'channex', 'inbound', 'webhook_event', ?, ?, ?, ?)`,
-  params: [crypto.randomUUID(), input.propertyId, input.propertyId, subject, input.status, JSON.stringify({ event: input.event, property_id: input.propertyId, ids, fields }), input.now] }
+  return Object.fromEntries(PROVIDER_IDS.filter(key => typeof record[key] === 'string' && record[key]).map(key => [key, record[key] as string]))
 }
 
 export interface WebhookTarget {

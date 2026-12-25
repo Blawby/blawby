@@ -622,8 +622,12 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.deepEqual(channex.take().map(request => [request.path, request.values.filter(value => value.property_id === 'prop-1').map(value => [value.date_from, value.date_to])]).filter(([, nights]) => nights!.length),
       [['/restrictions', [[day(501), day(501)]]], ['/availability', [[day(501), day(501)]]]])
     assert.deepEqual(channex.listingWrites, [])
-    // The unmapped home's new night is not sent and names its first blocker, the missing price; the missing mapping is its red Airbnb dot above.
-    assert.deepEqual((await states(unpriced, day(501), day(502)))[0], { state: 'needs_review', detail: `${day(501)} has no nightly price; Channex needs one for every night` })
+    // The day's check reads the channel and writes no nights: the unmapped home's nights keep what delivery recorded (day 5 its missing price, day 501
+    // likewise), and the missing mapping is its red Airbnb dot above. Delivery naming the missing mapping on a priced home is asserted further down.
+    assert.deepEqual([(await states(unpriced, day(5), day(6)))[0], (await states(unpriced, day(501), day(502)))[0]], [
+      { state: 'needs_review', detail: noPriceOutcome.detail },
+      { state: 'needs_review', detail: `${day(501)} has no nightly price; Channex needs one for every night` },
+    ])
 
     // Thursday’s nightly closure and Sunday’s standing rule both reach the same rate plan.
     const thursday = day(70)
@@ -724,9 +728,13 @@ test('the booking status follows Airbnb listing observations and a disconnect we
     assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'unlisted' }, 'a new local day requires a fresh observation')
     await deliverPendingChannelNights(env, ORG, Date.now())
     assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'listed' })
-    const instant = new Date().toISOString()
-    await recordChannelWebhook(env, 'disconnect_listing', 'prop-1', { channel_id: 'chan-1', listing_id: 'listing-1' }, instant, new Date())
+    // Airbnb disconnects the listing: Channex stops mapping it, and the event's own channel, read again, says so.
+    channex.missingMapping = '1'
+    await recordChannelWebhook(env, 'disconnect_listing', 'prop-1', { channel_id: 'chan-1', listing_id: 'listing-1' }, new Date().toISOString())
     assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'unlisted' })
+    assert.equal((await db.prepare('SELECT has_availability FROM product_airbnb_listings WHERE organization_id = ? AND listing_id = ?').bind(ORG, 'listing-1').first('has_availability')), 1,
+      'the listing keeps what Airbnb last said of it; the unmapped channel makes the dot red')
+    channex.missingMapping = null
     const receipt = await db.prepare("SELECT json_extract(payload_json, '$.metadata.event') AS event FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.channel_observed'").bind(ORG).first()
     assert.deepEqual(receipt, { event: 'disconnect_listing' })
   } finally {

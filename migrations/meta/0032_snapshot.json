@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6939afa9-92a5-431b-982e-6919323f8728",
+  "id": "4fbc784d-e30b-41a2-9743-086c2f6dab85",
   "prevId": "10a532f9-dbcc-41ab-bf99-d11b3ea8c65a",
   "tables": {
     "account": {
@@ -2784,14 +2784,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "channel": {
-          "name": "channel",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'AirBNB'"
-        },
         "is_active": {
           "name": "is_active",
           "type": "integer",
@@ -2829,6 +2821,13 @@
         },
         "last_sync_error_at": {
           "name": "last_sync_error_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "not_found_at": {
+          "name": "not_found_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -12540,8 +12539,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "hosted_channel_ids": {
-          "name": "hosted_channel_ids",
+        "hosted_channels": {
+          "name": "hosted_channels",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

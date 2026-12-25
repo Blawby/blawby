@@ -2,12 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ensureChannexWebhook } from '../../server/integrations/channex/webhooks'
 
-// Every Channex event but booking_new, booking_modification and booking_cancellation, which booking delivers.
+// The events whose handler changes what a screen shows.
 const MASK = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
   'new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel', 'disconnect_channel', 'disconnect_listing', 'sync_error', 'sync_warning',
-  'rate_error', 'booking_unmapped_room', 'booking_unmapped_rate', 'channel_removal_warning', 'property_removal_warning', 'airbnb_notification',
-  'ari', 'reservation_request', 'accepted_reservation', 'declined_reservation', 'published_review', 'booking_invalid_guarantee',
-  'message_sent', 'message_failed', 'message_updated'].join(';')
+  'rate_error', 'booking_unmapped_room', 'booking_unmapped_rate', 'channel_removal_warning', 'property_removal_warning'].join(';')
 
 const env = { CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'test-provider-key' }
 const target = { origin: 'https://staging.blawby.com', secret: 'webhook-secret', propertyId: 'property-1' }

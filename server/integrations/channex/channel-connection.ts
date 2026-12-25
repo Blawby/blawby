@@ -33,7 +33,7 @@ import { syncChannexReviews, type ReviewSyncResult } from '~/server/utils/review
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { requireStays, staysRequired, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
-import { airbnbObservationQuery, hostedObservationQueries } from './channel-observations'
+import { airbnbObservationQuery, hostedChannelQueries } from './channel-observations'
 import { airbnbListingObservation } from './airbnb-listing'
 import { isEmailAddress } from '~/shared/email-address'
 
@@ -217,7 +217,7 @@ export function prepareChannexStatus(organization: string | { sql: string }) {
   const org = typeof organization === 'string' ? { sql: '?', params: [organization] } : { ...organization, params: [] }
   const queries = [organizationFeaturesQuery(organization),
     { query: `SELECT c.*, g.group_id FROM channex_connections c LEFT JOIN channex_groups g USING (organization_id)
-      WHERE c.organization_id = ${org.sql} AND c.channel = 'AirBNB' ORDER BY c.created_at, c.id`, params: org.params },
+      WHERE c.organization_id = ${org.sql} ORDER BY c.created_at, c.id`, params: org.params },
     { query: `SELECT * FROM ${AIRBNB_MAPPINGS} WHERE organization_id = ${org.sql}`, params: org.params },
     { query: `SELECT property_id FROM product_channel_mappings WHERE organization_id = ${org.sql} AND property_id IS NOT NULL`, params: org.params },
     { query: `SELECT product_id, internal_name FROM product_stay_configs WHERE organization_id = ${org.sql}`, params: org.params },
@@ -250,13 +250,13 @@ export class ChannexConnection {
   private async rows(): Promise<ConnectionRow[]> {
     return await queryAll<ConnectionRow>(this.db, `SELECT c.*, g.group_id FROM channex_connections c
       LEFT JOIN channex_groups g USING (organization_id)
-      WHERE c.organization_id = ? AND c.channel = 'AirBNB' ORDER BY c.created_at, c.id`, [this.organizationId])
+      WHERE c.organization_id = ? ORDER BY c.created_at, c.id`, [this.organizationId])
   }
 
   private async account(channelId: string): Promise<ConnectionRow | null> {
     return await queryFirst<ConnectionRow>(this.db, `SELECT c.*, g.group_id FROM channex_connections c
       LEFT JOIN channex_groups g USING (organization_id)
-      WHERE c.organization_id = ? AND c.channel_id = ? AND c.channel = 'AirBNB'`, [this.organizationId, channelId])
+      WHERE c.organization_id = ? AND c.channel_id = ?`, [this.organizationId, channelId])
   }
 
   private async pending(): Promise<ConnectionRow> {
@@ -935,7 +935,7 @@ export class ChannexConnection {
     return [
       { query: 'DELETE FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ?', params: [this.organizationId, productId] },
       { query: "DELETE FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex'", params: [productId] },
-      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channel_ids = NULL, hosted_setup_at = NULL, enabled = 0, updated_at = ?
+      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channels = NULL, hosted_setup_at = NULL, enabled = 0, updated_at = ?
         WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex')`,
       params: [now(), this.organizationId, productId] },
       { query: `DELETE FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
@@ -1445,7 +1445,7 @@ export class ChannexConnection {
     if (!mapping) fail(404, 'CHANNEL_MAPPING_NOT_FOUND', 'Prepare this home in Channex before completing setup.')
     const at = now()
     const channels = await propertyChannels(this.env, mapping.property_id, channelCode)
-    const observations = hostedObservationQueries({ organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id }, channels, at)
+    const observations = hostedChannelQueries({ organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id }, channels, at)
     if (!channelCode) observations.push({ query: "UPDATE product_channel_mappings SET hosted_setup_at = NULL WHERE organization_id = ? AND product_id = ? AND provider = 'channex'",
       params: [this.organizationId, productId] })
     const active = Number(channels.some(channel => mapsActiveRate(channel, mapping.rate_plan_id)))

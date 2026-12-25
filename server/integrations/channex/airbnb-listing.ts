@@ -54,8 +54,6 @@ export interface ListingDetails {
   check_in_time: string | null
   check_in_end_time: string | null
   check_out_time: string | null
-  /** Airbnb's `has_availability`: false for a listing unlisted on Airbnb, which guests cannot find or book there. */
-  listed: boolean
   /**
    * Airbnb's policies (`booking_settings.cancellation_policy_settings`) as ours,
    * for stays under 28 nights and for longer ones; null where Airbnb sent none.
@@ -178,7 +176,8 @@ export async function keptBookingSettings(env: ChannexEnv, channelId: string, li
   }
 }
 
-function isListed(listing: JsonRecord): boolean {
+/** Airbnb's `has_availability`: false for a listing unlisted on Airbnb, which guests cannot find or book there. */
+function hasAvailability(listing: JsonRecord): boolean {
   if (typeof listing.has_availability !== 'boolean') throw new ChannexDataError(`Airbnb listing has_availability must be a boolean, got ${received(listing.has_availability)}`)
   return listing.has_availability
 }
@@ -186,7 +185,7 @@ function isListed(listing: JsonRecord): boolean {
 export async function airbnbListingObservation(env: ChannexEnv, channelId: string, listingId: string) {
   const listing = await readListingRecord(env, channelId, listingId)
   return {
-    has_availability: isListed(listing),
+    has_availability: hasAvailability(listing),
     synchronization_category: nullableString(listing.synchronization_category, 'Airbnb synchronization category'),
   }
 }
@@ -286,7 +285,6 @@ export async function listingDetails(env: ChannexEnv, channelId: string, listing
       check_in_time: hourTime(booking.check_in_time_start, 'booking_settings.check_in_time_start'),
       check_in_end_time: hourTime(booking.check_in_time_end, 'booking_settings.check_in_time_end'),
       check_out_time: hourTime(booking.check_out_time, 'booking_settings.check_out_time'),
-      listed: isListed(listing),
       cancellation_policy: airbnbPolicy<StayCancellationPolicy>(AIRBNB_CANCELLATION_CATEGORIES, cancellation.cancellation_policy_category),
       long_term_cancellation_policy: airbnbPolicy<StayLongTermCancellationPolicy>(AIRBNB_LONG_TERM_CANCELLATION_IDS, cancellation.lts_cancellation_policy_id),
     }

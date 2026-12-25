@@ -201,7 +201,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   website('preferences/localization', 'organization-localization', { index: true }),
   website('preferences/redirects', 'organization-redirects', { index: true }),
   website('preferences/reviews', 'organization-website-reviews'),
-  website('preferences/status', 'organization-status'),
+  website('preferences/status', 'organization-status', { sheet: 'always', take: ['?from'], query: ['from'] }),
   content('qa', 'organization-qa', 'qa', { index: true, take: ['?location_id', '?page_path'] }),
   content('qa/:qa_id', 'organization-qa-record', 'qa-record', { take: ['qa_id', '?location_id', '?page_path'] }),
   content('reviews', 'organization-reviews', 'reviews', { index: true, take: ['?location_id'] }),

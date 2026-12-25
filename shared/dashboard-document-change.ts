@@ -139,8 +139,9 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   if (view === 'product_create' || view === 'stay_setup') related.push('/calendar')
   if (location) related.push('/locations', '/calendar', '/products', '/products/menu', '/website')
   if (website) related.push('/website')
+  // Today's website card says whether the site is private and offers to publish it.
   if (level.path === root + '/website' || level.path === root + '/website/preferences/status')
-    related.push('/website/preferences', '/website/preferences/status')
+    related.push('', '/website/preferences', '/website/preferences/status')
   if (review) related.push('/website/reviews')
   // A service turned on or off changes what the Menu offers next and the badge in Plan and billing.
   if (view === 'billing') related.push('/menu', '/billing')

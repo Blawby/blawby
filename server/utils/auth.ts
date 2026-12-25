@@ -616,7 +616,9 @@ function buildAuth(env: CloudflareEnv) {
     basePath: '/api/auth',
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: trustedOriginsForAuth(env),
-    advanced: { database: { joins: true } },
+    // Cloudflare sets cf-connecting-ip to the connecting client. Better Auth's default, x-forwarded-for, is client-writable, so a
+    // request carrying its own copy resolves to no address and shares one rate-limit bucket with every other such request.
+    advanced: { database: { joins: true }, ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
     // A phone number is a notification channel a signed-in person verifies, never
     // a way to sign in. The phone plugin's password sign-in and reset are off, and
     // its verify is accepted only as an update of the caller's own number: without
@@ -740,7 +742,9 @@ function buildAuth(env: CloudflareEnv) {
         beforeDelete: async (user, request) => prepareAccountDeletion(env, db, user.id, request),
       },
     },
+    // Better Auth turns rate limiting on only when NODE_ENV is "production", which a Worker does not have.
     rateLimit: {
+      enabled: true,
       customRules: {
         '/sign-in/*': (request, currentRule) => shouldBypassE2eAuthRateLimit(env, request)
           ? false

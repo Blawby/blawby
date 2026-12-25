@@ -26,9 +26,10 @@ test('sign-in does not apply the password policy; choosing a password does', asy
       BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
       STRIPE_SECRET_KEY: 'sk_test_password_policy_no_provider_requests',
       EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+      E2E_ALLOW_DEV_ROUTES: 'true', E2E_DEV_ROUTE_SECRET: 'sign-in-proof-secret',
     } as CloudflareEnv)
     const post = async (path: string, body: Record<string, unknown>) => {
-      const response = await auth.handler(new Request(`${BASE}/api/auth${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify(body) }))
+      const response = await auth.handler(new Request(`${BASE}/api/auth${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-dev-route-secret': 'sign-in-proof-secret' }, body: JSON.stringify(body) }))
       return { status: response.status, code: (await response.json() as { code?: string }).code }
     }
 
@@ -38,7 +39,7 @@ test('sign-in does not apply the password policy; choosing a password does', asy
     for (const email of ['without-password@proof.example', 'with-password@proof.example', 'nobody@proof.example']) {
       assert.deepEqual(await post('/sign-in/email', { email, password: 'lowercaseonly' }), rejected, email)
     }
-    const signedIn = await auth.handler(new Request(`${BASE}/api/auth/sign-in/email`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ email: 'with-password@proof.example', password: 'ProofPassword123!' }) }))
+    const signedIn = await auth.handler(new Request(`${BASE}/api/auth/sign-in/email`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-dev-route-secret': 'sign-in-proof-secret' }, body: JSON.stringify({ email: 'with-password@proof.example', password: 'ProofPassword123!' }) }))
     assert.equal(signedIn.status, 200)
     const cookie = signedIn.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
     const session = await auth.handler(new Request(`${BASE}/api/auth/get-session`, { headers: { cookie } }))

@@ -58,8 +58,6 @@ class Provider {
   otaThreadId?: string
   bookingId: string | null = null
   propertyId = 'property'
-  /** Booking revisions Channex has not had acknowledged: what a conversation naming an unlanded booking lands first. */
-  pendingRevisions: Array<{ id: string; attributes: Record<string, unknown> }> = []
   acked: string[] = []
   empty = false
   uncertain = false
@@ -115,11 +113,6 @@ class Provider {
     if (method === 'GET' && url.pathname === '/api/v1/message_threads') return json({ data: this.empty ? [] : [this.thread()], meta: { total: this.empty ? 0 : 1 } })
     if (method === 'GET' && url.pathname === `/api/v1/message_threads/${this.threadId}`) return json({ data: this.thread() })
     // Bookings reach Blawby as revisions only; a booking read by id is not answered.
-    if (method === 'GET' && url.pathname === '/api/v1/booking_revisions/feed') {
-      assert.equal(url.searchParams.get('filter[property_id]'), this.propertyId)
-      const pending = this.pendingRevisions.filter(revision => !this.acked.includes(revision.id))
-      return json({ data: pending.map(revision => ({ ...revision, type: 'booking_revision' })), meta: { total: pending.length } })
-    }
     const ack = url.pathname.match(/^\/api\/v1\/booking_revisions\/([^/]+)\/ack$/)
     if (method === 'POST' && ack) { this.acked.push(ack[1]!); return json({ meta: { message: 'Success' } }) }
     if (method === 'GET' && url.pathname === `/api/v1/message_threads/${this.threadId}/messages`) {

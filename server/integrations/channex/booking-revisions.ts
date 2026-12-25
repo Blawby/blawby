@@ -3,7 +3,7 @@ import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } fro
 import { applyChannelBooking, type ChannelBooking } from '~/server/domain/stays'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { describeErrorForTelemetry } from '~/shared/error-telemetry'
-import { channexAccount, channexGet, channexList, channexRequest, VRBO_CHANNEL, type ChannexEnv } from './client'
+import { channexAccount, channexGet, channexRequest, VRBO_CHANNEL, type ChannexEnv } from './client'
 import { ChannexDataError, integer, nullableString, object, string, type Resource } from './data'
 
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
@@ -113,22 +113,8 @@ export async function applyBookingRevision(db: DbClient, env: ChannexEnv & Guest
   return landBookingRevision(db, env, revision)
 }
 
-/**
- * The revisions of one booking that Channex has not had acknowledged, oldest
- * first, from its feed: how a booking that arrived some other way (a message
- * thread naming it) is landed before anything is built on it.
- */
-export async function pendingBookingRevisions(env: ChannexEnv, propertyId: string, bookingId: string): Promise<Resource[]> {
-  const revisions = await channexList(channexAccount(env, propertyId), '/booking_revisions/feed', 'booking_revision', {
-    'filter[property_id]': propertyId,
-    'order[inserted_at]': 'asc',
-  })
-  if (revisions.some(row => row.attributes.property_id !== propertyId)) throw new ChannexDataError('Booking feed contains another property')
-  return revisions.filter(revision => revision.attributes.booking_id === bookingId)
-}
-
 /** Land one revision Channex delivered and acknowledge it. */
-export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revision: Resource): Promise<RevisionOutcome> {
+async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revision: Resource): Promise<RevisionOutcome> {
   const revisionId = revision.id
   let mapping: Mapping | null = null
   try {

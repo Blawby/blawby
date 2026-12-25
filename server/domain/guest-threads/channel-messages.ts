@@ -5,7 +5,6 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishConversationEvent, publishStayInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { channexAccount, channexList, ChannexError, productionTransfer, type ChannexEnv } from '~/server/integrations/channex/client'
-import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
 import { getChannexMessage, getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { getDeliveryById, getDeliveryByProviderMessageId, isDeliverySent, recordDeliveryOutcome } from './deliveries'
@@ -95,21 +94,16 @@ async function homeMapping(db: DbClient, propertyId: string): Promise<HomeMappin
 type ThreadStay = { id: string; conversation_id: string; organization_id: string; listing_id: string }
 
 /**
- * The stay of the booking a conversation names. A booking whose revision
- * Channex still holds unacknowledged (the conversation arrived first, or the
- * same reservation re-imported through a new Channex account) is landed from
- * the revision feed here, so the conversation joins the stay it belongs to;
- * the booking itself is never read by id. A booking Channex never sent (one
- * before the import's reservations) has no stay.
+ * The stay of the booking a conversation names, once Channex has sent it as a
+ * `booking` webhook. A conversation that arrives first is adopted unbooked,
+ * naming the booking, and the stay joins it when its revision lands
+ * (applyChannelBooking). A booking Channex never sent (one before the
+ * import's reservations) has no stay.
  */
-async function threadStay(db: DbClient, env: ChannelEnv, home: HomeMapping, bookingId: string): Promise<ThreadStay | null> {
-  const stay = () => queryFirst<ThreadStay>(db, `SELECT b.id, c.id AS conversation_id, b.organization_id, COALESCE(b.booked_product_id, b.product_id) AS listing_id FROM bookings b
+async function threadStay(db: DbClient, bookingId: string): Promise<ThreadStay | null> {
+  return queryFirst<ThreadStay>(db, `SELECT b.id, c.id AS conversation_id, b.organization_id, COALESCE(b.booked_product_id, b.product_id) AS listing_id FROM bookings b
     JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id AND c.kind = 'booking'
     WHERE b.provider = 'channex' AND b.external_booking_id = ?`, [bookingId])
-  const landed = await stay()
-  if (landed) return landed
-  for (const revision of await pendingBookingRevisions(env, home.property_id, bookingId)) await landBookingRevision(db, env, revision)
-  return stay()
 }
 
 /**
@@ -192,7 +186,7 @@ async function adoptThread(db: DbClient, env: ChannelEnv, home: HomeMapping, thr
   if (thread.bookingId && await queryFirst(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND external_booking_id = ? AND external_thread_id <> ?", [thread.bookingId, thread.id])) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The booking is already associated with another provider conversation', 'relationships.booking')
   const migrated = await migratedInquiry(db, env, home, thread, mapped)
   const existing = mapped ?? migrated
-  const stay = thread.bookingId === null ? null : await threadStay(db, env, home, thread.bookingId)
+  const stay = thread.bookingId === null ? null : await threadStay(db, thread.bookingId)
   if (stay && (stay.organization_id !== home.organization_id || stay.listing_id !== home.product_id)) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The provider booking belongs to another home', 'relationships.booking')
   // The conversation the reservation opened when it landed joins the inquiry's, while nobody has written in it.
   // Any other timeline of the stay is its own, and two are reconciled by a person, never merged here.

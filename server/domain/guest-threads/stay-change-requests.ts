@@ -10,7 +10,6 @@ import { notifyBookingChangeOwner, stayParty } from '~/server/utils/notification
 import { stayChangeDifferences } from '~/server/notifications/events'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
 import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
 import { readAlterationRequest, resolveAlterationRequest, type AlterationRequest } from '~/server/integrations/channex/live-feed'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -71,18 +70,6 @@ async function recordOutcome(db: DbClient, entry: MessageRow, proposal: Proposal
   }, conversationTaskQueries(entry.conversation_id, new Date().toISOString()))
 }
 
-/** Whether the stay was written after an outcome was recorded: the accepted revision, or a later one. */
-async function stayChangedSince(db: DbClient, proposal: Proposal, decision: MessageRow): Promise<boolean> {
-  const stay = await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM bookings WHERE id = ?', [proposal.stay_id])
-  if (!stay) throw new Error(`Stay ${proposal.stay_id} disappeared under its change request`)
-  return stay.updated_at > decision.created_at
-}
-
-/** An accepted change arrives as the booking's next revision; land it if Channex already holds it. */
-async function landAcceptedChange(db: DbClient, env: AnswerEnv, proposal: Proposal): Promise<void> {
-  for (const revision of await pendingBookingRevisions(env, proposal.property_id, proposal.booking_id)) await landBookingRevision(db, env, revision)
-}
-
 async function alertOwners(db: DbClient, env: CloudflareEnv, thread: { id: string; organization_id: string; guest_name: string | null }, entry: MessageRow, proposal: Proposal, status: 'requested' | 'withdrawn') {
   if (!thread.guest_name) throw new Error(`Conversation ${thread.id} has no guest name to alert its owners with`)
   const home = await queryFirst<{ name: string; location_id: string; product_id: string; organization_name: string }>(db, `SELECT p.name, c.location_id, s.product_id, o.name AS organization_name
@@ -137,11 +124,8 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
       const { starts_at, ends_at, timezone, mirrored, ...terms } = row
       return { ...terms, check_in_date: bookingDay(starts_at, timezone), check_out_date: bookingDay(ends_at, timezone), mirrored: mirrored === 1 }
     }
+    // The booking lands through its own `booking` webhook; until it has, the request answers 503 and Channex sends it again.
     let stay = await read()
-    if (!stay) {
-      for (const revision of await pendingBookingRevisions(env, request.propertyId, request.bookingId)) await landBookingRevision(db, env, revision)
-      stay = await read()
-    }
     if (!stay) throw new HTTPError({ statusCode: 503, message: `Airbnb change request ${request.id} names booking ${request.bookingId}, which Channex has not sent as a stay`, data: { code: 'CHANNEL_BOOKING_NOT_LANDED', field: 'bms.booking_id' } })
     // The booking's Airbnb conversation, mirrored from the thread the request names when it has not arrived yet.
     if (!stay.mirrored && request.messageThreadId) {
@@ -173,9 +157,7 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
     decision = await recordOutcome(db, entry, proposal, request.outcome, null)
   }
   if (decision) {
-    // An accepted change lands as the booking's next revision. A run that
-    // recorded the acceptance but stopped before landing it lands it now.
-    if (decision.event_name === 'booking_change.accepted' && !await stayChangedSince(db, proposal, decision)) await landAcceptedChange(db, env, proposal)
+    // An accepted change lands as the booking's next revision, through its own `booking` webhook.
     // A guest who withdraws on Airbnb leaves the owners nothing to answer; they
     // were asked, so they are told. An accepted change is told by its stay's
     // revision, and a host answers only here or on Airbnb themselves.
@@ -227,17 +209,8 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
     decision = await recordOutcome(db, entry, proposal, answered, !current.outcome && answered === wanted ? input.actorUserId : null)
   }
   const { outcome } = z.object({ outcome: z.enum(['accepted', 'declined', 'withdrawn']) }).parse(JSON.parse(decision.payload_json || '{}'))
-  try {
-    if (outcome === 'accepted') await landAcceptedChange(db, env, proposal)
-    await publishConversationEvent(env, db, { conversationId: entry.conversation_id, type: 'MESSAGE_CREATE', message: { id: decision.id, sequence: decision.sequence } })
-  } catch (cause) {
-    throw new HTTPError({
-      statusCode: 503,
-      message: `Airbnb recorded the change request as ${outcome}. Retry the update to finish syncing it.`,
-      data: { code: 'STAY_CHANGE_INCOMPLETE', field: 'message_id', committed: true, message_id: entry.id, outcome },
-      cause,
-    })
-  }
+  // An accepted change reaches the stay as Airbnb's confirmed revision, through its own `booking` webhook.
+  await publishConversationEvent(env, db, { conversationId: entry.conversation_id, type: 'MESSAGE_CREATE', message: { id: decision.id, sequence: decision.sequence } })
   if (outcome !== wanted) throw new HTTPError({ statusCode: 409, message: `This change request was already ${outcome} on Airbnb.`, data: { code: 'CHANGE_REQUEST_RESOLVED', field: 'decision', outcome } })
 }
 

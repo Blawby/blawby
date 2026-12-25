@@ -42,7 +42,7 @@ class FakeChannex {
   revisions = new Map<string, Record<string, unknown>>()
   acked: string[] = []
   beforeAck?: (revisionId: string) => Promise<void>
-  /** Channex's revision reads (by id and the feed) answer 503. */
+  /** Channex's revision reads by id answer 503. */
   failRevisions = false
   availability: Array<{ date_from: string; date_to: string; availability: number }> = []
   inventory = {
@@ -89,12 +89,6 @@ class FakeChannex {
       await this.beforeAck?.(match[1]!)
       this.acked.push(match[1]!)
       return json({ meta: { message: 'Success' } })
-    }
-    if (method === 'GET' && path === '/booking_revisions/feed') {
-      if (this.failRevisions) return new Response('upstream', { status: 503 })
-      const property = url.searchParams.get('filter[property_id]')
-      const pending = [...this.revisions.keys()].filter(id => !this.acked.includes(id) && (!property || this.revisions.get(id)?.property_id === property))
-      return json({ data: pending.map(id => ({ id, type: 'booking_revision', attributes: this.revisions.get(id) })), meta: { total: pending.length } })
     }
     match = path.match(/^\/booking_revisions\/([^/]+)$/)
     if (method === 'GET' && match) {

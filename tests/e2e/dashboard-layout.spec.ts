@@ -2334,7 +2334,7 @@ test('a route-level refused read clears when a valid address opens', async ({ pa
   await expect(refused).toHaveCount(0)
 })
 
-test('a refused pane draws the next address its tab opens', async ({ page, baseURL }) => {
+test('a refused pane draws the next address its tab opens', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
@@ -2347,10 +2347,12 @@ test('a refused pane draws the next address its tab opens', async ({ page, baseU
   const notFound = page.getByTestId('dashboard-not-found')
   await expect(notFound.getByRole('heading')).toHaveText('Page not found')
   await expect(page.getByTestId('today-title')).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-pane-refused.png')
   await page.getByTestId('dashboard-nav').getByRole('link', { name: 'Today', exact: true }).click()
   await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL!).href)
   await expect(page.getByTestId('today-title')).toBeVisible()
   await expect(notFound).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-refusal-cleared.png')
 })
 
 test('a first read answered 500 says the catalog sentence with Try again and no server text', async ({ page, baseURL }) => {

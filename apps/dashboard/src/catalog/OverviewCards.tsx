@@ -52,7 +52,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
     {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
     {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
-      <Text style={{ flexShrink: 1, color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{row.label}</Text>
+      <Text style={{ flex: 1, color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{row.label}</Text>
     </View>}
     {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}
     {row.photos && !row.photos.length && row.placeholder ? <View style={{ marginTop: 24, alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 32, borderRadius: 12, backgroundColor: ink.muted }}>
@@ -88,7 +88,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
       </View>
       : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={row.summary_lines} style={body}>{line}</Text>)}</View>
         // A summary keeps its line breaks and shows four lines, as Vue's editor card; a title-sized one keeps two.
-        : shown ? <Text numberOfLines={row.summary_lines ?? (row.summary_style === 'title' ? 2 : 4)} style={row.summary_style === 'title' ? { color: ink.secondary, fontSize: 22, lineHeight: 26, marginTop: 6, fontWeight: '500' as const }
+        : shown ? <Text numberOfLines={row.summary_lines ?? (row.summary_style === 'title' ? 2 : 4)} style={row.summary_style === 'title' ? { color: ink.secondary, fontSize: 22, lineHeight: 28, marginTop: 6, fontWeight: '500' as const }
           : { ...body, marginTop: 4 }}>{shown}</Text> : null}
     {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 12 }}>
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />

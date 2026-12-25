@@ -7,42 +7,48 @@ import { addLocalDays, localDateAt, localDateTimeToInstant } from '~/utils/timez
 import { airbnbListingObservation } from './airbnb-listing'
 import { channexAccount, ChannexError, channelInventory, channexGet, propertyChannels } from './client'
 import { ChannexDataError, object, string, type Resource } from './data'
-
 import type { CHANNEL_WEBHOOK_EVENTS } from './webhooks'
+
+/**
+ * What Channex reports about the channels a home is on, stored as it reported it:
+ * an Airbnb connection's `is_active`, `settings.token_invalid` and mapped
+ * `rate_plans` on channex_connections, each Airbnb listing's `has_availability`
+ * and `synchronization_category`, and the other channels of the home's property
+ * on product_channel_mappings.hosted_channels. A 404 is stored as `not_found_at`.
+ * listing-status.ts turns these into Listed or Unlisted.
+ */
+
 type ChannelEvent = typeof CHANNEL_WEBHOOK_EVENTS[number]
-
-type Listing = { listing_id: string; channel_id: string; checked_at: string | null }
-interface Inventory {
-  organization_id: string
-  product_id: string
-  property_id: string
-  rate_plan_id: string
+type Home = { organization_id: string; product_id: string; property_id: string; rate_plan_id: string }
+interface Inventory extends Home {
   timezone: string
-  hosted_channel_ids: string | null
-  hosted_setup_at: string | null
+  hosted_channels: string | null
   airbnb: string
-  hosted: string
 }
+type Listing = { listing_id: string; channel_id: string; checked_at: string | null; connection_checked_at: string | null; live: number }
+type Observed = ReturnType<typeof observeChannel>
+type Read = Observed | { channel_id: string; not_found: true }
 
-const inventoryColumns = `m.organization_id, m.product_id, m.property_id, m.rate_plan_id, m.hosted_channel_ids, m.hosted_setup_at, place.timezone,
-  (SELECT json_group_array(json_object('listing_id', l.listing_id, 'channel_id', l.channel_id, 'checked_at', l.checked_at))
-    FROM product_airbnb_listings l WHERE l.organization_id = m.organization_id AND l.product_id = m.product_id AND l.enabled = 1) AS airbnb,
-  (SELECT json_group_array(json_object('channel_id', c.channel_id, 'checked_at', c.checked_at))
-    FROM json_each(m.hosted_channel_ids) i JOIN channex_connections c ON c.organization_id = m.organization_id AND c.channel_id = i.value) AS hosted`
-/** A Channex mapping whose booking channels the daily check observes: connected or ever set up, until its channels are all gone. */
-export const observedMappingSql = (m: string) => `${m}.provider = 'channex' AND ${m}.property_id IS NOT NULL AND ${m}.rate_plan_id IS NOT NULL
-  AND (${m}.hosted_channel_ids IS NULL OR ${m}.enabled = 1 OR ${m}.hosted_setup_at IS NOT NULL OR json_array_length(${m}.hosted_channel_ids) > 0)`
+const inventoryColumns = `m.organization_id, m.product_id, m.property_id, m.rate_plan_id, m.hosted_channels, place.timezone,
+  (SELECT json_group_array(json_object('listing_id', l.listing_id, 'channel_id', l.channel_id, 'checked_at', l.checked_at, 'connection_checked_at', c.checked_at,
+      'live', c.is_active = 1 AND c.token_invalid = 0 AND c.not_found_at IS NULL AND EXISTS (SELECT 1 FROM json_each(c.rate_plans) r
+        WHERE r.value ->> '$.rate_plan_id' = m.rate_plan_id AND r.value ->> '$.listing_id' = l.listing_id)))
+    FROM product_airbnb_listings l LEFT JOIN channex_connections c ON c.organization_id = l.organization_id AND c.channel_id = l.channel_id
+    WHERE l.organization_id = m.organization_id AND l.product_id = m.product_id AND l.enabled = 1) AS airbnb`
 const inventoryFrom = `FROM product_channel_mappings m
   JOIN products p ON p.organization_id = m.organization_id AND p.id = m.product_id AND ${presentProductSql('p')}
   JOIN product_stay_configs h ON h.organization_id = m.organization_id AND h.product_id = m.product_id
   JOIN business_locations place ON place.organization_id = h.organization_id AND place.id = h.location_id`
 
+/** A Channex mapping the daily check reads: not yet read once, syncing, or carrying channels Channex reported. */
+export const observedMappingSql = (m: string) => `${m}.provider = 'channex' AND ${m}.property_id IS NOT NULL AND ${m}.rate_plan_id IS NOT NULL
+  AND (${m}.hosted_channels IS NULL OR ${m}.enabled = 1 OR json_array_length(${m}.hosted_channels) > 0)`
+
 export function airbnbObservationQuery(organizationId: string, listing: Pick<Listing, 'listing_id' | 'channel_id'>,
-  observation: Awaited<ReturnType<typeof airbnbListingObservation>> | null, at: string): BatchQuery {
+  observation: Awaited<ReturnType<typeof airbnbListingObservation>>, at: string): BatchQuery {
   return { query: `UPDATE product_airbnb_listings SET has_availability = ?, synchronization_category = ?, checked_at = ?
     WHERE organization_id = ? AND listing_id = ? AND channel_id = ? AND (checked_at IS NULL OR checked_at <= ?)`,
-  params: [observation === null ? null : Number(observation.has_availability), observation?.synchronization_category ?? null, at,
-    organizationId, listing.listing_id, listing.channel_id, at] }
+  params: [Number(observation.has_availability), observation.synchronization_category, at, organizationId, listing.listing_id, listing.channel_id, at] }
 }
 
 function observeChannel(channel: Resource) {
@@ -51,115 +57,99 @@ function observeChannel(channel: Resource) {
   const tokenInvalid = object(channel.attributes.settings, 'Channel settings').token_invalid
   if (tokenInvalid != null && typeof tokenInvalid !== 'boolean') throw new ChannexDataError('Channel token_invalid must be boolean or absent')
   return {
-    id: channel.id, code, is_active: inventory.active, token_invalid: tokenInvalid == null ? null : Number(tokenInvalid),
+    channel_id: channel.id, channel: code, properties: inventory.properties, is_active: inventory.active, token_invalid: tokenInvalid ?? null,
     rate_plans: inventory.ratePlans.map(rate => ({ rate_plan_id: rate.rate_plan_id,
       ...(code === 'AirBNB' ? { listing_id: object(rate.settings, 'Airbnb mapping settings').listing_id ?? null } : {}) })),
   }
 }
 
-function connectionQuery(organizationId: string, channel: ReturnType<typeof observeChannel>, at: string): BatchQuery {
-  const values = [Number(channel.is_active), channel.token_invalid, JSON.stringify(channel.rate_plans), at]
-  if (channel.code === 'AirBNB') return { query: `UPDATE channex_connections SET is_active = ?, token_invalid = ?, rate_plans = ?, checked_at = ?
-    WHERE organization_id = ? AND channel_id = ? AND channel = 'AirBNB' AND (checked_at IS NULL OR checked_at <= ?)`, params: [...values, organizationId, channel.id, at] }
+async function readChannel(env: CloudflareEnv, channelId: string): Promise<Read> {
+  try {
+    const channel = await channexGet(channexAccount(env, channelId), `/channels/${encodeURIComponent(channelId)}`, 'channel')
+    if (channel.id !== channelId) throw new ChannexDataError('Channex returned a different channel')
+    return observeChannel(channel)
+  } catch (error) {
+    if (error instanceof ChannexError && error.providerStatus === 404) return { channel_id: channelId, not_found: true }
+    throw error
+  }
+}
+
+/** Merges into, or with `append` adds, one entry of a home's hosted channels; with `at`, unless a later read is already stored. */
+function hostedEntryQuery(home: Pick<Home, 'organization_id' | 'product_id'>, channelId: string, entry: Record<string, unknown>, at: string | null, append: boolean): BatchQuery {
+  const list = "COALESCE(hosted_channels, '[]')"
   return {
-    query: `INSERT INTO channex_connections (id, organization_id, channel_id, channel, status, connected_at, is_active, token_invalid, rate_plans, checked_at)
-      VALUES (?, ?, ?, ?, 'connected', ?, ?, ?, ?, ?)
-      ON CONFLICT(channel_id) WHERE channel_id IS NOT NULL DO UPDATE SET
-      is_active = excluded.is_active, token_invalid = excluded.token_invalid, rate_plans = excluded.rate_plans, checked_at = excluded.checked_at
-      WHERE channex_connections.organization_id = excluded.organization_id AND channex_connections.channel = excluded.channel
-      AND (channex_connections.checked_at IS NULL OR channex_connections.checked_at <= excluded.checked_at)`,
-    params: [crypto.randomUUID(), organizationId, channel.id, channel.code, at, ...values],
+    query: `UPDATE product_channel_mappings SET hosted_channels = (SELECT json_group_array(json(value)) FROM (
+        SELECT CASE WHEN e.value ->> '$.channel_id' = ? AND (? IS NULL OR COALESCE(e.value ->> '$.checked_at', '') <= ?) THEN json_patch(e.value, ?) ELSE e.value END AS value
+          FROM json_each(${list}) e
+        ${append ? `UNION ALL SELECT ? WHERE NOT EXISTS (SELECT 1 FROM json_each(${list}) e WHERE e.value ->> '$.channel_id' = ?)` : ''}))
+      WHERE organization_id = ? AND product_id = ? AND provider = 'channex'`,
+    params: [channelId, at, at, JSON.stringify(entry), ...(append ? [JSON.stringify(entry), channelId] : []), home.organization_id, home.product_id],
   }
 }
 
-/** Once the host connects a property, losing its rate mapping must leave the channel visible. */
-export function hostedObservationQueries(home: Pick<Inventory, 'organization_id' | 'product_id' | 'property_id' | 'rate_plan_id'>, channels: Resource[], at: string): BatchQuery[] {
-  const hosted = channels.map(observeChannel).filter(channel => channel.code !== 'AirBNB')
-  return [...hosted.map(channel => connectionQuery(home.organization_id, channel, at)), {
-    query: `UPDATE product_channel_mappings SET hosted_channel_ids = (
-      SELECT json_group_array(id) FROM (SELECT value AS id FROM json_each(hosted_channel_ids) UNION
-        SELECT c.channel_id FROM channex_connections c WHERE c.organization_id = product_channel_mappings.organization_id
-          AND c.channel_id IN (SELECT value FROM json_each(?)))
-      ) WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND property_id = ?`,
-    params: [JSON.stringify(hosted.filter(channel => channel.rate_plans.some(rate => rate.rate_plan_id === home.rate_plan_id)).map(channel => channel.id)), home.organization_id, home.product_id, home.property_id],
-  }]
+/** The writes for channels as Channex reported them at `at`. A hosted channel is added only when Channex reports it on the home's property. */
+function channelQueries(home: Home, reads: Read[], at: string): BatchQuery[] {
+  return reads.flatMap((read): BatchQuery[] => {
+    if ('not_found' in read) return [
+      { query: `UPDATE channex_connections SET not_found_at = ?, checked_at = ? WHERE organization_id = ? AND channel_id = ? AND (checked_at IS NULL OR checked_at <= ?)`,
+        params: [at, at, home.organization_id, read.channel_id, at] },
+      hostedEntryQuery(home, read.channel_id, { not_found_at: at, checked_at: at }, at, false),
+    ]
+    if (read.channel === 'AirBNB') return [{
+      query: `UPDATE channex_connections SET is_active = ?, token_invalid = ?, rate_plans = ?, checked_at = ?, not_found_at = NULL
+        WHERE organization_id = ? AND channel_id = ? AND (checked_at IS NULL OR checked_at <= ?)`,
+      params: [Number(read.is_active), read.token_invalid === null ? null : Number(read.token_invalid), JSON.stringify(read.rate_plans), at, home.organization_id, read.channel_id, at],
+    }]
+    return [hostedEntryQuery(home, read.channel_id, { channel_id: read.channel_id, channel: read.channel, is_active: read.is_active, token_invalid: read.token_invalid,
+      rate_plan_ids: read.rate_plans.map(rate => rate.rate_plan_id), checked_at: at, not_found_at: null }, at, read.properties.includes(home.property_id))]
+  })
 }
 
-async function refreshProperty(env: CloudflareEnv, home: Inventory, at: string, event?: { kind: ChannelEvent; channelId: string | null; listingId: string | null; error: string | null; at: string }) {
+/** The home's property as Channex lists its channels, with any stored channel the list leaves out read on its own. */
+async function readProperty(env: CloudflareEnv, home: Home, stored: string[]): Promise<Read[]> {
+  const reads: Read[] = (await propertyChannels(env, home.property_id)).map(observeChannel)
+  for (const id of new Set(stored)) if (!reads.some(read => read.channel_id === id)) reads.push(await readChannel(env, id))
+  return reads
+}
+
+function storedChannels(home: Inventory) {
   const listings = JSON.parse(home.airbnb) as Listing[]
-  const hosted = JSON.parse(home.hosted) as Array<{ channel_id: string }>
-  const negative = event && (event.kind === 'disconnect_channel' || event.kind === 'deactivate_channel') ? event.channelId : null
-  const channels = (await propertyChannels(env, home.property_id)).filter(channel => channel.id !== negative)
-  const byId = new Map(channels.map(channel => [channel.id, observeChannel(channel)]))
-  const missing = [...new Set([...listings, ...hosted].map(row => row.channel_id))].filter(id => !byId.has(id))
-  const queries = hostedObservationQueries(home, channels, at)
-  for (const id of missing) {
-    if (id === negative) continue
-    try {
-      const channel = await channexGet(channexAccount(env, id), `/channels/${encodeURIComponent(id)}`, 'channel')
-      if (channel.id !== id) throw new ChannexDataError('Channex returned a different connection')
-      const observed = observeChannel(channel)
-      byId.set(id, observed)
-      if (observed.code !== 'AirBNB') queries.push(connectionQuery(home.organization_id, observed, at))
-    } catch (error) {
-      if (!(error instanceof ChannexError) || error.providerStatus !== 404) throw error
-      queries.push({ query: `UPDATE channex_connections SET is_active = 0, rate_plans = '[]', checked_at = ?
-        WHERE organization_id = ? AND channel_id = ? AND (checked_at IS NULL OR checked_at <= ?)`, params: [at, home.organization_id, id, at] })
-    }
-  }
-  queries.push(...[...byId.values()].filter(channel => channel.code === 'AirBNB').map(channel => connectionQuery(home.organization_id, channel, at)))
+  const hosted = (JSON.parse(home.hosted_channels ?? '[]') as Array<{ channel_id: string; checked_at: string | null }>)
+  return { listings, hosted }
+}
 
-  if (event && negative) {
-    // The event is a negative observation, including when the provider's channel no longer exists.
-    queries.push({ query: `UPDATE channex_connections SET is_active = 0, checked_at = ?
-      WHERE organization_id = ? AND channel_id = ? AND (checked_at IS NULL OR checked_at <= ?)`,
-    params: [event.at, home.organization_id, negative, event.at] })
-  }
-  if (event?.channelId && event.error) queries.push({ query: `UPDATE channex_connections SET last_sync_error = ?, last_sync_error_at = ?
-    WHERE organization_id = ? AND channel_id = ? AND (last_sync_error_at IS NULL OR last_sync_error_at <= ?)`,
-  params: [event.error, event.at, home.organization_id, event.channelId, event.at] })
-
-  const outcomes = await Promise.allSettled(listings.map(async listing => {
-    const account = byId.get(listing.channel_id)
-    if (event?.kind === 'disconnect_listing' && event.listingId === listing.listing_id) {
-      return airbnbObservationQuery(home.organization_id, listing, { has_availability: false, synchronization_category: null }, event.at)
-    }
-    if (listing.channel_id === negative) return airbnbObservationQuery(home.organization_id, listing, null, event!.at)
-    if (!account?.is_active || account.token_invalid !== 0 ||
-      !account.rate_plans.some(rate => rate.listing_id === listing.listing_id && rate.rate_plan_id === home.rate_plan_id)) {
-      return airbnbObservationQuery(home.organization_id, listing, null, at)
-    }
+/** Reads, for each listing whose connection Channex reports live and mapped to it, what Airbnb says of it; a failed read writes nothing and is reported. */
+async function listingQueries(env: CloudflareEnv, home: Home, listings: Array<Pick<Listing, 'listing_id' | 'channel_id'>>, reads: Read[]) {
+  const live = listings.filter(listing => reads.some(read => !('not_found' in read) && read.channel_id === listing.channel_id && read.is_active
+    && read.token_invalid === false && read.rate_plans.some(rate => rate.listing_id === listing.listing_id && rate.rate_plan_id === home.rate_plan_id)))
+  const outcomes = await Promise.allSettled(live.map(async listing => {
+    const at = new Date().toISOString()
     return airbnbObservationQuery(home.organization_id, listing, await airbnbListingObservation(env, listing.channel_id, listing.listing_id), at)
   }))
-  const errors: unknown[] = []
-  outcomes.forEach((outcome, index) => {
-    if (outcome.status === 'fulfilled') queries.push(outcome.value)
-    else {
-      // An unread listing has no observation: its dot is red and the next wake reads it again.
-      queries.push({ query: `UPDATE product_airbnb_listings SET has_availability = NULL, synchronization_category = NULL, checked_at = NULL
-        WHERE organization_id = ? AND listing_id = ? AND channel_id = ? AND (checked_at IS NULL OR checked_at <= ?)`,
-      params: [home.organization_id, listings[index]!.listing_id, listings[index]!.channel_id, at] })
-      errors.push(outcome.reason)
-    }
-  })
-  return { queries, errors }
+  return { queries: outcomes.flatMap(outcome => outcome.status === 'fulfilled' ? [outcome.value] : []),
+    errors: outcomes.flatMap(outcome => outcome.status === 'rejected' ? [outcome.reason] : []) }
 }
 
+/** Once a home-local day, every channel the home is on: what no webhook reports (an invalid token, Airbnb's own availability) is read here. */
 export async function observeDailyChannels(env: CloudflareEnv, organizationId: string, now: number, failures: unknown[]) {
   const rows = await queryAll<Inventory>(env.DB, `SELECT ${inventoryColumns} ${inventoryFrom}
     WHERE m.organization_id = ? AND ${observedMappingSql('m')}`, [organizationId])
-  const at = new Date(now).toISOString()
   let next = Infinity
   for (const row of rows) {
     const today = localDateAt(new Date(now), row.timezone)
     next = Math.min(next, localDateTimeToInstant(addLocalDays(today, 1), '00:00', row.timezone, 'compatible').getTime())
-    const checks = [...JSON.parse(row.airbnb), ...JSON.parse(row.hosted)] as Array<{ checked_at: string | null }>
-    // A mapping with nothing discovered yet is read again: an empty set is not a completed check.
-    if (row.hosted_channel_ids !== null && checks.length && checks.every(check => check.checked_at && localDateAt(new Date(check.checked_at), row.timezone) >= today)) continue
+    const { listings, hosted } = storedChannels(row)
+    const checkedToday = (at: string | null) => Boolean(at && localDateAt(new Date(at), row.timezone) >= today)
+    // A listing on a live connection counts as read when Airbnb was read for it; on any other connection, when that connection was read.
+    if (row.hosted_channels !== null && hosted.every(entry => checkedToday(entry.checked_at))
+      && listings.every(listing => checkedToday(listing.live ? listing.checked_at : listing.connection_checked_at))) continue
     try {
-      const observation = await refreshProperty(env, row, at)
-      await executeBatch(env.DB, observation.queries, { operation: 'Record channel observations' })
-      failures.push(...observation.errors)
+      const at = new Date().toISOString()
+      const reads = await readProperty(env, row, [...listings.map(listing => listing.channel_id), ...hosted.map(entry => entry.channel_id)])
+      const read = await listingQueries(env, row, listings, reads)
+      await executeBatch(env.DB, [{ query: "UPDATE product_channel_mappings SET hosted_channels = COALESCE(hosted_channels, '[]') WHERE organization_id = ? AND product_id = ? AND provider = 'channex'",
+        params: [row.organization_id, row.product_id] }, ...channelQueries(row, reads, at), ...read.queries], { operation: 'Record channel observations' })
+      failures.push(...read.errors)
       await publishBusinessInvalidation(env, organizationId)
     } catch (error) {
       failures.push(error)
@@ -168,7 +158,20 @@ export async function observeDailyChannels(env: CloudflareEnv, organizationId: s
   return next
 }
 
-export async function recordChannelWebhook(env: CloudflareEnv, kind: ChannelEvent, propertyId: unknown, payload: unknown, timestamp: unknown, now: Date) {
+/** A hosted channel's setup finished: the property's channels as Channex now reports them. */
+export function hostedChannelQueries(home: Home, channels: Resource[], at: string): BatchQuery[] {
+  return channelQueries(home, channels.map(observeChannel).filter(read => read.channel !== 'AirBNB'), at)
+}
+
+const SYNC_ERRORS: ReadonlyArray<ChannelEvent> = ['sync_error', 'sync_warning', 'rate_error']
+// Channex documents no payload for these, so when one names no channel the property's channels are read (docs.channex.io webhook-collection).
+const CHANNEL_CHANGES: ReadonlyArray<ChannelEvent> = ['new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel', 'disconnect_channel', 'disconnect_listing', 'channel_removal_warning']
+
+/**
+ * A Channex channel event: the event's own channel (and, for disconnect_listing, its listing) is read and stored with
+ * the event's receipt in one batch. Sync errors store the provider's `error_type`; booking and property events store the receipt alone.
+ */
+export async function recordChannelWebhook(env: CloudflareEnv, kind: ChannelEvent, propertyId: unknown, payload: unknown, timestamp: unknown) {
   if (typeof propertyId !== 'string' || !propertyId || typeof timestamp !== 'string' || !Number.isFinite(Date.parse(timestamp))) {
     throw new HTTPError({ statusCode: 400, message: 'The channel update is missing its property or time.' })
   }
@@ -178,17 +181,34 @@ export async function recordChannelWebhook(env: CloudflareEnv, kind: ChannelEven
   const fields = object(payload, 'Channel event')
   const channelId = typeof fields.channel_id === 'string' ? fields.channel_id : null
   const listingId = typeof fields.listing_id === 'string' ? fields.listing_id : null
-  const errorType = typeof fields.error_type === 'string' && /^[a-z_]+$/i.test(fields.error_type) ? fields.error_type : null
-  const eventAt = new Date(Math.min(now.getTime(), Date.parse(timestamp))).toISOString()
-  const error = ['sync_error', 'rate_error', 'booking_unmapped_room', 'booking_unmapped_rate'].includes(kind) ? errorType ?? kind : null
-  const observation = await refreshProperty(env, row, now.toISOString(), { kind, channelId, listingId, error, at: eventAt })
+  const errorType = typeof fields.error_type === 'string' ? fields.error_type : null
+  const eventAt = new Date(Date.parse(timestamp)).toISOString()
+  const queries: BatchQuery[] = []
+  let errors: unknown[] = []
+  if (SYNC_ERRORS.includes(kind) && channelId) {
+    const error = errorType ?? kind
+    queries.push({ query: `UPDATE channex_connections SET last_sync_error = ?, last_sync_error_at = ? WHERE organization_id = ? AND channel_id = ? AND (last_sync_error_at IS NULL OR last_sync_error_at <= ?)`,
+      params: [error, eventAt, row.organization_id, channelId, eventAt] },
+    hostedEntryQuery(row, channelId, { last_sync_error: error, last_sync_error_at: eventAt }, null, false))
+  }
+  if (CHANNEL_CHANGES.includes(kind)) {
+    const at = new Date().toISOString()
+    const { listings, hosted } = storedChannels(row)
+    const reads = channelId ? [await readChannel(env, channelId)] : await readProperty(env, row, [...listings.map(listing => listing.channel_id), ...hosted.map(entry => entry.channel_id)])
+    queries.push(...channelQueries(row, reads, at))
+    if (kind === 'disconnect_listing' && listingId) {
+      const read = await listingQueries(env, row, listings.filter(listing => listing.listing_id === listingId), reads)
+      queries.push(...read.queries)
+      errors = read.errors
+    }
+  }
   const audit = organizationEventQuery({
     organizationId: row.organization_id, eventType: 'stay.channel_observed', entityType: 'product', entityId: row.product_id,
-    metadata: { event: kind, channel_id: channelId, listing_id: listingId, timestamp: eventAt, error_type: errorType },
-    dedupeKey: JSON.stringify(['channex', propertyId, kind, new Date(Date.parse(timestamp)).toISOString(), channelId, listingId, [fields.channel_event_id, fields.booking_revision_id].find(id => typeof id === 'string') ?? null]),
+    metadata: { event: kind, channel_id: channelId, listing_id: listingId, timestamp, error_type: errorType },
+    dedupeKey: JSON.stringify(['channex', propertyId, kind, eventAt, channelId, listingId, [fields.channel_event_id, fields.live_feed_event_id, fields.booking_revision_id].find(id => typeof id === 'string') ?? null]),
   })
-  await executeBatch(env.DB, [...observation.queries, { ...audit, query: audit.query + ' ON CONFLICT(dedupe_key) DO NOTHING' }], { operation: 'Apply Channex channel event' })
+  await executeBatch(env.DB, [...queries, { ...audit, query: audit.query + ' ON CONFLICT(dedupe_key) DO NOTHING' }], { operation: 'Apply Channex channel event' })
   await publishBusinessInvalidation(env, row.organization_id)
-  if (observation.errors.length) throw new AggregateError(observation.errors, 'Could not observe every Airbnb listing')
+  if (errors.length) throw new AggregateError(errors, 'Could not read the disconnected Airbnb listing')
   return { status: 'recorded' }
 }

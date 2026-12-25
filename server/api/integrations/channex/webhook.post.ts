@@ -44,7 +44,7 @@ export default defineHandler(async (event) => {
   // The events registered for this webhook (CHANNEX_WEBHOOK_EVENTS); anything else is ignored.
   if (!CHANNEX_WEBHOOK_EVENTS.some(name => name === body?.event)) return jsonResponse({ status: 'ignored', reason: 'unsupported_event' })
   const channelEvent = CHANNEL_WEBHOOK_EVENTS.find(name => name === body?.event)
-  if (channelEvent) return jsonResponse(await recordChannelWebhook(env, channelEvent, propertyId, body?.payload, body?.timestamp, requestNow(event)))
+  if (channelEvent) return jsonResponse(await recordChannelWebhook(env, channelEvent, propertyId, body?.payload, body?.timestamp))
   if (body?.event === 'review' || body?.event === 'updated_review') {
     return jsonResponse(await mirrorChannexGuestReview(env.DB, env, body.event, body.property_id, body.payload, requestNow(event)))
   }

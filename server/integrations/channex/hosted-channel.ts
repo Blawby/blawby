@@ -1,7 +1,5 @@
-import { execute } from '~/server/db'
-import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { HTTPError } from 'nitro'
-import { executeBatch, presentProductSql, type DbClient } from '~/server/db'
+import { execute, executeBatch, presentProductSql, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { ChannexConnection } from './channel-connection'
 import { organizationFeaturesFromRow, organizationFeaturesQuery, staysRequired } from '~/server/utils/cms-capabilities'
@@ -77,7 +75,6 @@ export async function startVrboSetup(db: DbClient, env: CloudflareEnv, organizat
   const token = string(object(response.data, 'Channex one-time access').token, 'Channex one-time token')
   const at = new Date().toISOString()
   await execute(db, "UPDATE product_channel_mappings SET hosted_setup_at = ? WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND property_id = ?", [at, organizationId, productId, propertyId])
-  await scheduleBusinessWake(env, organizationId, 'channex_ari', Date.parse(at))
   url.search = new URLSearchParams({
     oauth_session_key: token,
     app_mode: 'headless',

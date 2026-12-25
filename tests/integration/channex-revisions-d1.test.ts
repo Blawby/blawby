@@ -4,7 +4,7 @@ import test, { mock } from 'node:test'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
-import { createProduct } from '../../server/utils/product-management.ts'
+import { createProduct, getProduct } from '../../server/utils/product-management.ts'
 import { setStayUnit, applyChannelBooking, cancelStay, createStay, getStay, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
@@ -461,8 +461,12 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
       listing_id: null, channel_id: null, property_id: 'standalone-property', import_stage: 'complete', enabled: 0,
     })
     assert.ok(Object.keys(inventory.availability).length > 300)
+    // Opening Vrbo's setup connects nothing: until Channex reports a channel on the property, the home has no Vrbo row.
+    const channelsOf = async () => (await getProduct(db, ORG, productId)).stay?.listing_status?.channels.map(row => row.channel)
+    assert.deepEqual(await channelsOf(), ['website'])
     const connection = new ChannexConnection(db, env, ORG, OWNER)
     await connection.finishHostedProperty(productId)
+    assert.deepEqual(await channelsOf(), ['website'])
     assert.equal(await db.prepare('SELECT enabled FROM product_channel_mappings WHERE product_id = ?').bind(productId).first('enabled'), 0)
     channelActive = true
     channex.revise('standalone-revision', {

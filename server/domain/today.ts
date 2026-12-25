@@ -529,7 +529,7 @@ async function presentToday(
     if (!home.listing_status.channels.some(channel => channel.channel === 'AirBNB' && channel.status === 'unlisted')) continue
     add({ id: `listing:${home.product_id}`, noun: 'task', order: [1, home.name], bookings: [],
       day: today(home.timezone), when: null, image_url: picture('product', home.product_id),
-      icon: todayIcon('stay'), headline: home.name, line: `Airbnb · ${platformText(locale, 'cms.unlisted')}`,
+      icon: todayIcon('stay'), headline: home.name, line: 'Airbnb',
       action: { title: platformText(locale, 'cms.listing_status'), detail: '', icon: todayIcon('stay') }, to: `/dashboard/${encodeURIComponent(viewer.slug)}/products/${encodeURIComponent(home.product_id)}/publication`, draft: null })
   }
   const quiet = cards.length === 0

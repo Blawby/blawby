@@ -142,8 +142,8 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
   const pill = { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
     backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, spreadDistance: 0, color: alpha(ink.shadow, 0.18) }] } as const
   const pillContent = (badge: NonNullable<typeof cards[number]['badge']>) => <>
-    <StatusDot booking={badge.dot_only} tone={badge.tone} ink={ink} />
-    {badge.dot_only ? null : <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{badge.label}</Text>}
+    <StatusDot tone={badge.tone} ink={ink} />
+    <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{badge.label}</Text>
   </>
   const columns = steps!.findLast(([from]) => width >= from)![1]
   const size = (width - 24 * (columns - 1)) / columns
@@ -164,10 +164,14 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
               <ImagePlus size={28} color={ink.secondary} />
               {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
             </View>}
-          {badge && !badge.to ? <View style={pill}>{pillContent(badge)}</View> : null}
+          {badge && !badge.to && !badge.dot_only ? <View style={pill}>{pillContent(badge)}</View> : null}
         </View>
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
-        <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
+        {/* A home's booking status is its dot alone, beside its name, as on its Listing status. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {badge?.dot_only ? <StatusDot booking tone={badge.tone} ink={ink} /> : null}
+          <Text numberOfLines={2} style={{ flexShrink: 1, color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
+        </View>
         {card.summary ? <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
       </Pressable>
       {badge?.to ? <Pressable testID={`selector-badge-${card.id}`} {...link(badge.to, () => go(badge.to!))} style={{ ...pill, left: 12 + (active ? 3 : 0) }}>{pillContent(badge)}</Pressable> : null}

@@ -9,7 +9,7 @@ import { alpha, tones, type CatalogInk } from './ink'
 import { LinkOrigin, useLink } from './link'
 
 export function StatusDot({ tone, ink, booking }: { booking?: boolean; tone: NonNullable<CatalogRow['badge']>['tone']; ink: CatalogInk }) {
-  return <View testID="status-dot" aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: booking && tone === 'success' ? ink.success_accent : tones(ink)[tone] }} />
+  return <View testID={`status-dot-${tone}`} aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: booking && tone === 'success' ? ink.success_accent : tones(ink)[tone] }} />
 }
 
 /**

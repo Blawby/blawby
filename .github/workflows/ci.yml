@@ -315,7 +315,7 @@ jobs:
         name: Adopt outstanding work
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/adopt-pending-work.mjs "$GITHUB_REF_NAME"
       - name: Run read-only tenant MCP discovery smoke
         run: yarn test:mcp

@@ -38,8 +38,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const inlineLink = { color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline' as const, fontWeight: '500' as const }
   if (row.status_rows) {
     const title = <Text style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{row.label}</Text>
-    return <View style={{ backgroundColor: ink.muted, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 16 }}>
-      {row.to ? <Pressable testID={testID ?? `catalog-${row.id}`} {...link(row.to, () => press(row))}
+    return <View testID={testID ?? `catalog-${row.id}`} style={{ backgroundColor: ink.muted, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 16 }}>
+      {row.to ? <Pressable {...link(row.to, () => press(row))}
         style={{ minHeight: 44, justifyContent: 'center' }}>{title}</Pressable> : title}
       {row.status_rows.map(channel => {
         const label = `${channel.label}, ${channel.badge.label}`

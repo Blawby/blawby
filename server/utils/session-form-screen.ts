@@ -78,7 +78,7 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
     }
     const redirectTo = !scopeId && typeof query.location_id === 'string' && query.location_id
       ? `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(sessionId ?? 'new')}?${new URLSearchParams({
-          product_id: product.id, ...Object.fromEntries(['date', 'month', 'view'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key]]] : [])),
+          ...Object.fromEntries(['view', 'month', 'date'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key]]] : [])), product_id: product.id,
         })}` : undefined
     const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) ?? refuse(t('this_scheduled_time_s_saved_value_1_could_not_be_loaded', { value_1: placeLabel })) : undefined
     if (saved && scopeId && (scopeId === 'online' ? saved.location_id !== null : saved.location_id !== scopeId)) {

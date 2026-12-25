@@ -339,7 +339,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
       location_title: session.location_id ? place?.title ?? null : text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
       kind: 'booking', product_kind: product!.kind, status: session.status, blocked: sessionBlocked(session),
       to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({
-        product_id: product!.id, ...(params.location_id ? { location_id: params.location_id } : {}), date: dayKey, month: dayKey.slice(0, 7), view })}` }]
+        view, month: dayKey.slice(0, 7), date: dayKey, ...(params.location_id ? { location_id: params.location_id } : {}), product_id: product!.id })}` }]
   })
   const weekdays = shortWeekdays(locale)
   const monthLabel = formatCalendarDate(month + '-01', locale, { month: 'long', year: 'numeric' })
@@ -419,7 +419,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   // The offering's one primary action stands beside its title. It carries the location only when the owner filtered by one, so the form asks which place, as Vue's did.
   if (creationHint) toolbar.push({ id: 'edit-locations', label: text(office ? 'edit_offices' : 'edit_locations'), to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product!.id)}/locations` })
   if (canCreate) screen.header_actions = [{ id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
-    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(params.location_id && location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` }]
+    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ view, month, ...(day ? { date: day } : {}), ...(params.location_id && location ? { location_id: location.id } : {}), product_id: product!.id })}` }]
   else if (providerHours) toolbar.push({ id: 'bookable-times', label: text('bookable_times'), icon: 'i-lucide-clock', symbol: 'clock',
     to: placement?.config?.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(placement.config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
   if (product && location) toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',

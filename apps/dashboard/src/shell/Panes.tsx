@@ -36,27 +36,24 @@ type Mode = 'index' | 'pair' | 'yield'
  * A page of this workspace the server refused (403, 404) says so in its pane, with the way back, under the member's own tabs. An ended session or a
  * business the reader is not in goes on to the route, whose screen for it replaces the workspace; so does a failure without the workspace's words.
  */
-class ScreenBoundary extends React.Component<{ address: string; children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(error: RefusedRead): ReactNode | null }, { cause?: { error: unknown } }> {
-  state: { cause?: { error: unknown } } = {}
-  static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
-  static getDerivedStateFromProps({ address }: { address: string }, { cause }: { cause?: { error: unknown } }) {
-    const refused = readRefused(cause?.error)
-    return refused && refused.address !== address ? { cause: undefined } : null
-  }
-  // A refused read was reported where it was read.
-  componentDidCatch(error: unknown) { if (!readRefused(error)) this.props.failed(error) }
-  render() {
-    if (!this.state.cause) return <DocumentReadAddress.Provider value={this.props.address}>{this.props.children}</DocumentReadAddress.Provider>
-    const refused = readRefused(this.state.cause.error)
-    if (refused) {
-      const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused(refused)
-      if (shown === null) throw this.state.cause.error
-      return shown
-    }
-    const shown = this.props.fallback(() => this.setState({ cause: undefined }))
-    if (shown === null) throw this.state.cause.error
+function ScreenBoundary({ address, children, failed, fallback, refused }: { address: string; children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(error: RefusedRead): ReactNode | null }) {
+  return <AddressBoundary address={address} failed={error => { if (!readRefused(error)) failed(error) }} caught={(error, retry) => {
+    // A refused read was reported where it was read.
+    const refusal = readRefused(error)
+    const shown = !refusal ? fallback(() => void retry()) : refusal.status === 401 || refusal.code === 'ORGANIZATION_NOT_FOUND' ? null : refused(refusal)
+    if (shown === null) throw error
     return shown
-  }
+  }}><DocumentReadAddress.Provider value={address}>{children}</DocumentReadAddress.Provider></AddressBoundary>
+}
+
+/** What a screen threw belongs to its address: another address draws the screen again, as Try again does, without remounting what did not fail. */
+export class AddressBoundary extends React.Component<{ address: string; children: ReactNode; caught(error: Error, retry: () => Promise<void>): ReactNode; failed?(error: Error): void }, { address: string; error?: Error }> {
+  state: { address: string; error?: Error } = { address: this.props.address }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  static getDerivedStateFromProps({ address }: { address: string }, state: { address: string }) { return address === state.address ? null : { address, error: undefined } }
+  componentDidCatch(error: Error) { this.props.failed?.(error) }
+  private retry = () => new Promise<void>(resolve => this.setState({ error: undefined }, resolve))
+  render() { return this.state.error ? this.props.caught(this.state.error, this.retry) : this.props.children }
 }
 
 /** A pane's widths when it stands alone: a single concern, a list read top to bottom, or a record's bounded summary. */

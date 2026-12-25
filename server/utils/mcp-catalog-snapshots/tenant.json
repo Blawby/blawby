@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:ca0c2e6a23629ef019a82c005b29d8efe6598670fa3110aeac483306e2e2cb85",
-  "documentationFingerprint": "sha256:1052c6fb85755a3ea883d4ff3dc708377b6573b43c6e7571d95a2abd8e28c2a9",
+  "fingerprint": "sha256:d5d800551f8ea37b7940dd11de7b9e3d419175ef12e5ef320ae4dfdcf28be299",
+  "documentationFingerprint": "sha256:d7556a156696138d2b319e2155478f53779319a4a9bb76bfc99dfe8d7267f92b",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -81297,7 +81297,7 @@
         "additionalProperties": false,
         "properties": {
           "aggregation_type": {
-            "description": "byProperty counts the site once per result.",
+            "description": "byProperty counts the site once per result; Google refuses it with a page dimension or page filter, so use auto or byPage there.",
             "enum": [
               "auto",
               "byPage",

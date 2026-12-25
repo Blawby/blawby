@@ -209,6 +209,9 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.deepEqual(await backfillChannexMessages(db, env, 'property', ORG), { threads: 0 })
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 0)
     provider.empty = false
+    // A first message event for a thread whose history does not list that message yet answers 503, so Channex sends it again.
+    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-listed-yet', property_id: 'property', message_thread_id: 'thread' } }),
+      { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.id' } })
     assert.deepEqual(await backfillChannexMessages(db, env, 'property', ORG), { threads: 1 })
     const rows = await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'current' })
     assert.equal(rows.length, 1)

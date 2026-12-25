@@ -951,8 +951,8 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await expect(page.getByText('Service fee', { exact: true })).toBeVisible()
     await wholePicture(page, info, 'payment')
     await refund.click()
-    await expect(page.getByText(/^You can send .+ up to .+ Payment fees aren’t returned\.$/)).toBeVisible()
-    await expect(visibleRow(page, 'guest')).toContainText(guest)
+    await expect(page.getByText('Send to', { exact: true })).toBeVisible()
+    await expect(visibleRow(page, 'guest')).toContainText(guest.trim().split(/\s+/)[0]!)
     await wholePicture(page, info, 'refund-form')
     // One refund sent, one on its way and one Stripe refused: each is a line of its own. Somebody other than the guest paid, so the page names them too.
     const payer = findE2eAuthFixture('user-e2e-lodging-invitee')
@@ -964,14 +964,14 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await expect(page.getByText('Details', { exact: true }).filter({ visible: true })).toHaveCount(1)
     await wholePicture(page, info, 'payment-refunded')
     await refund.click()
-    await expect(visibleRow(page, 'guest')).toContainText(guest)
-    const firstName = guest.trim().split(/\s+/)[0]
-    await expect(page.getByText(`Let ${firstName} know why you’re sending money.`, { exact: true })).toBeVisible()
+    const firstName = guest.trim().split(/\s+/)[0]!
+    await expect(visibleRow(page, 'guest')).toContainText(firstName)
+    await expect(page.getByText('Let them know why you’re sending money.', { exact: true })).toBeVisible()
     await wholePicture(page, info, 'refund-form')
-    await page.getByRole('textbox', { name: /^How much would you like to send / }).fill('1')
-    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Partial refund for the stay')
+    await page.getByRole('textbox', { name: /^Amount/ }).fill('1')
+    await page.getByRole('textbox', { name: `Note to ${firstName}`, exact: true }).fill('Partial refund for the stay')
     const preparing = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/payments/refund')
-    await page.getByRole('button', { name: 'Review', exact: true }).click()
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
     const prepared = await preparing
     expect(prepared.status()).toBe(200)
     await expect(page.getByRole('button', { name: 'Approve and send money', exact: true })).toBeVisible()

@@ -1,6 +1,9 @@
 {
-  "cms.send_money_to_guest_note": "Sag {guest}, warum du Geld sendest.",
-  "cms.send_money_to_guest_amount": "Wie viel möchtest du {guest} senden?",
+  "cms.you_sent_value_1_to_value_2": "Du hast {value_1} an {value_2} gesendet",
+  "cms.send_money_maximum": "Du kannst bis zu {amount} senden.",
+  "cms.send_to": "Senden an",
+  "cms.send_money_to_guest_note": "Nachricht an {guest}",
+  "cms.send_money_to_guest_amount": "Wie viel möchtest du an {guest} senden?",
   "cms.send_money_to_guest_limit": "Du kannst {guest} bis zu {amount} senden. Zahlungsgebühren werden nicht erstattet.",
   "cms.payments_powered_by_stripe": "Zahlungsabwicklung durch Stripe.",
   "cms.payment_fees_deducted": "Bei Zahlung abgezogene Gebühren",

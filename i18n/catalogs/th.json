@@ -1,5 +1,8 @@
 {
-  "cms.send_money_to_guest_note": "บอก {guest} ว่าคุณส่งเงินให้เพราะอะไร",
+  "cms.you_sent_value_1_to_value_2": "คุณส่ง {value_1} ให้ {value_2} แล้ว",
+  "cms.send_money_maximum": "คุณส่งเงินได้สูงสุด {amount}",
+  "cms.send_to": "ส่งให้",
+  "cms.send_money_to_guest_note": "ข้อความถึง {guest}",
   "cms.send_money_to_guest_amount": "คุณต้องการส่งเงินให้ {guest} เท่าไร",
   "cms.send_money_to_guest_limit": "คุณส่งเงินให้ {guest} ได้สูงสุด {amount} ระบบจะไม่คืนค่าธรรมเนียมการชำระเงิน",
   "cms.payments_powered_by_stripe": "ประมวลผลการชำระเงินโดย Stripe",

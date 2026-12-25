@@ -1,5 +1,8 @@
 {
-  "cms.send_money_to_guest_note": "Dites à {guest} pourquoi vous lui envoyez de l’argent.",
+  "cms.you_sent_value_1_to_value_2": "Vous avez envoyé {value_1} à {value_2}",
+  "cms.send_money_maximum": "Vous pouvez envoyer jusqu’à {amount}.",
+  "cms.send_to": "Envoyer à",
+  "cms.send_money_to_guest_note": "Note à {guest}",
   "cms.send_money_to_guest_amount": "Combien souhaitez-vous envoyer à {guest} ?",
   "cms.send_money_to_guest_limit": "Vous pouvez envoyer jusqu’à {amount} à {guest}. Les frais de paiement ne sont pas remboursés.",
   "cms.payments_powered_by_stripe": "Paiements traités par Stripe.",
@@ -3199,7 +3202,7 @@
   "cms.tell_blawby_what_is_wrong_with_value_1_s_message": "Indiquez à Blawby le problème avec le message de {value_1}.",
   "cms.tell_blawby_what_this_value_1_sent": "Indiquez à Blawby ce que cette personne ({value_1}) a envoyé.",
   "cms.tell_the_story_behind_the_visit": "Racontez l'histoire derrière la visite.",
-  "cms.tell_them_why_you_re_sending_this_refund": "Dites à la personne pourquoi vous lui envoyez de l’argent.",
+  "cms.tell_them_why_you_re_sending_this_refund": "Dites-lui pourquoi vous envoyez de l’argent.",
   "cms.template_not_found": "Modèle introuvable",
   "cms.templates": "Modèles",
   "cms.term": "Durée",

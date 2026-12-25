@@ -1,3 +1,5 @@
+import { paymentMoney } from '~/shared/payment-display'
+import { platformText } from '~/shared/platform-locales'
 import { STRIPE_METADATA_KEY, stripeMetadataId } from './stripe-metadata'
 import type Stripe from 'stripe'
 import { publishEvent } from '~/server/events'
@@ -236,21 +238,23 @@ export async function paymentSummary(db: DbClient, principal: FinancialPrincipal
 export type RefundAuthorizationAction = 'refund' | 'reject_booking' | 'cancel_booking'
 /** How long a business has to approve a refund it asked for. */
 export const AUTHORIZATION_WINDOW_SECONDS = 600
-export async function requestRefundAuthorization(db: DbClient, principal: FinancialPrincipal, paymentId: string, amount: number | null, action: RefundAuthorizationAction = 'refund', note?: string) {
+export async function requestRefundAuthorization(db: DbClient, principal: FinancialPrincipal, paymentId: string, amount: number | null, action: RefundAuthorizationAction = 'refund', note?: string, locale = 'en') {
   await authorizePayments(principal, 'refund')
   if (amount !== null) assertMinorAmount(amount)
   const id = crypto.randomUUID()
   const paymentKey = [principal.organizationId, paymentId]
+  const available = 'captured_amount - refunded_amount'
   const eligible = "stripe_payment_intent_id IS NOT NULL AND stripe_payment_intent_id <> '' AND captured_amount <> 0"
   const [found] = await executeBatch(db, [
-    { query: `SELECT currency, ${eligible} AS refundable FROM payments WHERE organization_id = ? AND id = ?`, params: paymentKey },
+    { query: `SELECT currency, ${available} AS available, ${eligible} AS refundable FROM payments WHERE organization_id = ? AND id = ?`, params: paymentKey },
     { query: `INSERT INTO payment_authorizations (id, organization_id, user_id, payment_id, action, amount, note, expires_at)
-      SELECT ?, organization_id, ?, id, ?, ?, ?, ? FROM payments WHERE organization_id = ? AND id = ? AND ${eligible}`,
-    params: [id, principal.userId, action, amount, note?.trim() || null, new Date(Date.now() + AUTHORIZATION_WINDOW_SECONDS * 1000).toISOString(), ...paymentKey] },
+      SELECT ?, organization_id, ?, id, ?, ?, ?, ? FROM payments WHERE organization_id = ? AND id = ? AND ${eligible} AND (? IS NULL OR ? <= ${available})`,
+    params: [id, principal.userId, action, amount, note?.trim() || null, new Date(Date.now() + AUTHORIZATION_WINDOW_SECONDS * 1000).toISOString(), ...paymentKey, amount, amount] },
   ], { operation: 'Prepare a refund authorization' })
-  const payment = found!.results[0] as { currency: string; refundable: number } | undefined
+  const payment = found!.results[0] as { currency: string; available: number; refundable: number } | undefined
   if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   if (!payment.refundable) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment has no captured provider object' })
+  if (amount !== null && amount > payment.available) throw new HTTPError({ statusCode: 409, message: platformText(locale, 'cms.send_money_maximum', { amount: paymentMoney(payment.available, payment.currency, locale) }), data: { code: 'REFUND_AMOUNT_TOO_HIGH', field: 'amount' } })
   return { authorization_id: id, payment_id: paymentId, amount, currency: payment.currency, confirmation_required: true }
 }
 export async function approveRefundAuthorization(db: DbClient, principal: FinancialPrincipal, id: string) {

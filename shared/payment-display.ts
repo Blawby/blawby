@@ -1,5 +1,5 @@
 import { platformText } from './platform-locales'
-import {isCurrencyCode} from './currencies'
+import {currencyFractionDigits,isCurrencyCode} from './currencies'
 import {formatMinorAmount} from './prices'
 import { formatTimestamp } from '../utils/timezone'
 import type {CurrencyCode} from './currencies'
@@ -37,6 +37,14 @@ export function paymentMoney(amount:unknown,currency:unknown,locale?:string,prec
  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||!isCurrencyCode(currency))throw new Error('Invalid currency-safe payment amount')
  const value=amount
  return `${value<0?'-':''}${formatMinorAmount(Math.abs(value),currency,locale,precision)}`
+}
+/** Amounts in the host’s sent and requested history. */
+export function paymentHistoryMoney(amount: number, currency: string, locale: string): string {
+  if (!isCurrencyCode(currency)) throw new Error('Invalid payment history currency')
+  const digits = currencyFractionDigits(currency)
+  const value = amount / 10 ** digits
+  if (currency === 'USD') return `${paymentMoney(amount, currency, locale, 'omit_whole_fraction')} ${currency}`
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: 0, maximumFractionDigits: digits }).format(value)
 }
 /** What a reader is told about a payment, in the words the booking screen uses; one place for both the business and the buyer. */
 export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|'refunded_amount'>,locale:string='en'):string {

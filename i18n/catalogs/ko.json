@@ -1,5 +1,8 @@
 {
-  "cms.send_money_to_guest_note": "{guest}님에게 금액을 보내는 이유를 알려 주세요.",
+  "cms.you_sent_value_1_to_value_2": "{value_2}님에게 {value_1}을(를) 보냈어요",
+  "cms.send_money_maximum": "최대 {amount}까지 보낼 수 있어요.",
+  "cms.send_to": "받는 사람",
+  "cms.send_money_to_guest_note": "{guest}님에게 남길 메모",
   "cms.send_money_to_guest_amount": "{guest}님에게 얼마를 보내시겠어요?",
   "cms.send_money_to_guest_limit": "{guest}님에게 최대 {amount}까지 보낼 수 있어요. 결제 수수료는 반환되지 않아요.",
   "cms.payments_powered_by_stripe": "Stripe에서 결제를 처리합니다.",

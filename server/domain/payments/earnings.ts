@@ -378,7 +378,7 @@ export async function paymentTransactionDestination(db: DbClient, organizationId
 /** The booking a payment paid for, if it paid for one, with who it is for, the picture of what they booked and when, its confirmation code, the nights its checkout priced, and the fees taken from the payment; `organization` is the business's id, or SQL naming it for a caller's batch. */
 export function paymentDestinationQuery(organization: string | { sql: string }, paymentId: string): BatchQuery {
   const pictures = mediaPlacementsJsonSql({ organizationId: { sql: 'p.organization_id' }, ownerType: 'product', owners: { placementIds: `SELECT ${productCoverPlacementIdSql('b.organization_id', 'b.product_id')}` } })
-  return { query: `SELECT b.id AS booking_id, b.product_id, ${pictures.query} AS pictures, ${PAYMENT_GUEST_SQL('name')} AS guest_name, (SELECT u.image FROM user u WHERE u.id=b.user_id) AS guest_image_url, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
+  return { query: `SELECT b.id AS booking_id, b.product_id, b.party_size + COALESCE(b.infants, 0) AS party_size, ${pictures.query} AS pictures, ${PAYMENT_GUEST_SQL('name')} AS guest_name, (SELECT u.image FROM user u WHERE u.id=b.user_id) AS guest_image_url, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
       (SELECT k.kind FROM products k WHERE k.organization_id = b.organization_id AND k.id = b.product_id) AS booked_kind, p.capture_balance_json, p.fee_returns_json, ${PAYMENT_NET_SQL} AS net_amount,
       (SELECT json_group_array(json_object('currency', currency, 'amount', amount)) FROM (SELECT c.currency, SUM(c.amount) AS amount FROM payment_cost_snapshots c WHERE c.payment_id = p.id AND c.billing_basis_json IS NOT NULL GROUP BY c.currency)) AS billed_costs_json
       FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
@@ -390,7 +390,7 @@ export function paymentDestinationFrom(row: unknown, organizationSlug: string, p
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return { to: paymentTransactionPath(organizationSlug, paymentId, (row as PaymentDestinationRow).booking_id) }
 }
-export type PaymentDestinationRow = PaidFor & { booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number }
+export type PaymentDestinationRow = PaidFor & { party_size: number | null; booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */
 export async function paymentTransactions(db: DbClient, principal: FinancialPrincipal, organizationSlug: string, page: { payments: VisiblePayment[]; next_cursor: string | null }) {

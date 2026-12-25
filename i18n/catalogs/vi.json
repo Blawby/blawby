@@ -1,5 +1,8 @@
 {
-  "cms.send_money_to_guest_note": "Hãy cho {guest} biết lý do bạn gửi tiền.",
+  "cms.you_sent_value_1_to_value_2": "Bạn đã gửi {value_1} cho {value_2}",
+  "cms.send_money_maximum": "Bạn có thể gửi tối đa {amount}.",
+  "cms.send_to": "Gửi cho",
+  "cms.send_money_to_guest_note": "Ghi chú cho {guest}",
   "cms.send_money_to_guest_amount": "Bạn muốn gửi cho {guest} bao nhiêu?",
   "cms.send_money_to_guest_limit": "Bạn có thể gửi cho {guest} tối đa {amount}. Phí thanh toán không được hoàn lại.",
   "cms.payments_powered_by_stripe": "Thanh toán do Stripe xử lý.",

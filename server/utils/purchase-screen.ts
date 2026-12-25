@@ -18,9 +18,10 @@ import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
 import type { CaptureBalance, PaymentFeeCredit } from '~/shared/earnings-display'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { stayGuestFirstName } from '~/shared/bookings'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentMoney, paymentReceiptLabel, paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentHistoryMoney, paymentMoney, paymentReceiptLabel, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
@@ -85,8 +86,10 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (leaf === 'refund') {
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    return refundScreen(locale, slug, base, paid.payment,
-      booked.booking_id ? { name: booked.guest_name, image: booked.guest_image_url, client: booked.booked_kind === 'service' } : undefined)
+    const trip = [bookedDays(booked, locale, true), booked.party_size === null ? null : tx('cms_metadata.stay.value_guest_value_guests', { count: booked.party_size, value: booked.party_size })].filter(Boolean).join(' • ')
+    return refundScreen(locale, slug, base, paid.payment, booked.booking_id
+      ? { name: booked.guest_name, image: booked.guest_image_url, listing: booked.booked_name ?? purchase.name, trip }
+      : { name: paid.payer_name, image: purchase.guest_image_url })
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })
@@ -203,6 +206,12 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const lines = [...(made.length ? made : booking && !changes.length ? [] : [amountPaid!]), ...changes]
     rows.push(...[...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,
       booked.net_amount)] : []), ...other, ...billed].map(row => booking ? { ...row, ledger: row.id === `${payment.id}-total` ? 'total' as const : 'line' as const } : row), ...booking ? [] : rest.filter(row => !row.value))
+    const recipient = stayGuestFirstName(entry.payer_name)
+    for (const refunded of entry.refunds) {
+      if (recipient && refunded.status === 'succeeded' && refunded.amount !== null) add({ id: `sent-${refunded.id}`, group: booking ? 'refund' : 'payments',
+        label: t('you_sent_value_1_to_value_2', { value_1: paymentHistoryMoney(refunded.amount, payment.currency, locale), value_2: recipient }),
+        avatar: true, avatar_name: entry.payer_name!, image: purchase.guest_image_url })
+    }
     if (payment.captured_amount > payment.refunded_amount) add({ id: `${payment.id}-refund`, label: t('send_a_refund'), ...(booking ? { group: 'refund', button: 'quiet' as const } : { group: 'payments', icon: 'i-lucide-undo-2' }), ...link('refund', { payment: payment.id }) })
   }
 

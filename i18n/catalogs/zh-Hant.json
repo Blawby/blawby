@@ -1,5 +1,8 @@
 {
-  "cms.send_money_to_guest_note": "請告訴 {guest} 你匯款的原因。",
+  "cms.you_sent_value_1_to_value_2": "你已向 {value_2} 匯款 {value_1}",
+  "cms.send_money_maximum": "你最多可以匯款 {amount}。",
+  "cms.send_to": "收款人",
+  "cms.send_money_to_guest_note": "給 {guest} 的留言",
   "cms.send_money_to_guest_amount": "你想向 {guest} 匯款多少？",
   "cms.send_money_to_guest_limit": "你最多可以向 {guest} 匯款 {amount}。付款手續費不予退還。",
   "cms.payments_powered_by_stripe": "由 Stripe 處理付款。",

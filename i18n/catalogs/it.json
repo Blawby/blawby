@@ -1,5 +1,8 @@
 {
-  "cms.send_money_to_guest_note": "Spiega a {guest} perché gli stai inviando denaro.",
+  "cms.you_sent_value_1_to_value_2": "Hai inviato {value_1} a {value_2}",
+  "cms.send_money_maximum": "Puoi inviare fino a {amount}.",
+  "cms.send_to": "Invia a",
+  "cms.send_money_to_guest_note": "Nota per {guest}",
   "cms.send_money_to_guest_amount": "Quanto vuoi inviare a {guest}?",
   "cms.send_money_to_guest_limit": "Puoi inviare a {guest} fino a {amount}. Le commissioni di pagamento non vengono restituite.",
   "cms.payments_powered_by_stripe": "Pagamenti elaborati da Stripe.",
@@ -3199,7 +3202,7 @@
   "cms.tell_blawby_what_is_wrong_with_value_1_s_message": "Comunica a Blawby cosa non va nel messaggio di {value_1}.",
   "cms.tell_blawby_what_this_value_1_sent": "Comunica a Blawby cosa ha inviato questo {value_1}.",
   "cms.tell_the_story_behind_the_visit": "Racconta la storia dietro la visita.",
-  "cms.tell_them_why_you_re_sending_this_refund": "Spiega perché stai inviando denaro.",
+  "cms.tell_them_why_you_re_sending_this_refund": "Spiega alla persona perché stai inviando denaro.",
   "cms.template_not_found": "Modello non trovato",
   "cms.templates": "Modelli",
   "cms.term": "Durata",

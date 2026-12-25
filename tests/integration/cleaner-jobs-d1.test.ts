@@ -21,7 +21,8 @@ import { prepareToday } from '../../server/domain/today.ts'
 import { captureEvents } from './support/events.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
-import { formatCalendarRange, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { formatCalendarRange, formatTimestamp, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { groupConversationEntries, messageTimes } from '../../shared/message-times.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
@@ -641,8 +642,15 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const accepted = await submit(answers(true))
     assert.equal(accepted.status, 200, await accepted.clone().text())
     assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'done')
-    const submitted = (await conversationPageFor(db, env, owner, annThread.id)).entries.filter(entry => entry.type === 'message' && !entry.automatic)
+    const submittedPage = await conversationPageFor(db, env, owner, annThread.id)
+    const submitted = submittedPage.entries.filter(entry => entry.type === 'message' && !entry.automatic)
     assert.equal(submitted.length, 1, 'one message carries the whole checklist')
+    // Its photos were taken at the home's time, which a reader in another zone (the dashboard regroups in its own) still reads.
+    const takenAt = formatTimestamp(submitted[0]!.sent_at, 'en', ZONE, { hour: 'numeric', minute: '2-digit' })
+    assert.equal(submitted[0]!.type === 'message' && submitted[0]!.time, takenAt)
+    const readerRows = groupConversationEntries(submittedPage.entries, messageTimes('Asia/Bangkok', new Date(), 'en', { today: 'Today', yesterday: 'Yesterday' }))
+    const readerCard = readerRows.find(entry => entry.type === 'message' && entry.checklist)
+    assert.equal(readerCard?.type === 'message' && readerCard.time, takenAt)
     // The host reads who submitted it, to follow up with them.
     assert.equal(submitted[0]?.type === 'message' && submitted[0].assigned_user_id, cook.userId)
     const submittedCard = submitted[0]!.type === 'message' ? submitted[0]!.checklist! : null

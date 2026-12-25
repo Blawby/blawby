@@ -220,7 +220,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
   }, true)
   const queries: BatchQuery[] = [{
     query: `WITH authorized AS MATERIALIZED (${access.query})
-      SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, o.timezone) AS timezone,
+      SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
         CASE WHEN c.viewer_role = 'member' THEN ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} ELSE 0 END AS support,
         -- The order a buyer's conversation is about, for the people who send it.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'contact' THEN (SELECT ord.id FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) END` : 'NULL'} AS order_id,

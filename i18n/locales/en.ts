@@ -5770,7 +5770,6 @@ export default {
     "record_payment": "Record payment",
     "only_your_team_can_see_this_note": "Only your team can see this note.",
     "paid_by_value_1": "Paid by {value_1}",
-    "value_1_will_see_this": "{value_1} will see this",
     "times_are_in_value_1": "Times are in {value_1}.",
     "choose_the_office_for_this_consultation": "Choose the office for this consultation.",
     "choose_where_this_experience_takes_place": "Choose where this experience takes place.",

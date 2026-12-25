@@ -3561,7 +3561,6 @@
   "cms.value_1_websites_for_lawyers": "{value_1} / 변호사를 위한 웹사이트",
   "cms.value_1_who_cancel_don_t_get_the_deposit_back_if_you": "{value_1}이(가) 취소하면 예약금이 반환되지 않습니다. 호스트가 취소하거나 거절하면 전액 환불됩니다.",
   "cms.paid_by_value_1": "결제자: {value_1}",
-  "cms.value_1_will_see_this": "{value_1}에게 표시됩니다",
   "cms.value_1_you": "{value_1} (나)",
   "cms.variants": "변형",
   "cms.verification_email_sent_to_value_1": "인증 이메일을 {value_1}(으)로 보냈습니다.",

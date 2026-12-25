@@ -3596,7 +3596,6 @@
   "cms.value_1_websites_for_lawyers": "{value_1} / เว็บไซต์สำหรับทนายความ",
   "cms.value_1_who_cancel_don_t_get_the_deposit_back_if_you": "{value_1}ที่ยกเลิกจะไม่ได้รับเงินมัดจำคืน หากคุณยกเลิกหรือปฏิเสธ ระบบจะคืนเงินเต็มจำนวน",
   "cms.paid_by_value_1": "ชำระโดย {value_1}",
-  "cms.value_1_will_see_this": "{value_1}จะเห็นข้อมูลนี้",
   "cms.value_1_you": "{value_1} (คุณ)",
   "cms.variants": "รูปแบบสินค้า",
   "cms.verification_email_sent_to_value_1": "ส่งอีเมลยืนยันไปที่ {value_1} แล้ว",

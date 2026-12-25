@@ -269,7 +269,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       return form(title, [
         { key: 'amount_minor', section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true, label: amountLabel, placeholder: amountLabel,
           kind: 'money', prefix: currencySymbol(currency), minor_digits: currencyFractionDigits(currency), value: minorAmountToMajor(asked?.amount_minor ?? ask.due_minor, currency),
-          min: ask.minimum_minor, max: ask.owed_minor, invalid_label: t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) }),
+          min: ask.minimum_minor, max: ask.owed_minor, // Less owed than the minimum charge leaves no amount that can be sent: the refusal names the minimum, not the amount owed.
+          invalid_label: ask.owed_minor < ask.minimum_minor ? t('request_money_minimum_help', { value_1: formatMinorAmount(ask.minimum_minor, currency, locale) }) : t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) }),
           ...(ask.step_minor > 1 ? { amount_step: { minor: ask.step_minor, label: t('request_money_multiple_of', { value_1: formatMinorAmount(ask.step_minor, currency, locale) }) } } : {}),
           excluded_ranges: ask.gaps.map(({ from, to, below, above }) => { const least = formatMinorAmount(above, currency, locale); return { from, to,
             label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: least }) : t('request_money_at_least', { value_1: least }) } }) },

@@ -53,7 +53,7 @@ export interface BlockControls {
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type CameraPhotoErrors = { permissionDenied: string; unavailable: string }
-export type HostRoute = Omit<RouteAction, 'kind'> & { pendingDocument?: CatalogScreenDocument }
+export type HostRoute = Omit<RouteAction, 'kind'> & { pendingDocument?: CatalogScreenDocument; onCancelled?: () => void }
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 export type DeviceCommand = 'notificationState' | 'enableNotifications' | 'dismissNotifications' | 'disableNotifications' | 'openSettings'
 export interface DeviceSnapshot {

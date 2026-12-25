@@ -2083,7 +2083,7 @@ export default {
       "stripe_has_enabled_card_payments_for_this_business": "Blawby has enabled card payments for this business.",
       "stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "We need more information before you can take card payments.",
       "restricted": "Restricted",
-      "stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "Blawby has restricted card payments. Open Stripe onboarding to review the required action.",
+      "stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "We’ve paused card payments. Continue setup to see what we need.",
       "pending_review": "Pending review",
       "stripe_is_reviewing_the_submitted_business_information": "We’re reviewing your business information.",
       "setup_failed": "Setup failed",

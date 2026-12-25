@@ -4932,7 +4932,7 @@
   "cms_metadata.stay.setup_started": "Configurazione avviata",
   "cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue": "La configurazione dell’account Blawby non è terminata. Riprova per continuare.",
   "cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business": "Blawby ha abilitato i pagamenti con carta per questa attività.",
-  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "Blawby ha limitato i pagamenti con carta. Apri la configurazione Stripe per verificare l’azione richiesta.",
+  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "Abbiamo sospeso i pagamenti con carta. Continua la configurazione per vedere cosa ci serve.",
   "cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information": "Stiamo esaminando i dati della tua attività.",
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Abbiamo bisogno di altre informazioni prima che tu possa accettare pagamenti con carta.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "L’account Blawby è in fase di creazione.",

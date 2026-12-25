@@ -4932,7 +4932,7 @@
   "cms_metadata.stay.setup_started": "설정 시작됨",
   "cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue": "Blawby 계정 설정이 완료되지 않았습니다. 다시 시도하여 계속하세요.",
   "cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business": "Blawby에서 이 사업체의 카드 결제를 활성화했습니다.",
-  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "Blawby에서 카드 결제를 제한했습니다. Stripe 가입 절차를 열어 필요한 조치를 확인하세요.",
+  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "카드 결제를 일시 중지했어요. 설정을 계속해 필요한 정보를 확인하세요.",
   "cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information": "사업체 정보를 검토하고 있어요.",
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "카드 결제를 받으려면 추가 정보가 필요해요.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "Blawby 계정을 생성하고 있습니다.",

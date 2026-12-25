@@ -4932,7 +4932,7 @@
   "cms_metadata.stay.setup_started": "已开始设置",
   "cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue": "Blawby账户设置未完成。请重试以继续。",
   "cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business": "Blawby已为此商家启用银行卡付款。",
-  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "Blawby已限制银行卡付款。请打开Stripe入驻流程，查看需要采取的措施。",
+  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "我们已暂停银行卡付款。请继续设置，查看我们需要的信息。",
   "cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information": "我们正在审核你的商家信息。",
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "你需要提供更多信息才能接受银行卡付款。",
   "cms_metadata.stay.the_stripe_account_is_being_created": "正在创建Blawby账户。",

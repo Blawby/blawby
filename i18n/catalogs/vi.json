@@ -4965,7 +4965,7 @@
   "cms_metadata.stay.setup_started": "Đã bắt đầu thiết lập",
   "cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue": "Thiết lập tài khoản Blawby chưa hoàn tất. Thử lại để tiếp tục.",
   "cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business": "Blawby đã bật thanh toán bằng thẻ cho doanh nghiệp này.",
-  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "Blawby đã hạn chế thanh toán bằng thẻ. Mở quy trình đăng ký Stripe để xem hành động cần thực hiện.",
+  "cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action": "Chúng tôi đã tạm dừng thanh toán bằng thẻ. Tiếp tục thiết lập để xem thông tin chúng tôi cần.",
   "cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information": "Chúng tôi đang xem xét thông tin doanh nghiệp của bạn.",
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Chúng tôi cần thêm thông tin trước khi bạn có thể nhận thanh toán bằng thẻ.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "Tài khoản Blawby đang được tạo.",

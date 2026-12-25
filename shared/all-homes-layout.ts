@@ -367,6 +367,9 @@ export function allHomesDateLabels(locale: string) {
     date: at({ weekday: 'short', month: 'short', day: 'numeric' }),
     month: at({ month: 'long', year: 'numeric' }),
     compactMonth: at({ month: 'short', year: 'numeric' }),
+    bookingDay: at({ month: 'short', day: 'numeric', year: 'numeric' }),
+    year: at({ year: 'numeric' }),
+    short: at({ month: 'short', day: 'numeric' }),
   }
 }
 

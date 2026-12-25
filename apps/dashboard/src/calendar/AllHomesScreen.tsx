@@ -484,12 +484,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   // The selection the panel beside the grid already shows needs no Edit; another one made while it is open replaces it.
   const shown = editing && selected !== null && routed !== null && sameDates(routed, selected)
     && address!.searchParams.get('product_ids') === JSON.stringify(selectedRows.map(row => row.home.product_id))
-  const format = useMemo(() => ({
-    ...allHomesDateLabels(document.locale),
-    bookingDay: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
-    year: new Intl.DateTimeFormat(document.locale, { year: 'numeric', timeZone: 'UTC' }),
-    short: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
-  }), [document.locale])
+  const format = useMemo(() => allHomesDateLabels(document.locale), [document.locale])
   // A selection in words, as Places names one: its days, the home or how many, and how many nights.
   const selectionLabel = ({ ids, start, end, ranges }: Selected) => {
     const length = (ranges ?? [[start, end]]).reduce((total, [first, last]) => total + Math.round((Date.parse(last) - Date.parse(first)) / 86_400_000) + 1, 0)

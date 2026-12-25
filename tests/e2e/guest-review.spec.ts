@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { addLocalDays } from '../../shared/calendar-date'
 import { seededTenant } from './seed/manifest'
+import { localSql } from './test-env'
 import { captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -16,8 +16,6 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
   const now = new Date().toISOString().slice(0, 10)
   const ids: string[] = []
-  const sql = (command: string) => execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
-    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', command], { stdio: 'pipe' })
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
   const names = ['Priya Nair', 'Tom Becker']
   try {
@@ -54,7 +52,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
     // Synthetic provider snapshots exercise the real document reads. The D1
     // integration test drives the write, including Channex's refusal.
     const property = 'guest-review-e2e'
-    sql(`
+    await localSql(baseURL!, `
       INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
       VALUES (${quote(tenant.organizationId)}, ${quote(productId)}, 'channex', '${property}', 'guest-review-room', 'guest-review-rate', 'complete', 1);
       ${ids.map((id, index) => {
@@ -133,7 +131,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
     await picture('performance')
   } finally {
     try {
-      if (ids.length) sql(`
+      if (ids.length) await localSql(baseURL!, `
         UPDATE bookings SET status = 'cancelled', cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE id IN (${ids.map(quote).join(',')});
         DELETE FROM product_channel_mappings WHERE provider = 'channex' AND property_id = 'guest-review-e2e';

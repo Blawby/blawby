@@ -54,7 +54,7 @@ export function Artwork({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
       <Image accessibilityIgnoresInvertColors source={image(doc.artwork)} resizeMode="contain" style={{ width: '90%', height: '90%' }} />
     </View>
     <View style={{ gap: 8 }}>
-      <Text role="heading" aria-level={1} style={{ color: ink.text, fontSize: 28, lineHeight: 34, fontWeight: '600' as const }}>{doc.title}</Text>
+      <Text role="heading" aria-level={1} style={{ color: ink.text, fontSize: 28, lineHeight: 36, fontWeight: '600' as const }}>{doc.title}</Text>
       {doc.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24 }}>{doc.lead}</Text> : null}
     </View>
   </View>

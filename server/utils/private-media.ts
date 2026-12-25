@@ -33,6 +33,7 @@ export interface LinkedMediaAsset {
 
 export interface MediaLinks { url: string; thumbnail_url: string | null }
 
+// Some Android decoders cannot display large AVIFs from earlier task uploads.
 export const PRIVATE_PHOTO_PREVIEW_EDGE = 1170
 export const PRIVATE_PHOTO_PREVIEW = 'preview'
 

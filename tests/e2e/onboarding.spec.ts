@@ -668,7 +668,7 @@ test('lodging setup starts on Instant Book and Finish opens the first home', asy
 
   // A card that failed in the background, as a new business's first one can, is said where its image is set, with the same retry.
   const { id } = await settings()
-  localSql(baseURL!, `UPDATE public_resource_cache_invalidations SET status = 'failed', last_error = 'organization/${id}: Images refused the card' WHERE organization_id = '${id}' AND reason LIKE 'social-card-refresh:%'`)
+  await localSql(baseURL!, `UPDATE public_resource_cache_invalidations SET status = 'failed', last_error = 'organization/${id}: Images refused the card' WHERE organization_id = '${id}' AND reason LIKE 'social-card-refresh:%'`)
   await page.goto(`/dashboard/${slug}/website/brand`)
   await expect(page.getByTestId('catalog-sharing-image')).toContainText('Social cards still need updating.')
   await page.getByTestId('catalog-sharing-image').click()

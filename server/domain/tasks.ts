@@ -1133,7 +1133,9 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     when = null
     error = null
     const status = ct(taskStatusLabelKey(row))
-    status_line = sameDay(row.closed_at!, now.toISOString()) ? ct('task_status_at_time', { status, time: viewerClock(viewer.principal.event, locale)(row.closed_at!, zone) }) : ct('task_status_on_date', { status, date: day(row.closed_at!) })
+    // A time alone is read against the day beside it, so a task closed on a later day than its own says the day it closed.
+    const closedDay = localDateAt(new Date(row.closed_at!), zone)
+    status_line = closedDay === today && (workDay === null || workDay === closedDay) ? ct('task_status_at_time', { status, time: viewerClock(viewer.principal.event, locale)(row.closed_at!, zone) }) : ct('task_status_on_date', { status, date: day(row.closed_at!) })
     detail = null
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.

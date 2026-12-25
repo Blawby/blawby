@@ -542,7 +542,8 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
   const principal = memberAccessPrincipal(organization.membership, { env: organization.env })
   const managesCatalog = await roleAllows({ ...principal, permissions: { products: ['update'] } })
   if (['get_product', 'get_product_agreement_template'].includes(toolName)) {
-    await assertProductAccess(organization.db, { ...principal, productId: requiredString(args, 'product_id'), patch: undefined })
+    const productIds = args.product_ids === undefined ? [requiredString(args, 'product_id')] : requiredStringArray(args.product_ids, 'product_ids')
+    await Promise.all(productIds.map(productId => assertProductAccess(organization.db, { ...principal, productId })))
   }
   if (['create_product', 'update_product'].includes(toolName)) {
     if ((args.stay as { confirmation_mode?: unknown } | undefined)?.confirmation_mode !== undefined) {

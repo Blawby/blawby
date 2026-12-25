@@ -22,6 +22,12 @@ export function dashboardTabs(workspace: ShellWorkspace | undefined, levels: rea
 }
 
 export const dashboardNavIcons = ['bookmark', 'calendar-days', 'layout-grid', 'message-square', 'menu', 'circle-alert', 'plus'] as const
+/**
+ * Every Lucide icon the server-drawn first paint can draw: the nav's, the calendar frames' own, and the business calendar toolbar's
+ * (server/utils/business-calendar.ts). The build bundles only these (nuxt.config.ts, `#dashboard-frame-icons`).
+ */
+export const dashboardFrameIcons = [...dashboardNavIcons, 'arrow-up', 'calendar-plus', 'chevron-down', 'chevron-left', 'chevron-right', 'clock',
+  'list', 'search', 'settings', 'sliders-horizontal', 'triangle-alert', 'users'] as const
 const svg = (icon: string) => `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><use href="#dashboard-icon-${escapeDashboardHtml(icon)}"/></svg>`
 
 /** The same bar is emitted in the document and used by the interactive web shell. */

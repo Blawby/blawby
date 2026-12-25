@@ -1,6 +1,6 @@
 <template>
-  <div class="space-y-6 rounded-lg border border-default bg-default p-6">
-    <h1 class="text-xl font-semibold">{{ $t('cms.connection_failed') }}</h1>
+  <div class="space-y-6">
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('cms.connection_failed') }}</h1>
     <UAlert color="error" variant="soft" :description="message" />
     <div v-if="isInvalidClient" class="space-y-3 rounded-md border border-default bg-elevated p-4 text-sm text-muted">
       <p class="font-medium text-default">{{ $t('cms.connecting_an_ai_assistant') }}</p>

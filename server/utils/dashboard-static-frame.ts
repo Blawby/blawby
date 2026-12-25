@@ -1,4 +1,4 @@
-import { icons } from '@iconify-json/lucide'
+import icons from '#dashboard-frame-icons'
 import type { ShellWorkspace } from '../../apps/dashboard/src/host'
 import type { DashboardLevel } from '~/shared/dashboard-route'
 import { calendarFramePressEnd, calendarFrameVisible, dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'

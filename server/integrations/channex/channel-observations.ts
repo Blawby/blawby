@@ -53,9 +53,10 @@ function observeChannel(channel: Resource) {
   }
 }
 
-async function readChannel(env: CloudflareEnv, channelId: string): Promise<Read> {
+/** `account` names the Channex account by the resource the caller knows: the webhook's property, or the channel itself. */
+async function readChannel(env: CloudflareEnv, channelId: string, account = channelId): Promise<Read> {
   try {
-    const channel = await channexGet(channexAccount(env, channelId), `/channels/${encodeURIComponent(channelId)}`, 'channel')
+    const channel = await channexGet(channexAccount(env, account), `/channels/${encodeURIComponent(channelId)}`, 'channel')
     if (channel.id !== channelId) throw new ChannexDataError('Channex returned a different channel')
     return observeChannel(channel)
   } catch (error) {
@@ -124,9 +125,21 @@ async function listingQueries(env: CloudflareEnv, home: Home, listings: Listing[
     errors: outcomes.flatMap(outcome => outcome.status === 'rejected' ? [outcome.reason] : []) }
 }
 
-/** A hosted channel's setup finished: the property's channels as Channex now reports them. */
-export function hostedChannelQueries(home: Home, channels: Resource[], at: string): BatchQuery[] {
-  return channelQueries(home, channels.map(observeChannel).filter(read => read.channel !== 'AirBNB'), at)
+/**
+ * A hosted channel's setup finished: the property's channels as Channex now reports them (of `code` only, when the read was filtered
+ * to it), and each stored channel of that scope the list leaves out read on its own, so a removed one is stored as Channex now answers.
+ */
+export async function hostedChannelQueries(env: CloudflareEnv, home: Home, channels: Resource[], stored: string | null, at: string, code?: string): Promise<BatchQuery[]> {
+  const reads: Read[] = channels.map(observeChannel).filter(read => read.channel !== 'AirBNB')
+  const absent = (JSON.parse(stored ?? '[]') as Array<{ channel_id: string; channel: string }>)
+    .filter(entry => (!code || entry.channel === code) && !reads.some(read => read.channel_id === entry.channel_id))
+  for (const entry of absent) reads.push(await readChannel(env, entry.channel_id, home.property_id))
+  return channelQueries(home, reads, at)
+}
+
+/** The host acted on an Airbnb listing: its channel as Channex answers now. */
+export function answeredChannelQueries(home: Home, channel: Resource, at: string): BatchQuery[] {
+  return channelQueries(home, [observeChannel(channel)], at)
 }
 
 // Each is read by the channel it names. Channex documents a payload with channel_id for activate_channel, deactivate_channel and
@@ -148,7 +161,7 @@ export async function recordChannelWebhook(env: CloudflareEnv, kind: ChannelEven
   if (!channelId) throw new HTTPError({ statusCode: 400, message: 'The channel update names no channel.' })
   const eventAt = new Date(Date.parse(timestamp)).toISOString()
   const at = new Date().toISOString()
-  const reads = [await readChannel(env, channelId)]
+  const reads = [await readChannel(env, channelId, propertyId)]
   const queries = channelQueries(row, reads, at)
   // A disconnected listing is read again only when the event names it and its channel still maps it.
   const listing = kind === 'disconnect_listing' && listingId

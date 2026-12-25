@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "66884cb9-7912-4997-a303-34a0131f4c0d",
+  "id": "9c760479-d5cb-4cfc-a817-876f018072c2",
   "prevId": "10a532f9-dbcc-41ab-bf99-d11b3ea8c65a",
   "tables": {
     "account": {
@@ -12532,8 +12532,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "hosted_setup_at": {
-          "name": "hosted_setup_at",
+        "vrbo_setup_at": {
+          "name": "vrbo_setup_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

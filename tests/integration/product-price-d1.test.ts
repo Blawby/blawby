@@ -12,6 +12,7 @@ import {
   listLocationProducts,
   listOrganizationProducts,
   productBookingReadiness,
+  prepareCatalogOfferings,
   preparePublicExperiences,
   reorderCollections,
   resolveVariantPrice,
@@ -84,6 +85,17 @@ test('public experiences require a configured booking flow and retain full or te
     }
     assert.deepEqual(await productBookingReadiness(db, ORG, await getProduct(db, ORG, legacy.id), { env }), { ready: false, missing: ['booking.schedule'] })
     assert.deepEqual(await visible(), [])
+    // The dashboard's cards and the assistants' list read the one status.
+    const statuses = async () => {
+      const cards = prepareCatalogOfferings({ organizationId: ORG })
+      const { listing } = cards.read(await executeBatch(db, cards.queries))
+      const read = await listing(db, env, ORG)
+      assert.deepEqual((await listOrganizationProducts(db, { organizationId: ORG, withCounts: true, env })).listing, read)
+      return Object.fromEntries([...read].map(([id, status]) => [id, [status.status, status.tone]]))
+    }
+    await updateProduct(db, { organizationId: ORG, productId: legacy.id, actor: ACTOR, env, patch: { description: 'Twelve courses' } })
+    assert.equal((await getProduct(db, ORG, legacy.id)).description, 'Twelve courses', 'an edit saves while the experience cannot be booked')
+    assert.deepEqual(await statuses(), { [legacy.id]: ['unlisted', 'error'] }, 'published but not bookable is unlisted')
     assert.deepEqual(await listOrganizationProducts(db, { organizationId: ORG, publishedOnly: true, kind: 'experience', window: { limit: 1, offset: 0 }, env }), [])
     // Publishing is where readiness is checked; the availability read does not repeat it, so a schedule-less offering offers no time.
     assert.deepEqual(await listPublicBookingSessions(db, ORG, legacy.slug, env), { unit: 'slot', product: { id: legacy.id, name: legacy.name, slug: legacy.slug }, timezone: 'Asia/Bangkok', sessions: [] })
@@ -100,6 +112,7 @@ test('public experiences require a configured booking flow and retain full or te
       .bind(ORG, legacy.id, start, end, ACTOR.actorId, ACTOR.actorId).run()
     const ids = [external.id, legacy.id].sort()
     assert.deepEqual((await visible()).sort(), ids)
+    assert.deepEqual(await statuses(), { [legacy.id]: ['listed', 'success'], [external.id]: ['listed', 'success'] })
     await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env, organizationId: ORG, productId: legacy.id, sessionId: 'omakase-session', productVariantId: legacy.variants[0]!.id, partySize: 8 })
     const full = await getScheduleSession(db, env, { organizationId: ORG, productId: legacy.id, sessionId: 'omakase-session' })
     assert.deepEqual({ remaining: full.remaining, full: full.is_full }, { remaining: 0, full: true })
@@ -135,6 +148,7 @@ test('public experiences require a configured booking flow and retain full or te
       await assert.rejects(listPublicBookingSessions(db, ORG, product.slug, env), (error: { statusCode?: number }) => error.statusCode === 404)
       assert.deepEqual((await visible()).sort(), ids, 'Accept bookings controls sale availability rather than deleting the published information')
     }
+    assert.deepEqual(await statuses(), { [legacy.id]: ['unlisted', 'error'], [external.id]: ['unlisted', 'error'] }, 'an offering not accepting bookings is unlisted')
     await setProductPublication(db, { env, organizationId: ORG, productId: external.id, published: false, actor: ACTOR })
     await assert.rejects(setProductPublication(db, { env, organizationId: ORG, productId: external.id, published: true, actor: ACTOR }),
       (error: { statusCode?: number; data?: { missing?: string[] } }) => error.statusCode === 409 && error.data?.missing?.includes('active') === true)

@@ -9,7 +9,7 @@ export const PUBLIC_STAY_SQL = `p.kind = 'stay' AND p.active = 1
 type Status = 'listed' | 'unlisted' | 'in_progress'
 type Channel = { channel: string; status: Status }
 
-export interface HomeListingStatus {
+export interface ListingStatus {
   status: 'listed' | 'unlisted'
   tone: 'success' | 'error' | 'warning'
   channels: Channel[]
@@ -29,7 +29,7 @@ interface ChannelRow {
 }
 
 /**
- * The stored observations of every channel the home is on, for homeListingStatus: each Airbnb listing with its connection,
+ * The stored observations of every channel the home is on, for listingStatus: each Airbnb listing with its connection,
  * and each other channel Channex reported on the home's property. A channel Channex never reported has no row.
  */
 export function homeListingChannelsSql(organization: string, product: string) {
@@ -59,8 +59,8 @@ export function homeListingChannelsSql(organization: string, product: string) {
     ) FROM product_channel_mappings m WHERE m.organization_id = ${organization} AND m.product_id = ${product} AND m.provider = 'channex')`
 }
 
-/** `website` is whether a guest can book the home on the website (PUBLIC_STAY_SQL); `observations` is homeListingChannelsSql. */
-export function homeListingStatus(website: boolean, observations: string | null, timezone: string, now = new Date()): HomeListingStatus {
+/** `website` is whether a guest can book the offering on the website (a home's is PUBLIC_STAY_SQL); `observations` is a home's homeListingChannelsSql, and null for an offering sold nowhere else. */
+export function listingStatus(website: boolean, observations: string | null, timezone: string, now = new Date()): ListingStatus {
   const stored = observations === null ? { channels: [], unknown: 0 } : JSON.parse(observations) as { channels: ChannelRow[]; unknown: number }
   const today = localDateAt(now, timezone)
   // Vrbo's setup (the one hosted setup Blawby opens) counts as in progress only on the home-local day the host opened it.

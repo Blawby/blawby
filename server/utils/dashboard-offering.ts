@@ -1,3 +1,4 @@
+import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import { translationControl } from '~/server/utils/localization'
 import type { Product } from '~/server/types/products'
 import { catalogMenuLink, catalogProductDocument, contentScreenEndpoint, type CatalogListEdit, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -50,7 +51,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     params: [...params, productId],
   }]
   return { queries, async read(rows: D1Result[], product: Product, locationId: string | null, context: Pick<ProductEditorContext, 'env' | 'organization' | 'locale'>,
-    publicLinks: { publicUrl: string | null; publicUrls: Record<string, string> }) {
+    publicLinks: { publicUrl: string | null; publicUrls: Record<string, string>; listing_status: ListingStatus }) {
     const { env, organization, locale = 'en' } = context
     const principal = memberAccessPrincipal(organization, { env })
     const manages = await roleAllows({ ...principal, permissions: { products: ['update'] } })
@@ -324,7 +325,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(wide ? [{ ...leaf('collections', t(dish ? 'menu_sections' : 'collections'), sectionsSummary() || (dish ? t('not_in_a_menu_section') : undefined)),
         optional_detail: !dish && !product.collections.length }] : []),
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', ') || t(service ? 'no_offices_set' : 'no_locations_set'))] : []),
-      { ...leaf('publication', t('website_visibility'), t(published ? 'published' : 'hidden')), status: published ? 'success' : 'neutral' },
+      { ...leaf('publication', t('listing_status'), t(publicLinks.listing_status.status)), status: publicLinks.listing_status.tone },
       { ...leaf('order-url', orderUrlLabel, product.order_url ?? undefined), ...(product.order_url ? {} : { optional_detail: true }) },
       ...(manages ? [leaf('kind', t('type'), productKindLabels(locale)[product.kind])] : []),
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')

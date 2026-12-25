@@ -1,4 +1,4 @@
-import { homeListingChannelsSql, homeListingStatus, PUBLIC_STAY_SQL, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
+import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
@@ -332,7 +332,7 @@ export interface StayHome extends StayRestrictedWeekdays {
    * nights; one importing (a draft not yet activated among them) or disconnected does not.
    */
   channel: { provider: 'channex'; status: 'importing' | 'connected' | 'disconnected' } | null
-  listing_status: HomeListingStatus
+  listing_status: ListingStatus
   /** The Airbnb listing the home was imported from, and that listing's editor on Airbnb; null for a home not imported from Airbnb. */
   airbnb_listings: Array<{ listing_id: string; channel_id: string; enabled: boolean; airbnb_editor_url: string }>
   airbnb_listing_id: string | null
@@ -760,7 +760,7 @@ export function prepareStayHomeNames() {
 function stayHomeCardState(row: Record<string, unknown>) {
   return {
     live: Number(row.live) === 1, published: Number(row.published) === 1,
-    listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null, String(row.timezone)),
+    listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null, String(row.timezone)),
     channel: row.channel_stage === null ? null : {
       provider: 'channex' as const, status: Number(row.channel_enabled) === 1 ? 'connected' as const
         : row.channel_stage !== 'complete' || Number(row.channel_importing) === 1 ? 'importing' as const : 'disconnected' as const,
@@ -953,7 +953,7 @@ function stayHomeDetailsFrom(home: StayHomeSelection, row: Record<string, unknow
     ...home, confirmation_mode: stayConfirmationMode(row.confirmation_mode), updated_at: String(row.updated_at),
     check_in_time: nullableText(row.check_in_time), check_in_end_time: nullableText(row.check_in_end_time), check_out_time: nullableText(row.check_out_time), max_guests: Number(row.max_guests),
     description: String(row.description), published: Number(row.published) === 1, live: Number(row.live) === 1,
-    listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
+    listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
     latitude: nullableNumber(row.latitude), longitude: nullableNumber(row.longitude), stay_map_sharing: parseStayMapSharing(row.stay_map_sharing),
     property_type_group: nullableText(row.property_type_group) as StayPropertyTypeGroup | null,
     property_type: nullableText(row.property_type) as StayPropertyType | null,
@@ -2211,7 +2211,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
       const calendarHome = (home: StayHomeSelection, row: Record<string, unknown>) => ({
-        ...home, listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
+        ...home, listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
         can_edit_nights: manage || Number(row.can_edit_nights) === 1,
       })
       const listed: Array<ReturnType<typeof calendarHome> & Partial<Pick<StayHome, 'photos'>>> = input.stays === false

@@ -1112,7 +1112,14 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       return template.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)] ?? '')
     }
     const chosen = lists[value.field!]
-    if (!chosen) return draft[value.field!] ?? ''
+    if (!chosen) {
+      const text = draft[value.field!] ?? ''
+      const source = doc.fields.find(field => field.key === value.field)
+      // A money field reads back as the amount it sends: its currency sign and its digits.
+      if (source?.kind !== 'money' || !text || !Number.isFinite(Number(text))) return text
+      const digits = source.minor_digits ?? 2
+      return `${source.prefix ?? ''}${new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(text))}${source.suffix ? ` ${source.suffix}` : ''}`
+    }
     if (value.count) return value.count.replace('{count}', String(chosen.length))
     return doc.fields.find(field => field.key === value.field)?.choices?.filter(choice => chosen.includes(choice.value)).map(choice => choice.label).join(', ') || value.empty || ''
   }

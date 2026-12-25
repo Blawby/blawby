@@ -280,7 +280,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const purchase = paymentTransactionPath(slug, approval.payment_id, null)
     const transaction = paymentTransactionPath(slug, approval.payment_id, approval.subject_type === 'booking' ? approval.subject_id : null)
     const documents = [...new Set([purchase, transaction].flatMap(path => resolveDashboardLevels(path).map(level => level.documentPath)))]
-    return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
+    return { title: t(approval.action === 'refund' ? 'cms.send_a_refund' : 'cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       // Who receives the money and what it paid for, as the refunds list names them, before the reason they will read.
       // A declined or cancelled booking refunds every payment it holds money on: each is named by the day it was paid, with what it gets back.
       rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name, avatar: true as const, avatar_name: approval.buyer_name, image: approval.buyer_image }] : [],

@@ -66,7 +66,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   // Its rows are checked by id below.
   [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes'],
   [catalog('view=earnings&leaf=transactions')]: ['Transactions', 'No transactions in this period.'],
-  [catalog('view=earnings&leaf=refund-approval&id=auth-1')]: ['Approve refund'],
+  [catalog('view=earnings&leaf=refund-approval&id=auth-1')]: ['Send money'],
   [catalog('view=billing&leaf=index')]: ['Plan and billing'],
   [catalog('view=payments&leaf=index')]: ['Payments', 'Accept online payments'],
   [catalog('view=shipping&leaf=index')]: ['Shipping and pickup', 'No shipping zones yet'],

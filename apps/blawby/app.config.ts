@@ -57,6 +57,8 @@ export default (): ExpoConfig => withEarlierAppScenes({
   },
   plugins: [
     'expo-router',
+    // Use the source containing the iOS placeholder reuse fix from react-native#59195.
+    ['expo-build-properties', { ios: { buildReactNativeFromSource: true } }],
     ['expo-secure-store', { faceIDPermission: false }],
     'expo-font',
     'expo-localization',

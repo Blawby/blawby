@@ -1,0 +1,19 @@
+diff --git a/Libraries/Text/TextInput/Singleline/RCTUITextField.mm b/Libraries/Text/TextInput/Singleline/RCTUITextField.mm
+index 31e57d3d94d7..f747d08ff51a 100644
+--- a/Libraries/Text/TextInput/Singleline/RCTUITextField.mm
++++ b/Libraries/Text/TextInput/Singleline/RCTUITextField.mm
+@@ -173,5 +173,14 @@ - (void)setDisableKeyboardShortcuts:(BOOL)disableKeyboardShortcuts
+     [textAttributes removeObjectForKey:NSForegroundColorAttributeName];
+   }
+
++  // UITextField's placeholder label keeps the paragraph style of the previous placeholder and applies it to a
++  // placeholder that has none, so a line height that was removed from the text attributes would still be used.
++  // A paragraph style matching the label's initial one avoids that.
++  if (textAttributes[NSParagraphStyleAttributeName] == nil) {
++    NSMutableParagraphStyle *paragraphStyle = [NSMutableParagraphStyle new];
++    paragraphStyle.lineBreakMode = NSLineBreakByTruncatingTail;
++    textAttributes[NSParagraphStyleAttributeName] = paragraphStyle;
++  }
++
+   return textAttributes;
+ }

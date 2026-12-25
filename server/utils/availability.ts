@@ -1386,7 +1386,7 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     fromInstant: starts, toInstant: { query: `strftime('%Y-%m-%dT%H:%M:%fZ', ${starts.query}, '+0.001 seconds')`, params: starts.params },
   })]
   // `operator` reads the session as the operator's schedule shows it: a saved future time guests can no longer book reads full there.
-  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[], { operator = false, include }: { operator?: boolean; include?: (productId: string, kind: string) => boolean } = {}): Promise<{ session: SessionAvailability; schedule: SlotSchedule }> {
+  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[], { operator = false, include }: { operator?: boolean; include?: (productId: string, kind: string) => boolean } = {}): Promise<{ session: SessionAvailability; schedule: SlotSchedule; place: SessionLocation | null }> {
     const stored = savedRows!.results[0] as SavedBookingOpening | undefined
     const from = bookingOpeningInstant(input.sessionId, stored)
     if (!from) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
@@ -1403,7 +1403,11 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     const session = places.recorded.find(row => row.id === input.sessionId) ?? (opening && places.place(opening.session))
     if (!session) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
     const shown = operator ? scheduleSessions(calendar, places, { now }).find(row => row.id === session.id) ?? session : session
-    return { session: shown as SessionAvailability, schedule: calendar.schedule }
+    // A saved time keeps its place after the place leaves the offering; the place's row goes only with the place itself.
+    const place = session.location_id === null ? null
+      : (slots[SLOT_STATEMENTS.indexOf('locations')]!.results as SessionLocation[]).find(row => row.id === session.location_id)
+    if (place === undefined) throw new Error('A saved session\'s location was not read with it')
+    return { session: shown as SessionAvailability, schedule: calendar.schedule, place }
   } }
 }
 

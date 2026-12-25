@@ -791,7 +791,7 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
  * interleaved branch history keeps its pending data-only migrations.
  * @param {string} sourcePath
  * @param {string} targetPath
- * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, omitWebhooks?: boolean, deltaFrom?: string | null, beforeSwitch?: boolean }} [options]
+ * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, omitWebhooks?: boolean, deltaFrom?: string | null, beforeSwitch?: boolean, checkMedia?: boolean }} [options]
  * @returns {Promise<TransferManifest>}
  */
 export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, omitWebhooks = false, deltaFrom = null, beforeSwitch = false, checkMedia = !deltaFrom } = {}) {

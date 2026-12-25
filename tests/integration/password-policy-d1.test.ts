@@ -58,7 +58,8 @@ test('sign-in does not apply the password policy; choosing a password does', asy
 
 // Better Auth keys sign-in attempts on the address Cloudflare reports in cf-connecting-ip: one address's fourth attempt
 // within ten seconds is refused while another address still signs in, and every request with no address shares one count.
-test('sign-in attempts are limited per client address', async () => {
+// The session read is not limited.
+test('sign-in attempts are limited per client address and the session read is not', async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'sign-in-limit-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
@@ -91,6 +92,10 @@ test('sign-in attempts are limited per client address', async () => {
 
     for (let i = 0; i < 3; i++) assert.deepEqual(await attempt(null), { status: 401, retryAfter: null })
     assert.equal((await attempt(null)).status, 429)
+
+    // The session read is never limited: one address reads it far past Better Auth's default of 100.
+    const reads = await Promise.all(Array.from({ length: 150 }, () => auth.handler(new Request(`${BASE}/api/auth/get-session`, { headers: { 'cf-connecting-ip': '203.0.113.3' } }))))
+    assert.deepEqual([...new Set(reads.map(response => response.status))], [200])
   } finally {
     await runtime.dispose()
   }

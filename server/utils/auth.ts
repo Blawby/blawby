@@ -745,10 +745,11 @@ function buildAuth(env: CloudflareEnv) {
     // Better Auth turns rate limiting on only when NODE_ENV is "production", which a Worker does not have.
     rateLimit: {
       enabled: true,
-      // The E2E suite carries the dev-route secret; it signs in and reads the session far more often than a person does.
       customRules: {
+        // The E2E suite carries the dev-route secret; it signs in far more often than a person does.
         '/sign-in/*': (request, currentRule) => shouldBypassE2eAuthRateLimit(env, request) ? false : currentRule,
-        '/get-session': (request, currentRule) => shouldBypassE2eAuthRateLimit(env, request) ? false : currentRule,
+        // Limits are for credential routes. Every web page, iPhone and Android profile load reads the session.
+        '/get-session': false,
       },
     },
     // Better Auth joins through Drizzle's relational queries, which read the schema.

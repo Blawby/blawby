@@ -287,7 +287,7 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
   if (existing?.stripe_refund_id) return await reconcileRefundState(db,stripe,payment,existing.stripe_refund_id,env)
   if (existing && existing.amount !== amount) throw new HTTPError({statusCode:409,statusMessage:'Refund retry amount differs from durable intent'})
   if (existing?.attempted_at && Date.now() - Date.parse(existing.attempted_at) > REFUND_IDEMPOTENCY_WINDOW_MS) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'An earlier refund request for this payment was not completed and is past Stripe’s idempotency window. Check the payment’s refunds in Stripe before refunding it again.' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'An earlier refund request is unresolved. Check this payment in the Stripe Dashboard before sending money again.' })
   }
   const now = new Date().toISOString(), id = existing?.id ?? crypto.randomUUID()
   if (!existing) await execute(db, `INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,'creating',?,?,?)`, [id,payment.id,key,amount,reason ?? 'business',note,actor,now,now])

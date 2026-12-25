@@ -234,7 +234,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const rentAction = query.get('rent_action')
     const { row: owing, ask = null, asked = null } = asking ?? {}
     const guest = stayGuestFirstName(night?.guest_name ?? null) ?? platformText(locale, 'cms_metadata.today.the_guest')
-    const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', avatar: true, image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: guest,
+    const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', avatar: Boolean(night.guest_name), image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: night.guest_name ?? guest,
       summary: [`${formatCalendarRange(night.check_in_date, night.check_out_date, locale)} • ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: night.adults + night.children + night.infants, value: night.adults + night.children + night.infants })}`, read.home?.internal_name ?? read.home?.name].filter(Boolean).join('\n') }] } : undefined
     // A stay whose guest cannot be asked for money says why, over the one thing that would change it.
     if (rentAction === 'request' && night?.total_minor !== undefined && asking?.refusal) {
@@ -397,8 +397,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (!timed) throw notFound(t('payment_not_found_on_this_booking'))
     const paid = typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)
     if (!paid) throw notFound(t('payment_not_found_on_this_booking'))
-    return refundScreen(locale, slug, back, paid.payment, paid.payer_name, {
-      name: timed.guest_name,
+    return refundScreen(locale, slug, back, paid.payment, {
+      name: timed.guest_name, image: timed.guest_image_url,
       client: timed.vertical === 'service',
     })
   }
@@ -654,18 +654,20 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
 }
 
 /** The refund is for the booking guest. Stripe sends the money back to the payer shown at approval. */
-export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, payer: string | null, guest?: { name: string | null; client: boolean }): CatalogScreenDocument {
+export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, guest?: { name: string | null; image: string | null; client: boolean }): CatalogScreenDocument {
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
   const org = encodeURIComponent(slug)
+  const firstName = stayGuestFirstName(guest?.name ?? null)
+  const amount = paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale)
   return { title: t('send_a_refund'), presentation: dashboardPresentation,
-    rows: guest?.name ? [{ id: 'guest', group: 'guest', label: platformText(locale, guest.client ? 'cms_metadata.stay.client' : 'cms.guest'), value: guest.name }] : [],
+    rows: guest?.name ? [{ id: 'guest', group: 'guest', label: platformText(locale, guest.client ? 'cms_metadata.stay.client' : 'cms.guest'), value: guest.name, avatar: true, avatar_name: guest.name, image: guest.image }] : [],
     ...(guest?.name ? { groups: [{ id: 'guest', label: '', before_fields: true }] } : {}),
-    save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
-    lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
+    save_label: t('review'), cancel_label: t('cancel'), back_to: back,
+    lead: firstName ? t('send_money_to_guest_limit', { guest: firstName, amount }) : t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: amount }),
     fields: [
-      { key: 'amount', label: t('amount'), kind: 'money', suffix: payment.currency, value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
-      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: !guest && payer?.trim() ? t('value_1_will_see_this', { value_1: payer.trim().split(/\s+/)[0]! }) : t('the_person_who_paid_will_see_this') },
+      { key: 'amount', label: firstName ? t('send_money_to_guest_amount', { guest: firstName }) : t('amount'), kind: 'money', suffix: payment.currency, value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
+      { key: 'note', label: t('note'), kind: 'textarea', value: '', max_length: 500, trim: true, hint: firstName ? t('send_money_to_guest_note', { guest: firstName }) : t('tell_them_why_you_re_sending_this_refund') },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
       return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }

@@ -19,7 +19,7 @@ import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { mediaStillUrl, OWNER_PICTURE_SLOT, resolveOwnerPicture } from '~/shared/media-placement-contract'
-import { authorizePayments, ONGOING_RENT_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
+import { authorizePayments, ONGOING_RENT_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, PAYMENT_GUEST_SQL, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
 
 /**
  * The Earnings screens as Airbnb draws them: a payment leads with the picture
@@ -32,7 +32,7 @@ interface PaymentPicture {
   title: string; image_url: string | null; name: string | null; starts_at: string | null; ends_at: string | null; timezone: string | null
   booking_id: string | null; buyer_name: string | null
   /** Who the booking is for; none for a payment that is not a booking's. */
-  guest_name: string | null
+  guest_name: string | null; guest_image_url: string | null; buyer_image: string | null
 }
 
 type PaymentSubject = Omit<PaymentPicture, 'title' | 'image_url'> & { id: string; product_id: string | null }
@@ -80,7 +80,8 @@ function preparePaymentPictures(organizationId: string | { sql: string }, select
   const subjects: BatchQuery = {
     query: `
     SELECT p.id, b.id AS booking_id, ${paymentProductSql} AS product_id, pr.name, b.starts_at, b.ends_at, b.timezone,
-      ${includeBuyer ? PAYER_NAME_SQL : 'NULL'} AS buyer_name, ${includeBuyer ? `CASE WHEN b.id IS NOT NULL THEN ${PAYMENT_GUEST_SQL('name')} END` : 'NULL'} AS guest_name
+      ${includeBuyer ? PAYER_NAME_SQL : 'NULL'} AS buyer_name, ${includeBuyer ? `CASE WHEN b.id IS NOT NULL THEN ${PAYMENT_GUEST_SQL('name')} END` : 'NULL'} AS guest_name,
+      ${includeBuyer ? '(SELECT u.image FROM user u WHERE u.id=b.user_id)' : 'NULL'} AS guest_image_url, ${includeBuyer ? PAYER_IMAGE_SQL : 'NULL'} AS buyer_image
       FROM ${from}
       LEFT JOIN products pr ON pr.id = ${paymentProductSql} AND pr.organization_id = p.organization_id
      WHERE ${selection.sql}`, params: selection.params
@@ -101,9 +102,9 @@ function preparePaymentPictures(organizationId: string | { sql: string }, select
       const products = paymentPictureUrls('product', productMedia!)
       const locations = paymentPictureUrls('business_location', locationMedia!)
       return new Map(entries.map(({ id, title, subject, locationId }) => {
-        const { product_id, booking_id, buyer_name, guest_name, name, starts_at, ends_at, timezone } = subject
+        const { product_id, booking_id, buyer_name, guest_name, guest_image_url, buyer_image, name, starts_at, ends_at, timezone } = subject
         const image = product_id ? products.get(product_id) : locationId ? locations.get(locationId) : null
-        return [id, { title, image_url: image ?? null, booking_id, buyer_name, guest_name, name, starts_at, ends_at, timezone }]
+        return [id, { title, image_url: image ?? null, booking_id, buyer_name, guest_name, guest_image_url, buyer_image, name, starts_at, ends_at, timezone }]
       }))
     }
   }
@@ -277,7 +278,7 @@ function payoutSelection(filters: Stripe.PayoutListParams) {
 /** The SDK owns pagination; the CSV includes every payout matching the chosen filters. */
 export async function paymentPayoutExport(env: CloudflareEnv, principal: FinancialPrincipal, account: StripeConnectedAccount | null, filters: Stripe.PayoutListParams) {
   await authorizePayments(principal, 'payouts')
-  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 409, message: 'Connect Stripe before exporting payouts', data: { code: 'STRIPE_ACCOUNT_REQUIRED', field: 'stripe_account_id' } })
+  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 409, message: 'Set up payments before exporting payouts', data: { code: 'STRIPE_ACCOUNT_REQUIRED', field: 'stripe_account_id' } })
   const stripe = paymentsStripe(env, account.livemode)
   const options = { stripeAccount: account.stripe_account_id }
   const line = (cells: string[]) => cells.map(cell => {
@@ -302,7 +303,7 @@ export async function paymentPayouts(env: CloudflareEnv, principal: FinancialPri
 }
 
 export async function readStripePayouts(env: CloudflareEnv, organizationId: string, account: StripeConnectedAccount | null, after?: string, filters: Stripe.PayoutListParams = {}) {
-  if (!account?.stripe_account_id) return { organization_id: organizationId, configured: false, balance: null, payouts: [], next_cursor: null, source: 'Stripe account not connected', refreshed_at: null }
+  if (!account?.stripe_account_id) return { organization_id: organizationId, configured: false, balance: null, payouts: [], next_cursor: null, source: 'Payment setup has not started', refreshed_at: null }
   const stripe = paymentsStripe(env, account.livemode), options = { stripeAccount: account.stripe_account_id }
   const selection = payoutSelection(filters)
   const [balance, payouts] = await Promise.all([stripe.balance.retrieve({}, options), stripe.payouts.list({ ...selection.query, limit: 50, ...(after ? { starting_after: after } : {}) }, options)])
@@ -322,7 +323,7 @@ async function payoutItems(db: DbClient, stripe: Stripe, options: { stripeAccoun
   const transactions = await stripe.balanceTransactions.list({ payout: payout.id, type: 'charge', limit: 100 }, options).autoPagingToArray({ limit: 10000 })
   const chargeIds = transactions.map(row => {
     const id = typeof row.source === 'string' ? row.source : row.source?.id
-    if (!id) throw new HTTPError({ statusCode: 502, statusMessage: 'Stripe payout transaction has no charge source', data: { code: 'PAYOUT_TRANSACTION_SOURCE_MISSING', field: `transactions.${row.id}.source` } })
+    if (!id) throw new HTTPError({ statusCode: 502, statusMessage: 'This payout is missing the original payment', data: { code: 'PAYOUT_TRANSACTION_SOURCE_MISSING', field: `transactions.${row.id}.source` } })
     return id
   })
   if (!chargeIds.length) return []
@@ -334,7 +335,7 @@ async function payoutItems(db: DbClient, stripe: Stripe, options: { stripeAccoun
   return payments.map((payment) => {
     const picture = pictures.get(payment.id)!
     const transaction = transactions.find(row => (typeof row.source === 'string' ? row.source : row.source?.id) === payment.stripe_charge_id)
-    if (!transaction) throw new HTTPError({ statusCode: 502, statusMessage: 'Payout payment has no Stripe balance transaction', data: { code: 'PAYOUT_TRANSACTION_MISSING', field: `items.${payment.id}.amount` } })
+    if (!transaction) throw new HTTPError({ statusCode: 502, statusMessage: 'This payout is missing its balance transaction', data: { code: 'PAYOUT_TRANSACTION_MISSING', field: `items.${payment.id}.amount` } })
     return { gross_amount: transaction.amount, fee_amount: transaction.fee, payment_id: payment.id, title: picture.title, image_url: picture.image_url, amount: transaction.net, currency: transaction.currency.toUpperCase(), starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone, name: picture.name, buyer_name: picture.buyer_name }
   })
 }
@@ -342,11 +343,11 @@ async function payoutItems(db: DbClient, stripe: Stripe, options: { stripeAccoun
 /** One payout as Airbnb's sheet shows it: amount, sent date, the bank it went to, and what it carried. */
 export async function paymentPayoutDetail(db: DbClient, env: CloudflareEnv, principal: FinancialPrincipal, account: StripeConnectedAccount | null, payoutId: string): Promise<PayoutDetail> {
   await authorizePayments(principal, 'payouts')
-  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 404, statusMessage: 'Stripe account not connected' })
+  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment setup has not started' })
   const stripe = paymentsStripe(env, account.livemode), options = { stripeAccount: account.stripe_account_id }
   const payout = await stripe.payouts.retrieve(payoutId, {}, options)
   const destination = typeof payout.destination === 'string' ? payout.destination : payout.destination?.id
-  if (!destination) throw new HTTPError({ statusCode: 502, statusMessage: 'Stripe payout has no destination', data: { code: 'PAYOUT_DESTINATION_MISSING', field: 'payout.destination' } })
+  if (!destination) throw new HTTPError({ statusCode: 502, statusMessage: 'This payout has no destination', data: { code: 'PAYOUT_DESTINATION_MISSING', field: 'payout.destination' } })
 
   const [external, items] = await Promise.all([
     stripe.accounts.retrieveExternalAccount(options.stripeAccount, destination),
@@ -377,7 +378,7 @@ export async function paymentTransactionDestination(db: DbClient, organizationId
 /** The booking a payment paid for, if it paid for one, with who it is for, the picture of what they booked and when, its confirmation code, the nights its checkout priced, and the fees taken from the payment; `organization` is the business's id, or SQL naming it for a caller's batch. */
 export function paymentDestinationQuery(organization: string | { sql: string }, paymentId: string): BatchQuery {
   const pictures = mediaPlacementsJsonSql({ organizationId: { sql: 'p.organization_id' }, ownerType: 'product', owners: { placementIds: `SELECT ${productCoverPlacementIdSql('b.organization_id', 'b.product_id')}` } })
-  return { query: `SELECT b.id AS booking_id, b.product_id, ${pictures.query} AS pictures, ${PAYMENT_GUEST_SQL('name')} AS guest_name, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
+  return { query: `SELECT b.id AS booking_id, b.product_id, ${pictures.query} AS pictures, ${PAYMENT_GUEST_SQL('name')} AS guest_name, (SELECT u.image FROM user u WHERE u.id=b.user_id) AS guest_image_url, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
       (SELECT k.kind FROM products k WHERE k.organization_id = b.organization_id AND k.id = b.product_id) AS booked_kind, p.capture_balance_json, p.fee_returns_json, ${PAYMENT_NET_SQL} AS net_amount,
       (SELECT json_group_array(json_object('currency', currency, 'amount', amount)) FROM (SELECT c.currency, SUM(c.amount) AS amount FROM payment_cost_snapshots c WHERE c.payment_id = p.id AND c.billing_basis_json IS NOT NULL GROUP BY c.currency)) AS billed_costs_json
       FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
@@ -389,7 +390,7 @@ export function paymentDestinationFrom(row: unknown, organizationSlug: string, p
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return { to: paymentTransactionPath(organizationSlug, paymentId, (row as PaymentDestinationRow).booking_id) }
 }
-export type PaymentDestinationRow = PaidFor & { booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number }
+export type PaymentDestinationRow = PaidFor & { booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */
 export async function paymentTransactions(db: DbClient, principal: FinancialPrincipal, organizationSlug: string, page: { payments: VisiblePayment[]; next_cursor: string | null }) {
@@ -499,7 +500,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
     return {
       next_cursor, timezone,
       totals: [...sums].sort(([a], [b]) => a.localeCompare(b)).map(([currency, sum]) => ({ currency, ...sum })),
-      payments: listed.map((entry): TransactionRow => {
+      payments: listed.map((entry): TransactionRow & { guest_image_url: string | null } => {
         const picture = entry.source === 'payment' ? cardPictures.get(entry.id) : offlinePictures.get(entry.id)
         if (!picture) throw new Error(`Transaction ${entry.id} is missing from its business`)
         return { id: entry.id, kind: entry.source, day: dayOf(entry), created_at: entry.source === 'payment' ? entry.sort_at : null, method: entry.method,
@@ -507,7 +508,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
           capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
           separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
           fee_credits: readFeeReturns(entry.fee_returns_json),
-          title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, guest_name: picture.guest_name ?? picture.buyer_name, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone,
+          title: picture.title, image_url: picture.image_url, buyer_name: picture.buyer_name, guest_name: picture.guest_name ?? picture.buyer_name, guest_image_url: picture.guest_name ? picture.guest_image_url : picture.buyer_image, starts_at: picture.starts_at, ends_at: picture.ends_at, timezone: picture.timezone,
           to: paymentTransactionPath(organizationSlug, entry.id, picture.booking_id) }
       }),
     }
@@ -521,18 +522,18 @@ function prepareOfflinePictures(organization: string | { sql: string }, selectio
   const selected = `FROM ${selection.from ?? 'offline_payments op'} JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
     WHERE op.organization_id = ${org} AND ${selection.sql}`
   const subjects: BatchQuery = { query: `SELECT op.id, b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, b.starts_at, b.ends_at, b.timezone, ${BOOKED_NAME_SQL},
-      (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking') AS buyer_name
+      (SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking') AS buyer_name, (SELECT u.image FROM user u WHERE u.id=b.user_id) AS guest_image_url
       ${selected}`, params: [...orgParams, ...selection.params] }
   const media = paymentPictureQuery(organization, 'product', { sql: `SELECT b.product_id ${selected}`, params: [...orgParams, ...selection.params] })
   return { queries: [subjects, media], read(ids: string[], [subjectRows, productMedia]: D1Result[]) {
-    const rows = subjectRows!.results as Array<{ id: string; booking_id: string; product_id: string; title: string; booked_name: string | null; starts_at: string; ends_at: string; timezone: string; buyer_name: string | null }>
+    const rows = subjectRows!.results as Array<{ id: string; booking_id: string; product_id: string; title: string; booked_name: string | null; starts_at: string; ends_at: string; timezone: string; buyer_name: string | null; guest_image_url: string | null }>
     const products = paymentPictureUrls('product', productMedia!)
     const byId = new Map(rows.map(row => [row.id, row]))
     return new Map(ids.map(id => {
       const row = byId.get(id)
       if (!row) throw new Error(`Recorded payment ${id} is missing from its business`)
       const title = row.booked_name ?? row.title
-      return [id, { title, image_url: products.get(row.product_id) ?? null, booking_id: row.booking_id, buyer_name: row.buyer_name, guest_name: row.buyer_name, name: title,
+      return [id, { title, image_url: products.get(row.product_id) ?? null, booking_id: row.booking_id, buyer_name: row.buyer_name, guest_name: row.buyer_name, guest_image_url: row.guest_image_url, buyer_image: row.guest_image_url, name: title,
         starts_at: row.starts_at, ends_at: row.ends_at, timezone: row.timezone } satisfies PaymentPicture]
     }))
   } }

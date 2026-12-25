@@ -636,7 +636,7 @@ test('An agency is offered no payments, and one that already has a Stripe accoun
   await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'action_required', ?, ?)", ORG, NOW, NOW)
   assert.deepEqual([await listed(), await payoutsRow()], [true, true])
   const payouts = await screen(`/dashboard/${ORG}/payments/payout-method`)
-  assert.equal(payouts.save_label, 'Continue Stripe setup')
+  assert.equal(payouts.save_label, 'Continue setup')
   // Its plan ended: what it has is still shown, with no payments offer to lead to.
   await run("UPDATE subscription SET status = 'canceled' WHERE id = 'sub'")
   const ended = await screen(`/dashboard/${ORG}/payments/payout-method`)

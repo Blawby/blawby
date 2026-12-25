@@ -60,16 +60,22 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'action_required', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
 
     await page.goto(`/dashboard/${tenant.slug}`)
-    await expect(card).toContainText('Continue Stripe setup')
+    await expect(card).toContainText('Continue setup')
     await captureWholePage(page, info.outputPath('today-payments-unfinished-375.png'))
     await card.click()
     await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?from=today`)
-    await expect(page.getByRole('link', { name: 'Continue Stripe setup', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Continue setup', exact: true })).toBeVisible()
 
     const dashboard = `/dashboard/${tenant.slug}`
+    await page.goto(`${dashboard}/earnings`)
+    await page.getByText('Payments to collect', { exact: true }).first().waitFor({ state: 'visible' })
+    await captureWholePage(page, info.outputPath('upsell-payments-earnings-375.png'))
+    await page.goto(`${dashboard}/payments/unpaid`)
+    await page.getByTestId(`catalog-${bookingId}`).waitFor({ state: 'visible' })
+    await captureWholePage(page, info.outputPath('upsell-payments-unpaid-375.png'))
     const sheet = page.getByRole('dialog')
-    const unfinished = 'Stripe needs more information from the business before card payments can be enabled.'
-    const payoutHeading = sheet.getByText('Stripe needs more information', { exact: true })
+    const unfinished = 'We need more information before you can take card payments.'
+    const payoutHeading = sheet.getByText('We need more information', { exact: true })
     for (const viewport of [{ width: 1280, height: 1100 }, { width: 375, height: 812 }]) {
       const frame = (name: string) => page.screenshot({ animations: 'disabled', path: info.outputPath(`upsell-unfinished-${name}-${viewport.width}.png`) })
       await page.setViewportSize(viewport)
@@ -80,10 +86,10 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
       await payments.click()
       await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
       await frame('intro')
-      await sheet.getByRole('link', { name: 'Continue Stripe setup', exact: true }).click()
+      await sheet.getByRole('link', { name: 'Continue setup', exact: true }).click()
       await expect(payoutHeading).toBeVisible()
       await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
-      await expect(sheet.getByRole('button', { name: 'Continue Stripe setup', exact: true })).toBeEnabled()
+      await expect(sheet.getByRole('button', { name: 'Continue setup', exact: true })).toBeEnabled()
       await frame('payout')
       await page.goto(`${dashboard}/payments?tab=payouts&stripe_connect=returned&from=menu`)
       await payoutHeading.waitFor({ state: 'visible' })

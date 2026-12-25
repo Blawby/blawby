@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises'
-import { devices, expect, test } from '@playwright/test'
+import { devices, expect, test, type Route } from '@playwright/test'
 import Stripe from 'stripe'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { localDateAt } from '../../utils/timezone'
@@ -97,14 +97,30 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('manage')
     await page.getByTestId('catalog-request-money').click()
     await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
-    // Stripe stops card payments for the moment the host sends the request: the Worker refuses the submitted form, and payments are back by the time
-    // the refusal is drawn. The open sheet reads again on any change it hears, and while payments are stopped it would rightly offer Set up payments instead.
+    // Stripe stops card payments for exactly the request the host sends: the Worker refuses the submitted form. The stop is a row every read sees, and
+    // the open sheet reads again on changes it hears (the email just saved is one, a second after its save), which would rightly offer Set up payments
+    // instead. So no sheet read runs while the row says stopped, and it is back before the refusal reaches the page.
     const cardPayments = (status: string) => localSql(baseURL!, `UPDATE stripe_connected_accounts SET card_payments_status = '${status}' WHERE id = '${fixture}'`)
+    let stopped: Promise<void> | undefined
+    const reading = new Set<Promise<void>>()
+    const documents = (url: URL) => url.pathname === '/api/dashboard/catalog'
+    const read = async (route: Route) => {
+      while (stopped) await stopped
+      const done = route.fetch().then(response => route.fulfill({ response }))
+      reading.add(done)
+      await done.finally(() => reading.delete(done))
+    }
+    await page.route(documents, read)
     await page.setViewportSize({ width: 1024, height: 768 })
     await page.route(url => url.pathname === `/api/dashboard/bookings/${upcomingId}/rent-link`, async route => {
+      let resume!: () => void
+      stopped = new Promise(resolve => { resume = resolve })
+      await Promise.all(reading)
       await cardPayments('restricted')
       const response = await route.fetch()
       await cardPayments('active')
+      stopped = undefined
+      resume()
       await route.fulfill({ response })
     }, { times: 1 })
     await page.getByRole('button', { name: 'Send', exact: true }).click()
@@ -113,6 +129,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const [said, button] = [(await refusal.boundingBox())!, (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!]
     expect(said.y + said.height).toBeLessThanOrEqual(button.y)
     await page.screenshot({ path: `${directory}/request-money-refused-1024.png` })
+    await page.unroute(documents, read)
     // The balance is paid in cash while the sheet is open: the sheet says there is nothing left to ask for, and no longer offers Send.
     const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {
       amount_minor: 1_500_000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),

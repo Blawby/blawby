@@ -22,6 +22,16 @@ import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
 const TIME_ZONE = 'Asia/Bangkok'
 
+// The map's style and tiles are cross-origin fetches to OpenFreeMap, whose CORS refuses the rate-limit header every
+// local request carries (playwright.config.ts); they go without it.
+test.beforeEach(async ({ context }) => {
+  await context.route('https://tiles.openfreemap.org/**', async (route) => {
+    const headers = { ...route.request().headers() }
+    delete headers['x-dev-route-secret']
+    await route.continue({ headers })
+  })
+})
+
 function localDay(offset: number): string {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
   return new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10)

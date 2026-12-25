@@ -50,7 +50,7 @@ export function homeListingChannelsSql(organization: string, product: string) {
             AND j.listing_id = a.listing_id AND j.action = 'sync' AND j.state = 'pending'))
         UNION ALL
         SELECT h.value ->> '$.channel', h.value ->> '$.is_active', h.value ->> '$.token_invalid', h.value ->> '$.checked_at', h.value ->> '$.not_found_at' IS NOT NULL,
-          ${hostedMapped}, m.hosted_setup_at IS NOT NULL AND NOT ${hostedMapped}, m.hosted_setup_at, NULL, NULL, h.value ->> '$.channel_id'
+          ${hostedMapped}, h.value ->> '$.channel' = 'VRBO' AND m.vrbo_setup_at IS NOT NULL AND NOT ${hostedMapped}, m.vrbo_setup_at, NULL, NULL, h.value ->> '$.channel_id'
         FROM json_each(m.hosted_channels) h
         ORDER BY channel, sort
       ) t)),
@@ -63,7 +63,7 @@ export function homeListingChannelsSql(organization: string, product: string) {
 export function homeListingStatus(website: boolean, observations: string | null, timezone: string, now = new Date()): HomeListingStatus {
   const stored = observations === null ? { channels: [], unknown: 0 } : JSON.parse(observations) as { channels: ChannelRow[]; unknown: number }
   const today = localDateAt(now, timezone)
-  // A hosted channel's setup counts as in progress only on the home-local day the host opened it.
+  // Vrbo's setup (the one hosted setup Blawby opens) counts as in progress only on the home-local day the host opened it.
   const startedToday = (at: string | null | undefined) => Boolean(at && localDateAt(new Date(at), timezone) >= today)
   const groups = Map.groupBy(stored.channels, row => row.channel)
   const channels: Channel[] = [{ channel: 'website', status: website ? 'listed' : 'unlisted' }]

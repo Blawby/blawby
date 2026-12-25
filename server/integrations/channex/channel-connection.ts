@@ -33,7 +33,7 @@ import { syncChannexReviews, type ReviewSyncResult } from '~/server/utils/review
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { requireStays, staysRequired, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
-import { activatedListingQueries, airbnbObservationQuery, connectedChannelQuery, hostedChannelQueries } from './channel-observations'
+import { activatedListingQueries, airbnbObservationQuery, answeredChannelQueries, connectedChannelQuery, hostedChannelQueries } from './channel-observations'
 import { airbnbListingObservation } from './airbnb-listing'
 import { isEmailAddress } from '~/shared/email-address'
 
@@ -731,10 +731,14 @@ export class ChannexConnection {
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
     await this.connected(mapping.channel_id)
     await channexRequest(channexAccount(this.env, mapping.channel_id), `/channels/${encodeURIComponent(mapping.channel_id)}/execute/publish`, 'PUT', { listing_id: listingId })
-    // Stamped before the read, so a later observation already stored is not overwritten by this one.
+    // Channex's answer, the listing and its channel, stamped before the reads so a later observation already stored is not overwritten.
     const at = now()
-    const observation = await airbnbListingObservation(this.env, mapping.channel_id, listingId)
-    await executeBatch(this.db, [airbnbObservationQuery(this.organizationId, { channel_id: mapping.channel_id, listing_id: listingId }, observation, at)], { operation: 'Record Airbnb publication' })
+    const account = channexAccount(this.env, mapping.channel_id)
+    const [observation, channel] = await Promise.all([airbnbListingObservation(this.env, mapping.channel_id, listingId),
+      channexGet(account, `/channels/${encodeURIComponent(mapping.channel_id)}`, 'channel')])
+    await executeBatch(this.db, [airbnbObservationQuery(this.organizationId, { channel_id: mapping.channel_id, listing_id: listingId }, observation, at),
+      ...answeredChannelQueries({ organization_id: this.organizationId, product_id: mapping.product_id, property_id: mapping.property_id!, rate_plan_id: mapping.rate_plan_id! }, channel, at)],
+    { operation: 'Record Airbnb publication' })
     await publishBusinessInvalidation(this.env, this.organizationId)
     if (!observation.has_availability) fail(409, 'AIRBNB_KEPT_UNLISTED', 'Airbnb kept this listing unlisted. List it from Airbnb.')
     return { listing_id: listingId, listed: true }
@@ -943,7 +947,7 @@ export class ChannexConnection {
     return [
       { query: 'DELETE FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ?', params: [this.organizationId, productId] },
       { query: "DELETE FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex'", params: [productId] },
-      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channels = NULL, hosted_setup_at = NULL, enabled = 0, updated_at = ?
+      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channels = NULL, vrbo_setup_at = NULL, enabled = 0, updated_at = ?
         WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex')`,
       params: [now(), this.organizationId, productId] },
       { query: `DELETE FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
@@ -1447,14 +1451,14 @@ export class ChannexConnection {
   async finishHostedProperty(productId: string, channelCode?: typeof VRBO_CHANNEL): Promise<boolean> {
     await requireStays(this.db, this.organizationId)
     await readStayHome(this.db, this.manager(), productId)
-    const mapping = await queryFirst<{ property_id: string; rate_plan_id: string; enabled: number }>(this.db, `SELECT property_id, rate_plan_id, enabled
+    const mapping = await queryFirst<{ property_id: string; rate_plan_id: string; enabled: number; hosted_channels: string | null }>(this.db, `SELECT property_id, rate_plan_id, enabled, hosted_channels
       FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
         AND import_stage IN ('draft', 'complete')`, [this.organizationId, productId])
     if (!mapping) fail(404, 'CHANNEL_MAPPING_NOT_FOUND', 'Prepare this home in Channex before completing setup.')
     const at = now()
     const channels = await propertyChannels(this.env, mapping.property_id, channelCode)
-    const observations = hostedChannelQueries({ organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id }, channels, at)
-    if (!channelCode) observations.push({ query: "UPDATE product_channel_mappings SET hosted_setup_at = NULL WHERE organization_id = ? AND product_id = ? AND provider = 'channex'",
+    const observations = await hostedChannelQueries(this.env, { organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id }, channels, mapping.hosted_channels, at, channelCode)
+    if (!channelCode) observations.push({ query: "UPDATE product_channel_mappings SET vrbo_setup_at = NULL WHERE organization_id = ? AND product_id = ? AND provider = 'channex'",
       params: [this.organizationId, productId] })
     const active = Number(channels.some(channel => mapsActiveRate(channel, mapping.rate_plan_id)))
     const airbnbEnabled = !active && await queryFirst(this.db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND enabled = 1', [this.organizationId, productId])

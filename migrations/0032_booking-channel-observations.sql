@@ -7,7 +7,7 @@ ALTER TABLE `product_airbnb_listings` ADD `has_availability` integer;--> stateme
 ALTER TABLE `product_airbnb_listings` ADD `synchronization_category` text;--> statement-breakpoint
 ALTER TABLE `product_airbnb_listings` ADD `checked_at` text;--> statement-breakpoint
 ALTER TABLE `product_channel_mappings` ADD `hosted_channels` text;--> statement-breakpoint
-ALTER TABLE `product_channel_mappings` ADD `hosted_setup_at` text;--> statement-breakpoint
+ALTER TABLE `product_channel_mappings` ADD `vrbo_setup_at` text;--> statement-breakpoint
 -- Today derives the unlisted-Airbnb card from the stored observation; the tasks kept as their own record close.
 UPDATE tasks
 SET status = 'cancelled', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_by_user_id = NULL,

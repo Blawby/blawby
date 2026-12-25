@@ -284,7 +284,7 @@ test.describe('OAuth discovery endpoints', () => {
 
     // The tab opened while the request was signed, so the verified client name is known; the hour then passes before Agree.
     await page.goto(consent.toString())
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Blawby MCP auth regression client wants to access your Blawby Account.')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Blawby MCP auth regression client wants to access your Blawby account.')
     await page.route('**/api/auth/oauth2/consent', route => {
       const body = route.request().postDataJSON() as { accept: boolean; oauth_query: string }
       return route.continue({ postData: JSON.stringify({ ...body, oauth_query: expired(body.oauth_query) }) })
@@ -300,7 +300,7 @@ test.describe('OAuth discovery endpoints', () => {
     const restart = 'This connection request is no longer valid. Start the connection again from the app you were connecting.'
     await page.goto(`${consent.pathname}?${expired(consent.search.slice(1))}`)
     await expect(alert).toHaveText(restart)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This app wants to access your Blawby Account.')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This app wants to access your Blawby account.')
     await agree.click()
     await expect(alert).toHaveText(restart)
   })

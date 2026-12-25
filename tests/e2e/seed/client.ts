@@ -17,9 +17,7 @@ export class SeedClient {
   }
 
   static async signedIn(baseURL: string, email: string, password: string) {
-    // The seed signs in a dozen people from one address; the secret is the sign-in rate limit's existing E2E bypass (shouldBypassE2eAuthRateLimit).
-    const secret = process.env.E2E_DEV_ROUTE_SECRET
-    const api = await request.newContext({ baseURL, extraHTTPHeaders: { origin: new URL(baseURL).origin, ...secret ? { 'x-dev-route-secret': secret } : {} } })
+    const api = await request.newContext({ baseURL, extraHTTPHeaders: { origin: new URL(baseURL).origin } })
     const client = new SeedClient(baseURL, api)
     await client.auth('sign-in/email', { email, password, rememberMe: false })
     return client

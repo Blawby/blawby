@@ -27,7 +27,7 @@ test('an email invitation is private, uses normal sign-in, and creates a members
   try {
     const db = await runtime.getD1Database('DB')
     const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'invitation-proof-secret-long-enough', BETTER_AUTH_URL: BASE,
-      NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, STRIPE_SECRET_KEY: 'sk_test_invitation_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', E2E_ALLOW_DEV_ROUTES: 'true', E2E_DEV_ROUTE_SECRET: 'sign-in-proof-secret' } as CloudflareEnv
+      NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, STRIPE_SECRET_KEY: 'sk_test_invitation_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', E2E_ALLOW_DEV_ROUTES: 'true' } as CloudflareEnv
     await applySchema(db)
     await db.prepare(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
       VALUES (?, 'Strut Stays', 'strut', 'strut', '{}', 'tenant-theme-v1', 'USD', 'active', 'active', 'flat', 'lodging', '2026-10-15T00:00:00.000Z', 'America/Denver')`).bind(ORG).run()
@@ -43,7 +43,7 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     const auth = createAuth(env)
     const post = async (path: string, token: string | null, body: unknown) => {
       const response = await auth.handler(new Request(`${BASE}/api/auth${path}`, {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'x-dev-route-secret': 'sign-in-proof-secret', ...token ? { authorization: `Bearer ${token}` } : {} }, body: JSON.stringify(body),
+        method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, ...token ? { authorization: `Bearer ${token}` } : {} }, body: JSON.stringify(body),
       }))
       return { status: response.status, token: response.headers.get('set-auth-token'), body: await response.json() as Record<string, unknown> }
     }

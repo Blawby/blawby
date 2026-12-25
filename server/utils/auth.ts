@@ -746,7 +746,10 @@ function buildAuth(env: CloudflareEnv) {
     rateLimit: {
       enabled: true,
       customRules: {
-        '/sign-in/*': (request, currentRule) => shouldBypassE2eAuthRateLimit(env, request)
+        // Cloudflare gives every request a client address. The local E2E Worker has none, so Better Auth would count all
+        // of its browsers in one shared bucket per path; with E2E routes on, such a request is not limited.
+        '/**': (request, currentRule) => shouldBypassE2eAuthRateLimit(env, request)
+          || (env.E2E_ALLOW_DEV_ROUTES === 'true' && !request.headers.get('cf-connecting-ip'))
           ? false
           : currentRule,
       },

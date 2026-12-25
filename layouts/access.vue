@@ -28,6 +28,7 @@ const route = useRoute()
 const { t, locale, uiLocale, locales, setLocale } = useI18n()
 // OAuth screens follow the browser's language (plugins/i18n.ts); a switcher there only distracts from the grant.
 const oauthView = computed(() => route.path.startsWith('/oauth/'))
+// /oauth/login and /oauth/consent show the requesting app beside Blawby (AuthOAuthClientPairing) in place of the mark.
 const oauthViewHasMark = computed(() => route.path === '/oauth/login' || route.path === '/oauth/consent')
 
 // The stable surface file is written by `nuxt build`; under `nuxt dev` Vite serves

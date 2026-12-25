@@ -50,21 +50,21 @@ export function webhookIds(payload: unknown): { ids: Record<string, string>; fie
 
 /**
  * The channel_sync_log row a webhook event is, for the home its property is
- * connected to (none for a property no home is). It names what it is about by
- * the most specific id it carries (a non_acked_booking warning, its revision); `ari` adds one to its property's
- * count for the day, with the dates it named.
+ * connected to (none for a property no home is), about the property Channex
+ * names. `ari` adds one to its property's count for the day, with the dates
+ * it named; a non_acked_booking warning is about the revision it names.
  */
 export function webhookEventQuery(input: { event: ChannexWebhookEvent; propertyId: string; payload: unknown; status: 'recorded' | 'needs_review'; now: string }): BatchQuery {
   const home = (column: string) => `(SELECT ${column} FROM (${CHANNEX_PROPERTY_HOME}))`
   if (input.event === 'ari') {
-    const dates = Array.isArray(input.payload) ? input.payload.length : 0
+    if (!Array.isArray(input.payload)) throw new ChannexDataError('An ari event needs its payload of changed dates')
     return { query: `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail, created_at)
         VALUES (?, ${home('organization_id')}, ${home('product_id')}, 'channex', 'inbound', 'webhook_event', ?, 'recorded', json_object('event', 'ari', 'deliveries', 1, 'dates', CAST(? AS INTEGER)), ?)
       ON CONFLICT (id) DO UPDATE SET detail = json_set(detail, '$.deliveries', json_extract(detail, '$.deliveries') + 1, '$.dates', json_extract(detail, '$.dates') + CAST(? AS INTEGER))`,
-    params: [`ari:${input.propertyId}:${input.now.slice(0, 10)}`, input.propertyId, input.propertyId, input.propertyId, dates, input.now, dates] }
+    params: [`ari:${input.propertyId}:${input.now.slice(0, 10)}`, input.propertyId, input.propertyId, input.propertyId, input.payload.length, input.now, input.payload.length] }
   }
   const { ids, fields } = webhookIds(input.payload)
-  const subject = ids.booking_revision_id ?? ids.live_feed_event_id ?? ids.booking_id ?? ids.id ?? input.propertyId
+  const subject = input.event === 'non_acked_booking' ? string(ids.booking_revision_id, 'non_acked_booking payload.booking_revision_id') : input.propertyId
   return { query: `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail, created_at)
       VALUES (?, ${home('organization_id')}, ${home('product_id')}, 'channex', 'inbound', 'webhook_event', ?, ?, ?, ?)`,
   params: [crypto.randomUUID(), input.propertyId, input.propertyId, subject, input.status, JSON.stringify({ event: input.event, property_id: input.propertyId, ids, fields }), input.now] }

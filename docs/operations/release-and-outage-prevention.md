@@ -141,10 +141,33 @@ brings every registered webhook into line after its deploy, staging first.
 Channex sends only the events a webhook's `event_mask` names, and delivers a
 property's events to that property's own webhook instead of the global one
 ([webhooks](https://docs.channex.io/api-v.1-documentation/webhook-collection)).
-List the account's webhooks (`GET /webhooks`), then run
-`corepack yarn channex:webhook --env <staging|production> --apply` for the
-global webhook and again with `--property <id>` for each property that has its
-own. Repeat each without `--apply`; every scope reports `unchanged`.
+The release operator runs one command per webhook, with the key of the Channex
+account and the secret of the Worker it calls in the environment:
+
+```sh
+CHANNEX_API_KEY=<staging.channex.io key> CHANNEX_WEBHOOK_SECRET=<staging Worker secret> \
+  corepack yarn channex:webhook --env staging --apply
+CHANNEX_API_KEY=<staging.channex.io key> CHANNEX_WEBHOOK_SECRET=<production Worker secret> \
+  corepack yarn channex:webhook --env production --apply
+CHANNEX_API_KEY=<CHANNEX_PRODUCTION_ROUTE api_key> CHANNEX_WEBHOOK_SECRET=<CHANNEX_PRODUCTION_ROUTE webhook_secret> \
+  corepack yarn channex:webhook --env production --account transfer --apply
+```
+
+- `--env staging`: staging shares the staging.channex.io account with
+  production, so each Channex property connected in staging's database gets
+  its own webhook to staging. A property the database names that Channex no
+  longer has fails by name; disconnect that home in staging.
+- `--env production`: the global webhook of the staging.channex.io account,
+  for its properties that are not staging's.
+- `--env production --account transfer`: the global webhook of the
+  app.channex.io account, where `CHANNEX_PRODUCTION_ROUTE`'s transferred
+  properties live. Production's connected homes are there, so this is the one
+  hosts depend on.
+
+Run each again without `--apply`; every scope reports `unchanged`. Then list
+each account's webhooks (`GET /webhooks`). A property webhook that calls
+staging for a property staging's database does not connect still has the old
+event mask: delete it in Channex.
 
 The release that adds `business.created` to `EVENTS` puts the new owner's
 request headers in that message. To go back to a Worker from before it, first

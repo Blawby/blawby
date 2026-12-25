@@ -564,6 +564,8 @@ test('a guest message reaches each person once: their app, email only when chose
       ['no-device', 'guest', true, []],
       ['routine-email-off', 'guest', true, []],
       ['support-email-off', 'agent', true, [{ channel: 'email', status: 'sent' }]],
+      // The host's own reply on Airbnb arrives as its own message event and alerts nobody.
+      ['host-on-airbnb', 'property', true, []],
     ] as const) {
       pushAvailable = accepted
       if (id === 'email-preferred') {
@@ -585,6 +587,7 @@ test('a guest message reaches each person once: their app, email only when chose
         WHERE m.dedupe_key = ? AND d.purpose = 'owner_alert' ORDER BY d.channel`).bind(`channex-message:${id}`).all()
       assert.deepEqual(results, expected)
     }
+    assert.deepEqual(await db.prepare("SELECT author_kind, event_name FROM messages WHERE dedupe_key = 'channex-message:host-on-airbnb'").first(), { author_kind: 'member', event_name: 'channel.message_mirrored' })
   } finally {
     await runtime.dispose()
   }

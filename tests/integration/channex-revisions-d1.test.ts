@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
-import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
+import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { setStayUnit, applyChannelBooking, cancelStay, createStay, getStay, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
-import { webhookEventQuery } from '../../server/integrations/channex/webhooks.ts'
+import webhookRoute from '../../server/api/integrations/channex/webhook.post.ts'
+import { H3 } from 'h3'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
 import { saveHomeChecklist } from '../../server/domain/home-checklists.ts'
@@ -185,19 +186,26 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     // The same revision again, and an older one delivered late, change nothing but are acknowledged:
     // each reads the booking's current state, ordered by its current revision.
     // Channex's warning that it was still unacknowledged is recorded with it.
-    await applyBookingRevision(db, env, 'rev-1', 'prop-1', [webhookEventQuery({ event: 'non_acked_booking', propertyId: 'prop-1', payload: { booking_id: 'bk-1', booking_revision_id: 'rev-1' }, status: 'needs_review', now: '2026-10-15T02:00:00.000Z' })])
+    const webhook = new H3().post('/api/integrations/channex/webhook', webhookRoute)
+    const deliver = async (body: unknown) => {
+      const response = await webhook.request(Object.assign(new Request('https://proof.example/api/integrations/channex/webhook', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-channex-webhook-secret': 'webhook-proof-secret' }, body: JSON.stringify(body),
+      }), { runtime: { name: 'cloudflare', cloudflare: { env: { ...env, CHANNEX_WEBHOOK_SECRET: 'webhook-proof-secret' } } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      return response.json()
+    }
+    await deliver({ event: 'non_acked_booking', property_id: 'prop-1', payload: { booking_id: 'bk-1', booking_revision_id: 'rev-1', property_id: 'prop-1' } })
     assert.deepEqual((await db.prepare("SELECT kind, status, organization_id, product_id, json_extract(detail, '$.event') AS event FROM channel_sync_log WHERE external_id = 'rev-1' ORDER BY kind, created_at").all()).results, [
       { kind: 'booking_revision', status: 'acknowledged', organization_id: ORG, product_id: productId, event: null },
       { kind: 'booking_revision', status: 'acknowledged', organization_id: ORG, product_id: productId, event: null },
       { kind: 'webhook_event', status: 'needs_review', organization_id: ORG, product_id: productId, event: 'non_acked_booking' },
     ])
     // ARI echoes every push: a property's deliveries are counted per day, not stored per date.
-    const ari = (payload: unknown[]) => webhookEventQuery({ event: 'ari', propertyId: 'prop-1', payload, status: 'recorded', now: '2026-10-15T02:00:00.000Z' })
-    const day = [{ date: '2027-01-10' }, { date: '2027-01-11' }]
-    await executeBatch(db, [ari(day)])
-    await executeBatch(db, [ari(day.slice(0, 1))])
-    assert.deepEqual((await db.prepare("SELECT external_id, status, detail FROM channel_sync_log WHERE kind = 'webhook_event' AND json_extract(detail, '$.event') = 'ari'").all()).results,
-      [{ external_id: 'prop-1', status: 'recorded', detail: '{"event":"ari","deliveries":2,"dates":3}' }])
+    const ari = (dates: string[]) => deliver({ event: 'ari', property_id: 'prop-1', payload: dates.map(date => ({ date, room_type_id: 'room-1', rate_plan_id: 'rate-1', availability: 1, booked: 0, stop_sell: false })) })
+    assert.deepEqual(await ari(['2027-01-10', '2027-01-11']), { status: 'recorded' })
+    await ari(['2027-01-10'])
+    assert.deepEqual((await db.prepare("SELECT external_id, status, product_id, detail FROM channel_sync_log WHERE kind = 'webhook_event' AND json_extract(detail, '$.event') = 'ari'").all()).results,
+      [{ external_id: 'prop-1', status: 'recorded', product_id: productId, detail: '{"event":"ari","deliveries":2,"dates":3}' }])
     channex.superseded('rev-0', booking, '2026-10-15T00:30:00Z')
     await applyBookingRevision(db, env, 'rev-0')
     assert.deepEqual((await db.prepare('SELECT ends_at, version FROM bookings WHERE id = ?').bind(stayId).first()), { ends_at: '2027-01-13T17:00:00.000Z', version: 1 })

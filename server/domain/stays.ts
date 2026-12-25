@@ -5259,10 +5259,7 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   ...turnovers.queries,
   // A booking its channel now collects for owes the business nothing here.
   closedBookingPaymentTasksQuery(organizationId, id, now),
-  // What is recorded with the revision commits only when it landed or a later revision already had: a revision
-  // that lost a race to a move of its stay fails the whole batch and is delivered again.
-  ...(alongside.length ? [{ query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings WHERE provider = ? AND external_booking_id = ? AND provider_updated_at >= ?)
-      THEN NULL ELSE json('CHANNEL_REVISION_CONFLICT') END`, params: [booking.provider, booking.external_booking_id, booking.provider_updated_at] }, ...alongside] : []),
+  ...alongside,
   ]
   const writes = await executeBatch(db, write, { operation: 'Apply channel booking' })
   const changed = writes[existing?.external_booking_id === null || reimported !== null ? 1 : 0]?.results.length

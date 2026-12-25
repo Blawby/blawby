@@ -290,20 +290,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn wrangler deploy --env staging --strict
-      # Channex delivers only the events a webhook subscribes to. Once the Worker that handles them is live,
-      # staging's property webhooks are brought to the handler's events and read back; a difference fails the job.
-      - name: Register the staging Channex webhooks
-        env:
-          CHANNEX_API_KEY: ${{ secrets.CHANNEX_API_KEY }}
-          CHANNEX_WEBHOOK_SECRET: ${{ secrets.CHANNEX_WEBHOOK_SECRET }}
-          CHANNEX_WEBHOOK_PROPERTY_IDS: ${{ vars.CHANNEX_WEBHOOK_PROPERTY_IDS }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Property IDs separated by spaces or new lines.
-          read -r -d '' -a properties <<< "$CHANNEX_WEBHOOK_PROPERTY_IDS" || true
-          (( ${#properties[@]} )) || { echo 'CHANNEX_WEBHOOK_PROPERTY_IDS names no Channex property for the staging webhook'; exit 1; }
-          corepack yarn channex:webhook --env staging --apply "${properties[@]/#/--property=}"
       # A Worker version reaches colos gradually. Until every colo serves the new
       # version, one colo renders the page while another serves the assets, and the
       # old build's chunks 404. Production already waits for this; staging did not,
@@ -430,12 +416,6 @@ jobs:
             if (!bytes.length || bytes.toString("base64") !== b64) throw Error("Invalid Blawby OpenAI challenge encoding");
           '
           corepack yarn wrangler deploy --strict --secrets-file "$binding_file"
-      # The account's global webhook, brought to the handler's events once the Worker that handles them is live, and read back.
-      - name: Register the production Channex webhook
-        env:
-          CHANNEX_API_KEY: ${{ secrets.CHANNEX_API_KEY }}
-          CHANNEX_WEBHOOK_SECRET: ${{ secrets.CHANNEX_WEBHOOK_SECRET }}
-        run: corepack yarn channex:webhook --env production --apply
   verify-production:
     name: Verify production
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

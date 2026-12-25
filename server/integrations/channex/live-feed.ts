@@ -1,5 +1,5 @@
 import { channexRequest, type ChannexEnv } from './client'
-import { ChannexDataError, integer, nullableString, object, resource, string, type Resource } from './data'
+import { ChannexDataError, integer, nullableString, object, resource, string, type JsonRecord, type Resource } from './data'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 
 /**
@@ -86,16 +86,16 @@ export interface AirbnbInquiry {
   respondBy: string
 }
 
-export function airbnbInquiry(event: Resource): AirbnbInquiry {
-  const attributes = event.attributes
-  if (attributes.event !== 'inquiry') throw new ChannexDataError(`live feed event ${event.id} is ${String(attributes.event)}, not an inquiry`)
-  const payload = object(attributes.payload, 'inquiry.payload')
+/** An `inquiry` webhook's own payload: its live feed event id and the inquiry's booking_details. */
+export function airbnbInquiry(propertyId: string, payload: JsonRecord): AirbnbInquiry {
+  const id = string(payload.live_feed_event_id, 'inquiry.payload.live_feed_event_id')
+  if (payload.property_id !== propertyId) throw new ChannexDataError(`inquiry ${id} names another property`)
   const details = object(payload.booking_details, 'inquiry.payload.booking_details')
   const respondBy = string(details.non_response_at, 'booking_details.non_response_at')
-  if (Number.isNaN(Date.parse(respondBy))) throw new ChannexDataError(`inquiry ${event.id} has an unreadable non_response_at`)
+  if (Number.isNaN(Date.parse(respondBy))) throw new ChannexDataError(`inquiry ${id} has an unreadable non_response_at`)
   return {
-    id: event.id,
-    propertyId: string(attributes.property_id, 'inquiry.property_id'),
+    id,
+    propertyId,
     messageThreadId: string(payload.message_thread_id, 'inquiry.payload.message_thread_id'),
     guestName: string(details.guest_name, 'booking_details.guest_name'),
     checkInDate: string(details.checkin_date, 'booking_details.checkin_date'),

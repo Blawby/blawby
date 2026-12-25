@@ -201,7 +201,7 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
  */
 export async function takeAlterationRequestEvent(db: DbClient, env: CloudflareEnv, propertyId: string, liveFeedEventId: string): Promise<{ outcome: Awaited<ReturnType<typeof takeAlterationRequest>> }> {
   const request = await readAlterationRequest(channexAccount(env, propertyId), liveFeedEventId)
-  if (request.id !== liveFeedEventId || request.propertyId !== propertyId) throw new Error('Change request is outside its webhook property')
+  if (request.id !== liveFeedEventId || request.propertyId !== propertyId) throw new HTTPError({ statusCode: 502, message: 'Channex returned a change request outside its webhook property', data: { code: 'INVALID_PROVIDER_RESPONSE', field: 'payload.live_feed_event_id' } })
   return { outcome: await takeAlterationRequest(db, env, request) }
 }
 

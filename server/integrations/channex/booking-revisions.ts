@@ -29,14 +29,16 @@ interface Mapping { organization_id: string; product_id: string; enabled: number
 // "Booking.com" and "BookingCom".
 const CHANNELS: Record<string, ChannelBooking['channel']> = { 'airbnb': 'airbnb', 'vrbo': 'vrbo', 'booking.com': 'booking_com', 'bookingcom': 'booking_com' }
 
-function logQuery(entry: { id?: string; organizationId: string | null; productId: string | null; revisionId: string; status: 'ignored_disconnected' | 'failed'; detail?: string } | { id: string; organizationId: string; productId: string; revisionId: string; status: 'applied'; bookingId: string }): BatchQuery {
-  // An applied revision says whether it left its stay overbooked, as the stay it wrote holds it.
-  const detail = entry.status === 'applied'
-    ? { sql: "(SELECT CASE WHEN overbooked = 1 THEN 'overbooked' END FROM bookings WHERE provider = 'channex' AND external_booking_id = ?)", params: [entry.bookingId] }
-    : { sql: '?', params: [entry.detail ?? null] }
-  return { query: `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail)
-    VALUES (?, ?, ?, 'channex', 'inbound', 'booking_revision', ?, ?, ${detail.sql})`,
-  params: [entry.id ?? crypto.randomUUID(), entry.organizationId, entry.productId, entry.revisionId, entry.status, ...detail.params] }
+function logQuery(entry: { id?: string; organizationId: string | null; productId: string | null; revisionId: string; status: 'ignored_disconnected' | 'failed'; detail?: string } | { id: string; organizationId: string; productId: string; revisionId: string; status: 'applied'; booking: { id: string; updatedAt: string } }): BatchQuery {
+  const columns = `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail)`
+  const values = [entry.id ?? crypto.randomUUID(), entry.organizationId, entry.productId, entry.revisionId, entry.status]
+  if (entry.status !== 'applied') return { query: `${columns} VALUES (?, ?, ?, 'channex', 'inbound', 'booking_revision', ?, ?, ?)`, params: [...values, entry.detail ?? null] }
+  // Saying whether it left the stay overbooked. A revision that lost a race to a move of its stay (the stay
+  // still holds an older revision) writes nothing here and fails as CHANNEL_REVISION_CONFLICT.
+  const stay = "FROM bookings WHERE provider = 'channex' AND external_booking_id = ?"
+  return { query: `${columns} SELECT ?, ?, ?, 'channex', 'inbound', 'booking_revision', ?, ?, (SELECT CASE WHEN overbooked = 1 THEN 'overbooked' END ${stay})
+      WHERE NOT EXISTS (SELECT 1 ${stay} AND provider_updated_at < ?)`,
+  params: [...values, entry.booking.id, entry.booking.id, entry.booking.updatedAt] }
 }
 
 async function log(db: DbClient, entry: Parameters<typeof logQuery>[0], alongside: BatchQuery[] = []): Promise<void> {
@@ -157,7 +159,7 @@ export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestI
     // there. The row reads `applied` until the acknowledgement is confirmed.
     const entry = crypto.randomUUID()
     const stay = await applyChannelBooking(db, env, mapping.organization_id, mapping.product_id, booking,
-      [logQuery({ id: entry, organizationId: mapping.organization_id, productId: mapping.product_id, revisionId, status: 'applied', bookingId: booking.external_booking_id }), ...alongside])
+      [logQuery({ id: entry, organizationId: mapping.organization_id, productId: mapping.product_id, revisionId, status: 'applied', booking: { id: booking.external_booking_id, updatedAt: booking.provider_updated_at } }), ...alongside])
     if (stay.change && stay.change.terms.overbooked && !stay.change.previous?.overbooked) {
       const { notifyChannelStay } = await import('~/server/utils/notifications')
       await notifyChannelStay(env, db, mapping.organization_id, { stayId: stay.id, revisionId, ...stay.change })

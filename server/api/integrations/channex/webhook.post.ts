@@ -1,5 +1,5 @@
 import { recordChannelWebhook } from '~/server/integrations/channex/channel-observations'
-import { defineHandler, HTTPError } from 'nitro'
+import { defineHandler } from 'nitro'
 import { readBody } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { CHANNEX_WEBHOOK_CALLER, validateInternalRequest } from '~/server/utils/internal-secret'
@@ -48,31 +48,23 @@ export default defineHandler(async (event) => {
   const name = body!.event as ChannexWebhookEvent
   if (typeof propertyId !== 'string' || !propertyId) return jsonResponse({ error: `A ${name} event needs property_id`, code: 'VALIDATION_ERROR', field: 'property_id' }, { status: 400 })
   const now = requestNow(event).toISOString()
-  // Channex redelivers an event only after a 5xx (docs.channex.io Webhook
-  // Collection, "Webhook repeat logic"): an event Blawby could not apply
-  // answers one, whatever the reason, so it comes back.
-  try {
-    const channelEvent = CHANNEL_WEBHOOK_EVENTS.find(candidate => candidate === name)
-    if (channelEvent) return jsonResponse(await recordChannelWebhook(env, channelEvent, propertyId, body?.payload, body?.timestamp, requestNow(event)))
-    if ((CHANNEX_RECORDED_EVENTS as readonly string[]).includes(name)) {
-      await executeBatch(env.DB, [webhookEventQuery({ event: name, propertyId, payload: body?.payload, status: 'recorded', now })], { operation: 'Record Channex webhook event' })
-      return jsonResponse({ status: 'recorded' })
-    }
-    if (name === 'review' || name === 'updated_review') return jsonResponse(await mirrorChannexGuestReview(env.DB, env, propertyId, body?.payload, requestNow(event)))
-    if (name === 'alteration_request') {
-      const liveFeedEventId = body?.payload?.live_feed_event_id
-      if (typeof liveFeedEventId !== 'string' || !liveFeedEventId) return jsonResponse({ error: 'An alteration request event needs payload.live_feed_event_id', code: 'VALIDATION_ERROR', field: 'payload.live_feed_event_id' }, { status: 400 })
-      return jsonResponse(await takeAlterationRequestEvent(env.DB, env, propertyId, liveFeedEventId))
-    }
-    if (name === 'message' || name === 'message_thread_booking_assigned' || name === 'inquiry') return jsonResponse(await mirrorChannexMessageEvent(env.DB, env, body))
-    // A revision still unacknowledged half an hour on is landed again and recorded for review with it.
-    const key = name === 'booking' ? 'revision_id' : 'booking_revision_id'
-    const revisionId = body?.payload?.[key]
-    if (typeof revisionId !== 'string' || !revisionId) return jsonResponse({ error: `A ${name} event needs payload.${key}`, code: 'VALIDATION_ERROR', field: `payload.${key}` }, { status: 400 })
-    return jsonResponse(await applyBookingRevision(env.DB, env, revisionId, propertyId,
-      name === 'non_acked_booking' ? [webhookEventQuery({ event: name, propertyId, payload: body?.payload, status: 'needs_review', now })] : []))
-  } catch (error) {
-    if (!(error instanceof HTTPError) || error.status >= 500) throw error
-    throw new HTTPError({ status: 503, message: error.message, data: error.data, cause: error })
+  const channelEvent = CHANNEL_WEBHOOK_EVENTS.find(candidate => candidate === name)
+  if (channelEvent) return jsonResponse(await recordChannelWebhook(env, channelEvent, propertyId, body?.payload, body?.timestamp, requestNow(event)))
+  if ((CHANNEX_RECORDED_EVENTS as readonly string[]).includes(name)) {
+    await executeBatch(env.DB, [webhookEventQuery({ event: name, propertyId, payload: body?.payload, status: 'recorded', now })], { operation: 'Record Channex webhook event' })
+    return jsonResponse({ status: 'recorded' })
   }
+  if (name === 'review' || name === 'updated_review') return jsonResponse(await mirrorChannexGuestReview(env.DB, env, propertyId, body?.payload, requestNow(event)))
+  if (name === 'alteration_request') {
+    const liveFeedEventId = body?.payload?.live_feed_event_id
+    if (typeof liveFeedEventId !== 'string' || !liveFeedEventId) return jsonResponse({ error: 'An alteration request event needs payload.live_feed_event_id', code: 'VALIDATION_ERROR', field: 'payload.live_feed_event_id' }, { status: 400 })
+    return jsonResponse(await takeAlterationRequestEvent(env.DB, env, propertyId, liveFeedEventId))
+  }
+  if (name === 'message' || name === 'message_thread_booking_assigned' || name === 'inquiry') return jsonResponse(await mirrorChannexMessageEvent(env.DB, env, body))
+  // A revision still unacknowledged half an hour on is landed again and recorded for review with it.
+  const key = name === 'booking' ? 'revision_id' : 'booking_revision_id'
+  const revisionId = body?.payload?.[key]
+  if (typeof revisionId !== 'string' || !revisionId) return jsonResponse({ error: `A ${name} event needs payload.${key}`, code: 'VALIDATION_ERROR', field: `payload.${key}` }, { status: 400 })
+  return jsonResponse(await applyBookingRevision(env.DB, env, revisionId, propertyId,
+    name === 'non_acked_booking' ? [webhookEventQuery({ event: name, propertyId, payload: body?.payload, status: 'needs_review', now })] : []))
 })

@@ -1,82 +1,55 @@
 <template>
   <div>
+    <AuthOAuthClientPairing :client-name="clientName" :client-icon="clientIcon" />
 
-    <!-- App connecting banner -->
-    <div v-if="clientName" class="flex items-center justify-center gap-3 mb-8">
-      <div class="w-9 h-9 rounded-xl overflow-hidden bg-elevated border border-default flex items-center justify-center shrink-0">
-        <img v-if="clientIcon" :src="clientIcon" :alt="clientName" class="w-full h-full object-cover" />
-        <UIcon v-else name="i-lucide-link" class="size-4 text-muted" />
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">
+      {{ existingSession ? $t('cms.connect_your_account') : $t('cms.sign_in_to_connect') }}
+    </h1>
+    <p class="mt-1 text-sm text-muted">
+      <i18n-t v-if="clientName" keypath="cms.content_1_is_requesting_access_to_blawby" scope="global"><template #content_1><span class="font-semibold text-default">{{ clientName }}</span></template></i18n-t>
+      <template v-else>{{ $t('cms.sign_in_to_grant_access_to_an_external_application') }}</template>
+    </p>
+
+    <!-- Above the branch: continueWithSession and switchAccount both fail
+         while the signed-in branch is showing, and an alert inside the
+         signed-out branch would never render those. -->
+    <UAlert v-if="notice" color="success" variant="soft" :description="notice" class="mt-4" />
+    <UAlert v-if="error" color="error" variant="soft" :description="error" class="mt-4" />
+
+    <!-- Already signed in — confirm account or switch -->
+    <div v-if="existingSession" class="mt-6 space-y-4">
+      <div class="flex items-center gap-3 rounded-lg border border-default bg-elevated px-4 py-3">
+        <div class="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-default">
+          {{ accountInitial }}
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-semibold text-default truncate">{{ existingSession.name || $t('cms.your_account') }}</p>
+          <p class="text-xs text-muted truncate">{{ existingSession.email }}</p>
+        </div>
+        <PlatformIcon name="circle-check" class="size-4 text-success shrink-0" />
       </div>
-      <UIcon name="i-lucide-arrow-right-left" class="size-4 text-dimmed" />
-      <div class="w-9 h-9 rounded-xl overflow-hidden bg-elevated border border-default flex items-center justify-center shrink-0">
-        <img src="/platform/blawby-180.png" :alt="$t('cms.blawby')" class="w-full h-full object-cover" />
-      </div>
+
+      <UButton block size="lg" :loading="loading" :disabled="switching" @click="continueWithSession"> {{ $t('cms.continue_as_value_1', { value_1: existingSession.name?.split(' ')[0] || $t('cms.this_account') }) }}
+      </UButton>
+
+      <USeparator :label="$t('cms.or')" />
+
+      <UButton color="neutral" variant="ghost" size="sm" block :loading="switching" :disabled="loading" @click="switchAccount"> {{ $t('cms.sign_in_with_a_different_account') }} </UButton>
     </div>
 
-    <div class="rounded-lg border border-default bg-default shadow-xl">
-      <div class="border-b border-default px-6 py-5">
-        <div class="text-center py-1">
-          <h1 class="text-xl font-bold text-default">
-            {{ existingSession ? $t('cms.connect_your_account') : $t('cms.sign_in_to_connect') }}
-          </h1>
-          <p class="text-sm text-muted mt-1">
-            <span v-if="clientName">
-              <i18n-t keypath="cms.content_1_is_requesting_access_to_blawby" scope="global"><template #content_1><span class="font-semibold text-default">{{ clientName }}</span></template></i18n-t> </span>
-            <span v-else>{{ $t('cms.sign_in_to_grant_access_to_an_external_application') }}</span>
-          </p>
-        </div>
-      </div>
-
-      <div class="px-6 py-5">
-        <!-- Above the branch: continueWithSession and switchAccount both fail
-             while the signed-in branch is showing, and an alert inside the
-             signed-out branch would never render those. -->
-        <UAlert v-if="error" color="error" variant="soft" :description="error" class="mb-3" />
-
-        <!-- Already signed in — confirm account or switch -->
-        <div v-if="existingSession" class="space-y-4 py-1">
-          <div class="flex items-center gap-3 rounded-xl border border-default bg-elevated px-4 py-3">
-            <div class="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-default">
-              {{ accountInitial }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-semibold text-default truncate">{{ existingSession.name || $t('cms.your_account') }}</p>
-              <p class="text-xs text-muted truncate">{{ existingSession.email }}</p>
-            </div>
-            <UIcon name="i-lucide-circle-check" class="size-4 text-success shrink-0" />
-          </div>
-
-          <UButton block size="lg" :loading="loading" :disabled="switching" @click="continueWithSession"> {{ $t('cms.continue_as_value_1', { value_1: existingSession.name?.split(' ')[0] || $t('cms.this_account') }) }}
-          </UButton>
-
-          <USeparator :label="$t('cms.or')" />
-
-          <UButton color="neutral" variant="ghost" size="sm" block :loading="switching" :disabled="loading" @click="switchAccount"> {{ $t('cms.sign_in_with_a_different_account') }} </UButton>
-        </div>
-
-        <!-- No session / switch mode — show sign-in options -->
-        <div v-else class="space-y-3 py-1">
-          <AuthGoogleButton :label="$t('cms.sign_in_with_google')" :loading="loading || authLoading" @activate="handleGoogleSignIn" />
-          <AuthAppleButton :label="$t('cms.sign_in_with_apple')" :loading="loading || authLoading" @activate="signInWithApple()" />
-
-          <USeparator :label="$t('cms.or')" />
-
-          <AuthEmailSignInForm :callback-url="oauthAuthorizeUrl" @verification-required="showVerification" />
-
-          <div v-if="verificationEmail" class="rounded-xl border border-default p-3 space-y-2">
-            <p class="text-sm text-muted">{{ $t('cms.verify_your_email_before_signing_in') }}</p>
-            <p v-if="verificationResent" role="status" class="text-sm text-green-600">{{ $t('cms.verification_email_sent_to_value_1', { value_1: verificationEmail }) }}</p>
-            <UButton color="neutral" variant="outline" block :loading="resendingVerification" @click="resendVerification">{{ $t('cms.resend_verification') }}</UButton>
-          </div>
-
-        </div>
-      </div>
-
-      <div class="border-t border-default px-6 py-4">
-        <p class="text-center text-xs text-dimmed"> {{ $t('cms.you_can_remove_this_access_at_any_time_from_your_account_settings') }} </p>
-      </div>
-    </div>
-
+    <!-- No session / switch mode — show sign-in options -->
+    <AuthSignInOptions
+      v-else
+      class="mt-6"
+      :callback-url="oauthAuthorizeUrl"
+      :provider-loading="loading || authLoading"
+      :verification-email="verificationEmail"
+      :resending="resendingVerification"
+      @google="handleGoogleSignIn"
+      @apple="signInWithApple()"
+      @verification-required="showVerification"
+      @resend="resendVerification"
+    />
   </div>
 </template>
 
@@ -205,25 +178,25 @@ async function handleGoogleSignIn() {
 // ── Email verification recovery (mirrors pages/login.vue) ───────────────────
 const verificationEmail = ref('')
 const resendingVerification = ref(false)
-const verificationResent = ref(false)
+const notice = ref<string | null>(null)
 
 function showVerification(email: string) {
   verificationEmail.value = email
-  verificationResent.value = false
+  notice.value = null
 }
 
 async function resendVerification() {
   if (!verificationEmail.value || resendingVerification.value) return
   resendingVerification.value = true
   error.value = null
-  verificationResent.value = false
+  notice.value = null
   try {
     const result = await authClient.sendVerificationEmail({
       email: verificationEmail.value,
       callbackURL: oauthAuthorizeUrl.value,
     })
     if (result?.error) error.value = result.error.message || t('cms.could_not_resend_verification_email')
-    else verificationResent.value = true
+    else notice.value = t('cms.verification_email_sent_to_value_1', { value_1: verificationEmail.value })
   } catch (cause) {
     error.value = getErrorMessage(cause, t('cms.could_not_resend_verification_email'))
   } finally {

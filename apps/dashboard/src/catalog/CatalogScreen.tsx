@@ -256,7 +256,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     void host.openRoute(destination(to, replace)).catch(cause => setFailure(say(cause)))
   }
   // A document with nothing to show names the screen that replaces it.
-  useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
+  const redirect = doc?.redirect_to
+  // A calendar beside a form can normalize its own filter without replacing the form's address.
+  const redirectHere = redirect && (!doc?.business_calendar || !route || route.split('?')[0] === redirect.split('?')[0]) ? redirect : undefined
+  useEffect(() => { if (redirectHere) go(redirectHere, true) }, [redirectHere])
   // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.
   const BILLING_ACTIONS = ['start_checkout', 'restore_subscription', 'open_stripe_billing_portal']
   const ACCOUNT_ACTIONS = ['sign_out', 'delete_account', 'delete_workspace', 'enter_organization', 'switch_workspace', 'link_login_provider', 'connect_integration', 'impersonate_user', 'revoke_login_session', 'request_password_reset', 'reauthenticate', 'open_billing_portal']

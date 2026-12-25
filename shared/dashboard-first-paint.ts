@@ -22,12 +22,11 @@ export type DashboardNotFound = 'business' | 'page'
 export type DashboardUnavailable = DashboardNotFound | 'read' | 'forbidden'
 
 /** A refused document may supply customer-facing wording and a Back destination. */
-export interface DashboardRefusalDetails { title?: string; detail?: string; return_to?: string }
+export interface DashboardRefusalDetails { detail?: string; return_to?: string }
 
 export function dashboardRefusalDetails(data: unknown): DashboardRefusalDetails {
-  const refusal = data as { title?: unknown; detail?: unknown; return_to?: unknown } | null | undefined
+  const refusal = data as { detail?: unknown; return_to?: unknown } | null | undefined
   return {
-    ...typeof refusal?.title === 'string' && { title: refusal.title },
     ...typeof refusal?.detail === 'string' && { detail: refusal.detail },
     ...typeof refusal?.return_to === 'string' && { return_to: refusal.return_to },
   }

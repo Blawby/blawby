@@ -1,5 +1,4 @@
 {
-  "cms.office_unavailable": "事務所を利用できません",
   "cms.payments_powered_by_stripe": "決済はStripeが処理します。",
   "cms.payment_fees_deducted": "決済時に差し引かれた手数料",
   "cms.payment_net_credited": "決済時の入金純額",
@@ -3327,7 +3326,6 @@
   "cms.listing_increases_your_live_home_charge": "公開すると、プランの宿泊施設1件あたりの月額料金の対象となる稼働中の施設数が増えます",
   "cms.unlisting_reduces_your_live_home_charge_during_trial": "掲載を取り下げると、無料トライアル終了後にプランの月額料金の対象となる稼働中の宿泊施設数が減ります。",
   "cms.this_item_is_already_in_every_collection": "この商品はすでにすべてのコレクションに含まれています。",
-  "cms.this_value_1_isn_t_available_for_this_value_2": "この{value_1}ではこの{value_2}をご利用いただけません。",
   "cms.this_order_could_not_be_found": "この注文が見つかりませんでした",
   "cms.this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here": "このPDFを開けませんでした。暗号化されたPDFにはここで署名できません。",
   "cms.this_photo_is_not_ready_yet": "この写真はまだ利用できません。",

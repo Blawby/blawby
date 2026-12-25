@@ -1391,7 +1391,7 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     const from = bookingOpeningInstant(input.sessionId, stored)
     if (!from) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
     const calendar = slotCalendars({
-      now, scope: 'editor', locationId: input.locationId === undefined ? stored?.location_id : input.locationId,
+      now, scope: 'editor', locationId: !operator && input.locationId === undefined ? stored?.location_id : input.locationId,
       fromInstant: from, toInstant: new Date(Date.parse(from) + 1).toISOString(),
     }, slots, include).get(input.productId)
     if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })

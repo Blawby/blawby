@@ -5,7 +5,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { calendarMonthCells } from '~/shared/account-calendar'
-import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarDefaultLink, businessCalendarLink } from '~/shared/business-calendar'
+import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarDefaultLink, businessCalendarLink, offeringCalendarLocation } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -187,7 +187,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     ...(agenda?.queries.map(onlyWithAgenda) ?? []), ...(yearDays ? [yearDays.query] : []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
+  return { slug, day, params: requestedParams, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
     statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
 }
@@ -200,6 +200,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
 
 async function presentBusinessCalendar(event: H3Event, { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
+  const params = { ...requestedParams }
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
   if (!isValidTimezone(organization.timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
@@ -257,10 +258,11 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
     ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: locationPictures.get(id)?.imageUrl ?? null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
-  const selected = params.location_id ?? sentinel
-  if (params.location_id && !(product && params.location_id === 'online' && placement?.config?.held_online === 1) && !availableLocations.some(location => location.id === selected)) {
+  if (product) params.location_id = offeringCalendarLocation(params.location_id, placement?.config?.held_online === 1, availableLocations)
+  else if (params.location_id && !availableLocations.some(location => location.id === params.location_id)) {
     throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
   }
+  const selected = params.location_id ?? sentinel
   const locationId = params.location_id ?? (availableLocations.length === 1 ? availableLocations[0]!.id : undefined)
   const location = calendarLocations.find(row => row.id === locationId)
   const canSetDates = location && (location.can_edit_hours === 1 || await roleAllows({ ...principal, permissions: { operations: ['update'] } }))
@@ -391,6 +393,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
   const title = product?.name ?? (day ? formatCalendarDate(day, locale, dateLabel) : view === 'availability' ? text('bookable_times') : text('calendar'))
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
+    ...requestedParams.location_id !== params.location_id && { redirect_to: businessCalendarLink(slug, params, day).to },
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
       : product ? { back_to: businessCalendarDefaultLink(slug, capabilities.default_mode).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
     ...(!day && agendaViews ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({

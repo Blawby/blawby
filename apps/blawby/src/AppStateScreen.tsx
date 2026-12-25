@@ -78,7 +78,7 @@ export function DashboardFailureScreen(props: ErrorBoundaryProps) {
   }
   if (unavailable === 'page') {
     // A screen that knows what is missing says it, from the catalog, and names where Back goes.
-    return <NotFoundScreen title={refused?.details.title} detail={refused?.details.detail} to={refused?.details.return_to} />
+    return <NotFoundScreen detail={refused?.details.detail} to={refused?.details.return_to} />
   }
   return <FailureScreen {...props} />
 }
@@ -119,7 +119,7 @@ export function PageForbiddenScreen({ to }: { to?: string }) {
 }
 
 /** An address with nothing at it, with the way back: where the person came from, else where their session opens. */
-export function NotFoundScreen({ businessMissing = false, to: returnTo, title, detail }: { businessMissing?: boolean; to?: string; title?: string; detail?: string }) {
+export function NotFoundScreen({ businessMissing = false, to: returnTo, detail }: { businessMissing?: boolean; to?: string; detail?: string }) {
   const words = appWords()
   const { width } = useWindowDimensions()
   const pathname = usePathname()
@@ -133,7 +133,7 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo, title, d
   return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background, flexDirection: width < 768 ? 'column-reverse' : 'column' }}>
     {ready && workspace ? <View><ShellNav workspace={workspace} tabs={businessMissing ? [] : workspace.sections} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /></View> : null}
     {ready ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <NotFound ink={ink} origin={apiBaseUrl} title={title ?? words.notFound} detail={detail ?? words.notFoundDetail}
+      <NotFound ink={ink} origin={apiBaseUrl} title={words.notFound} detail={detail ?? words.notFoundDetail}
         back={{ label: businessMissing ? words.businessUnavailable.action : words.back, go: () => { if (to === pathname) void platform.land(to); else go(to) } }} />
     </View> : <ActivityIndicator />}
   </SafeAreaView>

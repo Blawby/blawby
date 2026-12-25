@@ -1,5 +1,4 @@
 {
-  "cms.office_unavailable": "Studio non disponibile",
   "cms.payments_powered_by_stripe": "Pagamenti elaborati da Stripe.",
   "cms.payment_fees_deducted": "Commissioni detratte all’incasso",
   "cms.payment_net_credited": "Netto accreditato all’incasso",
@@ -3292,7 +3291,6 @@
   "cms.listing_increases_your_live_home_charge": "La pubblicazione aumenta il numero di alloggi attivi usato per calcolare il costo mensile per alloggio del tuo piano",
   "cms.unlisting_reduces_your_live_home_charge_during_trial": "La rimozione dell’annuncio riduce il numero di alloggi attivi usato per calcolare il costo mensile per alloggio del tuo piano al termine della prova gratuita.",
   "cms.this_item_is_already_in_every_collection": "Questo articolo è già presente in ogni collezione.",
-  "cms.this_value_1_isn_t_available_for_this_value_2": "Questa {value_2} non è disponibile qui ({value_1}).",
   "cms.this_order_could_not_be_found": "Impossibile trovare questo ordine",
   "cms.this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here": "Non è stato possibile aprire questo PDF. Qui non è possibile firmare PDF crittografati.",
   "cms.this_photo_is_not_ready_yet": "Questa foto non è ancora pronta.",

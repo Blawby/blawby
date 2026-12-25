@@ -382,7 +382,7 @@ function formCommit(doc: CatalogScreenDocument) {
 }
 
 /** An editable catalog record, saved as one change and read back before it is reported saved. */
-export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: DocumentChange): Promise<void>; savedBefore(to: string | undefined, change?: DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
+export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, announce, confirm, retitle, unsaved, waiting, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: DocumentChange): Promise<void>; savedBefore(to: string | undefined, change?: DocumentChange): Promise<(() => void) | undefined>; go(to: string, replace?: boolean, resume?: () => void): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const at = useAt()
   // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
@@ -433,7 +433,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const [introduced, setIntroduced] = useState<string[]>([])
   const introduction = step?.introduction && !introduced.includes(step.id) ? step.introduction : undefined
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
-  const stepsBack = Boolean(step && stepIndex > 0 && doc.back_step_label)
+  const stepBackLabel = step?.back_label
   // A second tap on a footer button lands on whatever the next step puts in its place, so a step's footer waits out a double tap before it can be pressed.
   // A setup step is a document of its own, which can open under the second tap of the step before, so its form opens waiting.
   const stage = introduction ? `${step!.id}:introduction` : step?.id
@@ -635,6 +635,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     (!publish?.targets || Boolean(lists[publish.targets.field]?.length)) &&
     formFields.every(field => { const count = countField(field); return !count.invalid && count.length <= count.limit })
   const headerSave = doc.save_in_header ? host.formCommit : undefined
+  const footerSaveLabel = headerSave ? undefined : saveLabel
   // The number of each variable editor's last change, drawn back with the value it set, so the editor tells its own text from a value set elsewhere.
   // It is state set with the draft, so a render never pairs a value with the number of a later change.
   const [echoes, setEchoes] = useState<Record<string, number>>({})
@@ -792,8 +793,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     const listed = async (lost: Error) => {
       const list = route && resolveDashboardLevels(route).at(-2)?.path
       if (!list) throw lost
-      await savedForm(commit.kind === 'submit_request' && commit.refresh_documents ? { documents: commit.refresh_documents } : undefined, list)
-      go(list, true)
+      const resume = await savedForm(commit.kind === 'submit_request' && commit.refresh_documents ? { documents: commit.refresh_documents } : undefined, list)
+      go(list, true, resume)
       return true
     }
     try {
@@ -935,10 +936,10 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         const to = opens === false ? undefined : typeof named === 'string' ? named : (opens ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         // What the bar opens over a saved record is left with Back; a record just created takes the place of its blank form.
         const replaces = !opens || opens.includes('{id}')
-        await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
+        const resume = await savedForm(commit.refresh_documents && { documents: commit.refresh_documents }, replaces ? to : undefined)
         // A form that leads out of the app, to Stripe, is under it on the way back as the record now stands: read from its top, not where the button was.
         if (to && !to.startsWith('/dashboard/')) toTop()
-        if (!announce(response, () => { if (to) go(to, replaces) }) && to) go(to, replaces)
+        if (!announce(response, () => { if (to) go(to, replaces, resume) }) && to) go(to, replaces, resume)
         return true
       }
       if (commit.kind === 'save_notification_preferences') {
@@ -963,8 +964,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
           }
           setUnfinishedRefresh('')
         }
-        await savedForm(undefined, commit.return_to)
-        if (commit.return_to) go(commit.return_to, true)
+        const resume = await savedForm(undefined, commit.return_to)
+        if (commit.return_to) go(commit.return_to, true, resume)
         else if (doc.close_on_save) host.closed?.()
         return true
       }
@@ -975,8 +976,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       const response = await host.request(commit.path, commit.method, body).catch(writeDone(host)) as Record<string, { id: string }> | Error
       if (response instanceof Error && commit.return_path_template) return await listed(response)
       const to = response instanceof Error ? undefined : commit.return_path_template?.replace('{record_id}', response[commit.resource]!.id)
-      await savedForm(undefined, to)
-      if (to) go(to, true)
+      const resume = await savedForm(undefined, to)
+      if (to) go(to, true, resume)
       else if (doc.close_on_save) host.closed?.()
       return true
     } catch (cause) {
@@ -1397,15 +1398,15 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(done => { if (done) { setUnfinishedRefresh(''); return saved() } }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} blocked={doc.save_blocked} refused={doc.save_status ? undefined : failure} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+  </View>, stepBackLabel || footerSaveLabel ? <SheetFooter ink={ink} blocked={doc.save_blocked} refused={doc.save_status ? undefined : failure} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={!stepBackLabel && doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
-    save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
-      label={saveLabel} />}>
+    save={footerSaveLabel ? <Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
+      label={footerSaveLabel} /> : null}>
       {beside ? null : addDetails}
       {/* Back alone: a form in steps is left from its header, on every step. */}
-      {stepsBack ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_step_label!} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
+      {stepBackLabel ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={stepBackLabel} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
-      {doc.cancel_label && (!steps || !doc.back_step_label || !stepsBack && doc.cancel_label === doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
+      {doc.cancel_label && !stepBackLabel && (!steps || !doc.back_step_label || doc.cancel_label === doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
       {footAction && footerAction ? <TextStep testID={`catalog-${footAction.id}`} ink={ink} disabled={busy || settling || Boolean(waiting)} label={footAction.label} onPress={() => footerAction(footAction)} /> : null}
   </SheetFooter> : null)
   if (!beside) return form

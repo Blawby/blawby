@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { currencyFractionDigits, isCurrencyCode } from '../../shared/currencies.ts'
-import { localizeMajorAmount, majorAmountToMinor, minorAmount } from '../../shared/prices.ts'
+import { currencyAffix, localizeMajorAmount, majorAmountToMinor, minorAmount } from '../../shared/prices.ts'
 import { onboardingFlow } from '../../server/utils/onboarding-flow.ts'
 
 const answers = {
@@ -48,6 +48,14 @@ test('German money entry uses the exact minor units for THB, JPY and KWD', () =>
   assert.equal(minorAmount('1,5', currencyFractionDigits('THB'), false, true, 'de'), 150)
   assert.equal(minorAmount('1,5', currencyFractionDigits('JPY'), false, true, 'de'), null)
   assert.equal(minorAmount('1,2345', currencyFractionDigits('KWD'), false, true, 'de'), null)
+})
+
+test('the currency symbol keeps its side and locale spelling in the editable amount', () => {
+  assert.deepEqual(currencyAffix('USD', 'en-US'), { symbol: '$', leading: true })
+  assert.deepEqual(currencyAffix('THB', 'de'), { symbol: '฿', leading: false })
+  assert.deepEqual(currencyAffix('JPY', 'de'), { symbol: '¥', leading: false })
+  assert.deepEqual(currencyAffix('KWD', 'de'), { symbol: 'KWD', leading: false })
+  assert.deepEqual(currencyAffix('KWD', 'ar-KW'), { symbol: 'د.ك.', leading: false })
 })
 
 test('country is required, and a country with one time zone proposes it without asking', () => {

@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { memberSchedulingResponseSchema, type MemberSchedulingSettings, type WorkingHours } from '../../../../shared/member-scheduling'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone'
+import { dateTimeFormat, localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
 import { Said, useMessage, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
@@ -209,7 +209,7 @@ function TimeOff({ control, record, ink, put, begin, busy, setFailure, discard }
     const pad = (n: number) => String(n).padStart(2, '0')
     return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`
   }
-  const show = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone! }).format(new Date(value))
+  const show = (value: string) => dateTimeFormat(undefined, { calendar: 'gregory', dateStyle: 'medium', timeStyle: 'short', timeZone: zone! }).format(new Date(value))
   const instant = (value: string) => { const [date, time] = value.split('T'); return localDateTimeToInstant(date!, time!, zone!, 'reject').toISOString() }
   if (!zone || !record?.time_off) return <Text style={{ color: ink.secondary }}>{label(control, 'not_set')}</Text>
   // The server names today wherever the schedule has a zone; time off's calendar opens on it.

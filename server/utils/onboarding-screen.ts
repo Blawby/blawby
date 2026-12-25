@@ -9,7 +9,8 @@ import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, WEBSITE_ONBOARDING_P
 import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { ADDRESS_LABELS, addressFields } from '~/server/utils/address-fields'
-import { TIMEZONE_OPTIONS, isValidTimezone, timezoneLabel } from '~/utils/timezone'
+import { isValidTimezone, timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 import { listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { executeBatch, type BatchQuery } from '~/server/db'
@@ -135,6 +136,7 @@ function onboardingSteps(flow: OnboardingFlow, locale: string): NonNullable<Cata
   return flow.steps.map(({ id, action }, index) => ({
     id, title: t(STEP_TITLES[id]),
     progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: flow.steps.length }),
+    ...(index > 0 && { back_label: t('back') }),
     next_label: t(action === 'commit' ? 'finish' : 'next'), fields: STEP_FIELDS[id].map(key),
     ...(id === 'location' ? { apply: { response_key: 'proposed_currency', field: key('currency') } } : {}),
   }))

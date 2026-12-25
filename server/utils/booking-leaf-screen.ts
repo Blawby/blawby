@@ -278,7 +278,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },
       { save_label: t('send'), cancel_label: t('back'), back_step_label: t('back'), intro: requestFrom, steps: [
         { id: 'request', title, progress: '', fields: ['amount_minor', 'note'], next_label: t('next') },
-        { id: 'review', title, progress: '', fields: [], review: {
+        { id: 'review', title, progress: '', back_label: t('back'), fields: [], review: {
           edit_label: t('edit'), apply_label: t('apply'), cancel_label: t('back'), close_label: t('close'),
           rows: [{ id: 'amount', label: amountLabel, step: 'request', value: { field: 'amount_minor' } },
             { id: 'note', label: t('note'), step: 'request', value: { field: 'note' } }],

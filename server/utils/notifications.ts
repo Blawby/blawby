@@ -64,6 +64,7 @@ import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, gu
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
+import { organizationRoleLabel } from '~/utils/organization-access'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
 import { organizationPublicUrl } from '~/server/utils/domains'
 import { PLATFORM_CONTACT_EMAIL } from '~/utils/site-routing'
@@ -2101,15 +2102,18 @@ export async function notifyOrganizationInvited(
     eventType: 'member.invited', entityType: 'invitation', entityId: opts.invitationId,
     dedupeKey: eventKey, metadata: { role: opts.role } })
   await execute(db, `${audit.query} ON CONFLICT(dedupe_key) DO NOTHING`, audit.params)
-  const entry = await queryFirst<{ id: string; timezone: string }>(db, 'SELECT a.id, o.timezone FROM activity_entries a JOIN organization o ON o.id = a.organization_id WHERE a.dedupe_key = ? AND a.organization_id = ?', [eventKey, opts.organizationId])
+  const [entry, source] = await Promise.all([
+    queryFirst<{ id: string; timezone: string; vertical: string | null }>(db, 'SELECT a.id, o.timezone, o.vertical FROM activity_entries a JOIN organization o ON o.id = a.organization_id WHERE a.dedupe_key = ? AND a.organization_id = ?', [eventKey, opts.organizationId]),
+    getPersistedSourceLocale(db, opts.organizationId),
+  ])
   if (!entry) throw new Error('Invitation delivery has no organization receipt')
 
   const rendered = await (await loadEmailRender()).renderNotificationEmail(organizationInviteMessage({
     organizationName: opts.organizationName,
     inviterName: opts.inviterName,
-    role: opts.role,
+    roleLabel: organizationRoleLabel(opts.role, source.locale, entry.vertical),
     inviteUrl,
-    expires: formatTimestamp(opts.expiresAt, 'en-US', entry.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
+    expires: formatTimestamp(opts.expiresAt, source.locale, entry.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
   }), { platformDomain })
 
   await sendEmailNotification(env, db, {

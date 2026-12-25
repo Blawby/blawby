@@ -609,18 +609,19 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
     channex.take()
     channex.listingWrites = []
-    // Channex no longer maps the second listing: its listing read is refused, and that home's nights say why.
+    // Channex no longer maps the second listing: the day's check records it, so that home's Airbnb dot is red and the first stays green.
     channex.missingMapping = '2'
     mock.timers.setTime(localDateTimeToInstant(day(2), '12:00', TZ, 'compatible').getTime())
     try {
-      await assert.rejects(deliver(), /Could not read an Airbnb listing’s status/)
+      await deliver()
+      const airbnb = async (productId: string) => (await readStayHome(db, manager, productId)).listing_status.channels.find(row => row.channel === 'AirBNB')
+      assert.deepEqual([await airbnb(connected), await airbnb(unpriced)], [{ channel: 'AirBNB', status: 'listed' }, { channel: 'AirBNB', status: 'unlisted' }])
     } finally {
       mock.timers.setTime(NOW)
     }
     assert.deepEqual(channex.take().map(request => [request.path, request.values.filter(value => value.property_id === 'prop-1').map(value => [value.date_from, value.date_to])]).filter(([, nights]) => nights!.length),
       [['/restrictions', [[day(501), day(501)]]], ['/availability', [[day(501), day(501)]]]])
     assert.deepEqual(channex.listingWrites, [])
-    assert.deepEqual((await states(unpriced, day(5), day(6)))[0], { state: 'needs_review', detail: 'Channex has no Airbnb mapping for this connected home' })
 
     // Thursday’s nightly closure and Sunday’s standing rule both reach the same rate plan.
     const thursday = day(70)

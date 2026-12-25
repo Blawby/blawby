@@ -832,6 +832,8 @@ export function prepareStayHomeDocument(productId: string) {
 
 /** A home's settings and nightly offer, without its photos, rooms and accessibility. */
 export type StayHomeCore = Omit<StayHome, 'photos' | 'photo_rooms' | 'accessibility'>
+/** A home as a guest's quote reads it: without its host's booking channels. */
+type GuestStayHome = Omit<StayHomeCore, 'listing_status'>
 type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & StayRestrictedWeekdays & Pick<StayHomeCore, 'can_manage_unit' | 'removed_at' | 'variant_id' | 'location_id' | 'base_price_tax_behavior'>
 
 /** The statements that read homes and their nightly prices, for a caller's batch; `organization` is SQL naming the organization. */
@@ -857,7 +859,7 @@ function stayHomeQueries(
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
            p.name, ${includeRemovedWithStays === true ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency
-           ${projection === 'name' ? '' : `, ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
+           ${projection === 'name' ? '' : `, ${scope.sql === PUBLIC_STAY_SQL ? '' : `${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels,`} b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -5355,7 +5357,8 @@ export function publicStayHomeQueries(organizationId: string | BatchQuery, produ
 }
 
 export function publicStayHomeFrom(rows: D1Result, prices: D1Result) {
-  const [home] = stayHomesFrom(rows, prices, stayHomeDetailsFrom)
+  // A guest's read leaves out the host's booking channels.
+  const [home] = stayHomesFrom(rows, prices, (selection, row) => stayHomeDetailsFrom(selection, { ...row, listing_channels: null }))
   if (!home) fail(404, 'STAY_NOT_FOUND', 'That place to stay is not open for booking', 'slug')
   const row = rows.results[0] as Record<string, unknown>
   const guestTerms = bookingPolicy({
@@ -5399,7 +5402,7 @@ function stayAvailabilityWindow(window: number, today: string) {
 }
 
 /** The listing's effective direct limits, shared by the calendar and quote. */
-function directStayLimits(home: StayHomeCore, now: Date, today: string, results: D1Result[]) {
+function directStayLimits(home: GuestStayHome, now: Date, today: string, results: D1Result[]) {
   const rules = home.calendar_rules
   const review = home.confirmation_mode === 'review'
   const hours = rules?.booking_lead_time ?? 0
@@ -5543,7 +5546,7 @@ function stayNightRestriction(stayed: readonly Omit<StayNight, 'channel'>[], dep
   return null
 }
 
-export async function quoteStay(db: DbClient, organizationId: string, home: StayHomeCore, input: StayQuoteInput): Promise<StayQuote> {
+export async function quoteStay(db: DbClient, organizationId: string, home: GuestStayHome, input: StayQuoteInput): Promise<StayQuote> {
   const queries = stayQuoteNightQueries(organizationId, home.product_id, input)
   const nights = queries.length ? await executeBatch(db, queries, { operation: 'Read quote nights' }) : []
   return quoteStayAvailability(home, input, nights)
@@ -5621,7 +5624,7 @@ export function stayExtensionNightsFrom([homes, prices, nights]: D1Result[], fro
   return { home, nights: homeNightsFrom([home], [nights!], from, to)[0]! }
 }
 
-export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput, nights: D1Result[], { checkInventory = true } = {}): StayQuote {
+export function quoteStayAvailability(home: GuestStayHome, input: StayQuoteInput, nights: D1Result[], { checkInventory = true } = {}): StayQuote {
   const checkIn = date(input.check_in_date, 'check_in_date')
   const checkOut = date(input.check_out_date, 'check_out_date')
   const now = new Date()

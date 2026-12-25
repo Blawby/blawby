@@ -14,7 +14,10 @@
  * The key and secret are read from the process environment: Cloudflare
  * secrets cannot be read back, and the secret must be the one the Worker holds.
  *
- * Exits non-zero when a webhook is missing or differs and --apply was not given.
+ * Exits non-zero when a webhook is missing or differs and --apply was not given,
+ * and fails when Channex does not list what --apply wrote. The deploy workflow
+ * runs it with --apply after each Worker deploy: staging's property webhooks
+ * (CHANNEX_WEBHOOK_PROPERTY_IDS) and production's global one.
  */
 import { parseArgs } from 'node:util'
 import { unstable_readConfig } from 'wrangler'

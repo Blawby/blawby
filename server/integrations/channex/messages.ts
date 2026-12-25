@@ -129,7 +129,8 @@ function attachmentUrl(value: unknown, env: ChannexEnv, label: string, field: st
   return url.href
 }
 
-export function parseChannexMessage(value: unknown, env: ChannexEnv): ChannexMessage {
+/** A message read by id carries no thread relationship; its thread is the one the webhook named. */
+export function parseChannexMessage(value: unknown, env: ChannexEnv, threadId?: string): ChannexMessage {
   const row = read('message', 'data', () => resource(value, 'message'))
   if (!row.id.trim()) fail('message', 'id', 'Expected a nonblank message ID')
   const label = `message:${row.id}`
@@ -148,7 +149,7 @@ export function parseChannexMessage(value: unknown, env: ChannexEnv): ChannexMes
     : read(label, 'meta', () => object(attributes.meta, 'meta'))
   return {
     id: row.id,
-    threadId: relation(row, 'message_thread')!,
+    threadId: threadId ?? relation(row, 'message_thread')!,
     sender,
     text,
     attachments,
@@ -181,6 +182,13 @@ export async function getChannexThread(env: ChannexEnv, id: string): Promise<Cha
   const thread = parseChannexThread(await channexGet(env, `/message_threads/${encodeURIComponent(id)}`, 'message_thread'))
   if (thread.id !== id) fail(`message_thread:${thread.id}`, 'id', 'Thread does not match the requested ID')
   return thread
+}
+
+/** One message, read by the id its webhook named: the webhook carries no message time or attachment links. */
+export async function getChannexMessage(env: ChannexEnv, threadId: string, id: string): Promise<ChannexMessage> {
+  const message = parseChannexMessage(await channexGet(env, `/messages/${encodeURIComponent(id)}`, 'message'), env, threadId)
+  if (message.id !== id) fail(`message:${message.id}`, 'id', 'Message does not match the requested ID')
+  return message
 }
 
 export async function listChannexMessages(env: ChannexEnv, threadId: string): Promise<ChannexMessage[]> {

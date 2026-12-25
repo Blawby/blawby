@@ -1,5 +1,5 @@
 import { CHANNEX_PROPERTY_HOME } from './listing-mappings'
-import { execute, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { applyChannelBooking, type ChannelBooking } from '~/server/domain/stays'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { describeErrorForTelemetry } from '~/shared/error-telemetry'
@@ -29,12 +29,18 @@ interface Mapping { organization_id: string; product_id: string; enabled: number
 // "Booking.com" and "BookingCom".
 const CHANNELS: Record<string, ChannelBooking['channel']> = { 'airbnb': 'airbnb', 'vrbo': 'vrbo', 'booking.com': 'booking_com', 'bookingcom': 'booking_com' }
 
-async function log(db: DbClient, entry: { organizationId: string | null; productId: string | null; revisionId: string; status: 'applied' | 'ignored_disconnected' | 'failed'; detail?: string }): Promise<string> {
-  const id = crypto.randomUUID()
-  await execute(db, `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail)
-    VALUES (?, ?, ?, 'channex', 'inbound', 'booking_revision', ?, ?, ?)`,
-  [id, entry.organizationId, entry.productId, entry.revisionId, entry.status, entry.detail ?? null])
-  return id
+function logQuery(entry: { id?: string; organizationId: string | null; productId: string | null; revisionId: string; status: 'ignored_disconnected' | 'failed'; detail?: string } | { id: string; organizationId: string; productId: string; revisionId: string; status: 'applied'; bookingId: string }): BatchQuery {
+  // An applied revision says whether it left its stay overbooked, as the stay it wrote holds it.
+  const detail = entry.status === 'applied'
+    ? { sql: "(SELECT CASE WHEN overbooked = 1 THEN 'overbooked' END FROM bookings WHERE provider = 'channex' AND external_booking_id = ?)", params: [entry.bookingId] }
+    : { sql: '?', params: [entry.detail ?? null] }
+  return { query: `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail)
+    VALUES (?, ?, ?, 'channex', 'inbound', 'booking_revision', ?, ?, ${detail.sql})`,
+  params: [entry.id ?? crypto.randomUUID(), entry.organizationId, entry.productId, entry.revisionId, entry.status, ...detail.params] }
+}
+
+async function log(db: DbClient, entry: Parameters<typeof logQuery>[0], alongside: BatchQuery[] = []): Promise<void> {
+  await executeBatch(db, [logQuery(entry), ...alongside], { operation: 'Record channel booking revision' })
 }
 
 function minorUnits(amount: string, currency: string, bookingId: string): number {
@@ -91,8 +97,13 @@ function importedRevision(revision: Resource): boolean {
   return imported === true
 }
 
-/** One revision: read, land, acknowledge. Throws on anything short of the acknowledgement. */
-export async function applyBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revisionId: string, expectedPropertyId?: string): Promise<RevisionOutcome> {
+/**
+ * One revision: read, land, acknowledge. Throws on anything short of the
+ * acknowledgement. `alongside` is written with the revision's log row when it
+ * lands: the warning a `non_acked_booking` event raised about it. A revision
+ * that fails records only its failure, and Channex redelivers the event.
+ */
+export async function applyBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revisionId: string, expectedPropertyId?: string, alongside: BatchQuery[] = []): Promise<RevisionOutcome> {
   let revision: Resource
   try {
     if (env.CHANNEX_PRODUCTION_ROUTE !== undefined && !expectedPropertyId) throw new ChannexDataError('Missing webhook property ID')
@@ -102,7 +113,7 @@ export async function applyBookingRevision(db: DbClient, env: ChannexEnv & Guest
     await log(db, { organizationId: null, productId: null, revisionId, status: 'failed', detail: describeErrorForTelemetry(error) })
     throw error
   }
-  return landBookingRevision(db, env, revision)
+  return landBookingRevision(db, env, revision, alongside)
 }
 
 /**
@@ -120,7 +131,7 @@ export async function pendingBookingRevisions(env: ChannexEnv, propertyId: strin
 }
 
 /** Land one revision Channex delivered and acknowledge it. */
-export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revision: Resource): Promise<RevisionOutcome> {
+export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revision: Resource, alongside: BatchQuery[] = []): Promise<RevisionOutcome> {
   const revisionId = revision.id
   let mapping: Mapping | null = null
   try {
@@ -136,22 +147,23 @@ export async function landBookingRevision(db: DbClient, env: ChannexEnv & GuestI
     if (!mapping || mapping.enabled !== 1) {
       if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw new ChannexDataError('Booking property is not ready during account transition')
       // D-G: a home nobody connected, or one disconnected, takes nothing; the revision is logged and acknowledged.
-      await log(db, { organizationId: mapping?.organization_id ?? null, productId: mapping?.product_id ?? null, revisionId, status: 'ignored_disconnected', detail: `property ${propertyId}` })
+      await log(db, { organizationId: mapping?.organization_id ?? null, productId: mapping?.product_id ?? null, revisionId, status: 'ignored_disconnected', detail: `property ${propertyId}` }, alongside)
       await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
       return { status: 'ignored_disconnected' }
     }
     const booking = revisedBooking(revision, propertyId)
-    const stay = await applyChannelBooking(db, env, mapping.organization_id, mapping.product_id, booking)
+    // The outcome is recorded with the stay, before the acknowledgement: once
+    // Channex drops the revision from its feed it cannot be recovered from
+    // there. The row reads `applied` until the acknowledgement is confirmed.
+    const entry = crypto.randomUUID()
+    const stay = await applyChannelBooking(db, env, mapping.organization_id, mapping.product_id, booking,
+      [logQuery({ id: entry, organizationId: mapping.organization_id, productId: mapping.product_id, revisionId, status: 'applied', bookingId: booking.external_booking_id }), ...alongside])
     if (stay.change && stay.change.terms.overbooked && !stay.change.previous?.overbooked) {
       const { notifyChannelStay } = await import('~/server/utils/notifications')
       await notifyChannelStay(env, db, mapping.organization_id, { stayId: stay.id, revisionId, ...stay.change })
     } else if (stay.change && !booking.imported) {
       await publishEvent(env, { type: 'stay.channel_revision', organization_id: mapping.organization_id, booking_id: stay.id, revision_id: revisionId, ...stay.change })
     }
-    // The outcome is recorded before the acknowledgement: once Channex drops the
-    // revision from its feed it cannot be recovered from there. The row reads
-    // `applied` until the acknowledgement is confirmed.
-    const entry = await log(db, { organizationId: mapping.organization_id, productId: mapping.product_id, revisionId, status: 'applied', detail: stay.overbooked ? 'overbooked' : undefined })
     await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
     await execute(db, "UPDATE channel_sync_log SET status = 'acknowledged' WHERE id = ?", [entry])
     return { status: 'acknowledged', booking_id: stay.id, overbooked: stay.overbooked }

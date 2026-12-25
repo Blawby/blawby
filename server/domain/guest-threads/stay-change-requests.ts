@@ -5,14 +5,13 @@ import { z } from 'zod'
 import { queryAll, queryFirst, type DbClient } from '~/server/db'
 import { bookingDay } from '~/server/domain/requests'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { channexAccount, productionAccount, type ChannexEnv } from '~/server/integrations/channex/client'
+import { channexAccount, type ChannexEnv } from '~/server/integrations/channex/client'
 import { notifyBookingChangeOwner, stayParty } from '~/server/utils/notifications'
 import { stayChangeDifferences } from '~/server/notifications/events'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
 import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
-import { listAlterationRequests, readAlterationRequest, resolveAlterationRequest, type AlterationRequest } from '~/server/integrations/channex/live-feed'
-import { describeErrorForTelemetry } from '~/shared/error-telemetry'
+import { readAlterationRequest, resolveAlterationRequest, type AlterationRequest } from '~/server/integrations/channex/live-feed'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatCalendarDate } from '~/utils/timezone'
@@ -143,13 +142,13 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
       for (const revision of await pendingBookingRevisions(env, request.propertyId, request.bookingId)) await landBookingRevision(db, env, revision)
       stay = await read()
     }
-    if (!stay) throw new HTTPError({ statusCode: 409, message: `Airbnb change request ${request.id} names booking ${request.bookingId}, which Channex has not sent as a stay`, data: { code: 'CHANNEL_BOOKING_NOT_LANDED', field: 'bms.booking_id' } })
+    if (!stay) throw new HTTPError({ statusCode: 503, message: `Airbnb change request ${request.id} names booking ${request.bookingId}, which Channex has not sent as a stay`, data: { code: 'CHANNEL_BOOKING_NOT_LANDED', field: 'bms.booking_id' } })
     // The booking's Airbnb conversation, mirrored from the thread the request names when it has not arrived yet.
     if (!stay.mirrored && request.messageThreadId) {
       await mirrorChannexThread(db, env, request.messageThreadId, request.propertyId)
       stay = await read()
     }
-    if (!stay) throw new HTTPError({ statusCode: 409, message: `Airbnb change request ${request.id} names a stay that changed while its conversation was mirrored`, data: { code: 'CHANNEL_BOOKING_NOT_LANDED', field: 'bms.booking_id' } })
+    if (!stay) throw new HTTPError({ statusCode: 503, message: `Airbnb change request ${request.id} names a stay that changed while its conversation was mirrored`, data: { code: 'CHANNEL_BOOKING_NOT_LANDED', field: 'bms.booking_id' } })
     const { id: stayId, conversation_id: threadId } = stay
     const before: Terms = { check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, infants: stay.infants, total_minor: stay.total_minor, currency: stay.currency }
     const proposal: Proposal = { source: 'airbnb', initiated_by: request.initiatedBy, live_feed_event_id: request.id, property_id: request.propertyId, booking_id: request.bookingId, stay_id: stayId, before, after: request.after }
@@ -194,29 +193,16 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
 }
 
 /**
- * Channex's alteration requests, for one property (a webhook's) or every one:
- * the backup for a webhook that never arrived, and the only way to learn that
- * a request was resolved on Airbnb. Every request is tried; the run fails
- * naming the ones that did not land.
+ * An `alteration_request` webhook: the one request it names, read from the
+ * live feed for what its payload leaves out (when it was made, and Airbnb's
+ * reservation saying who asked). Channex sends no event when a request is
+ * declined, cancelled or withdrawn on Airbnb; the host's answer reads the
+ * request again first (respondToStayChangeRequest).
  */
-export async function runAlterationRequestFeed(db: DbClient, env: CloudflareEnv, propertyId?: string): Promise<{ recorded: number; reconciled: number }> {
-  let recorded = 0
-  let reconciled = 0
-  const failures: string[] = []
-  const production = productionAccount(env)
-  const accounts = propertyId ? [channexAccount(env, propertyId)] : production ? [env, production.env] : [env]
-  for (const account of accounts) for (const request of await listAlterationRequests(account, propertyId)) {
-    try {
-      if ((propertyId && propertyId !== request.propertyId) || (production && production.transfers.some(transfer => transfer.property_ids.includes(request.propertyId)) !== (account !== env))) throw new Error('Change request is outside its property or account')
-      const outcome = await takeAlterationRequest(db, env, request)
-      if (outcome === 'recorded') recorded += 1
-      if (outcome === 'reconciled') reconciled += 1
-    } catch (error) {
-      failures.push(`${request.id}: ${describeErrorForTelemetry(error)}`)
-    }
-  }
-  if (failures.length) throw new Error(`${failures.length} Airbnb change request(s) did not land: ${failures.join('; ')}`)
-  return { recorded, reconciled }
+export async function takeAlterationRequestEvent(db: DbClient, env: CloudflareEnv, propertyId: string, liveFeedEventId: string): Promise<{ outcome: Awaited<ReturnType<typeof takeAlterationRequest>> }> {
+  const request = await readAlterationRequest(channexAccount(env, propertyId), liveFeedEventId)
+  if (request.id !== liveFeedEventId || request.propertyId !== propertyId) throw new Error('Change request is outside its webhook property')
+  return { outcome: await takeAlterationRequest(db, env, request) }
 }
 
 /**

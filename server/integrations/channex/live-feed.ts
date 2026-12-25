@@ -1,4 +1,4 @@
-import { channexList, channexRequest, type ChannexEnv } from './client'
+import { channexRequest, type ChannexEnv } from './client'
 import { ChannexDataError, integer, nullableString, object, resource, string, type Resource } from './data'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 
@@ -65,9 +65,10 @@ export function alterationRequest(event: Resource): AlterationRequest {
 /**
  * An Airbnb guest asking about dates before booking: a live feed `inquiry`
  * event whose `payload.booking_details` states the dates, party, listing and
- * the time Airbnb counts as the host's response deadline. Read as Channex
- * served it on 2026-11-01 (docs.channex.io Webhook Collection lists the event
- * and its payload; the field formats are not documented).
+ * the time Airbnb counts as the host's response deadline. The `inquiry`
+ * webhook's payload is that event's payload (docs.channex.io Webhook
+ * Collection), read as Channex served it on 2026-11-01; the field formats are
+ * not documented.
  */
 export interface AirbnbInquiry {
   id: string
@@ -108,20 +109,9 @@ export function airbnbInquiry(event: Resource): AirbnbInquiry {
   }
 }
 
-export async function readAirbnbInquiry(env: ChannexEnv, id: string): Promise<AirbnbInquiry> {
-  const body = await channexRequest(env, `/live_feed/${encodeURIComponent(id)}`)
-  return airbnbInquiry(resource(body.data, 'live_feed_event'))
-}
-
 export async function readAlterationRequest(env: ChannexEnv, id: string): Promise<AlterationRequest> {
   const body = await channexRequest(env, `/live_feed/${encodeURIComponent(id)}`)
   return alterationRequest(resource(body.data, 'live_feed_event'))
-}
-
-/** The alteration requests of one property, or of the whole account, newest first, as Channex lists them. */
-export async function listAlterationRequests(env: ChannexEnv, propertyId?: string): Promise<AlterationRequest[]> {
-  const filter = { 'filter[event]': 'alteration_request', ...(propertyId ? { 'filter[property_id]': propertyId } : {}) }
-  return (await channexList(env, '/live_feed', 'live_feed_event', filter)).map(alterationRequest)
 }
 
 /**

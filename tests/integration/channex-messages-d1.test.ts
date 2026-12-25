@@ -126,6 +126,13 @@ class Provider {
       assert.equal(url.searchParams.get('order[inserted_at]'), 'asc')
       return json({ data: this.messages, meta: { total: this.messages.length } })
     }
+    // A message read by id, as Channex serves it: no thread relationship.
+    const single = url.pathname.match(/^\/api\/v1\/messages\/([^/]+)$/)
+    if (method === 'GET' && single) {
+      const found = this.messages.find(message => message.id === single[1])
+      if (!found) return Response.json({ errors: { code: 'resource_not_found', title: 'Resource Not Found' } }, { status: 404 })
+      return json({ data: { id: found.id, type: found.type, attributes: found.attributes } })
+    }
     if (method === 'POST' && url.pathname === '/api/v1/attachments') {
       const body = JSON.parse(String(init.body)) as { attachment: { file: string; file_name: string; file_type: string } }
       this.uploads.push(body.attachment)
@@ -252,7 +259,8 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.deepEqual(provider.fileReads, ['/attachment/file'])
     assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 1)
     assert.equal(await db.prepare('SELECT count(*) FROM media_assets').first('count(*)'), 1)
-    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), code('CHANNEL_MESSAGE_NOT_READY'))
+    // A message Channex cannot serve yet fails as Channex's answer, so the event comes back.
+    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), { providerStatus: 404 })
     provider.propertyId = 'another-property'
     await assert.rejects(mirrorChannexThread(db, env, 'thread', 'property'), code('INVALID_PROVIDER_RESPONSE'))
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
@@ -714,9 +722,9 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
   try {
     const stay = await applyChannelBooking(db, env, ORG, productId, booking())
     const providerReview = { id: 'airbnb-review', ota_reservation_id: 'Airbnb-booking', updated_at: NOW, submission_expires_at: '2027-01-17T17:00:00.000Z' }
-    const mirror = (attributes: typeof providerReview, event: 'review' | 'updated_review' = 'review', observedAt = now) => {
+    const mirror = (attributes: typeof providerReview, observedAt = now) => {
       reviews.set(attributes.id, airbnbReviewResource(attributes.id, attributes))
-      return mirrorChannexGuestReview(db, env, event, 'property', { id: attributes.id }, observedAt)
+      return mirrorChannexGuestReview(db, env, 'property', { id: attributes.id }, observedAt)
     }
     await mirror(providerReview)
     await mirror({ ...providerReview, id: 'another-review' })
@@ -764,9 +772,9 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     readFails = true
     await assert.rejects(send(), code('GUEST_REVIEW_IN_PROGRESS'))
     readFails = false
-    await mirror(providerReview, 'review', now)
+    await mirror(providerReview, now)
     assert.equal((await read())?.guest_review_claimed_at, now.toISOString())
-    await mirror(providerReview, 'updated_review', new Date(now.getTime() + 1000))
+    await mirror(providerReview, new Date(now.getTime() + 1000))
     assert.equal((await read())?.guest_review_claimed_at, null)
     assert.ok((await reviewCards()).some(card => card.id === `guest-review:${stay.id}`))
     status = 200
@@ -782,7 +790,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
       ...providerReview, is_submitted: true, is_hidden: false, is_expired: true, overall_score: 10,
       scores: [{ category: 'clean', score: 10 }], content: 'A lovely stay.',
     }))
-    await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: providerReview.id }, new Date(now.getTime() + 3000))
+    await mirrorChannexGuestReview(db, env, 'property', { id: providerReview.id }, new Date(now.getTime() + 3000))
     assert.ok((await read())?.guest_review_submitted_at)
     await assert.rejects(send(), code('GUEST_REVIEW_SENT'))
     status = 500
@@ -796,7 +804,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
       [{ id: 'channex:airbnb-review', booking_id: stay.id, rating: 5 }])
     await assert.rejects(send(), code('GUEST_REVIEW_SENT'))
     reviews.set(soonReview.id, airbnbReviewResource(soonReview.id, { ...soonReview, is_submitted: true, is_hidden: true }))
-    await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: soonReview.id }, now)
+    await mirrorChannexGuestReview(db, env, 'property', { id: soonReview.id }, now)
     const external = await read(now, soon.id)
     assert.deepEqual([external?.guest_review_submitted_at, external?.guest_review, external?.days_left], [now.toISOString(), null, null])
     await assert.rejects(send(now, soon.id), code('GUEST_REVIEW_SENT'))
@@ -807,7 +815,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     })
     const lateReview = { ...providerReview, id: 'expired-review', ota_reservation_id: 'Airbnb-late', updated_at: '2027-03-02T17:00:00.000Z', submission_expires_at: '2027-03-10T10:00:00.000000' }
     reviews.set(lateReview.id, airbnbReviewResource(lateReview.id, { ota_reservation_id: lateReview.ota_reservation_id, expired_at: '2027-04-01T10:00:00Z' }))
-    await mirrorChannexGuestReview(db, env, 'review', 'property', { id: lateReview.id }, now)
+    await mirrorChannexGuestReview(db, env, 'property', { id: lateReview.id }, now)
     assert.equal((await read(new Date('2027-03-09T10:00:00.000Z'), late.id))?.days_left, null)
     await mirror(lateReview)
     assert.equal((await read(new Date('2027-03-10T09:59:59.999Z'), late.id))?.days_left, 1)
@@ -815,7 +823,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     const beforeProviderExpiry = new Date('2027-03-09T10:00:00.000Z')
     status = 422
     await assert.rejects(send(beforeProviderExpiry, late.id), code('GUEST_REVIEW_EXPIRED'))
-    await mirror(lateReview, 'review', beforeProviderExpiry)
+    await mirror(lateReview, beforeProviderExpiry)
     const closed = await read(beforeProviderExpiry, late.id)
     assert.deepEqual([closed?.expired, closed?.guest_review_claimed_at, closed?.guest_review], [true, null, null])
     await assert.rejects(send(beforeProviderExpiry, late.id), code('GUEST_REVIEW_EXPIRED'))
@@ -929,8 +937,8 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.equal(await unchanged(), unchangedAt)
     assert.equal(await invalidations(), cacheBefore)
     assert.equal(requests.length, 17)
-    const badEvent = await mirrorChannexGuestReview(db, env, 'review', 'property', { id: 'odd-score' }, new Date())
-    assert.equal(badEvent.review_sync?.could_not_import, 1)
+    // A review that did not import answers 503, so Channex sends it again.
+    await assert.rejects(mirrorChannexGuestReview(db, env, 'property', { id: 'odd-score' }, new Date()), { status: 503, data: { code: 'REVIEW_NOT_IMPORTED', field: 'payload.id' } })
     assert.equal(await db.prepare("SELECT count(*) AS count FROM activity_entries WHERE event_name = 'review.import_failed'").first('count'), 1)
 
     // Insights counts what the site shows: an imported review awaiting approval is in neither.
@@ -944,7 +952,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
       .bind('channex:revealed').first()
     assert.deepEqual(persisted, { booking_id: stay.id, product_id: productId, google_review_id: 'revealed', status: 'pending', original_review_date: received_at, rating: 4 })
 
-    await mirrorChannexGuestReview(db, env, 'updated_review', 'property', { id: 'revealed' }, new Date())
+    await mirrorChannexGuestReview(db, env, 'property', { id: 'revealed' }, new Date())
     const managed = await listOrganizationReviews(db, ORG)
     assert.equal(managed.find(review => review.id === 'channex:revealed')?.owner_reply, 'Thanks for visiting.')
     assert.equal(managed.find(review => review.id === 'channex:historical')?.author_name, 'Airbnb guest')

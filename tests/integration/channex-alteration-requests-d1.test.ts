@@ -8,7 +8,7 @@ import { captureEvents } from './support/events.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { mirrorChannexThread } from '../../server/domain/guest-threads/channel-messages.ts'
-import { runAlterationRequestFeed } from '../../server/domain/guest-threads/stay-change-requests.ts'
+import { takeAlterationRequestEvent } from '../../server/domain/guest-threads/stay-change-requests.ts'
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { getStay } from '../../server/domain/stays.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
@@ -64,11 +64,6 @@ class FakeChannex {
     const method = (init.method ?? 'GET').toUpperCase()
     const path = url.pathname.replace('/api/v1', '')
     const json = (body: unknown) => Response.json(body)
-    if (method === 'GET' && path === '/live_feed') {
-      assert.equal(url.searchParams.get('filter[event]'), 'alteration_request')
-      const rows = [...this.requests.keys()].reverse().map(id => this.event(id))
-      return json({ data: rows, meta: { total: rows.length } })
-    }
     let match = path.match(/^\/live_feed\/([^/]+)\/resolve$/)
     if (method === 'POST' && match) {
       const id = match[1]!, body = JSON.parse(String(init.body)) as { resolution: { accept: string } }
@@ -230,11 +225,11 @@ test('a guest change request lands once in the stay conversation, survives a rel
     // The request arrives before the booking's conversation: the thread it names is mirrored first.
     const { id: stayId } = await airbnbStay(db, env, channex, false)
     channex.requests.set('alt-1', { booking: 'bk-1', after: { arrival: '2027-01-10', departure: '2027-01-14', adults: 3, amount: '600.00' }, status: null })
-    assert.deepEqual(await runAlterationRequestFeed(db, env, PROPERTY), { recorded: 1, reconciled: 0 })
+    assert.deepEqual(await takeAlterationRequestEvent(db, env, PROPERTY, 'alt-1'), { outcome: 'recorded' })
     const stay = (await db.prepare("SELECT b.id, c.id AS conversation_id FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.kind = 'booking' WHERE b.id = ?").bind(stayId).first<{ id: string; conversation_id: string }>())!
     assert.equal(typeof stay.conversation_id, 'string')
-    // A repeated webhook or feed run records nothing twice and alerts nobody twice.
-    assert.deepEqual(await runAlterationRequestFeed(db, env), { recorded: 0, reconciled: 0 })
+    // A repeated webhook records nothing twice and alerts nobody twice.
+    assert.deepEqual(await takeAlterationRequestEvent(db, env, PROPERTY, 'alt-1'), { outcome: 'unchanged' })
     const [request, ...extra] = await requests(db, stay.conversation_id)
     assert.deepEqual([request && { author_kind: request.author_kind, channel: request.channel, event: request.event }, extra], [{ author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, channel: 'airbnb', event: 'alt-1' }, []])
     assert.deepEqual(await alerts(db, request!.id), [{ purpose: 'owner_alert', channel: 'email', status: 'sent' }])
@@ -296,15 +291,15 @@ test('a guest change request lands once in the stay conversation, survives a rel
     // An answered change is not Today's work any more.
     assert.deepEqual(await today(), quietSuggestions)
 
-    // Answering again, or the feed seeing it resolved, changes nothing and sends nothing to Channex.
+    // Answering again, or its webhook delivered again, changes nothing and sends nothing to Channex.
     assert.equal((await answer(stay.id, request!.id, 'accept_change')).status, 204)
-    assert.deepEqual(await runAlterationRequestFeed(db, env), { recorded: 0, reconciled: 0 })
+    assert.deepEqual(await takeAlterationRequestEvent(db, env, PROPERTY, 'alt-1'), { outcome: 'unchanged' })
     assert.equal(channex.resolutions.length, 1)
     assert.deepEqual(await today(), quietSuggestions)
 
     // Declining a later request resolves it on Channex and leaves the stay as it is.
     channex.requests.set('alt-2', { booking: 'bk-1', after: { arrival: '2027-01-11', departure: '2027-01-15', adults: 3, amount: '600.00' }, status: null })
-    assert.deepEqual(await runAlterationRequestFeed(db, env, PROPERTY), { recorded: 1, reconciled: 0 })
+    assert.deepEqual(await takeAlterationRequestEvent(db, env, PROPERTY, 'alt-2'), { outcome: 'recorded' })
     const declined = (await requests(db, stay.conversation_id)).find(row => row.event === 'alt-2')!
     assert.equal((await answer(stay.id, declined.id, 'decline_change')).status, 204)
     assert.deepEqual(channex.resolutions.at(-1), { id: 'alt-2', body: { resolution: { accept: 'decline' } } })

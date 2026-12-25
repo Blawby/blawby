@@ -225,6 +225,13 @@
       "when": 1798109412575,
       "tag": "0031_block_picture_slots",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798165991196,
+      "tag": "0032_channex_webhook_events",
+      "breakpoints": true
     }
   ]
 }

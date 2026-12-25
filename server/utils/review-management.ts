@@ -341,7 +341,7 @@ async function importReviewById(db: DbClient, env: ChannexEnv, home: ReviewHome,
   await importReviewPage(db, home, [response.data], started, result)
 }
 
-export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, _event: 'review' | 'updated_review', propertyId: unknown, payload: unknown, now: Date) {
+export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, propertyId: unknown, payload: unknown, now: Date) {
   const ref = reviewRef.safeParse(payload)
   if (!ref.success || typeof propertyId !== 'string' || !propertyId) {
     throw reviewError(400, 'INVALID_WEBHOOK', 'The review notification needs review and property IDs', 'payload')
@@ -358,10 +358,14 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, _e
     if (!(error instanceof ChannexError) || error.providerStatus !== 404) throw error
     reportReviewFailure(result, 'Airbnb could not find the review.')
   }
-  if (result.could_not_import) await executeBatch(db, [organizationEventQuery({
-    organizationId: home.organization_id, eventType: 'review.import_failed', entityType: 'product', entityId: home.product_id,
-    metadata: { ...result, channex_review_id: ref.data.id },
-  })])
+  if (result.could_not_import) {
+    await executeBatch(db, [organizationEventQuery({
+      organizationId: home.organization_id, eventType: 'review.import_failed', entityType: 'product', entityId: home.product_id,
+      metadata: { ...result, channex_review_id: ref.data.id },
+    })])
+    // Channex sends the review again only after a 5xx.
+    throw reviewError(503, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
+  }
   return { status: 'mirrored', review_sync: result }
 }
 

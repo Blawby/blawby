@@ -97,12 +97,15 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('manage')
     await page.getByTestId('catalog-request-money').click()
     await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
-    // Stripe stops card payments as the host sends the request. The Worker refuses the submitted form.
+    // Stripe stops card payments for the moment the host sends the request: the Worker refuses the submitted form, and payments are back by the time
+    // the refusal is drawn. The open sheet reads again on any change it hears, and while payments are stopped it would rightly offer Set up payments instead.
     const cardPayments = (status: string) => localSql(baseURL!, `UPDATE stripe_connected_accounts SET card_payments_status = '${status}' WHERE id = '${fixture}'`)
     await page.setViewportSize({ width: 1024, height: 768 })
     await page.route(url => url.pathname === `/api/dashboard/bookings/${upcomingId}/rent-link`, async route => {
       await cardPayments('restricted')
-      await route.continue()
+      const response = await route.fetch()
+      await cardPayments('active')
+      await route.fulfill({ response })
     }, { times: 1 })
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const refusal = page.getByRole('alert').filter({ hasText: 'Set up payments to request money from your guests.' })
@@ -110,7 +113,6 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const [said, button] = [(await refusal.boundingBox())!, (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!]
     expect(said.y + said.height).toBeLessThanOrEqual(button.y)
     await page.screenshot({ path: `${directory}/request-money-refused-1024.png` })
-    await cardPayments('active')
     // The balance is paid in cash while the sheet is open: the sheet says there is nothing left to ask for, and no longer offers Send.
     const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {
       amount_minor: 1_500_000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),

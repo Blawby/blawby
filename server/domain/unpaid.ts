@@ -491,19 +491,14 @@ export const moneyRequestRefusalText = (refusal: MoneyRequestRefusal, locale: st
  * time, due or not, once payments are on and its guest can receive the request.
  * `unpaid` is the booking's dues at `now`, for a caller that has them.
  */
-export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolean, env: EmailDeliveryEnv | undefined, now = new Date(), unpaid?: Due[]):
-  | { ask: RequestableMoney; refusal: null }
-  | { ask: null; refusal: 'payments'; draft: RequestableMoney }
-  | { ask: null; refusal: Exclude<MoneyRequestRefusal, 'payments'> } {
+export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolean, env: EmailDeliveryEnv, now = new Date(), unpaid?: Due[]): { ask: RequestableMoney; refusal: null } | { ask: null; refusal: MoneyRequestRefusal } {
   if (!row) return { ask: null, refusal: 'stay' }
   const ask = requestableMoney(row, now, unpaid ?? bookingDues(row, row, now))
   if (typeof ask === 'string') return { ask: null, refusal: ask }
-  // A guest with no email reads the request in their own Blawby account. Authorizing later rent needs a deliverable email.
-  const canEmail = Boolean(row.guest_email && env && !guestEmailRefusal(env, row.guest_email))
-  const draft = canEmail ? ask : { ...ask, autopay: false }
-  if (!payments) return { ask: null, refusal: 'payments', draft }
-  const canReceive = row.guest_email ? canEmail : row.guest_account_readable
-  return canReceive ? { ask: draft, refusal: null } : { ask: null, refusal: 'guest_email' }
+  if (!payments) return { ask: null, refusal: 'payments' }
+  // A guest with no email reads the request in their own Blawby account. Authorizing later rent needs an email, so they are asked for the money alone.
+  if (!row.guest_email) return row.guest_account_readable ? { ask: { ...ask, autopay: false }, refusal: null } : { ask: null, refusal: 'guest_email' }
+  return guestEmailRefusal(env, row.guest_email) ? { ask: null, refusal: 'guest_email' } : { ask, refusal: null }
 }
 
 function requestableMoney(row: UnpaidRow, now: Date, unpaid: Due[]): RequestableMoney | 'stay' | 'checkout' | 'paid' | 'autopay' {

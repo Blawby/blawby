@@ -110,15 +110,14 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const locale = applicationLocale(event)
   const row = owes!.results[0] as UnpaidRow | undefined
   const setup = await readStripeCheckoutSetup(db, organization.id, env, checkoutSellerFromRows(seller!.results))
-  const request = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
-  const { ask, refusal } = request
+  const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
   const asked = row ? moneyRequested(row, requestNow(event)) : null
   const offer = refusal === 'payments' ? paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, null, locale) : null
   const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
       : offer ? { id: 'set-up-payments', label: platformText(locale, 'cms_metadata.today.set_up_payments'), icon: 'i-lucide-credit-card', to: offerPath(offer, `/dashboard/${encodeURIComponent(slug)}`, `bookings/${encodeURIComponent(bookingId)}`) } : null
-  return { row, ...request, asked, action }
+  return { row, ask, asked, refusal, action }
 }
 
 /**

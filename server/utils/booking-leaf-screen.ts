@@ -232,13 +232,12 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const stay = night?.total_minor !== undefined && !isChannelManagedStay(night) ? night : null
     const session = timed?.balance ? timed : null
     const rentAction = query.get('rent_action')
-    const { row: owing, asked = null } = asking ?? {}
-    const ask = asking?.refusal === 'payments' ? asking.draft : asking?.ask
+    const { row: owing, ask = null, asked = null } = asking ?? {}
     const guest = stayGuestFirstName(night?.guest_name ?? null) ?? platformText(locale, 'cms_metadata.today.the_guest')
     const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows_label: t('request_from'), rows: [{ id: 'guest', avatar: true, image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: guest,
       summary: [`${formatCalendarRange(night.check_in_date, night.check_out_date, locale)} • ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: night.adults + night.children + night.infants, value: night.adults + night.children + night.infants })}`, read.home?.internal_name ?? read.home?.name].filter(Boolean).join('\n') }] } : undefined
     // A stay whose guest cannot be asked for money says why, over the one thing that would change it.
-    if (rentAction === 'request' && night?.total_minor !== undefined && asking?.refusal && !ask) {
+    if (rentAction === 'request' && night?.total_minor !== undefined && asking?.refusal) {
       return { title: t('request_money'), presentation: dashboardPresentation, fields: [], back_to: back, intro: requestFrom,
         rows: [{ id: 'request-money-refused', label: moneyRequestRefusalText(asking.refusal, locale) }, ...asking.action ? [asking.action] : []] }
     }
@@ -280,9 +279,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         { key: 'note', section_heading: t('note'), label: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
           character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true },
       ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },
-      { save_label: t('send'), cancel_label: t('back'), intro: requestFrom,
-        // Payment setup can change while the form is open. Keep the draft available; the submit decides whether it can be sent.
-        rows: asking?.refusal === 'payments' && asking.action ? [asking.action] : [] })
+      { save_label: t('send'), cancel_label: t('back'), intro: requestFrom })
     }
     if (canConfirm && stay && rentAction === 'terms') {
       const contractual = { field: 'rent_full_installments', values: ['true'] }

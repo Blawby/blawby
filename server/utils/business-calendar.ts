@@ -187,7 +187,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     ...(agenda?.queries.map(onlyWithAgenda) ?? []), ...(yearDays ? [yearDays.query] : []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params: requestedParams, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
+  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
     statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
 }
@@ -198,7 +198,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { slug, day, params: requestedParams, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
   const params = { ...requestedParams }
   const { env, organization } = source

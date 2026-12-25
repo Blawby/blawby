@@ -6,6 +6,7 @@ import { getIcons } from '@iconify/utils'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { DOCS_CATEGORY_ART } from './utils/docs-category-art'
 import { PLATFORM_THEME_STORAGE_KEY, readPlatformThemePreference } from './shared/platform-theme'
+import { dashboardFrameIcons } from './shared/dashboard-web-nav'
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from './shared/zaraz-consent-mode'
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
@@ -31,18 +32,19 @@ const claimedRoutesModulePath = resolve(import.meta.dirname, '.nuxt-generated/cl
 // includes their data at build time, with no icon API or Worker collection.
 const requireFromConfig = createRequire(import.meta.url)
 const customIconData = requireFromConfig('./build/icon-data/custom-icons.json')
-function pickIcons(collection: string, names: string[]) {
-  const data = customIconData[collection]
+function pickIcons(collection: string, names: readonly string[], data = customIconData[collection]) {
   if (!data) throw new Error(`No local icon data for collection: ${collection}`)
-  const subset = getIcons(data, names, true)
-  if (!subset) throw new Error(`Missing icon(s) in local ${collection} data: ${names.join(', ')}`)
+  const subset = getIcons(data, [...names], true)
+  if (!subset) throw new Error(`Missing icon(s) in ${collection} data: ${names.join(', ')}`)
 
   if (subset.not_found && subset.not_found.length > 0) {
-    throw new Error(`Missing icon(s) in local ${collection} data: ${subset.not_found.join(', ')}`)
+    throw new Error(`Missing icon(s) in ${collection} data: ${subset.not_found.join(', ')}`)
   }
 
   return subset
 }
+// The server-drawn dashboard frame draws a few Lucide icons; importing the package put all of Lucide in the Worker.
+const dashboardFrameIconData = pickIcons('lucide', dashboardFrameIcons, requireFromConfig('@iconify-json/lucide/icons.json'))
 // Optional build analysis for bundle inspection; it has no runtime effect.
 const analyzeBundle = process.env.PERF_BUNDLE_ANALYZE === 'true'
 const workerWasmExternal = /(?:index_bg|yoga|webp_dec|squoosh_png_bg)\.wasm$/
@@ -490,6 +492,9 @@ export default defineNuxtConfig({
     serverAssets: [{ baseName: 'expo-web', dir: resolve(import.meta.dirname, '.expo-web/server') }],
     // Workers Assets answers a request for any file in the public directory before the Worker runs
     // (wrangler.toml has no run_worker_first), so Nitro's list of those files could only ever answer "no".
-    virtual: { '#nitro/virtual/public-assets-data': 'export default {}' },
+    virtual: {
+      '#nitro/virtual/public-assets-data': 'export default {}',
+      '#dashboard-frame-icons': `export default ${JSON.stringify(dashboardFrameIconData)}`,
+    },
   }
 })

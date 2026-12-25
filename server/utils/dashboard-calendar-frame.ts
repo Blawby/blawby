@@ -1,5 +1,5 @@
 import { homeCalendarToday } from '~/shared/home-calendar-viewport'
-import { icons } from '@iconify-json/lucide'
+import icons from '#dashboard-frame-icons'
 import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barStretches, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, stayLanes, staysInView, type BarStretch } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CalendarStay } from '~/shared/home-calendar-viewport'

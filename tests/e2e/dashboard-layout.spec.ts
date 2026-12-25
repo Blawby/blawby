@@ -911,7 +911,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         }
       })
       console.log('All Homes publication label at 375 px', dimensions)
-      expect(dimensions).toMatchObject({ lines: 2, height: 26, naturalHeight: 26 })
+      // The binary label fits on one line, drawn in full.
+      expect(dimensions).toMatchObject({ lines: 1, height: 13, naturalHeight: 13 })
       await homeRow.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
     }
     await shot(`all-homes-${viewport.width}`)

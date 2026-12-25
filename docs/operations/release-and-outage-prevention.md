@@ -442,14 +442,22 @@ is refused while a referencing child remains.
 failures=0
 while IFS= read -r row; do
   key=$(jq -r '[.table, .key] | @tsv' <<<"$row")
-  result=$(jq -c '{sql}' <<<"$row" |
-    curl --silent --show-error \
+  reply=$(jq -c '{sql}' <<<"$row" |
+    curl --silent --show-error --write-out '\n%{http_code}' \
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
       -H 'Content-Type: application/json' --data-binary @- \
       "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$NEW_DB_ID/query") ||
     { printf '%s\t%s\n' "$key" 'D1 request failed; verify the live row' >&2; exit 1; }
-  if ! jq -e 'type == "object" and has("success")' <<<"$result" >/dev/null; then
-    printf '%s\t%s\n' "$key" "$result" >&2
+  http_status=${reply##*$'\n'}
+  result=${reply%$'\n'*}
+  if ! jq -e --arg status "$http_status" '
+    type == "object" and (
+      (($status | startswith("2")) and .success == true)
+      or ((($status | startswith("2")) or $status == "400") and
+          (.errors | type == "array" and length > 0 and
+           all(.[]; .code == 7500 and (.message | test("\\bSQLITE_CONSTRAINT(_[A-Z]+)*\\b")))))
+    )' <<<"$result" >/dev/null; then
+    printf '%s\tHTTP %s: %s\n' "$key" "$http_status" "$result" >&2
     exit 1
   fi
   if ! jq -e '.success and any(.result[]?.results[]?; has("reason") and .reason == null)' <<<"$result" >/dev/null 2>&1; then
@@ -457,7 +465,7 @@ while IFS= read -r row; do
     printf '%s\t%s\n' "$key" "$reason" >&2
     failures=$((failures + 1))
   fi
-done < "$REVIEW"
+done < "$REVIEW" || exit 1
 test "$failures" -eq 0
 )
 ```

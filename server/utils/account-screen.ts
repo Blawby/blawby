@@ -17,7 +17,8 @@ import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
 import type { AccountPane, AccountSession } from '~/server/utils/dashboard-context'
-import { addLocalDays, formatCalendarDate, formatTime, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatTime, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 import { presentProductSql, type BatchQuery } from '~/server/db'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
@@ -255,7 +256,7 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
   const { email, emailVerified } = session.user
   const groups = [{ id: 'login', label: t('login') }, { id: 'devices', label: t('device_history') }, { id: 'delete', label: t('delete_account') }]
   const rows: CatalogRow[] = [
-    { id: 'email', group: 'login', label: t('email'), summary: email, lines: [emailVerified ? t('verified') : t('not_verified')] },
+    { id: 'email', group: 'login', label: t('email'), summary: email, summary_style: 'email', lines: [emailVerified ? t('verified') : t('not_verified')] },
     { id: 'password', group: 'login', label: t('password'), summary: t('sent_to_your_email_as_a_reset_link'),
       action: { kind: 'request_password_reset', label: t('update'), to: '/forgot-password', email, notice: t('account_password_reset_check_email') } },
   ]

@@ -4,7 +4,7 @@ import { Text } from '../Typography'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { changeNightPrice, stayWeekendPrice } from '../../../../shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '../../../../shared/currencies'
-import { formatMinorAmount, majorAmountToMinor, minorAmount } from '../../../../shared/prices'
+import { currencyAffix, formatMinorAmount, majorAmountToMinor, minorAmount } from '../../../../shared/prices'
 import { NumberStepper, TextField, type Problem } from '../FormControls'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
@@ -63,14 +63,12 @@ export function HeroValueEditor({ field, value, draft, change, disabled, problem
   }
   // A figure that is not drawn formatted (empty, or being typed) keeps its unit beside it: the currency's symbol on the side the workspace's locale
   // writes it, or the field's own unit.
-  const currencyPart = money && currency ? new Intl.NumberFormat(money.locale, { style: 'currency', currency }).formatToParts(0) : undefined
-  const symbol = currencyPart?.find(part => part.type === 'currency')?.value
-  const symbolFirst = currencyPart ? currencyPart.findIndex(part => part.type === 'currency') < currencyPart.findIndex(part => part.type === 'integer') : false
+  const affix = !formatted && money && currency ? currencyAffix(currency, money.locale) : undefined
   // An empty figure whose placeholder is words, as "Not set", counts no units.
-  const unitText = symbol ?? (!value && field.placeholder ? undefined : field.suffix)
+  const unitText = affix?.symbol ?? (!value && field.placeholder ? undefined : field.suffix)
   const unitShown = unitText && !display?.value ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{unitText}</Text> : null
-  const unit = symbolFirst ? null : unitShown
-  const leading = symbolFirst ? unitShown : null
+  const unit = affix?.leading ? null : unitShown
+  const leading = affix?.leading ? unitShown : null
   const stepper = { label, value, setValue: change, optional: field.optional, placeholder: field.placeholder ?? '0', disabled, problem, ink,
     figure: editorType, unit, display, parseNumber: money ? (text: string) => enteredFigureAmount(field, text) : undefined }
   const editor = <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' }}>

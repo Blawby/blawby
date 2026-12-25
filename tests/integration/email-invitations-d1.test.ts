@@ -5,6 +5,8 @@ import { Miniflare } from 'miniflare'
 import { captureEvents } from './support/events.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { H3 } from 'h3'
+import invitationRoute from '../../server/api/account/invitation.get.ts'
+import { formatTimestamp } from '../../utils/timezone.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { catalogScreenDocumentSchema, teamScreenEndpoint } from '../../shared/catalog-screen.ts'
 import { applySchema } from './support/schema.ts'
@@ -14,7 +16,8 @@ const PASSWORD = 'InvitationProof123!'
 const ORG = 'org'
 const INVITEE = 'cleaner@invitation-proof.example'
 
-test('an email invitation is private, uses normal sign-in, and creates a membership only when accepted', { timeout: 120_000 }, async () => {
+test('an email invitation is private, uses normal sign-in, and creates a membership only when accepted', { timeout: 120_000 }, async (t) => {
+  const deliveries = t.mock.method(console, 'info')
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'invitation-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
@@ -60,6 +63,9 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     const invited = await invite(INVITEE)
     assert.equal(invited.status, 200)
     const invitationId = String(invited.body.id)
+    const emailExpiry = formatTimestamp(String(invited.body.expiresAt), 'en', 'America/Denver', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+    assert.ok(deliveries.mock.calls.some(({ arguments: [event, details] }) => event === 'email_delivery_log_only'
+      && details?.title === `owner invited you to join Strut Stays on Blawby as General Staff · accept by ${emailExpiry}`))
     assert.notEqual(invitationId, original.body.id)
     const deliveryReceipts = () => db.prepare(`
       SELECT d.provider_message_id FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id
@@ -76,6 +82,7 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     // The Team list says when an invitation's email went and when it lapses, and says so when the email was not sent.
     const app = new H3()
     app.get('/api/dashboard/catalog', catalogRoute)
+    app.get('/api/account/invitation', invitationRoute)
     const row = async (email: string) => {
       const response = await app.request(Object.assign(new Request(new URL(teamScreenEndpoint('strut', 'index'), BASE), { headers: { authorization: `Bearer ${ownerToken}`, origin: BASE } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
       assert.equal(response.status, 200, await response.clone().text())
@@ -86,13 +93,13 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     const expires = day(new Date(String(resent.body.expiresAt)))
     const sentAt = await db.prepare(`SELECT max(d.created_at) AS sent_at FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id
       WHERE a.dedupe_key = ? AND a.organization_id = ?`).bind(`organization-invitation:${invitationId}`, ORG).first<string>('sent_at')
-    assert.deepEqual(await row(INVITEE), { summary: `Member · Sent ${day(new Date(sentAt!))} · Expires ${expires}`, lines: [] })
+    assert.deepEqual(await row(INVITEE), { summary: `General Staff · Sent ${day(new Date(sentAt!))} · Expires ${expires}`, lines: [] })
     // Where email is real, an address on a reserved domain is refused and the refusal is recorded.
     env.EMAIL_DELIVERY_MODE = 'provider'
     const unsent = await invite('unsent@invitation-proof.example')
     env.EMAIL_DELIVERY_MODE = 'log_only'
     assert.equal(unsent.status, 200, JSON.stringify(unsent.body))
-    assert.deepEqual(await row('unsent@invitation-proof.example'), { summary: `Member · Expires ${day(new Date(String(unsent.body.expiresAt)))}`, lines: ['The invitation email wasn’t sent. Resend it to try again.'] })
+    assert.deepEqual(await row('unsent@invitation-proof.example'), { summary: `General Staff · Expires ${day(new Date(String(unsent.body.expiresAt)))}`, lines: ['The invitation email wasn’t sent. Resend it to try again.'] })
 
     const getInvitation = async (token?: string) => {
       const url = new URL('/api/auth/organization/get-invitation', BASE)
@@ -114,6 +121,10 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     assert.equal(invitation.body.email, INVITEE)
     assert.equal(invitation.body.organizationName, 'Strut Stays')
     assert.equal(invitation.body.role, 'member')
+    const screen = await app.request(Object.assign(new Request(`${BASE}/api/account/invitation?id=${invitationId}`, { headers: { authorization: `Bearer ${token}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(screen.status, 200, await screen.clone().text())
+    const detailExpiry = formatTimestamp(String(resent.body.expiresAt), 'en', 'America/Denver', { month: 'long', day: 'numeric', year: 'numeric' })
+    assert.equal(catalogScreenDocumentSchema.parse(await screen.json()).lead, `You've been invited to join Strut Stays on Blawby as General Staff. The invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
     assert.equal(await db.prepare('SELECT role FROM member WHERE "organizationId" = ? AND "userId" = ?').bind(ORG, 'invitee').first(), null)
 
     // While the invitation is open, the invitee cannot start a business of their own.

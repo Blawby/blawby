@@ -118,7 +118,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |
           mkdir -p .github/pr-evidence/listing-setup-forms
-          find test-results -name 'consultation-office-after-375.png' -exec cp {} .github/pr-evidence/listing-setup-forms/ \;
+          find test-results -name 'consultation-stale-office-form-375.png' -exec cp {} .github/pr-evidence/listing-setup-forms/ \;
       - name: Save dashboard screenshots for pull request review
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -307,7 +307,7 @@ jobs:
         name: Adopt outstanding work
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/adopt-pending-work.mjs "$GITHUB_REF_NAME"
       - name: Run read-only tenant MCP discovery smoke
         run: yarn test:mcp

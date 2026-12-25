@@ -1,5 +1,46 @@
 import withNuxt from '@nuxt/eslint-config'
 
+const reportedCatch = {
+  selector: "CatchClause > BlockStatement[body.length=1]:not(:has(ThrowStatement)):not(:has(ReturnStatement)):has(ExpressionStatement > CallExpression[callee.object.name='console'])",
+  message: 'This catch logs the failure and continues, so nothing upstream learns of it. Throw, return an error status, or record the failure somewhere a caller reads.',
+}
+
+// React Native 0.88.1 uses Hermes V1 (hermes-v260318099.0.5). ListFormat,
+// DisplayNames and Locale are supplied by the existing dashboard bootstrap.
+// https://github.com/facebook/hermes/blob/hermes-v260318099.0.5/doc/IntlAPIs.md
+const nativeIntl = [
+  {
+    selector: ":matches(MemberExpression[property.name=/^(formatRange|formatRangeToParts|formatToParts)$/], MemberExpression[computed=true][property.value=/^(formatRange|formatRangeToParts|formatToParts)$/])",
+    message: 'Use the shared formatters for ranges and money. For Intl.DateTimeFormat parts, use dateTimeParts from utils/timezone.',
+  },
+  {
+    selector: "MemberExpression[object.name='Intl']:matches([property.name=/^(RelativeTimeFormat|PluralRules|Segmenter|supportedValuesOf)$/], [computed=true][property.value=/^(RelativeTimeFormat|PluralRules|Segmenter|supportedValuesOf)$/])",
+    message: 'This Intl API is unavailable in Hermes.',
+  },
+  {
+    selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name='NumberFormat'] > ObjectExpression > Property:matches([key.name=/^(signDisplay|compactDisplay)$/], [key.value=/^(signDisplay|compactDisplay)$/], :matches([key.name='notation'], [key.value='notation'])[value.value=/^(compact|engineering)$/])",
+    message: 'Hermes for iOS does not support this number formatting option.',
+  },
+  {
+    selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name='DateTimeFormat'] > ObjectExpression > Property:matches([key.name=/^(numberingSystem|formatMatcher|dayPeriod|fractionalSecondDigits)$/], [key.value=/^(numberingSystem|formatMatcher|dayPeriod|fractionalSecondDigits)$/])",
+    message: 'Hermes does not support this date formatting option on both iOS and Android.',
+  },
+]
+const nativeIntlFiles = ['apps/{blawby,dashboard}/**/*.{js,mjs,ts,tsx}', '{shared,utils}/**/*.{js,mjs,ts,tsx}']
+const nonNativeIntlFiles = ['**/*.web.{js,mjs,ts,tsx}', 'utils/timezone-options.ts']
+const nativeIntlRules = ['error', reportedCatch, ...nativeIntl, {
+  selector: ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^|\\/)timezone-options(\\.ts)?$/]",
+  message: 'Time-zone enumeration belongs in the web and server code that authors picker choices.',
+}]
+const gregorianDate = {
+  selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl']:matches([callee.property.name='DateTimeFormat'], [callee.computed=true][callee.property.value='DateTimeFormat']) > ObjectExpression > Property:matches([key.name=/^(year|dateStyle)$/], [key.value=/^(year|dateStyle)$/]), MemberExpression:matches([property.name='toLocaleDateString'], [computed=true][property.value='toLocaleDateString'])",
+  message: 'Use dateTimeFormat from utils/timezone with calendar: gregory to display Gregorian dates on Hermes.',
+}
+const localizedUnit = {
+  selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name='NumberFormat'] > ObjectExpression > Property:matches([key.name='style'], [key.value='style'])[value.value='unit']",
+  message: 'Hermes does not format all localized units consistently on iOS and Android. Supply localized unit labels in the document.',
+}
+
 export default withNuxt(
   {
     ignores: [
@@ -41,10 +82,7 @@ export default withNuxt(
       // caller genuinely must continue, it has to say so in what it returns —
       // an error status, a failed result, a recorded delivery outcome — not by
       // writing the failure to a console nobody reads.
-      'no-restricted-syntax': ['error', {
-        selector: "CatchClause > BlockStatement[body.length=1]:not(:has(ThrowStatement)):not(:has(ReturnStatement)):has(ExpressionStatement > CallExpression[callee.object.name='console'])",
-        message: 'This catch logs the failure and continues, so nothing upstream learns of it. Throw, return an error status, or record the failure somewhere a caller reads.',
-      }],
+      'no-restricted-syntax': ['error', reportedCatch],
       'no-useless-escape': 'off',
       // Off because @typescript-eslint/no-unused-vars above replaces it. The base
       // rule cannot read type positions, so it reports the parameter names in
@@ -101,6 +139,28 @@ export default withNuxt(
         }]
       }]
     }
+  },
+  {
+    files: nativeIntlFiles,
+    // The All Homes month picker is owned by PR #2804.
+    ignores: [...nonNativeIntlFiles, 'apps/dashboard/src/calendar/AllHomesScreen.tsx'],
+    rules: {
+      'no-restricted-syntax': [...nativeIntlRules, gregorianDate],
+    },
+  },
+  {
+    files: nativeIntlFiles,
+    // These modules author localized booking policy text for the server and public website.
+    ignores: [...nonNativeIntlFiles, 'shared/availability-settings.ts', 'shared/lodging-booking.ts', 'apps/dashboard/src/calendar/AllHomesScreen.tsx'],
+    rules: {
+      'no-restricted-syntax': [...nativeIntlRules, gregorianDate, localizedUnit],
+    },
+  },
+  {
+    files: ['apps/dashboard/src/calendar/AllHomesScreen.tsx'],
+    rules: {
+      'no-restricted-syntax': [...nativeIntlRules, localizedUnit],
+    },
   },
   {
     files: ['apps/dashboard/src/**/*.{ts,tsx}', 'apps/blawby/{app,src}/**/*.{ts,tsx}'],

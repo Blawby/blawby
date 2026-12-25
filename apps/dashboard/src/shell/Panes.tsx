@@ -215,12 +215,17 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       const readAtAddress = (signal?: AbortSignal) => read(signal).catch((cause: unknown) => refusedAt(cause, documentPath))
       const waiting = whenShown()
       if (!waiting) return readAtAddress(signal)
+      if (signal?.aborted) return Promise.reject(signal.reason)
       const shared = held.current.get(path) ?? waiting.then(() => { held.current.delete(path); return readAtAddress() })
       held.current.set(path, shared)
       if (!signal) return shared
-      return new Promise((settle, fail) => {
-        signal.addEventListener('abort', () => fail(signal.reason), { once: true })
+      let abort: (() => void) | undefined
+      return new Promise<unknown>((settle, fail) => {
+        abort = () => fail(signal.reason)
+        signal.addEventListener('abort', abort, { once: true })
         shared.then(settle, fail)
+      }).finally(() => {
+        if (abort) signal.removeEventListener('abort', abort)
       })
     },
     titled: screen => {
@@ -475,7 +480,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       ? { label: labels.businesses_label, go: () => void host.dismiss('/dashboard/select-organization').catch(report) }
       : { label: labels.back_label, go: () => void host.dismiss(to).catch(report) }
     return <View style={{ flex: 1, alignItems: 'center', justifyContent: asSheet('flex-start', 'center'), padding: asSheet(gutter, 0) }}>
-      <NotFound origin={host.apiBaseUrl} ink={ink} title={details.title ?? labels.not_found_label} detail={details.detail ?? labels.not_found_detail} back={back} />
+      <NotFound origin={host.apiBaseUrl} ink={ink} title={labels.not_found_label} detail={details.detail ?? labels.not_found_detail} back={back} />
     </View>
   }
   return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>

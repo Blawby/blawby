@@ -102,7 +102,7 @@ function DashboardContent() {
   const initial = useDashboardPageUnavailable()
   if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />
   if (initial?.unavailable?.state === 'forbidden') return <PageForbiddenScreen to={initial.unavailable.return_to} />
-  if (initial?.unavailable?.state === 'page') return <NotFoundScreen title={initial.unavailable.title} detail={initial.unavailable.detail} to={initial.unavailable.return_to} />
+  if (initial?.unavailable?.state === 'page') return <NotFoundScreen detail={initial.unavailable.detail} to={initial.unavailable.return_to} />
   if (initial?.read_failure) return <DashboardReadFailureScreen failure={initial.read_failure} retry={() => window.location.reload()} />
   return <DashboardRoute top={pathname} />
 }

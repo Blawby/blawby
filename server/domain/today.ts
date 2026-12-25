@@ -587,7 +587,7 @@ async function presentToday(
       website = {
         address, preview_url: preview.toString(), preview_label: platformText(locale, 'cms_metadata.today.website_preview'), status_label: privateSite ? platformText(locale, 'cms_metadata.today.private') : platformText(locale, 'cms.live'),
         action: privateSite
-          ? { label: platformText(locale, 'cms_metadata.today.publish_website'), to: `/dashboard/${encodeURIComponent(viewer.slug)}/website?publish=1`, type: 'publish' }
+          ? { label: platformText(locale, 'cms_metadata.today.publish_website'), to: `/dashboard/${encodeURIComponent(viewer.slug)}/website/preferences/status?from=today`, type: 'publish' }
           : { label: platformText(locale, 'cms_metadata.today.view_website'), to: address + PUBLIC_WEBSITE_QUERY, type: 'visit' },
       }
     }

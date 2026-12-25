@@ -1551,35 +1551,25 @@ test('dashboard document 404s render the existing Expo states and return actions
   const calendar = `/dashboard/${practice.slug}/calendar`
   const query = new URLSearchParams({ view: 'month', product_id: productId })
   const returnTo = `${calendar}?${query}`
-  // Open the stale link within the running app so its pane reads the form from the API.
-  await open(page, returnTo)
+  const staleOffice = '00000000-0000-0000-0000-000000000000'
+  await open(page, `${returnTo}&location_id=${staleOffice}`)
+  await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
   await expect(page.getByTestId('dashboard-nav')).toBeVisible()
-  query.set('location_id', '00000000-0000-0000-0000-000000000000')
-  const openSession = () => page.evaluate(path => {
+  const session = `${calendar}/sessions/new?${query}`
+  const response = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/dashboard/sessions/form')
+  await page.evaluate(path => {
     history.pushState(null, '', path)
     dispatchEvent(new PopStateEvent('popstate'))
-  }, `${calendar}/sessions/new?${query}`)
-  const refused = page.waitForResponse(response => response.request().method() === 'GET'
-    && new URL(response.url()).pathname === '/api/dashboard/sessions/form')
-  await openSession()
-  expect((await refused).status()).toBe(404)
-  const officeUnavailable = page.locator('#dashboard-panel-calendar-session').getByTestId('dashboard-not-found')
-  await expect(officeUnavailable.getByRole('heading', { name: 'Office unavailable', exact: true })).toBeVisible()
-  await expect(officeUnavailable.getByText("This office isn't available for this consultation.", { exact: true })).toBeVisible()
-  await officeUnavailable.screenshot({ path: testInfo.outputPath('consultation-office-after-375.png') })
-  await officeUnavailable.getByRole('button', { name: 'Back', exact: true }).click()
+  }, `${session}&location_id=${staleOffice}`)
+  expect((await response).status()).toBe(200)
+  const form = page.locator('#dashboard-panel-calendar-session')
+  await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
+  await expect(form.getByText('Choose the office for this consultation.', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(url => url.pathname === `${calendar}/sessions/new` && !url.searchParams.has('location_id'))
+  await form.screenshot({ path: testInfo.outputPath('consultation-stale-office-form-375.png'), animations: 'disabled' })
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
-  await openSession()
-  await expect(officeUnavailable).toBeVisible()
-  // A link to a different office at the same pane path reads and draws its own document.
-  query.set('location_id', practice.locations.raleigh!.id)
-  await openSession()
-  await expect(page).toHaveURL(new URL(`${calendar}/sessions/new?${query}`, baseURL).href)
-  const sessionPane = page.locator('#dashboard-panel-calendar-session')
-  await expect(sessionPane.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
-  await expect(sessionPane.getByRole('button', { name: 'Add to calendar', exact: true })).toBeVisible()
-  await expect(officeUnavailable).toHaveCount(0)
-  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-refusal-cleared.png')
 })
 
 test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in return path', async ({ page, browser, baseURL }, testInfo) => {
@@ -3430,7 +3420,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await page.setViewportSize(EVIDENCE_PHONE)
     // The title names the year unless it is the home's own current one.
     const year = today.startsWith('2027') ? { en: '', fr: '' } : { en: ', 2027', fr: ' 2027' }
-    for (const [locale, expected] of [['en', 'Dec 17 – 19' + year.en], ['fr', '17–19 déc.' + year.fr]] as const) {
+    for (const [locale, expected] of [['en', 'Dec 17 – Dec 19' + year.en], ['fr', '17 déc. – 19 déc.' + year.fr]] as const) {
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
       await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
       await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected, exact: true })).toBeVisible()
@@ -3585,13 +3575,6 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const form = page.locator('#dashboard-panel-calendar-session')
   await open(page, `${newSession}?${new URLSearchParams({ product_id: product.id })}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
-  // A location the offering is not at is named as unavailable, and Back opens the offering's calendar.
-  expect((await page.goto(`${newSession}?${new URLSearchParams({ product_id: product.id, location_id: '00000000-0000-0000-0000-000000000000' })}`))?.status()).toBe(404)
-  const unavailable = page.getByTestId('dashboard-not-found')
-  await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
-  await expect(unavailable.getByText("This location isn't available for this experience.", { exact: true })).toBeVisible()
-  await unavailable.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: product.id })}`, baseURL).href)
   await open(page, `${newSession}?${query}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Starts', exact: true }).click()
@@ -3605,8 +3588,13 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const created = (await read()).find(session => session.status === 'scheduled' && session.location_id === location.id)
   expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
 
+  // A saved time opened without a place in its address still names its own place.
+  await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${new URLSearchParams({ product_id: product.id, date })}`)
+  await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
+  await expect(form.getByText(location.title, { exact: true })).toBeVisible()
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
+  await expect(form.getByText(location.title, { exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Ends', exact: true }).click()
   await page.getByTestId('time-05:00').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')

@@ -420,16 +420,16 @@ export function compareSnapshots(expectedPath, actualPath) {
 
 /** Interpret Cloudflare's REST envelope. 7500 wraps SQLite and platform errors. */
 export async function readD1QueryResponse(response) {
-  const raw = await response.text()
+  const raw = await response.text().catch(error => { throw new Error(`D1 HTTP ${response.status}: unreadable body: ${error.message}`, { cause: error }) })
   let body
   try { body = JSON.parse(raw) } catch {
     throw new Error(`D1 HTTP ${response.status}: ${raw}`)
   }
-  if (response.ok && body?.success === true && body.result?.length && body.result.every(result => result.success)) {
+  if (response.ok && body?.success === true && Array.isArray(body.result) && body.result.length && body.result.every(result => result?.success === true)) {
     return { rows: body.result[0]?.results ?? [] }
   }
-  if ((response.ok || response.status === 400) && body?.errors?.length &&
-    body.errors.every(error => error.code === 7500 && /\bSQLITE_CONSTRAINT(?:_[A-Z]+)*\b/u.test(error.message))) {
+  if ((response.ok || response.status === 400) && Array.isArray(body?.errors) && body.errors.length &&
+    body.errors.every(error => error?.code === 7500 && /\bSQLITE_CONSTRAINT(?:_[A-Z]+)*\b/u.test(error.message))) {
     return { rows: [], error: body.errors.map(error => error.message).join('; ') }
   }
   throw new Error(`D1 HTTP ${response.status}: ${raw}`)

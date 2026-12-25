@@ -486,11 +486,11 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
       await page.goto(publicationPath)
       await expect(statusCard.getByText(title, { exact: true })).toBeVisible()
       await expect(statusCard.getByTestId('catalog-channel-AirBNB')).toHaveAccessibleName(`Airbnb, ${label}`)
-      await page.screenshot({ path: testInfo.outputPath(`listing-status-airbnb-${state}-375.png`), animations: 'disabled' })
+      await page.screenshot({ path: testInfo.outputPath(`listing-editor-status-airbnb-${state}-375.png`), animations: 'disabled' })
       await page.goto(`/dashboard/${slug}/products`)
       const tile = page.getByTestId(`selector-item-${productId}`).filter({ visible: true })
       await expect(tile.getByTestId(`status-dot-${tone}`)).toBeVisible()
-      await page.screenshot({ path: testInfo.outputPath(`catalog-airbnb-${state}-375.png`), animations: 'disabled' })
+      await page.screenshot({ path: testInfo.outputPath(`listing-editor-catalog-airbnb-${state}-375.png`), animations: 'disabled' })
     }
   } finally {
     await localSql(baseURL!, `DELETE FROM airbnb_sync_jobs WHERE ${airbnbRows};

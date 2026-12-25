@@ -4,7 +4,7 @@ import {    redirect } from 'nitro/h3';
 import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { markTranscriptMiddlewareComplete } from '~/server/utils/request-metrics'
-import { TENANT_TYPES } from '~/utils/tenant-routing'
+import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 import { presentationForProduct } from '~/utils/product-presentation'
 
 const platformRedirects: Record<string, string> = {

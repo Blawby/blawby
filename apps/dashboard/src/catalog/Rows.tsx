@@ -70,7 +70,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       <Picture name={row.icon} size={30} color={ink.text} />
       {row.status === 'success' ? <View style={{ position: 'absolute', right: -6, bottom: -4, borderRadius: 14, backgroundColor: ink.background, padding: 2 }}><Picture name="i-lucide-circle-check" size={22} color={tones(ink).success} /></View> : null}
     </View>
-    <Text style={{ color: ink.text, fontSize: 36, lineHeight: 44, letterSpacing: -0.9, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
+    <Text style={{ color: ink.text, fontSize: 36, lineHeight: 46, letterSpacing: -0.9, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
   </View>
   if (row.ledger) return <View testID={`catalog-${row.id}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 6, ...(row.ledger === 'total' ? { marginTop: 10, paddingTop: 16, borderTopWidth: 1, borderColor: ink.border } : {}) }}>
     <View style={{ flexShrink: 1 }}>

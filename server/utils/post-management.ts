@@ -7,7 +7,7 @@ import { parsePostInput, PostValidationError, type PostCallToAction, type PostMe
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
-import { normalizePostSlug, postPublicPath } from '~/utils/post-slugs'
+import { normalizePostSlug, postPublicPath } from '~/server/utils/post-slugs'
 import { buildMediaPlacementReplacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { refreshSocialCard } from '~/server/utils/social-card'
 import { publicSocialMediaFromPlacements, type SocialImageSource } from '~/utils/social-metadata'

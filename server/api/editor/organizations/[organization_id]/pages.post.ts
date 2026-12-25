@@ -1,6 +1,6 @@
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { requireWebsiteAccess } from '~/server/utils/tenant-pages-api'
-import { slugifyTitle } from '~/utils/post-slugs'
+import { slugifyTitle } from '~/server/utils/post-slugs'
 import { createTenantPage } from '~/server/utils/content/pages'
 import type { TenantPageEditorInput } from '~/server/utils/content/pages'
 

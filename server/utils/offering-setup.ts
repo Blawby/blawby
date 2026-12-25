@@ -12,7 +12,8 @@ import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { LOCATION_COLUMNS, locationFromRecord, type LocationRecord } from '~/server/utils/location-management'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { availabilityRulesQuery, type ProductAvailabilityRule } from '~/server/utils/availability'
-import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+import { timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 
 export interface OfferingSetupContext {
   db: DbClient

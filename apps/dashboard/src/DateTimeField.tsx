@@ -3,6 +3,7 @@ import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
 import { Text, TextInput } from './Typography'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { isValidCalendarDate } from '../../../shared/calendar-date'
+import { dateTimeFormat } from '../../../utils/timezone'
 import { EmptyDateLabel, FieldFocus, Popover, type Problem, fieldFrame, problemProps } from './FormControls'
 import { CalendarDays, ChevronRight, X } from './Glyphs'
 import { ChevronLeft, ChevronsLeft, ChevronsRight, Clock } from './ScreenGlyphs'
@@ -26,15 +27,15 @@ export const dateTimeValid = (kind: 'date' | 'time' | 'datetime', value: string)
 /** The device's words for dates and times, as the browser's own date and time inputs used them. */
 function formats() {
   return {
-    date: new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
-    month: new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-    weekday: new Intl.DateTimeFormat(undefined, { weekday: 'narrow', timeZone: 'UTC' }),
-    day: new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
-    time: new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }),
+    date: dateTimeFormat(undefined, { calendar: 'gregory', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
+    month: dateTimeFormat(undefined, { calendar: 'gregory', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    weekday: dateTimeFormat(undefined, { calendar: 'gregory', weekday: 'narrow', timeZone: 'UTC' }),
+    day: dateTimeFormat(undefined, { calendar: 'gregory', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
+    time: dateTimeFormat(undefined, { calendar: 'gregory', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }),
   }
 }
-/** An empty time's hint in the device's own order, as the browser's time input showed it: --:-- --. */
-const blank = (format: Intl.DateTimeFormat) => format.formatToParts(new Date(Date.UTC(2000, 0, 1, 9))).map(part => part.type === 'literal' ? part.value : '--').join('')
+/** Mask the time digits while keeping the device's clock notation. */
+const blank = (format: Intl.DateTimeFormat) => format.format(new Date(Date.UTC(2000, 0, 1, 9))).replace(/\p{Nd}+/gu, '--')
 let timeHint: string | undefined
 const emptyTime = () => timeHint ??= blank(format().time)
 let shared: ReturnType<typeof formats> | undefined

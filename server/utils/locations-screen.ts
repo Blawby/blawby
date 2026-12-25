@@ -17,7 +17,8 @@ import { parseSpecialHours } from '~/shared/reservation-hours'
 import { ADDRESS_LABELS, addressFields } from '~/server/utils/address-fields'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
 import { isLegalPractice } from '~/utils/site-routing'
-import { TIMEZONE_OPTIONS, localDateAt, timezoneLabel } from '~/utils/timezone'
+import { localDateAt, timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 
 /**
  * The locations a business has and the one-record screens of each, as panes of the business's page: the list, or one location's record, read in the

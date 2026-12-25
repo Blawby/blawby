@@ -36,7 +36,7 @@ import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } fro
 import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
 import { formatPostalAddress } from '~/utils/postal-address'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { guestGroup } from '~/shared/dashboard-today'
 import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'

@@ -12,7 +12,7 @@ import { accountActivityPath } from '~/shared/account-activity'
 import { formatFormAnswer } from '~/shared/form-questions'
 import type { ProductKind } from '~/shared/product-details'
 import { formatCalendarRange, formatTimestamp } from '~/utils/timezone'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { assignedMemberSql, bookingOperationsScope, roleAllows } from '~/server/utils/member-access'
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,

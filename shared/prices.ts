@@ -300,6 +300,17 @@ export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, lo
   return format.format(unitAmount / (10 ** digits))
 }
 
+/** The symbol beside an unformatted input, in the same order as a formatted amount. */
+export function currencyAffix(currency: CurrencyCode, locale: string): { symbol: string; leading: boolean } {
+  // Read the affix around a localized whole zero. Strip bidi controls used to position the complete amount.
+  const zero = new Intl.NumberFormat(locale).format(0)
+  const amount = formatMinorAmount(0, currency, locale, 0).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+  const at = amount.indexOf(zero)
+  if (at < 0) throw new Error(`Currency format for ${currency} in ${locale} has no amount`)
+  const prefix = amount.slice(0, at).trim()
+  return { symbol: prefix || amount.slice(at + zero.length).trim(), leading: Boolean(prefix) }
+}
+
 export function minorAmountToMajor(unitAmount: number, currency: CurrencyCode): string {
   if (!Number.isSafeInteger(unitAmount) || unitAmount < 0) throw new Error('unit_amount must be a non-negative safe integer')
   const digits = currencyFractionDigits(currency)

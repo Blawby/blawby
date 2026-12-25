@@ -1,6 +1,7 @@
 import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
 import { isRecord } from '~/utils/api-clients'
+import { dateTimeFormat } from '~/utils/timezone'
 
 /**
  * A booking's agreement, as the server decides it and every client renders it.
@@ -104,7 +105,7 @@ export function isBookingAgreement(value: unknown): value is BookingAgreement {
 
 /** One line on where the agreement stands, as every surface states it. */
 export function agreementStatusLine(agreement: BookingAgreement, locale = 'en'): string {
-  const day = (at: string) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: agreement.timezone }).format(new Date(at))
+  const day = (at: string) => dateTimeFormat(locale, { calendar: 'gregory', month: 'short', day: 'numeric', year: 'numeric', timeZone: agreement.timezone }).format(new Date(at))
   if (agreement.status === 'stored') return platformText(locale, 'cms.agreement_copy_added', { date: day(agreement.completed_at!) })
   if (agreement.status === 'signed') return platformText(locale, 'cms.agreement_all_signed', { date: day(agreement.completed_at!) })
   const waiting = agreement.signers.filter(signer => !signer.signed_at).map(signer => signer.key === agreement.viewer_signer_key ? platformText(locale, 'cms.agreement_you') : signer.name.split(' ')[0]!)

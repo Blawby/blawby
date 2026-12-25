@@ -31,7 +31,7 @@ import { bookingDay, getGuestRequest, getThreadOperationalRecord, requestInsertQ
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads/opening'
 import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { HTTPError, type H3Event } from 'nitro'
 import { searchFieldsMatchSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { checkoutAttemptQuery, createPaymentCheckout, type CheckoutAttempt } from '~/server/domain/payments/checkout'

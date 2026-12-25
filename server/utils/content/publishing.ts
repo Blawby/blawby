@@ -27,7 +27,7 @@ import {
   projectLocalizedMediaAlt,
 } from '~/server/utils/public-localization'
 import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
-import { slugifyTitle } from '~/utils/post-slugs'
+import { slugifyTitle } from '~/server/utils/post-slugs'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'

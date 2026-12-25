@@ -78,7 +78,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       }
     } export default { fetch() { return new Response("ok") } }` } } },
     exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
-    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'cleaner-jobs-proof', exportName: 'Hub' } },
+    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, IMAGES: { type: 'images' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'cleaner-jobs-proof', exportName: 'Hub' } },
   } }] })
   try {
     const db = await runtime.getD1Database('DB')
@@ -611,10 +611,11 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const submit = async (body: FormData) => app.request(Object.assign(new Request(`https://proof.example/api/organizations/${ORG}/tasks/${annTurnover.id}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${token}` }, body,
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-    const answers = (withBedPhoto: boolean) => {
+    const phonePhoto = Uint8Array.from(await sharp({ create: { width: 2700, height: 1800, channels: 3, background: '#16a34a' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer())
+    const answers = (withBedPhoto: boolean, source = phonePhoto) => {
       const form = new FormData()
       form.set('checklist', JSON.stringify({ items: [{ id: bed, confirmed: true }, { id: remote, confirmed: true }, { id: towels, counted: 4 }, { id: paper, counted: 1 }] }))
-      if (withBedPhoto) form.append(`photo:${bed}`, new File([pixels], 'bed.avif', { type: 'image/avif' }))
+      if (withBedPhoto) form.append(`photo:${bed}`, new File([source], 'bed.jpg', { type: 'image/jpeg' }))
       return form
     }
     // Cy's card says the home is not cleaned yet, from the stored turnover; once Cy has arrived, the open job is no longer open work.
@@ -632,6 +633,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal(refused.status, 422)
     assert.deepEqual((await refused.json() as { data: unknown }).data, { code: 'CHECKLIST_INCOMPLETE', field: 'checklist', missing: [{ id: bed, title: 'Bed made', missing: 'photo' }] })
     assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'open')
+    const invalidPhoto = await submit(answers(true, new TextEncoder().encode('Not a photo')))
+    assert.equal(invalidPhoto.status, 422)
+    assert.partialDeepStrictEqual(await invalidPhoto.json(), { message: 'bed.jpg is not a JPEG, PNG, WebP, GIF or AVIF photo.' })
+    assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'open')
     const accepted = await submit(answers(true))
     assert.equal(accepted.status, 200, await accepted.clone().text())
     assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'done')
@@ -643,6 +648,15 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual(submittedCard && [submittedCard.summary, submittedCard.items[0]!.id, submittedCard.items[0]!.shortage, submittedCard.items.find(item => item.id === towels)!.required], ['3 of 4 done · 1 short', paper, 1, 4])
     assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Ready · shortage flagged/)
     assert.equal(submittedCard!.items.find(item => item.id === bed)!.photo?.id, submitted[0]!.type === 'message' ? submitted[0]!.photos[0]!.id : null)
+    const checklistPhoto = submittedCard!.items.find(item => item.id === bed)!.photo!
+    const checklistPhotoResponse = await app.request(Object.assign(new Request(checklistPhoto.url), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(checklistPhotoResponse.status, 200)
+    assert.equal(checklistPhotoResponse.headers.get('content-type'), 'image/jpeg')
+    const storedPhoto = await checklistPhotoResponse.arrayBuffer()
+    assert.deepEqual(new Uint8Array(storedPhoto), phonePhoto)
+    const { info } = await sharp(storedPhoto).autoOrient().toBuffer({ resolveWithObject: true })
+    assert.deepEqual([info.width, info.height], [1800, 2700])
+    assert.equal(submitted[0]!.type === 'message' && submitted[0]!.photos[0]!.previewUrl, undefined)
     // A submission keeps its own reference after the editor removes the home's reference.
     for (const homeId of [cabin.id, loft.id]) {
       const editedChecklist = await readHomeChecklist(db, env, manager, homeId)

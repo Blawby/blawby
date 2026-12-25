@@ -571,7 +571,7 @@ function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage
       <View aria-hidden style={{ height: 0, overflow: 'hidden' }}>{label(table.change_label)}<Text>{widest}</Text></View>
       {content}
     </View> : null
-    return <View accessibilityRole="table" testID="insights-list">
+    return <View role="table" testID="insights-list">
       <View style={[styles.offeringRow, phone && { gap: 8 }, { borderColor: colors.border, alignItems: 'flex-end' }]}>
         <Text accessibilityRole="header" style={[styles.listTitle, { flex: 1, color: colors.text }]}>{table.heading}</Text>
         {table.change_label ? change(label(table.change_label)) : null}
@@ -602,7 +602,7 @@ function Table({ table, colors }: { table: Pick<Extract<NonNullable<InsightsPage
       {table.rows.length ? null : <Text style={{ color: colors.secondary, paddingVertical: 12 }}>{table.empty}</Text>}
     </View>
   }
-  return <View accessibilityRole="table" testID="insights-list" style={styles.column}>
+  return <View role="table" testID="insights-list" style={styles.column}>
     <View style={[styles.tableRow, { borderColor: colors.border }]}>
       <Text style={[styles.cell, { flex: 2, color: colors.secondary }]}>{table.heading}</Text>
       {table.columns.map(column => <Text key={column.label} style={[styles.cell, styles.numeric, { color: colors.secondary }]}>{column.label}</Text>)}

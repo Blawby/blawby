@@ -209,21 +209,22 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         return value
       }
       if (method && method !== 'GET') return read(signal)
-      const readAtAddress = (signal?: AbortSignal) => read(signal).catch((cause: unknown) => refusedAt(cause, documentPath))
+      // A held read can be asked for again after the pane moves: each asker tags its refusal with the address it asked from.
+      const atAddress = (reading: Promise<unknown>) => reading.catch((cause: unknown) => refusedAt(cause, documentPath))
       const waiting = whenShown()
-      if (!waiting) return readAtAddress(signal)
+      if (!waiting) return atAddress(read(signal))
       if (signal?.aborted) return Promise.reject(signal.reason)
-      const shared = held.current.get(path) ?? waiting.then(() => { held.current.delete(path); return readAtAddress() })
+      const shared = held.current.get(path) ?? waiting.then(() => { held.current.delete(path); return read() })
       held.current.set(path, shared)
-      if (!signal) return shared
+      if (!signal) return atAddress(shared)
       let abort: (() => void) | undefined
-      return new Promise<unknown>((settle, fail) => {
+      return atAddress(new Promise<unknown>((settle, fail) => {
         abort = () => fail(signal.reason)
         signal.addEventListener('abort', abort, { once: true })
         shared.then(settle, fail)
       }).finally(() => {
         if (abort) signal.removeEventListener('abort', abort)
-      })
+      }))
     },
     titled: screen => {
       reported.current = true

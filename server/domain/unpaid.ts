@@ -498,10 +498,12 @@ export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolea
   if (!row) return { ask: null, refusal: 'stay' }
   const ask = requestableMoney(row, now, unpaid ?? bookingDues(row, row, now))
   if (typeof ask === 'string') return { ask: null, refusal: ask }
-  if (!payments) return { ask: null, refusal: 'payments', draft: ask }
-  // A guest with no email reads the request in their own Blawby account. Authorizing later rent needs an email, so they are asked for the money alone.
-  if (!row.guest_email) return row.guest_account_readable ? { ask: { ...ask, autopay: false }, refusal: null } : { ask: null, refusal: 'guest_email' }
-  return guestEmailRefusal(env, row.guest_email) ? { ask: null, refusal: 'guest_email' } : { ask, refusal: null }
+  // A guest with no email reads the request in their own Blawby account. Authorizing later rent needs a deliverable email.
+  const canEmail = Boolean(row.guest_email && !guestEmailRefusal(env, row.guest_email))
+  const draft = canEmail ? ask : { ...ask, autopay: false }
+  if (!payments) return { ask: null, refusal: 'payments', draft }
+  const canReceive = row.guest_email ? canEmail : row.guest_account_readable
+  return canReceive ? { ask: draft, refusal: null } : { ask: null, refusal: 'guest_email' }
 }
 
 function requestableMoney(row: UnpaidRow, now: Date, unpaid: Due[]): RequestableMoney | 'stay' | 'checkout' | 'paid' | 'autopay' {

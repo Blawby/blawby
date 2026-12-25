@@ -32,7 +32,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       UNION ALL SELECT organization_id, 'checkout' FROM checkout_businesses
       UNION ALL SELECT DISTINCT organization_id, 'busy_calendars' FROM member_busy_calendars
       UNION ALL SELECT DISTINCT organization_id, 'channex_ari'
-      FROM product_channel_mappings WHERE provider = 'channex' AND enabled = 1
+      FROM product_channel_mappings WHERE provider = 'channex' AND property_id IS NOT NULL AND (hosted_channel_ids IS NULL OR enabled = 1 OR hosted_setup_at IS NOT NULL OR json_array_length(hosted_channel_ids) > 0)
       UNION ALL SELECT organization_id, 'ad_spend' FROM (
         SELECT s.organization_id
         FROM organization_services s JOIN organization_integrations i

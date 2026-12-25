@@ -11,8 +11,12 @@ import { CHANNEX_WEBHOOK_CALLER } from '~/server/utils/internal-secret'
  * Channex delivers only to the property's own.
  */
 
+export const CHANNEL_WEBHOOK_EVENTS = ['new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel',
+  'disconnect_channel', 'disconnect_listing', 'sync_error', 'sync_warning', 'rate_error', 'booking_unmapped_room',
+  'booking_unmapped_rate', 'channel_removal_warning', 'property_removal_warning', 'airbnb_notification'] as const
+
 /** The events the webhook handler takes; every other event is answered `ignored`. */
-export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review'] as const
+export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review', ...CHANNEL_WEBHOOK_EVENTS] as const
 
 export interface WebhookTarget {
   /** The environment's origin; the callback is its Channex webhook route. */

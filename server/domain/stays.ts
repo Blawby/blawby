@@ -1,3 +1,5 @@
+import { observeDailyChannels } from '~/server/integrations/channex/channel-observations'
+import { homeListingChannelsSql, homeListingStatus, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
@@ -18,7 +20,7 @@ import { bookChannelConversationGuest, reconcileGuestListingParticipants } from 
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
-import { airbnbUnlistedTaskQueries, jobAssigneeSql, moveOutTurnoverQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
+import { jobAssigneeSql, moveOutTurnoverQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
@@ -52,7 +54,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price, type PriceTaxBehavior } from '~/shared/prices'
 import type { ChannexEnv } from '~/server/integrations/channex/client'
-import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbInventory, readAirbnbListingStatuses, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
+import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbInventory, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
@@ -331,6 +333,7 @@ export interface StayHome extends StayRestrictedWeekdays {
    * nights; one importing (a draft not yet activated among them) or disconnected does not.
    */
   channel: { provider: 'channex'; status: 'importing' | 'connected' | 'disconnected' } | null
+  listing_status: HomeListingStatus
   /** The Airbnb listing the home was imported from, and that listing's editor on Airbnb; null for a home not imported from Airbnb. */
   airbnb_listings: Array<{ listing_id: string; channel_id: string; enabled: boolean; airbnb_editor_url: string }>
   airbnb_listing_id: string | null
@@ -758,15 +761,12 @@ export function prepareStayHomeNames() {
 function stayHomeCardState(row: Record<string, unknown>) {
   return {
     live: Number(row.live) === 1, published: Number(row.published) === 1,
+    listing_status: homeListingStatus(Number(row.published) === 1, row.listing_channels as string | null, String(row.timezone)),
     channel: row.channel_stage === null ? null : {
       provider: 'channex' as const, status: Number(row.channel_enabled) === 1 ? 'connected' as const
         : row.channel_stage !== 'complete' || Number(row.channel_importing) === 1 ? 'importing' as const : 'disconnected' as const,
     },
   }
-}
-
-export function stayHomeStatus(home: Pick<ReturnType<typeof stayHomeCardState>, 'live' | 'published'>) {
-  return home.live || home.published ? 'listed' : 'draft'
 }
 
 /** What a draft still needs before it can be published, in the order it is asked for: the nightly price, the photos, then a host whose profile guests can see. */
@@ -808,16 +808,17 @@ export function prepareStayHomeCore(productId: string) {
   } }
 }
 
-/** Whether the viewer looks after any home, and whether one of those is live and syncing with its channel: what Today gates on, without reading the homes. */
+/** The viewer's homes and their stored booking-channel observations for Today. */
 export function stayHomesPresenceQuery(): BatchQuery {
   const scope = `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})`
-  return { query: `SELECT COUNT(*) > 0 AS has_homes, COALESCE(MAX(${liveHomeSql('p')} AND m.enabled = 1), 0) AS connected
+  return { query: `SELECT c.product_id, ${homeDisplayNameSql} AS name, l.timezone, COALESCE(pub.published, 0) AS published,
+    ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
     FROM product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
     JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-    LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'
-    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${scope}` }
+    LEFT JOIN product_publications pub ON pub.organization_id = c.organization_id AND pub.product_id = c.product_id
+    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope}` }
 }
 
 export function prepareStayHomeDocument(productId: string) {
@@ -849,16 +850,14 @@ function stayHomeQueries(
   const card = projection === 'card'
   const selected = paged && target
   const published = 'COALESCE(pp.published, 0)'
-  const eligible = "p.kind = 'stay' AND p.active = 1 AND l.status = 'active'"
-  const calendarStatus = `, ${published} AS published, (${eligible}) AS eligible
-    ${paged ? '' : ', m.enabled AS channel_enabled, m.import_stage AS channel_stage'}`
+  const calendarStatus = `, ${published} AS published`
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,
     ${liveHomeSql('p')} AS live, m.enabled AS channel_enabled, m.import_stage AS channel_stage`
   return [{
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
            p.name, ${includeRemovedWithStays === true ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency
-           ${projection === 'name' ? '' : `, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
+           ${projection === 'name' ? '' : `, ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -886,7 +885,7 @@ function stayHomeQueries(
       ${full ? `LEFT JOIN member assigned_member ON assigned_member.organizationId = b.organization_id AND assigned_member.id = b.assigned_member_id
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
       ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
-      ${projection === 'calendar' && paged ? '' : "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'"}
+      ${full || card ? "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'" : ''}
      WHERE c.organization_id = ${organization.query} AND ${includeRemovedWithStays === 'booked' ? '1' : includeRemovedWithStays ? unitHomePresentSql('c', 'p') : presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,
     params: selected ? [...selected.params ?? [], ...organization.params!, ...scope.params] : [...organization.params!, ...target?.params ?? [], ...scope.params],
@@ -954,6 +953,7 @@ function stayHomeDetailsFrom(home: StayHomeSelection, row: Record<string, unknow
     ...home, confirmation_mode: stayConfirmationMode(row.confirmation_mode), updated_at: String(row.updated_at),
     check_in_time: nullableText(row.check_in_time), check_in_end_time: nullableText(row.check_in_end_time), check_out_time: nullableText(row.check_out_time), max_guests: Number(row.max_guests),
     description: String(row.description), published: Number(row.published) === 1, live: Number(row.live) === 1,
+    listing_status: homeListingStatus(Number(row.published) === 1, row.listing_channels as string | null, home.timezone),
     latitude: nullableNumber(row.latitude), longitude: nullableNumber(row.longitude), stay_map_sharing: parseStayMapSharing(row.stay_map_sharing),
     property_type_group: nullableText(row.property_type_group) as StayPropertyTypeGroup | null,
     property_type: nullableText(row.property_type) as StayPropertyType | null,
@@ -2210,16 +2210,10 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       const records = (input.stays === false ? [] : parts.shift()!.results) as CalendarBookedRecord[]
       const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
-      const mapped = input.page ? new Map((nightData[2]!.results as Array<{ product_id: string; channel_enabled: number; channel_stage: string }>).map(row => [row.product_id, row])) : null
-      const calendarHome = (home: StayHomeSelection, row: Record<string, unknown>) => {
-        const channel = mapped ? mapped.get(home.product_id) : row
-        const status = stayHomeStatus(stayHomeCardState({
-          ...row,
-          live: Number(row.eligible) === 1 && (Number(row.published) === 1 || Number(channel?.channel_enabled) === 1) ? 1 : 0,
-          channel_stage: channel?.channel_stage ?? null, channel_enabled: channel?.channel_enabled,
-        }))
-        return { ...home, status, website_published: Number(row.published) === 1, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }
-      }
+      const calendarHome = (home: StayHomeSelection, row: Record<string, unknown>) => ({
+        ...home, listing_status: homeListingStatus(Number(row.published) === 1, row.listing_channels as string | null, home.timezone),
+        can_edit_nights: manage || Number(row.can_edit_nights) === 1,
+      })
       const listed: Array<ReturnType<typeof calendarHome> & Partial<Pick<StayHome, 'photos'>>> = input.stays === false
         ? stayHomesFrom(rows[0]!, rows[1]!, calendarHome) : homesWithPhotosFrom(rows, calendarHome)
       const fields = STAY_CALENDAR_HOME_FIELDS.filter(field => input.stays !== false || field !== 'photos')
@@ -2242,7 +2236,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
         .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       const homeCount = input.page ? Number((rows.at(-1)!.results[0] as { home_count: number }).home_count) : listed.length
       return {
-        homes: listed.map((home, index) => ({ home: Object.fromEntries(fields.map(field => [field, home[field]])) as Stays extends false ? Omit<StayCalendarHome, 'photos'> : StayCalendarHome, status: home.status, website_published: home.website_published, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
+        homes: listed.map((home, index) => ({ home: Object.fromEntries(fields.map(field => [field, home[field]])) as Stays extends false ? Omit<StayCalendarHome, 'photos'> : StayCalendarHome, listing_status: home.listing_status, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
         weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
         stays, segments, drawn, records: records as BookedRecordInRange[],
         homeCount, hasNextHome: input.page ? homeCount > input.page.size : false,
@@ -2865,7 +2859,7 @@ async function reconcileCalendar(env: CloudflareEnv, organizationId: string, map
   await importStayNights(db, env, access, productId, changes, undefined, { guard, confirm, log, priceDates })
 }
 
-/** Deliver pending and missing nights. Check listing status when the calendar advances. */
+/** Deliver pending and missing nights and refresh booking-channel observations. */
 export async function deliverPendingChannelNights(env: CloudflareEnv, organizationId: string, now: number): Promise<number | null> {
   const db = env.DB
   const homes = (await queryAll<{ product_id: string; timezone: string; due: number }>(db, `SELECT m.product_id, l.timezone,
@@ -2881,8 +2875,8 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     FROM json_each(?) home LEFT JOIN channel_night_pushes p ON p.organization_id = ? AND p.provider = 'channex'
       AND p.product_id = json_extract(home.value, '$.product_id') AND p.date >= json_extract(home.value, '$.from') AND p.date < json_extract(home.value, '$.to')
     GROUP BY 1`, [JSON.stringify(homes.map(({ product_id, from, to }) => ({ product_id, from, to }))), organizationId])).map(row => [row.product_id, row.nights]))
-  let next = Infinity
   const syncFailures: unknown[] = []
+  let next = await observeDailyChannels(env, organizationId, now, syncFailures)
   for (const row of homes) {
     // A home's calendar gains its next night at its own midnight.
     next = Math.min(next, localDateTimeToInstant(addLocalDays(row.from, 1), '00:00', row.timezone, 'compatible').getTime())
@@ -2898,17 +2892,6 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     if (!added.length && !row.due) continue
     const home = await readStayHome(db, { organizationId, actorId: 'system', manage: true }, row.product_id)
     const read = (start: string, end: string) => homeNights(db, organizationId, home, start, end)
-    if (added.length) {
-      try {
-        const listings = await readAirbnbListingStatuses(db, env, organizationId, home.product_id)
-        // An unlisted listing takes no bookings however open its nights are: it is a task on Today until it is listed again.
-        const at = new Date().toISOString()
-        if (listings.length) await executeBatch(db, listings.flatMap(listing => airbnbUnlistedTaskQueries({ organizationId, productId: home.product_id, listingId: listing.listing_id, listed: listing.listed, now: at })), { operation: 'Record Airbnb listed state' })
-      } catch (cause) {
-        syncFailures.push(cause)
-        continue
-      }
-    }
     const retryAt = await deliverStayNights(db, env, organizationId, home, read, added)
     if (retryAt !== null) next = Math.min(next, retryAt)
     await publishStayInvalidation(env, { type: 'nights.changed', organization_id: organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: new Date().toISOString() })
@@ -5382,7 +5365,8 @@ export function publicStayHomeFrom(rows: D1Result, prices: D1Result) {
     minimum_guest_age: nullableNumber(row.minimum_guest_age),
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
   }, null)
-  return { ...home, tax_code: nullableText(row.tax_code), guestTerms }
+  const { listing_status: _listingStatus, ...terms } = home
+  return { ...terms, tax_code: nullableText(row.tax_code), guestTerms }
 }
 
 /** The published, active, located home `p` with stay settings `c`, as one predicate a write can repeat. */

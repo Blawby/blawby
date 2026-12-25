@@ -1,3 +1,4 @@
+import type { HomeListingStatus } from '~/server/integrations/channex/listing-status'
 import type { StayAmenity, StayCancellationPolicy, StayLongTermCancellationPolicy, StayPropertyType, StayPropertyTypeGroup, StayListingType, StayPropertySizeUnit } from '~/shared/stay-listing'
 import type { ResolvedMediaAsset } from '~/server/utils/media-asset-manager'
 import type { Price, PriceInput } from '~/shared/prices'
@@ -79,6 +80,7 @@ export type ProductBookingConfig = Pick<import('~/server/utils/availability').Pr
  * `Product.booking` is a session offering's.
  */
 export interface ProductStayConfig {
+  listing_status?: HomeListingStatus
   /** The physical unit whose availability this home shares with the other homes carrying it; null for a home on its own. Read only. */
   unit_id?: string | null
   /** Short operator-only home identity; never published or sent as the Airbnb title. */
@@ -361,7 +363,7 @@ export interface ProductPresentation {
 /** A product as the public site serves it: everything but who on the team looks after it and whether a home is billed. */
 export type PublicProduct<T extends Product = Product> = Omit<T, 'booking' | 'stay'> & {
   booking: Omit<ProductBookingConfig, StaffAssignment> | null
-  stay: Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name'> | null
+  stay: Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name' | 'listing_status'> | null
 }
 
 /** Fields a menu card uses from the published product and its applicable prices. */

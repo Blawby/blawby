@@ -2807,7 +2807,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
   }
 })
 
-test('All Homes gives an unpublished draft the listing editor’s publication wording', async () => {
+test('All Homes reads the same Unlisted status and red tone as the listing editor', async () => {
   const { runtime, db, env } = await boot()
   try {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
@@ -2823,8 +2823,9 @@ test('All Homes gives an unpublished draft the listing editor’s publication wo
       headers: { authorization: `Bearer ${token}`, 'accept-language': 'en' },
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(response.status, 200, await response.clone().text())
-    const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; status_label?: string }> }
-    assert.equal(homes.find(row => row.home.product_id === cabin.id)?.status_label, 'Complete steps to publish')
+    const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; status_label?: string; status_tone?: string }> }
+    const homeRow = homes.find(row => row.home.product_id === cabin.id)
+    assert.deepEqual([homeRow?.status_label, homeRow?.status_tone], ['Unlisted', 'error'])
   } finally {
     await runtime.dispose()
   }

@@ -1,3 +1,4 @@
+import type { HomeListingStatus } from '~/server/integrations/channex/listing-status'
 import { HTTPError, type H3Event } from 'nitro'
 import type { ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { prepareHomesQuote } from '~/server/utils/billing'
@@ -9,6 +10,26 @@ import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-set
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+
+export function listingBadge(label: string, tone: HomeListingStatus['tone']): NonNullable<CatalogRow['badge']> {
+  return { label, tone, dot_only: true }
+}
+
+const CHANNEL_NAMES: Record<string, string> = { AirBNB: 'Airbnb', VRBO: 'Vrbo', BookingCom: 'Booking.com', Expedia: 'Expedia' }
+
+export function listingChannelRows(status: HomeListingStatus, slug: string, base: string, locale: string, manage: boolean): NonNullable<CatalogRow['status_rows']> {
+  const dashboard = `/dashboard/${encodeURIComponent(slug)}`
+  return status.channels.map(row => {
+    const website = row.channel === 'website'
+    const channel = row.channel
+    const destination = website ? `${base}/publication/visibility`
+      : `${dashboard}/integrations${channel === 'AirBNB' ? '/airbnb' : channel === 'VRBO' ? '/vrbo' : ''}`
+    return { id: `channel-${channel}`, label: website ? platformText(locale, 'cms.your_website') : CHANNEL_NAMES[channel] ?? channel,
+      badge: listingBadge(platformText(locale, row.status === 'in_progress' ? 'cms.listing_in_progress' : `cms.${row.status}`),
+        row.status === 'listed' ? 'success' : row.status === 'in_progress' ? 'warning' : 'error'),
+      ...manage && (website || row.status !== 'listed') ? { to: destination } : {} }
+  })
+}
 
 /** Whether a stay is listed and taking bookings: its publish checklist, visibility choice and bookings switch. */
 export function stayPublicationLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
@@ -24,8 +45,8 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
     const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
     const org = encodeURIComponent(organization.id)
     const published = product.publications.some(row => row.organization_id === organization.id && row.published)
-    const live = product.stay.live
-    const draft = !published && !live
+    const status = product.stay.listing_status
+    if (!status) throw new Error('Missing home listing status')
     const document = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
     const leaf = (id: string, label: string, summary: string, extra: Partial<CatalogRow> = {}): CatalogRow =>
       ({ id, label, summary, to: `${base}/publication/${id}`, document: document(`publication/${id}`), ...extra })
@@ -40,11 +61,11 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
     const hasPhotos = photos >= STAY_SETUP_MIN_PHOTOS
     const publishable = hasPrice && hasPhotos && host_profile_published
     // A draft's publish form opens once its steps are done; until then its address shows the steps.
-    if (screen === 'publication' || (screen === 'publication/visibility' && draft && !publishable)) {
+    if (screen === 'publication' || (screen === 'publication/visibility' && !published && !publishable)) {
       const place = (locations ?? []).find(entry => entry.id === product.stay!.location_id)
       const urls = public_url ? [['item', public_url] as const] : Object.entries(public_urls)
       const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? t('link_value_1', { value_1: place.title }) : t('link'), url, labelled: true as const, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
-      if (draft) {
+      if (screen === 'publication/visibility') {
         const host = product.stay.assigned_member_id
         const counted = t(photos === 1 ? 'value_1_photo' : 'value_1_photos', { value_1: photos })
         return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
@@ -57,11 +78,8 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
           ...(publishable && owner ? [leaf('visibility', t('publish_listing'), t('show_on_your_website'))] : []),
         ] }
       }
-      // Airbnb's listing status: two equal outlined choices, each its one-line consequence, the one in force marked; either opens the choice.
-      return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, artwork: '/images/empty-states/homes.webp', row_style: 'cards', rows: [
-        ...(['listed', 'unlisted'] as const).map(value => leaf(`visibility-${value}`, t(value), t(value === 'listed' ? 'your_listing_is_visible_on_your_website' : 'your_listing_is_hidden_from_your_website'), {
-          outlined: true, ...(published === (value === 'listed') ? { lines: [t('current_status')] } : {}),
-          to: owner ? `${base}/publication/visibility` : undefined, document: owner ? document('publication/visibility') : undefined })),
+      return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, row_style: 'cards', rows: [
+        { id: 'listing-status', label: t(status.status), status_rows: listingChannelRows(status, slug, base, locale, owner) },
         { ...leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused')), outlined: true },
       ] }
     }
@@ -91,12 +109,12 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       const disclosure = await billing()
       const planLink = disclosure ? { link: { label: t('plan_and_billing'), to: `/dashboard/${encodeURIComponent(slug)}/billing` } } : {}
       const reservations = t('unlisting_keeps_existing_reservations')
-      const title = t(draft ? 'publish_listing' : 'listing_status')
+      const title = t('website_visibility')
       return { ...form(title, [{
         key: 'published', label: title, kind: 'radio', value: published ? 'listed' : 'unlisted',
         choices: [
-          { value: 'listed', label: t('listed'), icon: 'i-lucide-circle-check', description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
-          { value: 'unlisted', label: t('unlisted'), icon: 'i-lucide-circle', description: t('your_listing_is_hidden_from_your_website'), body: { published: false } },
+          { value: 'listed', label: t('published'), icon: 'i-lucide-circle-check', description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
+          { value: 'unlisted', label: t('not_published'), icon: 'i-lucide-circle', description: t('your_listing_is_hidden_from_your_website'), body: { published: false } },
         ],
         per_choice: { field: 'published', values: {
           ...(!published && disclosure ? { listed: { note: disclosure, ...planLink } } : {}),

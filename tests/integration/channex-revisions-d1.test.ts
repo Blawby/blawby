@@ -339,9 +339,9 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     }
     if (url.pathname === '/api/v1/channels') {
       assert.equal(url.searchParams.get('filter[property_id]'), 'prop-1')
-      assert.equal(url.searchParams.get('filter[channel]'), 'VRB')
+      assert.equal(url.searchParams.get('filter[channel]'), 'VRBO')
       return Response.json({ data: [{ id: 'vrbo-channel', type: 'channel', attributes: {
-        channel: 'VRB', properties: ['prop-1'], is_active: active,
+        channel: 'VRBO', settings: {}, properties: ['prop-1'], is_active: active,
         rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'rate-1' }],
       } }], meta: { total: 1 } })
     }
@@ -432,7 +432,7 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
     }
     if (method === 'GET' && path === '/channels') {
       return Response.json({ data: channelActive ? [{ id: 'vrbo-standalone', type: 'channel', attributes: {
-        channel: 'VRB', is_active: true, properties: ['standalone-property'],
+        channel: 'VRBO', settings: {}, is_active: true, properties: ['standalone-property'],
         rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'standalone-rate' }],
       } }] : [], meta: { total: Number(channelActive) } })
     }

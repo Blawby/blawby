@@ -295,7 +295,14 @@ Three separate questions:
   Insights is one level at all its addresses: its pages exit to it, and it exits to the Menu.
 
 A booking opened from Today lights Today; the same booking under a calendar day
-lights Calendar.
+lights Calendar. In the apps a booking or other record with no list above it in
+its address lights the tab of the screen it was opened over.
+
+Back and Close, on the web and in the apps, return to the screen they name as
+it was left, with its scroll and search, when it is in the reader's history;
+otherwise that screen takes this one's place. Close on a record with no list
+above it returns to the screen it was opened over. A form's step goes back to
+the step before it, from its arrow and from the device's own Back.
 
 ## Who owns what
 

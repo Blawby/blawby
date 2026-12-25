@@ -325,7 +325,7 @@ export const allHomesVisual = {
   compactCover: { width: 24, height: 24 },
   cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverInitial: { fontSize: 14, fontWeight: '600' },
-  homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
+  homeName: { fontSize: 13, lineHeight: 17, fontWeight: '600' },
   homeMinimum: { fontSize: 10, lineHeight: 13 },
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] as 'tabular-nums'[] },

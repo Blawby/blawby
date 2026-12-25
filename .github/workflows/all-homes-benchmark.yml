@@ -126,15 +126,13 @@ jobs:
           tail -100 /tmp/staging-calendar.log
           tail -100 /tmp/candidate-calendar.log
           exit "$result"
-      - name: Explain both All Homes query plans
+      - name: Explain All Homes query plans
         if: ${{ matrix.suite == 'calendar' && (!inputs.profile || inputs.profile == 'all-homes') }}
         shell: bash
         run: |
-          for arm in baseline candidate; do
-          checkout="$GITHUB_WORKSPACE"
-          port=3000
-          if [[ "$arm" == baseline ]]; then checkout=/tmp/all-homes-staging; port=3001; fi
-          (cd "$checkout" && PLAYWRIGHT_PORT="$port" BENCHMARK_ARM="$arm" node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs - <<'EOF'
+          explain() {
+            local arm="$1" checkout="$2" port="$3"
+            (cd "$checkout" && PLAYWRIGHT_PORT="$port" BENCHMARK_ARM="$arm" node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs - <<'EOF'
           import assert from 'node:assert/strict'
           import { writeFileSync } from 'node:fs'
           import { getPlatformProxy } from 'wrangler'
@@ -149,7 +147,7 @@ jobs:
             ['all-homes', prepareStayCalendar({ from, to: addLocalDays(from, 30), page: { size: 16 } })],
             ['home-month', prepareStayCalendar({ from, to: addLocalDays(from, 30), productId: tenant.products['cabin-01'].id })],
           ]
-          const port = process.env.BENCHMARK_ARM === 'baseline' ? 3001 : 3000
+          const port = process.env.PLAYWRIGHT_PORT
           const proxy = await getPlatformProxy({ configPath: 'wrangler.toml', environment: 'e2e', remoteBindings: false, persist: { path: `.wrangler/e2e-state-${port}/v3` } })
           try {
             const db = proxy.env.DB
@@ -169,8 +167,14 @@ jobs:
             writeFileSync(`/tmp/calendar-query-plan-${process.env.BENCHMARK_ARM}.json`, JSON.stringify(plans, null, 2))
           } finally { await proxy.dispose() }
           EOF
-          )
-          done
+            )
+          }
+          if [[ -d /tmp/all-homes-staging ]]; then
+            explain baseline /tmp/all-homes-staging 3001
+            explain candidate "$GITHUB_WORKSPACE" 3000
+          else
+            explain baseline "$GITHUB_WORKSPACE" 3000
+          fi
       - name: Decode the calendar viewport with iOS 1.9.6 build 74
         if: ${{ hashFiles('test-results/**/calendar-viewport.json') != '' }}
         shell: bash

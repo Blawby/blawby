@@ -28,7 +28,7 @@ import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'not_found_label' | 'not_found_detail' | 'businesses_label' | 'load_failure_image' | 'screen_names'>
-type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
+type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
 
 /**
@@ -369,7 +369,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     ? { style: { whiteSpace: at('md', 'nowrap', 'pre-wrap'), overflow: at('md', 'hidden', 'visible'), textOverflow: at('md', 'ellipsis', 'clip') } as object }
     : { numberOfLines: at<number | undefined>('md', 1, undefined), style: {} }
   const backControl = (to: string) => labels ? <Round ink={ink} fill={roundFill} label={labels.back_label} testID="dashboard-navbar-back" to={to}
-    onPress={() => void host.openRoute({ to, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
+    onPress={() => void host.dismiss(to).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
   const leaveSteps = head?.in_steps && !leaf && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={backTo} onPress={() => void host.dismiss(backTo).catch(report)}><X size={20} color={ink.text} /></Round> : null
   const back = leaveSteps ?? (backTo ? backShown === 'flex' ? backControl(backTo) : <View style={{ display: backShown }}>{backControl(backTo)}</View> : null)
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
@@ -381,7 +381,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const close = closeControl && closeShown !== 'flex' ? <View style={{ display: closeShown }}>{closeControl}</View> : closeControl
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
-  const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
+  const step = close && stepOf(head, exit)
+  const stepBack = step ? backControl(step) : null
   const pill = { flexShrink: 1, minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: roundFill } as const
   const pillText = <Text {...titleProps} style={[heading, { fontSize: 14, lineHeight: 20 }]}>{head?.title ?? ''}</Text>
   // A compact sheet is headed at its end by what it is of, as a pill, then its actions and Close, as Airbnb's selected nights.
@@ -409,7 +410,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{translate(true)}{headerActions(false)}{commit}</View>
       </View>
       {head?.artwork_style || head?.heading_in_content ? <Text {...titleProps} aria-hidden style={hidden}>{head.title}</Text>
-        : <Text {...titleProps} style={[heading, { fontSize: 28, lineHeight: 34 }]}>{head?.title ?? ''}</Text>}
+        : <Text {...titleProps} style={[heading, { fontSize: 28, lineHeight: 36 }]}>{head?.title ?? ''}</Text>}
     </View>
     : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
@@ -427,9 +428,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
           <Text {...titleProps} style={head?.title_in_body ? hidden : [heading, wholeTitle, { fontSize: 20 }]}>{head?.title ?? ''}</Text>
           {head?.palette || head?.header_actions?.length || translateButton || commit ? <View style={{ marginLeft: 'auto' }}>{actions(false)}</View> : null}
         </View>
-        {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
+        {/* A record closes back to the screen it was opened from; one with no list above it in its address names itself, so the app can tell which that was. */}
         {backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
-          onPress={() => void host.dismiss(backTo).catch(report)}><X size={20} color={ink.text} /></Round> : null}
+          onPress={() => void host.dismiss(backTo, level.back === undefined ? undefined : level.path).catch(report)}><X size={20} color={ink.text} /></Round> : null}
       </View>
       : backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
         <View style={[wholeTitle, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
@@ -491,6 +492,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
 /** Where a sheet over the screen it was opened from stands: the whole of a phone, and the middle of the page from the pane width. */
 const overPlace = (at: ReturnType<typeof useAt>): ViewStyle => ({ top: 0, margin: at<ViewStyle['margin']>('lg', 0, 'auto'), width: '100%', maxWidth: at<ViewStyle['maxWidth']>('lg', '100%', 576),
   height: at<ViewStyle['height']>('lg', '100%', '88%'), maxHeight: at<ViewStyle['maxHeight']>('lg', '100%', 920), borderRadius: at('lg', 0, 16) })
+
+/** The step a sheet or panel goes back to before it closes, when its document names a step distinct from the exit. */
+const stepOf = (head: Pick<Head, 'back_to'> | undefined, exit: string | null) => head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
 
 /**
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
@@ -634,6 +638,10 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
   </>
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null
+  const requestClose = () => {
+    const head = active && headFor(active)
+    leave(head?.stale ? exit : stepOf(head, exit) ?? exit)
+  }
   // A sheet on the web makes the panes under it and the bar inert while it is one, as a modal dialog does.
   useEffect(() => {
     if (!web || !dialog) return
@@ -646,7 +654,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: over ? 'flex' : at('lg', 'flex', 'none') }}>
       <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
     </View> : null}
-    {web ? null : <Modal visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
+    {web ? null : <Modal visible={sheetLevel >= 0} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={requestClose}>
       {sheetLevel >= 0 ? <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}

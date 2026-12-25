@@ -4,6 +4,13 @@ import { allHomesColumns, allHomesDateLabels, barAnatomy, barStretches, stayLane
 import type { CalendarStay, CalendarStaySegment, HomeCalendarWindow } from '../../shared/home-calendar-viewport.ts'
 import { extendCache } from '../../apps/dashboard/src/calendar/data.ts'
 
+test('All Homes month headings use Gregorian years in Thai', () => {
+  const january = new Date('2027-01-01T00:00:00Z')
+  const labels = allHomesDateLabels('th')
+  assert.equal(labels.month.format(january), 'มกราคม 2027')
+  assert.equal(labels.compactMonth.format(january), 'ม.ค. 2027')
+})
+
 const stay = (booking_id: string, check_in_date: string, check_out_date: string, more: Partial<CalendarStay> = {}): CalendarStay => ({
   unit: 'nights', booking_id, product_id: 'home', label: booking_id, accessibility_label: booking_id, status: 'confirmed', guest_name: booking_id,
   adults: 2, children: 0, guest_count_label: '2 guests', check_in_date, check_out_date, ...more } as CalendarStay)

@@ -212,7 +212,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
         return
       }
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-      if (!await context.writing.leaves(action.to)) return
+      if (!await context.writing.leaves(action.to)) { action.onCancelled?.(); return }
       if (System.OS !== 'web' && action.replace && context.here.current.path.startsWith('/dashboard/account/invitations/')) {
         await platform.land(action.to)
         return

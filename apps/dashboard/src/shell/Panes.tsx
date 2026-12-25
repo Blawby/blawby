@@ -209,12 +209,17 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       }
       const waiting = !method || method === 'GET' ? whenShown() : undefined
       if (!waiting) return read(signal)
+      if (signal?.aborted) return Promise.reject(signal.reason)
       const shared = held.current.get(path) ?? waiting.then(() => { held.current.delete(path); return read() })
       held.current.set(path, shared)
       if (!signal) return shared
-      return new Promise((settle, fail) => {
-        signal.addEventListener('abort', () => fail(signal.reason), { once: true })
+      let abort: (() => void) | undefined
+      return new Promise<unknown>((settle, fail) => {
+        abort = () => fail(signal.reason)
+        signal.addEventListener('abort', abort, { once: true })
         shared.then(settle, fail)
+      }).finally(() => {
+        if (abort) signal.removeEventListener('abort', abort)
       })
     },
     titled: screen => {

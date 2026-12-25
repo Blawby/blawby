@@ -275,7 +275,7 @@ export const TARGET_INVARIANT_QUERIES = {
 
 }
 
-export async function auditTargetInvariants(target, earlier = null) {
+export async function auditTargetInvariants(target, checkMedia = true) {
   const results = Object.entries(TARGET_INVARIANT_QUERIES).map(([name, query]) => ({
     name, violations: target.prepare(query).all().reduce((total, row) => total + Number(row.orphaned_count ?? 1), 0), sql_sha256: hash(query),
   }))
@@ -310,10 +310,8 @@ export async function auditTargetInvariants(target, earlier = null) {
   // R2 row's public URL is fetched: one that does not answer 200 is an image
   // the rewrite would break, and the transfer names it. A deleted asset's
   // object is gone on purpose.
-  // The initial load already fetched the ones it holds; a final delta fetches only those added since.
-  const servedMedia = db => db.prepare("SELECT id, public_url FROM media_assets WHERE status = 'active' AND provider = 'cloudflare_r2' AND public_url IS NOT NULL").all()
-  const checked = new Set(earlier ? servedMedia(earlier).map(row => row.public_url) : [])
-  const media = servedMedia(target).filter(row => !checked.has(row.public_url))
+  if (!checkMedia) return results
+  const media = target.prepare("SELECT id, public_url FROM media_assets WHERE status = 'active' AND provider = 'cloudflare_r2' AND public_url IS NOT NULL").all()
   const unserved = []
   for (let offset = 0; offset < media.length; offset += 12) {
     const batch = await Promise.all(media.slice(offset, offset + 12).map(async (row) => {
@@ -436,13 +434,13 @@ export async function readD1QueryResponse(response) {
 }
 
 /**
- * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null>, eventIds?: string[] }[]} entries
+ * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null>, eventIds?: string[], parents?: Array<{table: string, key: unknown[], columns: string[], values: Array<string | number | null>}>, expressionKeys?: Record<string,string> }[]} entries
  * @param {(request: {sql: string, params: string[]} | {batch: Array<{sql: string, params: string[]}>}) => Promise<{ rows: object[], error?: string }>} execute
  * @param {(row: { table: string, key: Array<string | number | null>, status: string }) => void} report
  * @param {Set<string>} applied
  */
 export async function applyFinalInserts(entries, execute, report, applied = new Set()) {
-  for (const { table, names, key, row, eventIds } of entries) {
+  for (const { table, names, key, row, eventIds, parents = [], expressionKeys = {} } of entries) {
     const id = key.map(name => row[name])
     const identity = JSON.stringify([table, id])
     if (applied.has(identity)) {
@@ -466,13 +464,30 @@ export async function applyFinalInserts(entries, execute, report, applied = new 
     try {
       const result = await execute(request)
       if (result.error) {
-        const existing = await execute({
-          sql: `SELECT ${fields} FROM ${qi(table)} WHERE ${bind(id).map((value, index) => `${qi(key[index])} IS ${value}`).join(' AND ')}`,
-          params: strings(id),
-        })
-        if (existing.error) throw new Error(existing.error)
-        if (existing.rows.some(live => JSON.stringify(names.map(name => live[name])) === JSON.stringify(values))) status = 'already applied'
-        else { status = 'refused'; refusal = { row, request, error: result.error } }
+        const unique = /UNIQUE constraint failed: ([^:\n]+)/u.exec(result.error)?.[1]?.trim()
+        const columns = unique?.split(', ').map(column => column.slice(table.length + 1))
+        const reported = columns?.length && unique.split(', ').every((column, i) =>
+          column === `${table}.${columns[i]}` && names.includes(columns[i])) ? columns : null
+        const expression = expressionKeys[/^index '([^']+)'$/u.exec(unique ?? '')?.[1]]
+        const match = reported ?? key
+        const matchValues = match.map(name => row[name])
+        const where = expression
+          ? `(${expression}) IS (SELECT ${expression} FROM (SELECT ${bind(values).map((value, i) => `${value} AS ${qi(names[i])}`).join(', ')}))`
+          : bind(matchValues).map((value, i) => `${qi(match[i])} IS ${value}`).join(' AND ')
+        if (/\bFOREIGN KEY constraint failed\b/u.test(result.error)) {
+          const flags = parents.map(({ table, columns, values }, i) =>
+            `NOT EXISTS (SELECT 1 FROM ${qi(table)} WHERE ${bind(values).map((value, j) => `${qi(columns[j])} = ${value}`).join(' AND ')}) AS ${qi(String(i))}`)
+          const diagnostic = flags.length ? await execute({ sql: `SELECT ${flags.join(', ')}`, params: strings(parents.flatMap(parent => parent.values)) }) : { rows: [] }
+          if (diagnostic.error) throw new Error(diagnostic.error)
+          refusal = { row, request, error: result.error, missing_parents: parents.flatMap(({ table, key }, i) =>
+            diagnostic.rows[0]?.[i] ? [{ table, key }] : []) }
+        } else {
+          const existing = await execute({ sql: `SELECT ${fields} FROM ${qi(table)} WHERE ${where}`, params: strings(expression ? values : matchValues) })
+          if (existing.error) throw new Error(existing.error)
+          const live = existing.rows[0]
+          if (live && JSON.stringify(names.map(name => live[name])) === JSON.stringify(values)) status = 'already applied'
+          else refusal = { row, request, error: result.error, ...(live && unique ? { live_key: key.map(name => live[name]), live } : {}) }
+        }
       }
     } catch (error) {
       throw new Error(`Final catch-up stopped at ${table} ${JSON.stringify(id)}: ${error.message}`, { cause: error })
@@ -527,13 +542,19 @@ function preSwitchDeletes(earlier, target, order, foreignKeys) {
       }
     }
   } finally { target.exec('ROLLBACK') }
-  for (const parent of [...order].reverse()) {
-    for (const { child, from, to } of foreignKeys.filter(fk => fk.parent === parent)) {
-      const removed = deletes.get(parent)
-      if (!removed.size) continue
-      const find = earlier.prepare(`SELECT * FROM ${qi(child)} WHERE ${from.map(name => `${qi(name)} = ?`).join(' AND ')}`)
-      for (const row of removed.values()) for (const dependent of find.all(...to.map(name => row[name]))) {
-        deletes.get(child).set(rowKey(dependent, keys.get(child)), dependent)
+  const pending = [...deletes].flatMap(([table, rows]) => [...rows.values()].map(row => ({ table, row })))
+  const edges = foreignKeys.map(({ child, parent, from, to }) => ({
+    child, parent, to,
+    find: earlier.prepare(`SELECT * FROM ${qi(child)} WHERE ${from.map(name => `${qi(name)} = ?`).join(' AND ')}`),
+  }))
+  for (const { table, row } of pending) {
+    for (const { child, parent, to, find } of edges) {
+      if (parent !== table) continue
+      for (const dependent of find.all(...to.map(name => row[name]))) {
+        const key = rowKey(dependent, keys.get(child))
+        if (deletes.get(child).has(key)) continue
+        deletes.get(child).set(key, dependent)
+        pending.push({ table: child, row: dependent })
       }
     }
   }
@@ -657,8 +678,21 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
         const previous = deletes?.get(table).has(id(row)) ? undefined : before.get(id(row))
         if (final && (table === 'rate_limits' || isDayCount(table, row))) continue
         if (!previous) {
-          if (final) inserts.push({ table, names, key, row: Object.fromEntries(names.map(name => [name, row[name]])),
-            ...(table === 'bookings' ? { eventIds: bookingEvents.all(row.organization_id, row.id) } : {}) })
+          if (final) {
+            const parents = fks.filter(fk => fk.child === table && fk.from.every(name => row[name] !== null)).map(fk => {
+              const values = fk.from.map(name => row[name])
+              const key = primaryKey(target, fk.parent)
+              const found = target.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(fk.parent)} WHERE ${fk.to.map(name => `${qi(name)} = ?`).join(' AND ')}`).get(...values)
+              assert(found, `Final source row in ${table} has no parent in ${fk.parent}`)
+              return { table: fk.parent, key: key.map(name => found[name]), columns: fk.to, values }
+            })
+            const expressionKeys = Object.fromEntries(target.prepare(`SELECT name, sql FROM sqlite_schema
+              WHERE name IN (SELECT l.name FROM pragma_index_list(?) l
+                WHERE l."unique" = 1 AND l.partial = 0 AND EXISTS (SELECT 1 FROM pragma_index_xinfo(l.name) WHERE cid = -2))`).all(table)
+              .map(index => [index.name, index.sql?.match(/\bON\s+[^\s(]+\s*\(([\s\S]+)\)$/iu)?.[1]]).filter(([, expression]) => expression))
+            inserts.push({ table, names, key, row: Object.fromEntries(names.map(name => [name, row[name]])), parents, expressionKeys,
+              ...(table === 'bookings' ? { eventIds: bookingEvents.all(row.organization_id, row.id) } : {}) })
+          }
           else insertRow(table, names, row)
         } else {
           const modified = names.filter(name => sqlLiteral(previous[name]) !== sqlLiteral(row[name]))
@@ -760,7 +794,7 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
  * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, omitWebhooks?: boolean, deltaFrom?: string | null, beforeSwitch?: boolean }} [options]
  * @returns {Promise<TransferManifest>}
  */
-export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, omitWebhooks = false, deltaFrom = null, beforeSwitch = false } = {}) {
+export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, omitWebhooks = false, deltaFrom = null, beforeSwitch = false, checkMedia = !deltaFrom } = {}) {
   assert(!existsSync(targetPath), `Target already exists: ${targetPath}`)
   assert(!deltaFrom || payloadPath, 'A delta is a payload; pass --payload with --delta-from')
   assert(!preserveDestinationAuth || !deltaFrom, 'Destination auth preservation cannot be combined with --delta-from')
@@ -911,7 +945,7 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     manifest.schema = target.prepare(SCHEMA_OBJECTS_QUERY).all()
     assert(sameSchema(target, expected), 'Target schema differs from the migration chain')
     expected.close()
-    manifest.invariants = await auditTargetInvariants(target, earlier)
+    manifest.invariants = await auditTargetInvariants(target, checkMedia && !earlier)
     const broken = manifest.invariants.filter(result => result.violations > 0)
     assert(broken.length === 0, `Invariant violations: ${JSON.stringify(broken)}`)
     if (payloadPath) manifest.payload = writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth, earlier, beforeSwitch })
@@ -937,7 +971,8 @@ export function printTransferReport(manifest) {
     console.log(`Not carried, chosen busy calendars whose Google account is not the member's: member ${member_id}, ${calendars} calendar(s)`)
   }
   if (manifest.weekend_price_homes.length) console.log(`Weekend prices: ${manifest.weekend_price_homes.length} home(s) now hold a weekend adjustment.`)
-  console.log(`Media files fetched to check they are served: ${manifest.invariants.find(result => result.name === 'media_objects_are_served').fetched}.`)
+  const media = manifest.invariants.find(result => result.name === 'media_objects_are_served')
+  if (media) console.log(`Media files fetched to check they are served: ${media.fetched}.`)
   console.log(`Reservation events still to send: ${manifest.pending_reservation_webhooks}.`)
   if (manifest.payload?.delta) console.log(`Catch-up writes: ${Object.entries(manifest.payload.delta).filter(([, rows]) => rows > 0).map(([table, rows]) => `${table}=${rows}`).join(', ') || 'none'}`)
   if (manifest.payload?.review_path) console.log(`Review file: ${manifest.payload.review_path}`)

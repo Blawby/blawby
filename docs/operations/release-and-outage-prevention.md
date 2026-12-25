@@ -200,15 +200,16 @@ replacement database.
 A replacement database gets a new generated baseline and moves the previous
 migrations to `migrations-history/<version>/`. Set `OLD_DB` and `NEW_DB` to the
 old and replacement database names and `PRIVATE_DIR` to an existing private
-directory. Use the same directory for all `--out` paths. Load the Cloudflare
-credentials into this shell before starting. If your `.env` uses
-`CF_ACCOUNT_ID`, rename that entry to `CLOUDFLARE_ACCOUNT_ID` before loading
-it. Wrangler, the snapshot script, the review loop, and
-`adopt-pending-work.mjs` use the exported names below.
+directory. Use the same directory for all `--out` paths. Use Node 24,
+run `yarn install`, and have `jq` available. Load the existing credential
+names from `.env`. Wrangler also receives the same account ID under its
+CLI environment variable.
 
 ```bash
-export CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
-: "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${OLD_DB:?}" "${NEW_DB:?}" "${PRIVATE_DIR:?}"
+export CF_ACCOUNT_ID="$(node --env-file=.env -p 'process.env.CF_ACCOUNT_ID || ""')" \
+  CLOUDFLARE_API_TOKEN="$(node --env-file=.env -p 'process.env.CLOUDFLARE_API_TOKEN || ""')"
+: "${CF_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${OLD_DB:?}" "${NEW_DB:?}" "${PRIVATE_DIR:?}"
+export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
 ```
 
 ### Cutover sequence
@@ -361,8 +362,12 @@ Worker's D1 binding before reading the source and again before applying.
 `--pre-switch` requires a non-serving target, and `--final` requires the
 serving target.
 
-**Final catch-up timing pending the fifth rehearsal.** Record its per-row
-request timing and the observed repoint-to-last-insert interval here. A
+The fifth rehearsal's final pass sent 117 requests for 84 late rows in
+32.0 seconds, with a median request time of 264 ms. Plan for about 125
+seconds to read the old database, 64 seconds to transform and audit the
+copy, and 0.4 seconds per late row to apply. The pre-switch run took 198
+seconds, and recovery of an older snapshot without a confirmation took
+130.9 seconds. Add any time needed to drain old invocations. A
 booking, night claim, or session written on the old database after the last
 pre-switch read can be absent on the live database until its insert applies.
 A visitor whose session spans the switch may count twice that day.
@@ -398,12 +403,15 @@ umask 077
 : "${REFUSED:?}" "${APPLIED_LOG:?}" "${NEW_DB_ID:?}" "${ROW_NUMBER:?}"
 record=$(jq -sce --argjson n "$ROW_NUMBER" \
   'select($n >= 1) | .[$n - 1] | select(.status == "refused")' "$REFUSED")
-jq -c '.request' <<<"$record" |
-  curl --silent --show-error --fail-with-body \
+result=$(jq -c '.request' <<<"$record" |
+  curl --silent --show-error \
     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
     -H 'Content-Type: application/json' --data-binary @- \
-    "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query" |
-  jq -e '.success and (.result | length > 0 and all(.[]; .success))'
+    "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$NEW_DB_ID/query")
+if ! jq -e '.success and (.result | length > 0 and all(.[]; .success))' <<<"$result" >/dev/null; then
+  printf '%s\n' "$result" >&2
+  exit 1
+fi
 jq -c '[.table, .key]' <<<"$record" >> "$APPLIED_LOG"
 )
 ```
@@ -419,7 +427,7 @@ The live INSERT triggers have these effects during the final pass:
 | --- | --- |
 | `search_index_conversations_insert`, `search_index_messages_insert`, `search_index_products_insert`, `search_index_product_stay_configs_insert`, `search_index_business_locations_insert`, `search_index_bookings_insert` | Index the inserted rows. The catch-up excludes search-index rows. |
 | `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert and removal of that generated event share one D1 batch so cron cannot see it. The source event carries the original delivery state. |
-| `apply_invited_listing_access` | An inserted member can activate accepted invitation listing grants and clear the invitation's stored grant list. The generated grant has a fresh `created_at`, so even equivalent access can be refused as a different row. Compare the member, listing and access. Keep equivalent live access and mark the refusal reconciled. If access differs, confirm the intended grant with the owner before changing it. |
+| `apply_invited_listing_access` | The invite trigger creates listing grants with a fresh `created_at`. Its corresponding source grants are refused on the existing key. Take no action on these invite-created grant refusals. |
 
 Apply the reviewed changes and deletes **before the earliest pending due time
 printed by the last pre-switch catch-up**. A message whose due time is edited
@@ -438,7 +446,7 @@ while IFS= read -r row; do
     curl --silent --show-error \
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
       -H 'Content-Type: application/json' --data-binary @- \
-      "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query") ||
+      "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/d1/database/$NEW_DB_ID/query") ||
     { printf '%s\t%s\n' "$key" 'D1 request failed; verify the live row' >&2; exit 1; }
   if ! jq -e 'type == "object" and has("success")' <<<"$result" >/dev/null; then
     printf '%s\t%s\n' "$key" "$result" >&2
@@ -458,9 +466,18 @@ For `replacement row changed`, compare both versions and resolve the change
 through the owning workflow. For `replacement row missing`, check whether
 the deletion was intentional before restoring anything. For `referencing
 live child remains`, resolve each child before reconsidering the parent
-delete. For a constraint refusal, inspect the conflicting live key or
-missing parent and replay only after fixing the cause. A clean result or an
-explicit operator decision closes each item.
+delete.
+
+For a booking UNIQUE refusal on `(organization_id, channel, channel_booking_id)`
+or a message UNIQUE refusal on `dedupe_key`, use the reported live primary key
+to open the booking or conversation on the live site. When it shows the
+complete booking or conversation, keep the live row and discard the refused
+source row and its refused dependants. For a FOREIGN KEY refusal, follow the
+reported missing parent's table and source key to its refusal, including up
+successive parent links. If there is no parent refusal to follow, check for
+a live deletion before restoring anything. For any other UNIQUE refusal, compare the source
+`row` and the reported `live` row by hand. Replay only after resolving the
+collision or missing parent.
 
 Durable Object alarms and cron continue to run throughout the switch. Review
 the following before resuming ordinary operations:
@@ -480,13 +497,18 @@ the following before resuming ordinary operations:
 | Reservation webhook cron | It marks activity entries enqueued and puts deliveries on the held reservation queue. Check for the same event in the queue before re-enqueuing a reviewed row. |
 
 A production bulk load refuses a database the production Worker is already
-serving. Both bulk loads and pre-switch catch-ups refuse a destination bound
-as `DB` in any environment in `wrangler.toml`. A bulk load is
+serving, and refuses a target that the local Wrangler config binds as `DB`
+in any environment. For a pre-switch catch-up, a checkout may already name
+the replacement. The deployed production Worker determines whether the
+target is serving. A bulk load is
 sent as several files in order. If one fails, the load stops and names it.
 Run it again with a fresh `--export` path if you gave one. The load invalidates the old comparison before clearing the database.
 Complete a bulk reload before using another pre-switch catch-up.
 A failed source read, including HTTP 429, or a failed media audit before the
-load can be rerun with the same source, target, and options. No remote rows
+preflight can be rerun with the same source, target, and options. The
+media URL audit and local schema-generation check run before the cutover.
+Catch-ups skip the media URL audit and the local schema-generation command,
+and still verify the data, schema and migration ledger. No remote rows
 were written. A preflight refuses existing `--out` and `--export` files before reading the source. Use fresh paths for artifacts you want to keep.
 Staging refreshes always use the full `--staging` load. It leaves out every business's webhook endpoints and the events
 still to be sent to them.

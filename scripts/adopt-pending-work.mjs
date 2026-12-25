@@ -7,8 +7,8 @@ const config = unstable_readConfig({ config: 'wrangler.toml', env: environment }
 const queueName = config.queues.producers.find(binding => binding.binding === 'EVENTS')?.queue
 if (!queueName) throw new Error('EVENTS is not bound in Wrangler configuration')
 
-const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env
-if (!account || !token) throw new Error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required')
+const { CF_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env
+if (!account || !token) throw new Error('CF_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required')
 const queuesUrl = `https://api.cloudflare.com/client/v4/accounts/${account}/queues`
 const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
 const pageSize = 500

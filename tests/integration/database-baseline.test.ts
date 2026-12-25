@@ -234,6 +234,14 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     source.exec(`DELETE FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'earlier-booking';
       INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES
       ('swap-a', 'org', 'slug-a', 'A', 'UTC'), ('swap-b', 'org', 'slug-b', 'B', 'UTC');`)
+    source.exec(`INSERT INTO organization_locales (id, organization_id, locale, is_source, status)
+      VALUES ('org-fr', 'org', 'fr', 0, 'published');
+      INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, path)
+      VALUES ('swap-page', 'org', 'page', 'root', 'en', 'Second page', '/swap');
+      INSERT INTO content_documents (id, organization_id, kind, row_role, root_id, root_role, locale, title, slug, path)
+      VALUES ('swap-translation', 'org', 'page', 'representation', 'page', 'root', 'fr', 'Traduction', 'translation', '/fr/translation');
+      INSERT INTO content_blocks (id, document_id, type, data_json)
+      VALUES ('legacy-translated-block', 'swap-translation', 'hero', '{"caption":"Retain this block"}');`)
     const receiptPath = join(directory, 'confirmed.json')
     const initialPendingPath = join(directory, 'initial-pending.sqlite')
     const initialPath = join(directory, 'initial.sqlite')
@@ -267,7 +275,10 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       VALUES ('replacement-picture', 'org', 'content_block', 'faq', 'background', 'art');
       UPDATE business_locations SET slug = 'temporary' WHERE id = 'swap-a';
       UPDATE business_locations SET slug = 'slug-a' WHERE id = 'swap-b';
-      UPDATE business_locations SET slug = 'slug-b' WHERE id = 'swap-a';`)
+      UPDATE business_locations SET slug = 'slug-b' WHERE id = 'swap-a';
+      UPDATE content_documents SET path = '/temporary' WHERE id = 'page';
+      UPDATE content_documents SET path = '/' WHERE id = 'swap-page';
+      UPDATE content_documents SET path = '/swap' WHERE id = 'page';`)
     const caughtUpPath = join(directory, 'caught-up.sqlite')
     const pendingPath = join(directory, 'catch-up-pending.sqlite')
     requireConfirmedSnapshot(receiptPath, initialPath)
@@ -295,6 +306,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     load(retry.payload!.files)
     await live.backup(recoveryPath)
     compareSnapshots(retryPath, recoveryPath)
+    assert.equal(live.prepare("SELECT document_id FROM content_blocks WHERE id = 'legacy-translated-block'").pluck().get(), 'swap-translation')
     confirmSnapshot(receiptPath, retryPath, caughtUpPath)
     assert.throws(() => requireConfirmedSnapshot(receiptPath, initialPath), /latest confirmed snapshot/)
     assert.deepEqual(live.prepare("SELECT slug FROM business_locations WHERE id LIKE 'swap-%' ORDER BY id").pluck().all(), ['slug-b', 'slug-a'])
@@ -372,7 +384,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
         } catch (error) { return { rows: [], error: String(error) } }
       }
       const inserts = JSON.parse(readFileSync(delta.payload!.files[0]!, 'utf8'))
-      type Report = { table: string; key: Array<string | number | null>; status: string; error?: string; request?: Statement | { batch: Statement[] } }
+      type Report = { table: string; key: Array<string | number | null>; status: string; error?: string; live_key?: string[]; missing_parents?: object[]; request?: Statement | { batch: Statement[] } }
       for (const status of [401, 403, 429, 503]) {
         let requests = 0
         const seen: Report[] = []
@@ -404,6 +416,11 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       assert.match(result(first, 'bookings', 'source-booking').error!, /UNIQUE/)
       assert.match(result(first, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)
       assert.match(result(first, 'guest_thread_deliveries', 'source-delivery').error!, /FOREIGN KEY/)
+      assert.deepEqual(result(first, 'bookings', 'source-booking').live_key, ['live-booking'])
+      assert.deepEqual(result(first, 'messages', 'source-message').live_key, ['live-message'])
+      assert.deepEqual(result(first, 'article_categories', 'source-category').live_key, ['live-category'])
+      assert.deepEqual(result(first, 'stay_nights', 'source-booking').missing_parents, [{ table: 'bookings', key: ['source-booking'] }])
+      assert.deepEqual(result(first, 'guest_thread_deliveries', 'source-delivery').missing_parents, [{ table: 'messages', key: ['source-message'] }])
       const deliveryRequest = result(first, 'guest_thread_deliveries', 'source-delivery').request as Statement
       assert.ok(Buffer.byteLength(deliveryRequest.sql) < 100_000)
       assert.ok(deliveryRequest.params.includes(deliveryBody))

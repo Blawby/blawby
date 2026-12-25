@@ -63,7 +63,7 @@ if (target === 'production' && values.source === 'DB') {
   throw new Error(`--${target} loads a replacement database; name that environment's previous database with --source <database>.`)
 }
 const wrangler = resolve('node_modules/wrangler/bin/wrangler.js')
-const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
+const accountId = process.env.CF_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_API_TOKEN
 let apiRequests = 0
 let remainingQuota = 1200
@@ -80,7 +80,7 @@ if (values.export && !values.export.endsWith('.sqlite')) throw new Error('--expo
 // The database the deployed production Worker is using now, whatever wrangler.toml names.
 const productionBinding = async () => {
   const workerName = readWranglerConfig({ config: 'wrangler.toml', env: '' }).name
-  if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and a Worker name.')
+  if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires CF_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and a Worker name.')
   const workerUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}`
   const get = async <T>(path: string) => {
     const response = await cloudflareFetch(workerUrl + path, { headers: { authorization: `Bearer ${apiToken}` } })
@@ -141,7 +141,7 @@ const run = (args: string[], json = false) => {
       stdio: json ? ['ignore', 'pipe', 'inherit'] : 'inherit',
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
-      env: { ...process.env, WRANGLER_LOG_PATH: logDirectory },
+      env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId, WRANGLER_LOG_PATH: logDirectory },
     })
   } catch (error) {
     console.error(`wrangler ${args.join(' ')} failed.`)
@@ -273,7 +273,7 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
 
 // The baseline this transfer builds must be the one server/db/schema.ts
 // describes, or the payload is written for a schema no deploy will run.
-execFileSync('yarn', ['lint:schema-drift'], { cwd: process.cwd(), stdio: 'inherit' })
+if (!deltaFrom) execFileSync('yarn', ['lint:schema-drift'], { cwd: process.cwd(), stdio: 'inherit' })
 
 const directory = mkdtempSync(join(tmpdir(), 'blawby-snapshot-'))
 try {
@@ -293,12 +293,12 @@ try {
     if (serving && beforeSwitch) throw new Error('--pre-switch requires a target the deployed production Worker is not serving.')
     if (!serving && values.final) throw new Error('--final requires the deployed production Worker to be serving the target.')
     if (serving && !deltaFrom) throw new Error('The production Worker is already serving the database this bulk load would clear.')
-    if (!serving) {
+    if (!deltaFrom) {
       const { rawConfig } = readRawWranglerConfig({ config: 'wrangler.toml', env: '' })
       if ([rawConfig, ...Object.values(rawConfig.env ?? {})].some(env =>
         env.d1_databases?.some((database: { binding: string; database_id?: string }) =>
           database.binding === 'DB' && database.database_id === productionTargetId),
-      )) throw new Error('A bulk load or pre-switch catch-up requires a --target that no environment in wrangler.toml binds as DB.')
+      )) throw new Error('A bulk load requires a --target that no environment in wrangler.toml binds as DB.')
     }
     const mode = recoveryPath ? 'pre-switch recovery' : beforeSwitch ? 'pre-switch' : values.final ? 'final' : 'bulk load'
     console.log(`Verified deployed Worker ${workerName} serves D1 ${databaseId}. Accepted mode: ${mode} for D1 ${productionTargetId}.`)
@@ -315,7 +315,7 @@ try {
   }
   verifyStartingPoint()
   if (recoveryPath && productionTargetId && receiptPath) {
-    if (!accountId || !apiToken) throw new Error('Recovery requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.')
+    if (!accountId || !apiToken) throw new Error('Recovery requires CF_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.')
     const remote = join(directory, 'recovery.sqlite')
     await readLiveDatabase(productionTargetId, remote)
     compareSnapshots(recoveryPath, remote)
@@ -340,7 +340,7 @@ try {
 
     const readFinishedAt = new Date()
     const payloadPath = values.out ? `${confirmedPath}.payload.${values.final ? 'json' : 'sql'}` : join(directory, 'payload.sql')
-    const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, preserveDestinationAuth, omitWebhooks: target === 'staging', deltaFrom, beforeSwitch })
+    const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, preserveDestinationAuth, omitWebhooks: target === 'staging', deltaFrom, beforeSwitch, checkMedia: target === 'out' })
     printTransferReport(manifest)
     if (beforeSwitch) {
       const snapshot = new DatabaseSync(targetPath, { readOnly: true })

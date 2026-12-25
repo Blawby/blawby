@@ -1,6 +1,4 @@
-// The week as an owner reads it and the one-line values its rows show. Shared
-// by the onboarding hours step, both Hours indexes (a location's and the
-// calendar's) and their leaves, so every surface states hours the same way.
+// The week as an owner reads it and the one-line values its rows show, shared by the location and calendar Hours screens.
 import { platformText } from '~/shared/platform-locales'
 import { WEEKDAYS, isFullDayOpeningPeriod, toTimeString, weeklyHoursForEditing, type OpeningHours, type SpecialHours, type WeekPoint } from '~/shared/reservation-hours'
 import { formatCalendarDate, formatTime } from '~/utils/timezone'

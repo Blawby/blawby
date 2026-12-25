@@ -1546,6 +1546,31 @@ test('dashboard document 404s render the existing Expo states and return actions
   await saveDashboardFixesEvidence(direct, testInfo, 'dashboard-not-found.png')
   await notFound.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
+
+  const practice = seededTenant('legal')
+  const productId = practice.products['family-law']!.id
+  const calendar = `/dashboard/${practice.slug}/calendar`
+  const query = new URLSearchParams({ view: 'month', product_id: productId })
+  const returnTo = `${calendar}?${query}`
+  const staleOffice = '00000000-0000-0000-0000-000000000000'
+  await open(page, `${returnTo}&location_id=${staleOffice}`)
+  await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
+  await expect(page.getByTestId('dashboard-nav')).toBeVisible()
+  const session = `${calendar}/sessions/new?${query}`
+  const response = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/dashboard/sessions/form')
+  await page.evaluate(path => {
+    history.pushState(null, '', path)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, `${session}&location_id=${staleOffice}`)
+  expect((await response).status()).toBe(200)
+  const form = page.locator('#dashboard-panel-calendar-session')
+  await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
+  await expect(form.getByText('Choose the office for this consultation.', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(url => url.pathname === `${calendar}/sessions/new` && !url.searchParams.has('location_id'))
+  await form.screenshot({ path: testInfo.outputPath('consultation-stale-office-form-375.png'), animations: 'disabled' })
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
 })
 
 test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in return path', async ({ page, browser, baseURL }, testInfo) => {
@@ -3354,7 +3379,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByText('These nights could not be saved')).toBeVisible()
     await expect(start).toHaveText(cell!)
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
-    // The save is one write; of the dashboard's documents the grid reads only the saved dates again and redraws their cells, not the calendar.
+    // The save is one write; the calendar is read again once, its document carrying the dates on screen, and the grid redraws their cells.
     const requests: URL[] = []
     const seen = (request: import('@playwright/test').Request) => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/dashboard/')) requests.push(url) }
     page.on('request', seen)
@@ -3365,7 +3390,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(start).toContainText(String(price))
     page.off('request', seen)
     const gridReads = requests.filter(url => url.pathname === '/api/dashboard/bookings/calendar')
-    expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[window.from, window.to]])
+    expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[null, null]])
     expect(requests.filter(url => url.pathname !== '/api/dashboard/bookings/calendar' && url.pathname !== '/api/dashboard/stay-homes/nights').map(url => url.pathname)).toEqual([])
     await summary.getByTestId('catalog-custom').click()
     await setting.getByTestId('catalog-minimum').click()
@@ -3534,13 +3559,6 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const form = page.locator('#dashboard-panel-calendar-session')
   await open(page, `${newSession}?${new URLSearchParams({ product_id: product.id })}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
-  // A location the offering is not at is named as unavailable, and Back opens the offering's calendar.
-  expect((await page.goto(`${newSession}?${new URLSearchParams({ product_id: product.id, location_id: '00000000-0000-0000-0000-000000000000' })}`))?.status()).toBe(404)
-  const unavailable = page.getByTestId('dashboard-not-found')
-  await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
-  await expect(unavailable.getByText("This location isn't available for this experience.", { exact: true })).toBeVisible()
-  await unavailable.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: product.id })}`, baseURL).href)
   await open(page, `${newSession}?${query}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Starts', exact: true }).click()
@@ -3554,8 +3572,13 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const created = (await read()).find(session => session.status === 'scheduled' && session.location_id === location.id)
   expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
 
+  // A saved time opened without a place in its address still names its own place.
+  await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${new URLSearchParams({ product_id: product.id, date })}`)
+  await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
+  await expect(form.getByText(location.title, { exact: true })).toBeVisible()
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
+  await expect(form.getByText(location.title, { exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Ends', exact: true }).click()
   await page.getByTestId('time-05:00').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')

@@ -144,7 +144,7 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
   const members = data.members.map((member): CatalogRow => {
     const name = memberName(member, published.get(member.id)?.public_name)
     return {
-    id: member.id, group: 'members', label: name + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
+    id: member.id, group: 'members', label: name + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email, summary_style: 'email',
     // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
     image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, lines: [member.roleLabel],
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),

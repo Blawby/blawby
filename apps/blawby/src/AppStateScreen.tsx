@@ -78,8 +78,7 @@ export function DashboardFailureScreen(props: ErrorBoundaryProps) {
   }
   if (unavailable === 'page') {
     // A screen that knows what is missing says it, from the catalog, and names where Back goes.
-    const data = (refused?.cause as { data?: { detail?: unknown; return_to?: unknown } } | undefined)?.data
-    return <NotFoundScreen detail={typeof data?.detail === 'string' ? data.detail : undefined} to={typeof data?.return_to === 'string' ? data.return_to : undefined} />
+    return <NotFoundScreen detail={refused?.details.detail} to={refused?.details.return_to} />
   }
   return <FailureScreen {...props} />
 }

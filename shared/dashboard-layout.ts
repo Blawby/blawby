@@ -32,10 +32,7 @@ export type DashboardLayoutStyle = z.infer<typeof dashboardLayoutStyleSchema>
 
 const routeAction = z.object({ kind: z.literal('route'), to: z.string(), document: z.optional(dashboardDocumentReferenceSchema),
   native: z.optional(z.string()), query: z.optional(z.record(z.string(), z.string())), draft: z.optional(z.string()),
-  context: z.optional(z.union([
-    z.object({ homes: z.array(z.looseObject({ product_id: z.string(), timezone: z.string(), currency: z.string() })) }),
-    z.object({ website_address: z.url() }),
-  ])),
+  context: z.optional(z.object({ homes: z.array(z.looseObject({ product_id: z.string(), timezone: z.string(), currency: z.string() })) })),
   presentation: z.enum(['page', 'dialog', 'external']), replace: z.optional(z.boolean()),
   return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))) })
   // A dialog is a form drawn over its screen: its document is a form's, never a layout.

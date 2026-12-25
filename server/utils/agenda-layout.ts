@@ -88,7 +88,7 @@ export function businessTodayScreen(
         ...(site.action.type === 'publish' ? { action: { kind: 'route', to: site.preview_url, presentation: 'external' } } : {}) },
       text('site-status', site.status_label, 'detail'),
       { ...text('site-action', site.action.label, 'site_button'), action: site.action.type === 'publish'
-        ? { ...route(site.action.to, 'website_publish'), context: { website_address: site.address } }
+        ? route(site.action.to, 'dashboard_destination')
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
   } else if (data.cards.length || cleaning.length) {

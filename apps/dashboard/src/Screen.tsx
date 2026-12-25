@@ -82,6 +82,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const refreshing = useRef(0)
   const seededPath = useRef(initialDocument === undefined || revalidate ? undefined : path)
   const loadedPath = useRef(initialDocument === undefined ? undefined : path)
+  const wasServed = useRef(served)
   const currentHost = useRef(host)
   currentHost.current = host
   const { subscribeRefresh } = host
@@ -142,7 +143,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   // A late action completion refreshes whatever document is on screen now.
   const current = useRef({ refresh, readDevice: async () => {}, available: false })
   useEffect(() => {
-    if (seededPath.current !== path) {
+    // A seed the host stops serving (a write changed its document) is read again.
+    const expired = wasServed.current && !served
+    wasServed.current = served
+    if (seededPath.current !== path || expired) {
       seededPath.current = undefined
       void refresh()
     } else if (served) {

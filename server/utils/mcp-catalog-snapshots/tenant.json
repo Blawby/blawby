@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:7659a5e938c7777e2527f4f5cc8877ded359cb6d13a4c8b129e3e4b7c85debfc",
-  "documentationFingerprint": "sha256:9d0d091a9580de32123dcd05fa1642e166844caf2157d9f53767ea17a4d4ffb3",
+  "fingerprint": "sha256:1014bad1fe106452bf61f8da60ac1f0c7f1b60256d1dfb7e9cb04b80d431b188",
+  "documentationFingerprint": "sha256:67635d1e2f69983fde68803b6d8c358ad83d47066e0bfdeab8082e76e3823fc8",
   "tools": [
     {
       "name": "add_connected_calendar",
@@ -83413,7 +83413,7 @@
         "additionalProperties": false,
         "properties": {
           "aggregation_type": {
-            "description": "byProperty counts the site once per result.",
+            "description": "byProperty counts the site once per result; Google refuses it with a page dimension or page filter, so use auto or byPage there.",
             "enum": [
               "auto",
               "byPage",

@@ -356,7 +356,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   // The people and the facts of the reservation.
   const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
-  if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' ? { summary: managed.guest_email ?? t('add_guest_email') } : {}), ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
+  if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' ? managed.guest_email ? { summary: managed.guest_email, summary_style: 'email' as const } : { summary: t('add_guest_email') } : {}), ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: managed ? 'party' : 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
   // Someone who turns the home over messages the people who run the workspace about this stay.
   if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })

@@ -1,6 +1,7 @@
 import { catalogFilterLink, websiteScreenEndpoint } from '~/shared/catalog-routes'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
+import { getQuery } from 'nitro/h3'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
@@ -18,6 +19,7 @@ import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '~/shar
 import { organizationFontOptions } from '~/shared/organization-fonts'
 import { SETTINGS_CURRENCIES, settingsCurrencySymbolKey } from '~/shared/currencies'
 import { ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
+import { openedFrom } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -101,15 +103,13 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const pages = content('pages')
       const rating = settings.average_rating !== null ? `${Number(settings.average_rating).toFixed(1)}★` : '—'
       const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
-      const toggleTo = published ? 'inactive' : 'active'
       return { title: t('website'), presentation: dashboardPresentation, fields: [], row_style: 'cards', auto_open: opens,
         header_actions: [{ id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences }],
         groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
         rows: [
           { id: 'website-status-banner', label: display.status_label, group: 'status', status: published ? 'success' : settings.status === 'suspended' ? 'error' : 'neutral',
             summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
-            ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
-              confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
+            ...settings.status === 'suspended' ? {} : { to: `${website}/preferences/status?from=website` } },
           ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, to: pages.to, group: 'content',
             features: listed.slice(0, 3).map(page => ({ label: page.path === '/' ? t('home') : page.title, summary: sectionCount(page.section_count, locale), image: page.image_url, icon: 'i-lucide-file-text' })),
             ...(listed.length > 3 ? { more_label: t('value_1_more', { value_1: listed.length - 3 }) } : {}),
@@ -326,11 +326,18 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         field('announcement.cta_url', t('button_url'), announcement.cta_url, 'url', { optional: true, trim: true, empty_as_null: true, placeholder: t('https_e98a62'), hint: t('optional') }),
       ], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
       case 'preferences/status': {
-        const suspended = settings.status === 'suspended'
-        return form(t('status'), `${website}/preferences`, [field('status', t('website_status'), settings.status, 'radio', { disabled: suspended,
-          choices: [{ value: 'active', label: t('published'), description: t('anyone_can_visit_the_website_and_search_engines_can_list_it') },
-            { value: 'inactive', label: t('draft'), description: t('only_people_with_a_preview_link_can_see_it_search_engines_cannot') }] })],
-        suspended ? { lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') } : {})
+        const from = getQuery(event).from
+        const back = openedFrom(slug, typeof from === 'string' ? from : undefined) ?? preferences
+        const base = { presentation: dashboardPresentation, fields: [], rows: [], fit_sheet: true as const, back_to: back }
+        if (settings.status === 'suspended') return { ...base, title: t('status'), lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') }
+        const published = settings.status === 'active'
+        if (published && from === 'today') return { ...base, title: t('website'), redirect_to: back }
+        return { ...base,
+          title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'),
+          lead: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'),
+          save_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel'), allow_unchanged: true,
+          commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { status: published ? 'inactive' : 'active' }, return_to: back },
+        }
       }
       case 'preferences/currency': {
         const names = new Intl.DisplayNames([locale], { type: 'currency' })

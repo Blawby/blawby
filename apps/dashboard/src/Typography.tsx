@@ -1,5 +1,5 @@
 import { createContext, isValidElement, useContext, useMemo, type ComponentProps, type ReactNode } from 'react'
-import { StyleSheet, Text as NativeText, TextInput as NativeTextInput, type StyleProp, type TextStyle } from 'react-native'
+import { Platform, StyleSheet, Text as NativeText, TextInput as NativeTextInput, useWindowDimensions, type StyleProp, type TextStyle } from 'react-native'
 import { dashboardFontFamily } from '../../../shared/dashboard-presentation'
 
 type Typeface = Pick<TextStyle, 'fontFamily' | 'fontWeight'>
@@ -37,10 +37,27 @@ function platformTypeface(face: Typeface): Typeface {
   return { fontFamily: `${fontFamily}-${loaded}`, fontWeight: 'normal' }
 }
 
+function hasLine(style: StyleProp<TextStyle>): boolean {
+  if (Array.isArray(style)) return style.some(hasLine)
+  return Boolean(style && 'textDecorationLine' in style && style.textDecorationLine !== 'none')
+}
+
+/** Whether this text, or a part of it, is struck or underlined. */
+function isLined(style: StyleProp<TextStyle>, children: ReactNode): boolean {
+  return hasLine(style) || (Array.isArray(children) ? children : [children]).some(child => isValidElement<{ style?: StyleProp<TextStyle> }>(child) && hasLine(child.props.style))
+}
+
+/** Android drops the text layout React Native draws these lines over when the device turns, so the text is made again for the new window. */
+function LinedText(props: ComponentProps<typeof NativeText>) {
+  const { width, height } = useWindowDimensions()
+  return <NativeText key={`${width}x${height}`} {...props} />
+}
+
 export function Text({ style, children, ...props }: ComponentProps<typeof NativeText>) {
   const parent = useContext(TypefaceContext)
   const face = typeface(style, parent)
-  const text = <NativeText {...props} style={[style, platformTypeface(face)]}>{children}</NativeText>
+  const Drawn = Platform.OS === 'android' && isLined(style, children) ? LinedText : NativeText
+  const text = <Drawn {...props} style={[style, platformTypeface(face)]}>{children}</Drawn>
   return face !== parent && hasComponents(children) ? <TypefaceProvider {...face}>{text}</TypefaceProvider> : text
 }
 

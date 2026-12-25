@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process'
 import type { FullConfig } from '@playwright/test'
 import { seedE2e } from './seed.ts'
+import { localSql } from '../test-env'
 
 /** Local E2E starts from an empty migrated database; this builds its businesses. */
 export default async function globalSetup(config: FullConfig) {
@@ -14,8 +14,7 @@ export default async function globalSetup(config: FullConfig) {
   // Ember & Slice has finished Stripe's hosted onboarding, which cannot run
   // here: its account is stored as Stripe's events keep it, still under review.
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-  execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
-    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL).port}`, '--command', `
+  await localSql(baseURL, `
       -- The homes were there through every range Insights compares, not added today.
       UPDATE products SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-3 years')
         WHERE organization_id = ${quote(lodging.organizationId)} AND kind = 'stay';
@@ -36,5 +35,5 @@ export default async function globalSetup(config: FullConfig) {
         ('quality-cabin-high', 'accuracy', 5),
         ('quality-cabin-previous', 'cleanliness', 5),
         ('quality-cabin-previous-earlier', 'cleanliness', 5);
-    `], { stdio: 'inherit' })
+    `)
 }

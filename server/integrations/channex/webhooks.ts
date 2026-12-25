@@ -13,13 +13,10 @@ import type { BatchQuery } from '~/server/db'
  * Channex delivers only to the property's own.
  */
 
-/**
- * Warnings Channex raises about one booking or property (docs.channex.io
- * Webhook Collection): a booking whose room or rate has no mapping, a rate the
- * channel refused, a property about to be removed for inactivity. Each is
- * recorded for review with the ids it names.
- */
-export const CHANNEX_WARNING_EVENTS = ['booking_unmapped_room', 'booking_unmapped_rate', 'rate_error', 'property_removal_warning'] as const
+/** Channel health and setup events, recorded by channel-observations.ts. */
+export const CHANNEL_WEBHOOK_EVENTS = ['new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel',
+  'disconnect_channel', 'disconnect_listing', 'sync_error', 'sync_warning', 'rate_error', 'booking_unmapped_room',
+  'booking_unmapped_rate', 'channel_removal_warning', 'property_removal_warning', 'airbnb_notification'] as const
 
 /**
  * Events recorded as they arrive and applied to nothing yet: Channex documents
@@ -28,7 +25,7 @@ export const CHANNEX_WARNING_EVENTS = ['booking_unmapped_room', 'booking_unmappe
  * echoes every change Blawby sends, so it is counted per property and day.
  */
 export const CHANNEX_RECORDED_EVENTS = ['ari', 'reservation_request', 'accepted_reservation', 'declined_reservation', 'published_review',
-  'booking_invalid_guarantee', 'airbnb_notification', 'message_sent', 'message_failed', 'message_updated'] as const
+  'booking_invalid_guarantee', 'message_sent', 'message_failed', 'message_updated'] as const
 
 /**
  * Every event the webhook subscribes to, each with its handler. booking_new,
@@ -36,7 +33,7 @@ export const CHANNEX_RECORDED_EVENTS = ['ari', 'reservation_request', 'accepted_
  * the same revision, and taking both would apply it twice.
  */
 export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
-  ...CHANNEX_WARNING_EVENTS, ...CHANNEX_RECORDED_EVENTS] as const
+  ...CHANNEL_WEBHOOK_EVENTS, ...CHANNEX_RECORDED_EVENTS] as const
 
 export type ChannexWebhookEvent = typeof CHANNEX_WEBHOOK_EVENTS[number]
 
@@ -53,8 +50,8 @@ export function webhookIds(payload: unknown): { ids: Record<string, string>; fie
 
 /**
  * The channel_sync_log row a webhook event is, for the home its property is
- * connected to (none for a property no home is). A warning names what it is
- * about by the most specific id it carries; `ari` adds one to its property's
+ * connected to (none for a property no home is). It names what it is about by
+ * the most specific id it carries (a non_acked_booking warning, its revision); `ari` adds one to its property's
  * count for the day, with the dates it named.
  */
 export function webhookEventQuery(input: { event: ChannexWebhookEvent; propertyId: string; payload: unknown; status: 'recorded' | 'needs_review'; now: string }): BatchQuery {

@@ -1,10 +1,11 @@
+import { recordChannelWebhook } from '~/server/integrations/channex/channel-observations'
 import { defineHandler, HTTPError } from 'nitro'
 import { readBody } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { CHANNEX_WEBHOOK_CALLER, validateInternalRequest } from '~/server/utils/internal-secret'
 import { applyBookingRevision } from '~/server/integrations/channex/booking-revisions'
 import { productionAccount } from '~/server/integrations/channex/client'
-import { CHANNEX_RECORDED_EVENTS, CHANNEX_WARNING_EVENTS, CHANNEX_WEBHOOK_EVENTS, webhookEventQuery, webhookIds, type ChannexWebhookEvent } from '~/server/integrations/channex/webhooks'
+import { CHANNEL_WEBHOOK_EVENTS, CHANNEX_RECORDED_EVENTS, CHANNEX_WEBHOOK_EVENTS, webhookEventQuery, webhookIds, type ChannexWebhookEvent } from '~/server/integrations/channex/webhooks'
 import { executeBatch } from '~/server/db'
 import { mirrorChannexMessageEvent } from '~/server/domain/guest-threads/channel-messages'
 import { requestNow } from '~/server/utils/request-scope'
@@ -16,9 +17,9 @@ import { takeAlterationRequestEvent } from '~/server/domain/guest-threads/stay-c
  * (CHANNEX_WEBHOOK_EVENTS) is applied from what its payload names before this
  * answers 200. A booking event's revision is landed and acknowledged; a
  * message is mirrored on its own; an inquiry is recorded from its payload; an
- * Airbnb change request is read by the live feed event it names; a warning,
- * and an event whose payload Channex does not document, is recorded in
- * channel_sync_log.
+ * Airbnb change request is read by the live feed event it names; a channel's
+ * health and warnings are recorded by channel-observations.ts; an event whose
+ * payload Channex does not document is recorded in channel_sync_log.
  */
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
@@ -30,7 +31,7 @@ export default defineHandler(async (event) => {
     const secondary = await validateInternalRequest(event, { CHANNEX_WEBHOOK_SECRET: production.webhook_secret }, CHANNEX_WEBHOOK_CALLER)
     if (!secondary.ok) return jsonResponse({ error: secondary.error }, { status: secondary.status })
   }
-  const body = await readBody<{ event?: unknown; property_id?: unknown; payload?: { revision_id?: unknown; booking_revision_id?: unknown; live_feed_event_id?: unknown } }>(event)
+  const body = await readBody<{ event?: unknown; timestamp?: unknown; property_id?: unknown; payload?: { revision_id?: unknown; booking_revision_id?: unknown; live_feed_event_id?: unknown } }>(event)
   const propertyId = body?.property_id
   if (production && typeof propertyId === 'string' && production.transfers.some(transfer => transfer.property_ids.includes(propertyId)) === primary.ok) {
     return jsonResponse({ error: 'Webhook property belongs to a different account' }, { status: 403 })
@@ -51,8 +52,10 @@ export default defineHandler(async (event) => {
   // Collection, "Webhook repeat logic"): an event Blawby could not apply
   // answers one, whatever the reason, so it comes back.
   try {
-    if ((CHANNEX_RECORDED_EVENTS as readonly string[]).includes(name) || (CHANNEX_WARNING_EVENTS as readonly string[]).includes(name)) {
-      await executeBatch(env.DB, [webhookEventQuery({ event: name, propertyId, payload: body?.payload, status: (CHANNEX_WARNING_EVENTS as readonly string[]).includes(name) ? 'needs_review' : 'recorded', now })], { operation: 'Record Channex webhook event' })
+    const channelEvent = CHANNEL_WEBHOOK_EVENTS.find(candidate => candidate === name)
+    if (channelEvent) return jsonResponse(await recordChannelWebhook(env, channelEvent, propertyId, body?.payload, body?.timestamp, requestNow(event)))
+    if ((CHANNEX_RECORDED_EVENTS as readonly string[]).includes(name)) {
+      await executeBatch(env.DB, [webhookEventQuery({ event: name, propertyId, payload: body?.payload, status: 'recorded', now })], { operation: 'Record Channex webhook event' })
       return jsonResponse({ status: 'recorded' })
     }
     if (name === 'review' || name === 'updated_review') return jsonResponse(await mirrorChannexGuestReview(env.DB, env, propertyId, body?.payload, requestNow(event)))

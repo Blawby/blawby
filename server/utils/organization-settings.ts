@@ -109,7 +109,7 @@ export function prepareConnectionSummary(organizationId: string | { sql: string 
     integrationsQuery(organizationId),
     { query: `SELECT a.id AS account_id, u.email, u.name, u.image FROM account a JOIN user u ON u.id = a.userId
       WHERE a.id IN (SELECT i.account_id FROM organization_integrations i WHERE i.organization_id = ${org} AND i.status IS NOT 'setting_up')`, params },
-    { query: `SELECT status, connected_at FROM channex_connections WHERE organization_id = ${org} ORDER BY status = 'connected' DESC, connected_at, id LIMIT 1`, params },
+    { query: `SELECT status, connected_at FROM channex_connections WHERE organization_id = ${org} AND channel = 'AirBNB' ORDER BY status = 'connected' DESC, connected_at, id LIMIT 1`, params },
     ...(locations ? [] : [{ query: `SELECT ${INTEGRATION_LOCATIONS_JSON} AS locations_json FROM organization WHERE id = ${org}`, params }]),
   ]
   return { queries, read: ([linked, ownerRows, channels, business]: D1Result[]) => {

@@ -8,7 +8,7 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, execute, executeBatch, mergeStatements, presentProductSql, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, mergeStatements, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -470,29 +470,6 @@ export async function expireStayDeliveryTasks(db: DbClient, organizationId: stri
       JOIN tasks t ON t.id = expired.id AND t.version = expired.version
     )`, [JSON.stringify(expired), now, now, organizationId])
   return next
-}
-
-/**
- * A home whose Airbnb listing is unlisted takes no Airbnb bookings, so it is the owner's work until the listing is
- * listed again or the task is skipped (unlisted on purpose). Listing it again closes both, so a later unlisting is new work.
- */
-export function airbnbUnlistedTaskQueries(input: { organizationId: string; productId: string; listingId: string; listed: boolean; now: string }): BatchQuery[] {
-  const suffix = ' is unlisted on Airbnb'
-  const existing = "organization_id = ? AND dedupe_key >= ? AND dedupe_key < ? AND status IN ('open', 'skipped')"
-  const keys = [input.organizationId, `airbnb_unlisted:${input.listingId}:`, `airbnb_unlisted:${input.listingId};`]
-  return [input.listed ? {
-    query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ? WHERE ${existing}`,
-    params: [input.now, input.now, ...keys],
-  } : {
-    query: `INSERT INTO tasks (id, organization_id, kind, product_id, location_id, title, notes, assigned_member_id, timezone, status, dedupe_key, version, created_at, updated_at)
-      SELECT ?, c.organization_id, 'custom', c.product_id, c.location_id, substr(COALESCE(c.internal_name, p.name), 1, ?) || ?, ?,
-          ${jobAssigneeSql('c.organization_id', 'NULL')}, l.timezone, 'open', ?, 1, ?, ?
-        FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
-        JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-       WHERE c.organization_id = ? AND c.product_id = ? AND ${presentProductSql('p')} AND NOT EXISTS (SELECT 1 FROM tasks WHERE ${existing})`,
-    params: [crypto.randomUUID(), 200 - suffix.length, suffix, 'Guests can’t find or book it on Airbnb. List it again, or skip this if it is unlisted on purpose.',
-      `airbnb_unlisted:${input.listingId}:${input.now}`, input.now, input.now, input.organizationId, input.productId, ...keys],
-  }]
 }
 
 // ---------------------------------------------------------------------------

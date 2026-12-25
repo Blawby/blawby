@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
-import { readAirbnbListingStatuses } from '../../server/integrations/channex/ari.ts'
+import { recordChannelWebhook } from '../../server/integrations/channex/channel-observations.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
@@ -9,8 +9,7 @@ import { createProduct, deleteProduct, getProduct, updateProduct } from '../../s
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
-import { withViewer, membershipByIdQuery, memberAccessPrincipal } from '../../server/utils/member-access.ts'
-import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
+import { withViewer, membershipByIdQuery } from '../../server/utils/member-access.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -74,7 +73,7 @@ class FakeChannex {
   deferInventory = false
   pendingInventory: Array<() => void> = []
   minimums = new Map(['1', '2', '3'].map(id => [`listing-${id}`, 2]))
-  channelSettings: Record<string, unknown> = { min_stay_type: 'Arrival' }
+  channelSettings: Record<string, unknown> = { min_stay_type: 'Arrival', token_invalid: false }
   missingMapping: string | null = null
   ratePlanReads: string[] = []
   properties = new Map(['1', '2', '3'].map(id => [`prop-${id}`, { settings: { min_stay_type: 'arrival' } }]))
@@ -107,8 +106,11 @@ class FakeChannex {
         return { date, availability: this.airbnbUnavailable.has(date) ? 'unavailable' : 'available', daily_price: 150, min_nights: 2, max_nights: 700, closed_to_arrival: false, closed_to_departure: false, ...this.airbnbCalendar.get(date) }
       }) } } })
     }
-    if ((init.method ?? 'GET') === 'GET' && (path as string) === '/channels/chan-1') {
-      return Response.json({ data: { id: 'chan-1', type: 'channel', attributes: { channel: 'AirBNB', settings: this.channelSettings, rate_plans: ['1', '2', '3'].filter(listing => listing !== this.missingMapping).map(listing => ({ id: `map-${listing}`, rate_plan_id: `rate-${listing}`, settings: { listing_id: `listing-${listing}` } })) } } })
+    if ((init.method ?? 'GET') === 'GET' && ['/channels', '/channels/chan-1'].includes(path)) {
+      const channel = { id: 'chan-1', type: 'channel', attributes: { channel: 'AirBNB', is_active: true,
+        properties: ['prop-1', 'prop-2', 'prop-3'], settings: this.channelSettings,
+        rate_plans: ['1', '2', '3'].filter(listing => listing !== this.missingMapping).map(listing => ({ id: `map-${listing}`, rate_plan_id: `rate-${listing}`, settings: { listing_id: `listing-${listing}` } })) } }
+      return Response.json(path === '/channels' as string ? { data: [channel], meta: { total: 1 } } : { data: channel })
     }
     if ((init.method ?? 'GET') === 'GET' && /^\/properties\/prop-\d$/.test(path)) {
       const id = path.split('/').at(-1)!
@@ -126,7 +128,7 @@ class FakeChannex {
     }
     // Airbnb's own instant-booking setting, guest controls and guest expectations, which every booking-settings update restates.
     if ((init.method ?? 'GET') === 'GET' && (path as string) === '/channels/chan-1/action/listing_details') {
-      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: this.bookingCategory, instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
+      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), synchronization_category: 'sync_all', images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: this.bookingCategory, instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
     }
     if (init.method === 'PUT' && (path as string) === '/channels/chan-1/execute/update_booking_setting') {
       const body = JSON.parse(init.body as string)
@@ -607,18 +609,19 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
     channex.take()
     channex.listingWrites = []
-    // Channex no longer maps the second listing: its listing read is refused, and that home's nights say why.
+    // Channex no longer maps the second listing: the day's check records it, so that home's Airbnb dot is red and the first stays green.
     channex.missingMapping = '2'
     mock.timers.setTime(localDateTimeToInstant(day(2), '12:00', TZ, 'compatible').getTime())
     try {
-      await assert.rejects(deliver(), /Could not read an Airbnb listing’s status/)
+      await deliver()
+      const airbnb = async (productId: string) => (await readStayHome(db, manager, productId)).listing_status.channels.find(row => row.channel === 'AirBNB')
+      assert.deepEqual([await airbnb(connected), await airbnb(unpriced)], [{ channel: 'AirBNB', status: 'listed' }, { channel: 'AirBNB', status: 'unlisted' }])
     } finally {
       mock.timers.setTime(NOW)
     }
     assert.deepEqual(channex.take().map(request => [request.path, request.values.filter(value => value.property_id === 'prop-1').map(value => [value.date_from, value.date_to])]).filter(([, nights]) => nights!.length),
       [['/restrictions', [[day(501), day(501)]]], ['/availability', [[day(501), day(501)]]]])
     assert.deepEqual(channex.listingWrites, [])
-    assert.deepEqual((await states(unpriced, day(5), day(6)))[0], { state: 'needs_review', detail: 'Channex has no Airbnb mapping for this connected home' })
 
     // Thursday’s nightly closure and Sunday’s standing rule both reach the same rate plan.
     const thursday = day(70)
@@ -703,39 +706,27 @@ test('night changes on a connected home reach Channex, and what it took is on ea
   }
 })
 
-test('a home whose Airbnb listing is unlisted is one task on Today until it is listed again or skipped', async () => {
+test('the booking status follows Airbnb listing observations and a disconnect webhook, even with an active channel', async () => {
   const { runtime, db, env, connected } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
+  const channelState = async () => (await readStayHome(db, manager, connected)).listing_status.channels.find(row => row.channel === 'AirBNB')
   try {
-    const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: 'm-owner', organizationId: ORG } as never, { env }))
-    // The day's sync runs when the home's calendar has a night Channex was never sent; each runs later than the last.
-    const sync = async () => {
-      mock.timers.tick(60_000)
-      await db.prepare("DELETE FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND date = ?").bind(ORG, connected, day(499)).run()
-      channex.listingWrites = []
-      await deliverPendingChannelNights(env, ORG, Date.now())
-      assert.deepEqual(channex.listingWrites, [])
-      return (await listTasks(db, owner, { range: 'today', assignee: 'all', kind: 'custom' })).sections.flatMap(section => section.tasks)
-        .map(task => ({ id: task.id, title: task.title, status: task.status, product_id: task.product_id, mine: task.assignee?.you ?? false }))
-    }
-    assert.deepEqual(await sync(), [])
     channex.unlisted.add('listing-1')
-    const [flagged, ...others] = await sync()
-    assert.deepEqual([{ ...flagged, id: null }, others], [{ id: null, title: 'Cabin is unlisted on Airbnb', status: 'open', product_id: connected, mine: true }, []])
-    assert.deepEqual(await sync(), [flagged])
-    // Skipped: the host keeps it unlisted on purpose, so the next day's sync does not ask again.
-    await closeTask(db, owner, flagged!.id, { status: 'skipped', env })
-    assert.deepEqual(await sync(), [{ ...flagged, status: 'skipped' }])
-    // Listed again, the skipped task is done; unlisted after that, it is new work.
+    await deliverPendingChannelNights(env, ORG, Date.now())
+    assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'unlisted' })
+    assert.deepEqual((await getProduct(db, ORG, connected)).stay?.listing_status?.channels.find(row => row.channel === 'AirBNB'), await channelState())
     channex.unlisted.clear()
-    assert.deepEqual(await sync(), [{ ...flagged, status: 'done' }])
-    channex.unlisted.add('listing-1')
-    const again = await sync()
-    assert.deepEqual(again.map(task => [task.id === flagged!.id, task.status]).sort(), [[false, 'open'], [true, 'done']])
-    channex.unlisted.clear()
-    assert.deepEqual((await sync()).map(task => task.status), ['done', 'done'])
+    mock.timers.setTime(nextRoll() + 60_000)
+    assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'unlisted' }, 'a new local day requires a fresh observation')
+    await deliverPendingChannelNights(env, ORG, Date.now())
+    assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'listed' })
+    const instant = new Date().toISOString()
+    await recordChannelWebhook(env, 'disconnect_listing', 'prop-1', { channel_id: 'chan-1', listing_id: 'listing-1' }, instant, new Date())
+    assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'unlisted' })
+    const receipt = await db.prepare("SELECT json_extract(payload_json, '$.metadata.event') AS event FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.channel_observed'").bind(ORG).first()
+    assert.deepEqual(receipt, { event: 'disconnect_listing' })
   } finally {
     mock.timers.setTime(NOW)
     globalThis.fetch = realFetch
@@ -1125,9 +1116,6 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
           allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null },
       },
     }])
-    channex.listingWrites = []
-    assert.deepEqual(await readAirbnbListingStatuses(db, env, ORG, connected), [{ listing_id: 'listing-1', listed: true }])
-    assert.deepEqual(channex.listingWrites, [])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

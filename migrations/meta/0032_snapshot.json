@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e3548725-57dd-4e1f-82a5-e5cd362d41e9",
+  "id": "6939afa9-92a5-431b-982e-6919323f8728",
   "prevId": "10a532f9-dbcc-41ab-bf99-d11b3ea8c65a",
   "tables": {
     "account": {
@@ -2518,11 +2518,11 @@
         },
         "channel_sync_log_kind_check": {
           "name": "channel_sync_log_kind_check",
-          "value": "kind IN ('booking_revision', 'availability', 'restrictions', 'calendar_event', 'webhook_event')"
+          "value": "kind IN ('booking_revision', 'availability', 'restrictions', 'calendar_event')"
         },
         "channel_sync_log_status_check": {
           "name": "channel_sync_log_status_check",
-          "value": "status IN ('applied', 'acknowledged', 'ignored_disconnected', 'failed', 'needs_review', 'pushed', 'recorded')"
+          "value": "status IN ('applied', 'acknowledged', 'ignored_disconnected', 'failed', 'needs_review', 'pushed')"
         },
         "channel_sync_log_failed_check": {
           "name": "channel_sync_log_failed_check",
@@ -2779,6 +2779,56 @@
         },
         "channel_id": {
           "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'AirBNB'"
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "token_invalid": {
+          "name": "token_invalid",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rate_plans": {
+          "name": "rate_plans",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_sync_error": {
+          "name": "last_sync_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_sync_error_at": {
+          "name": "last_sync_error_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -11720,6 +11770,27 @@
           "autoincrement": false,
           "default": false
         },
+        "has_availability": {
+          "name": "has_availability",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "synchronization_category": {
+          "name": "synchronization_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -12464,6 +12535,20 @@
         },
         "import_property": {
           "name": "import_property",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "hosted_channel_ids": {
+          "name": "hosted_channel_ids",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "hosted_setup_at": {
+          "name": "hosted_setup_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

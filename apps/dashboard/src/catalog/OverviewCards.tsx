@@ -8,6 +8,10 @@ import { Picture } from '../Picture'
 import { alpha, tones, type CatalogInk } from './ink'
 import { LinkOrigin, useLink } from './link'
 
+export function StatusDot({ tone, ink, booking }: { booking?: boolean; tone: NonNullable<CatalogRow['badge']>['tone']; ink: CatalogInk }) {
+  return <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: booking && tone === 'success' ? ink.success_accent : tones(ink)[tone] }} />
+}
+
 /**
  * The cover, with up to two additional photos tilted behind it; one photo alone fills the card.
  */
@@ -51,7 +55,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
   return <View style={{ flex: 1 }}>
     {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
     {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
+      {row.badge?.dot_only ? <StatusDot booking tone={row.badge.tone} ink={ink} /> : row.status ? <StatusDot tone={row.status} ink={ink} /> : null}
       <Text style={{ flex: 1, color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '500' as const }}>{row.label}</Text>
     </View>}
     {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}

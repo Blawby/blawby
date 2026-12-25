@@ -187,7 +187,8 @@ export async function channexList(env: ChannexEnv, path: string, type: string, f
   }
 }
 
-export const VRBO_CHANNEL = 'VRB'
+export const VRBO_CHANNEL = 'VRBO'
+export const VRBO_IFRAME_CHANNEL = 'VRB'
 
 export async function propertyChannels(env: ChannexEnv, propertyId: string, channelCode?: string) {
   const channels = await channexList(channexAccount(env, propertyId), '/channels', 'channel', {

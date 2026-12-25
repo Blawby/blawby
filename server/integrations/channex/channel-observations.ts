@@ -135,7 +135,10 @@ async function refreshProperty(env: CloudflareEnv, home: Inventory, at: string, 
   outcomes.forEach((outcome, index) => {
     if (outcome.status === 'fulfilled') queries.push(outcome.value)
     else {
-      queries.push(airbnbObservationQuery(home.organization_id, listings[index]!, null, at))
+      // An unread listing has no observation: its dot is red and the next wake reads it again.
+      queries.push({ query: `UPDATE product_airbnb_listings SET has_availability = NULL, synchronization_category = NULL, checked_at = NULL
+        WHERE organization_id = ? AND listing_id = ? AND channel_id = ? AND (checked_at IS NULL OR checked_at <= ?)`,
+      params: [home.organization_id, listings[index]!.listing_id, listings[index]!.channel_id, at] })
       errors.push(outcome.reason)
     }
   })

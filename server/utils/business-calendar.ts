@@ -258,9 +258,12 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: locationPictures.get(id)?.imageUrl ?? null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
-  if (product) params.location_id = offeringCalendarLocation(params.location_id, placement?.config?.held_online === 1, availableLocations)
-  else if (params.location_id && !availableLocations.some(location => location.id === params.location_id)) {
-    throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
+  if (params.location_id) {
+    if (product) {
+      if (!offeringCalendarLocation(params.location_id, placement?.config?.held_online === 1, availableLocations)) delete params.location_id
+    } else if (!availableLocations.some(location => location.id === params.location_id)) {
+      throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
+    }
   }
   const selected = params.location_id ?? sentinel
   const locationId = params.location_id ?? (availableLocations.length === 1 ? availableLocations[0]!.id : undefined)

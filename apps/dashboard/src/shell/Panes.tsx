@@ -6,7 +6,7 @@ import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Modal, dialogOpen } from '../Dialog'
-import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
@@ -16,7 +16,7 @@ import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
-import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
+import { data, useAt, useSheet, useShown } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { FailureCard, NotFound } from '../FailureCard'
 import { SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
@@ -95,8 +95,6 @@ function ActionMenu({ ink, action, choices = action.menu!, open, children }: { i
 
 interface PaneProps {
   level: DashboardLevel
-  /** The level above this one was on screen before this address: the row was opened from its list. */
-  fromList: boolean
   mode: Mode
   leaf: boolean
   /** Where it is a sheet over its index: `flex` always (the apps' sheet), `none` never, or the page's CSS value for below the pane width. */
@@ -135,15 +133,8 @@ interface PaneProps {
   openSearch(): void
 }
 
-/** Opens what a pane names beside it, in the address's place. A reader already on the way to another screen is not taken from it: their address would be the one replaced. */
-function OpensBeside({ host, to, open }: { host: DashboardHost; to: string; open(to: string): void }) {
-  const navigating = host.useNavigating()
-  useEffect(() => { if (!navigating) open(to) }, [to, navigating])
-  return null
-}
-
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, openSearch }: PaneProps) {
+function Pane({ level, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, openSearch }: PaneProps) {
   const say = useMessage()
   const at = useAt()
   const frameRef = useRef<React.ComponentRef<typeof View>>(null)
@@ -164,8 +155,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const seeded = seed.path === level.documentPath && seed.generation === store.generation(level.documentPath) && (seed.revalidate || seed.document === initialDocument)
   // A head drawn from a document read ahead may name a row that is no longer first: no row opens from it until the screen's own read answers.
   const heldHead = useRef(seeded && seed.revalidate)
-  // The head kept from an earlier visit of this level is the earlier document's: no row opens from it until this pane's screen reports its own.
-  const reported = useRef(false)
   const title = useRef<React.ComponentRef<typeof Text>>(null)
   const report = (cause: unknown) => setFailure(say(cause))
   const current = useRef({ leaf, exit })
@@ -221,7 +210,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       })
     },
     titled: screen => {
-      reported.current = true
       const stale = heldHead.current
       heldHead.current = false
       lastHead.current = { ...screen, documentPath, generation: store.generation(documentPath), stale }
@@ -229,7 +217,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
       store.presented(documentPath, initial.current.path === documentPath && initial.current.served ? initial.current.document : undefined)
     },
     loaded: document => {
-      reported.current = true
       const stale = heldHead.current
       heldHead.current = false
       lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, back_to: document.screen.back_to, fit_sheet: document.screen.fit_sheet, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
@@ -252,23 +239,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   }), [host, key, documentPath, titled, level.tab, arrivingDocument, store, writer, whenShown])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
-  // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).
-  // Below three, a row opened from its list keeps the list beside it, so the third pane waits to be asked for.
-  // The width is read as the row opens.
-  const opensBeside = (to: string) => widthNow('lg') && (widthNow('wide') || !fromList || resolveDashboardRoute(to)?.thirdPane !== true)
-  const create = head && reported.current && !head.stale ? head.create_open : undefined
-  const target = create ?? (head && reported.current && !head.stale && dashboardAutoOpens(level, url) ? head.auto_open : undefined)
-  const been = useRef(false)
-  if (!deepest) been.current = true
-  // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
-  const openTarget = (target: string) => {
-    if (query.has('editMode') || level.autoOpenOnce && been.current) return
-    if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
-    const beside = resolveDashboardRoute(target)
-    if (beside?.thirdPane) store.openBeside(beside.documentPath)
-    openingFrom(level, target)
-    host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
-  }
   // Focus goes only to a pane on screen: the width decides which panes those are.
   const focusTitle = () => {
     const frame = frameRef.current as unknown as Element | null
@@ -474,7 +444,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     </View>
   }
   return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
-    {target && deepest ? <OpensBeside host={host} to={target} open={openTarget} /> : null}
     {sheetable && !level.sheet ? <SheetHandle ink={ink} display={sheet} compact={head?.compact_sheet} /> : null}
     {header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
@@ -507,9 +476,6 @@ const stepOf = (head: Pick<Head, 'back_to'> | undefined, exit: string | null) =>
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
  * grandchild owns both columns. Below the pane width a pair is one screen at a time, and a leaf is a sheet over its index.
  */
-/** The levels the last drawn address showed, across every shell this app has mounted. */
-let lastShown: readonly string[] = []
-
 export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
@@ -540,12 +506,6 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     })
   }, [levels])
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
-  // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
-  // record is the module's, not this shell's: the apps push a new shell for each screen, and the screen under it is where the row was chosen.
-  // Only the shell on top writes it, so a covered screen drawing again (its focus changing) cannot overwrite where the reader is.
-  const arrival = useRef<{ url: string; from: readonly string[] }>(undefined)
-  if (arrival.current?.url !== url) arrival.current = { url, from: lastShown }
-  if (!covered) lastShown = levels.map(level => level.path)
   // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it, at the address that screen declares: a calendar
   // is left for the same calendar, and the level's own query stays behind with it.
   function upOf(at: number): string | null {
@@ -564,7 +524,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     return head.generation === store.generation(level.documentPath) ? head : { ...head, stale: true }
   }
   // The row a list opens by itself, last open beside it: a panel that took its place closes to that row, not to the list's first. Kept per list as it is filtered and searched.
-  const opensRow = (index: DashboardLevel, path: string) => { const row = index.autoOpenOnce ? undefined : headFor(index)?.auto_open; return row !== undefined && resolveDashboardRoute(row)?.id === resolveDashboardRoute(path)?.id }
+  const opensRow = (index: DashboardLevel, path: string) => { const row = headFor(index)?.auto_open; return row !== undefined && resolveDashboardRoute(row)?.id === resolveDashboardRoute(path)?.id }
   const rows = useRef(new Map<string, string>())
   for (const [index, level] of levels.entries()) if (index > 0 && opensRow(levels[index - 1]!, level.path)) rows.current.set(levels[index - 1]!.documentPath, level.path)
   const exitOf = (at: number) => {
@@ -629,7 +589,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     const pending = pendingDocument?.path === level.documentPath ? pendingDocument.preview : undefined
     const earlier = served === undefined ? store.held(level.documentPath) : undefined
     const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
-    return <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
+    return <Pane key={keyOf(level)} level={level} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
       frame={modal ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } } : frameOf(index)} deepest={index === end}
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}

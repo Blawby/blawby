@@ -69,8 +69,6 @@ export interface DashboardHost {
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`, and a write that was made but whose answer was cut short with `written: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
-  /** Whether a navigation is on its way, as the router reports it. */
-  useNavigating(): boolean
   /**
    * Holds the reader on what is written here and not saved: `settle` is asked before anything takes them elsewhere, with the address where it is
    * known, and they stay when it resolves false.

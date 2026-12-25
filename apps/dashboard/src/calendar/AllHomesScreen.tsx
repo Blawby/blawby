@@ -168,6 +168,8 @@ type NightProps = Pick<RowProps, 'nightsStyle' | 'colors' | 'labels' | 'press' |
   homeId: string; homeName: string; minNights: number | undefined
   night: ReturnType<CalendarRow['nights']['get']>; covered: boolean
   date: string; label: string; today: boolean; active: boolean
+  /** Before the home's today: drawn faded and not selectable, as the server refuses a change to it. */
+  past: boolean
   /** Where the departing stay's bar ends within this cell. */
   checkoutInset: number
   cellWidth: number
@@ -181,7 +183,7 @@ function amountSize(fontSize: number) {
   return style
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, active, checkoutInset, cellWidth, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
+const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, covered, date, label, today, past, active, checkoutInset, cellWidth, nightsStyle, colors, labels, press, drag, keyDown }: NightProps) {
   if (covered) {
     return <View style={[styles.night, nightsStyle.size]}>
       {today && <View style={[StyleSheet.absoluteFill, nightsStyle.today]} />}
@@ -195,8 +197,8 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
   return <Pressable nativeID={nightId(homeId, date)} testID={nightId(homeId, date)}
     accessibilityRole="button" accessibilityLabel={[homeName, label, minimum,
       value === price?.visible ? price.spoken : value, blockedLabel ? price?.spoken : undefined, channel?.detail, night?.minimum_gap?.detail].filter(Boolean).join(', ')}
-    aria-selected={active} accessibilityState={{ disabled: !night }}
-    disabled={!night} onPress={() => press(homeId, date)}
+    aria-selected={active} accessibilityState={{ disabled: !night || past }}
+    disabled={!night || past} onPress={() => press(homeId, date)}
     {...(Platform.OS === 'web' ? {
       onKeyDown: (e: GridKeyEvent) => keyDown(e, homeId, date),
       onPointerDown: ({ nativeEvent }) => {
@@ -207,7 +209,7 @@ const NightCell = memo(function NightCell({ homeId, homeName, minNights, night, 
       },
     } : {})}
     style={[styles.night, nightsStyle.size, styles.nightValue, checkoutInset > 0 && { paddingLeft: checkoutInset, paddingRight: 1 },
-      active ? nightsStyle.selected : nightsStyle.normal]}>
+      active ? nightsStyle.selected : nightsStyle.normal, past && styles.past]}>
     {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, blocked ? nightsStyle.closed : nightsStyle.today]} />}
     {/* A blocked night keeps its home's today mark, the date the home's own month rings. */}
     {!active && blocked && today && <View pointerEvents="none" testID={`calendar-today-${homeId}`} style={[StyleSheet.absoluteFill, nightsStyle.todayRing]} />}
@@ -256,7 +258,7 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
     const departing = bars?.bars.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
     return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
       night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
-      date={column.date} label={column.label} today={column.date === today} active={selected !== null && picks(selected, column.date)}
+      date={column.date} label={column.label} today={column.date === today} past={column.date < today} active={selected !== null && picks(selected, column.date)}
       checkoutInset={departing ? departing.right - index * cellWidth : 0} cellWidth={cellWidth}
       nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
   })
@@ -437,6 +439,9 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const focused = useRef<GridPosition | undefined>(undefined)
   const stayFocus = useRef<{ bookingId: string; date: string } | undefined>(undefined)
   const selectionAnchor = useRef<GridPosition | undefined>(undefined)
+  const todays = useRef(document.today_by_timezone)
+  todays.current = document.today_by_timezone
+  const homeToday = (row: CalendarRow) => homeCalendarToday(todays.current, row.home.timezone)
   // The calendar as it is without the panel: its own address, which Escape in the grid closes the panel to.
   const calendarTo = useMemo(() => {
     if (!editing) return undefined
@@ -669,6 +674,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     const group = rows.slice(Math.min(first, last), Math.max(first, last) + 1)
     if (group.some(row => !row.night_editor)) return false
     const [start, end] = anchor.date < target.date ? [anchor.date, target.date] : [target.date, anchor.date]
+    if (group.some(row => start < homeToday(row))) return false
     select({ ids: group.map(row => row.home.product_id), start, end })
     return true
   }, [])
@@ -677,7 +683,8 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     if (phase === 'start') {
       dragged.current = false
       const row = displayed.current.rows.find(row => row.home.product_id === home)
-      dragStart.current = row?.night_editor && !row.nights.get(day)?.booking_id ? target : null
+      const night = row?.nights.get(day)
+      dragStart.current = row && night && calendarNightSelects(night, Boolean(row.night_editor), homeToday(row)) ? target : null
       return
     }
     const anchor = dragStart.current
@@ -710,7 +717,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     }
     if (dragged.current) { dragged.current = false; return }
     const night = row.nights.get(day)
-    if (night && calendarNightSelects(night, Boolean(row.night_editor))) selectNight(id, day)
+    if (night && calendarNightSelects(night, Boolean(row.night_editor), homeToday(row))) selectNight(id, day)
   }, [selectNight])
   useLayoutEffect(() => {
     if (Platform.OS !== 'web' || !hasGridFrame) return
@@ -722,7 +729,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
       if (night) {
         const row = displayed.current.rows.find(row => row.home.product_id === night.home)
         const live = row?.nights.get(night.date)
-        if (row?.night_editor && live && calendarNightSelects(live, true)) selectNight(night.home, night.date)
+        if (row?.night_editor && live && calendarNightSelects(live, true, homeToday(row))) selectNight(night.home, night.date)
       }
       finishDashboardFrame('calendar')
     }
@@ -1018,6 +1025,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
 }
 
 const styles = StyleSheet.create({
+  past: { opacity: 0.45 },
   screen: { flex: 1, minHeight: 0, minWidth: 0 },
   pulled: { position: 'absolute', left: 0, right: 0, paddingVertical: 16 },
   collapsedCalendar: { height: 0, overflow: 'hidden' },

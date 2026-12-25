@@ -66,7 +66,6 @@ function connect({ hostId, apiBaseUrl }: NativeProps) {
       try { await rpc('openRoute', { action }) } catch (cause) { handRouteDraft(action.to, undefined); throw cause }
     },
     // The native app draws one screen here, with nothing beside it.
-    useNavigating: () => false,
     async dismiss(to) { await rpc('openRoute', { action: { to, presentation: 'page', replace: true } }) },
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },
     subscribeRefresh(fn) { refresh.add(fn); return () => refresh.delete(fn) },

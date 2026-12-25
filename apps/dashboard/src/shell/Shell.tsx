@@ -29,18 +29,23 @@ const readAheadRoutes = (value: unknown) => {
   const routes = screen?.read_ahead ?? read_ahead
   return Array.isArray(routes) ? routes.filter((route): route is string => typeof route === 'string').slice(0, DASHBOARD_READ_AHEAD_LIMIT) : []
 }
-/** The row a layout or catalog document opens beside it on a wide screen. */
-const autoOpen = (value: unknown) => {
-  if (typeof value !== 'object' || value === null) return undefined
+/** What a layout or catalog document opens on arrival: the first step of a record being made, at every width, or the row it shows beside it on a wide screen. */
+const opensOf = (value: unknown) => {
+  if (typeof value !== 'object' || value === null) return {}
   const { screen, auto_open, create_open } = value as { screen?: { auto_open?: unknown }; auto_open?: unknown; create_open?: unknown }
-  const opens = create_open ? undefined : screen?.auto_open ?? auto_open
-  return typeof opens === 'string' ? opens : undefined
+  const beside = screen?.auto_open ?? auto_open
+  return typeof create_open === 'string' && create_open ? { create: create_open } : { beside: typeof beside === 'string' ? beside : undefined }
 }
-/** The row `level` opens beside it at `address`, as its pane does (Panes): a third pane waits below `wide` when its row was opened from the list beside it. */
-const opensNext = (level: DashboardLevel, value: unknown, address: string, fromList: boolean) => {
-  const to = widthNow('lg') && dashboardAutoOpens(level, address) ? autoOpen(value) : undefined
-  const beside = to && to.split('?')[0] !== level.path ? resolveDashboardLevels(to).at(-1) : undefined
-  return to && beside && (!beside.thirdPane || !fromList || widthNow('wide')) ? { to, level: beside } : undefined
+/**
+ * The address `level` opens at `address`: a record being made opens its first step; on a wide screen a list opens the row its document names, and a
+ * third pane waits below `wide` when its row was opened from the list beside it. `creating`, also the first step.
+ */
+const opensNext = (level: DashboardLevel, value: unknown, address: string, fromList: boolean, creating = false) => {
+  if (!dashboardAutoOpens(level, address)) return undefined
+  const { create, beside } = opensOf(value)
+  const to = creating && create ? create : !create && widthNow('lg') ? beside : undefined
+  const next = to && to.split('?')[0] !== level.path ? resolveDashboardLevels(to).at(-1) : undefined
+  return to && next && (create || !next.thirdPane || !fromList || widthNow('wide')) ? { to, level: next } : undefined
 }
 
 /** The panes above the keyboard, whose own dialogs hold it while they are open. The tab bar and the shell's notices stay under it. */
@@ -87,25 +92,33 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   const preparedNight = useRef<{ path: string; generation: number; preview: unknown; shown?: true }>(undefined)
   const destinationDocument = levels.at(-1)?.documentPath
-  useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
+  const arrivedDocuments = levels.map(level => level.documentPath).join('\n')
+  useLayoutEffect(() => { store.finishNavigation(arrivedDocuments.split('\n')) }, [store, url, arrivedDocuments])
   const shown = useRef(levels)
   shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.
-  // A conversation read ahead opens with its reservation, its own for good, so nothing moves under the reader's next click. A list's first row can change:
-  // only the list's fresh read says which one opens (Panes).
+  // The address is whole before the app goes there. On a wide screen what each screen opens on arrival (a list's row, a conversation's
+  // reservation, a new section's first step) is read here, as the read that screen then takes, so nothing moves the reader after a screen has
+  // drawn. A screen already showing that document opens nothing again (closing the row beside a list), and a draft goes to the screen it names.
   const open = useCallback(async (chosen: Parameters<DashboardHost['openRoute']>[0]) => {
     const chain = chosen.presentation === 'page' ? resolveDashboardLevels(chosen.to) : []
-    const isShown = (path?: string) => shown.current.some(pane => pane.path === path)
-    const chosenLevel = chain.at(-1)
-    const beside = chosenLevel?.autoOpenOnce && !chosen.draft && !chosen.replace && !isShown(chosenLevel.path)
-      ? opensNext(chosenLevel, store.held(chosenLevel.documentPath), chosen.to, isShown(chain.at(-2)?.path)) : undefined
-    const action = beside ? { ...chosen, to: beside.to } : chosen
-    const level = beside?.level ?? chosenLevel
+    let to = chosen.to
+    let level = chain.at(-1)
+    let fromList = shown.current.some(pane => pane.path === chain.at(-2)?.path)
+    const opening = level && !chosen.draft && !shown.current.some(pane => pane.documentPath === level!.documentPath)
+    for (let hop = 0; opening && level && hop < 3 && widthNow('lg') && dashboardAutoOpens(level, to); hop++) {
+      const answer = await (store.open(level.documentPath) ?? { value: store.held(level.documentPath) })
+      const next = opensNext(level, 'value' in answer ? answer.value : undefined, to, fromList, true)
+      if (!next) break
+      to = next.to
+      level = next.level
+      fromList = true
+    }
     const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
-      (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
-    store.open(level?.documentPath, Boolean(startsRead))
-    await host.openRoute(action)
+      (level.id === 'org-calendar' && new URL(to, host.apiBaseUrl).searchParams.has('product_id')))
+    if (level) store.open(level.documentPath, Boolean(startsRead))
+    await host.openRoute({ ...chosen, to })
   }, [host, store, web])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined

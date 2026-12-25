@@ -2643,8 +2643,8 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     // Its line and its page both name the guest; the page adds who paid.
     const other = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))
     const payer = await db.prepare('SELECT name FROM user WHERE id = ?').bind(CLEANER).first<string>('name')
-    assert.deepEqual([(await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))).rows.find(row => row.id === 'family-paid')?.summary, other.rows.find(row => row.id === 'summary')?.label, other.rows.find(row => row.id === 'state')?.lines],
-      ['Paid · Priya Nair', 'Priya Nair', [`Paid by ${payer}`]])
+    assert.deepEqual([(await screen(earningsScreenEndpoint(ORG, 'transactions', paidToday))).rows.find(row => row.id === 'family-paid')?.summary, other.rows.find(row => row.id === 'summary')?.label, other.rows.find(row => row.id === 'payer')?.label],
+      ['Paid · Priya Nair', 'Priya Nair', `Paid by ${payer}`])
     // The landing draws the chosen month alone, a bar for each of its sources, and opens Performance; it lists no payments.
     const landing = await screen(earningsScreenEndpoint(ORG, 'index', paidOn))
     const [card] = landing.cards!

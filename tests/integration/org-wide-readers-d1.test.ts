@@ -232,9 +232,9 @@ test('a member whose role reaches only their own work is refused the workspace-w
       const refundSheet = async (id: string) => (await read(catalog(`view=earnings&leaf=refund-approval&id=${id}`), owner)).body as { lead: string; rows: Array<{ id: string; label: string; value?: string }>; cancel_label: string }
       const [oldPayment, sheet, revisedPayment] = await Promise.all([refundSheet('auth-2'), refundSheet('auth-3'), refundSheet('auth-4')])
       const feeDisclosure = (document: Awaited<ReturnType<typeof refundSheet>>) => document.rows.find(row => row.id === 'balance')?.label
-      assert.equal(feeDisclosure(oldPayment), 'The refund comes from your Stripe balance. Blawby Payments fees aren’t returned after a refund or dispute.')
+      assert.equal(feeDisclosure(oldPayment), 'Payment fees aren’t returned after a refund or dispute.')
       for (const document of [sheet, revisedPayment]) {
-        assert.equal(feeDisclosure(document), 'The refunds come from your Stripe balance. Blawby returns its proportional fee on payments covered by the revised payment terms.')
+        assert.equal(feeDisclosure(document), 'The refunds come from your Blawby balance. Blawby returns its proportional fee on payments covered by the revised payment terms.')
       }
       assert.equal(sheet.lead, 'Cancel the booking and refund $300.00?')
       assert.deepEqual(sheet.rows.filter(row => row.id !== 'balance' && !row.id.startsWith('help')).map(row => [row.label, row.value]), [

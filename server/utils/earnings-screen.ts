@@ -327,7 +327,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       // As Airbnb's Paid: the day, then in one line what happened and whose booking it was, as the payment's own page names them, and what the business receives of it at the end, as the payment's own page totals it.
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', label: row.day.startsWith(current.slice(0, 4)) ? shortDate(row.day) : date(row.day), label_lines: 1, summary_lines: 1, value_align: 'end' as const,
         summary: [row.kind === 'payment' && row.refunded_amount ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : transactionStateLabel(row, locale), row.guest_name].filter(Boolean).join(' · '),
-        ...(row.guest_name ? { avatar: true as const, avatar_name: row.guest_name, image: row.guest_image_url } : {}), value: money(row.net_amount, row.currency), to: row.to })),
+        ...(row.guest_name ? { avatar: true as const, avatar_name: row.guest_name, ...(row.guest_image_url ? { image: row.guest_image_url } : {}) } : {}), value: money(row.net_amount, row.currency), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.
       ...(data.next_cursor ? [{ id: 'more', group: 'more', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
     ],

@@ -69,9 +69,9 @@ export function homeListingStatus(website: boolean, observations: string | null,
   for (const [channel, rows] of groups) {
     const states = rows.map((row): Status => {
       if (row.installing && (channel === 'AirBNB' || recent(row.checked_at))) return 'in_progress'
-      if (row.not_found || row.is_active !== 1 || row.token_invalid === 1 || !row.mapped || !recent(row.channel_checked_at)) return 'unlisted'
+      if (row.not_found || row.is_active !== 1 || row.token_invalid === 1 || !row.mapped) return 'unlisted'
       if (channel === 'AirBNB' && (row.token_invalid !== 0 || row.has_availability !== 1 ||
-        row.synchronization_category !== 'sync_all' || !recent(row.checked_at))) return 'unlisted'
+        row.synchronization_category !== 'sync_all')) return 'unlisted'
       return 'listed'
     })
     channels.push({ channel, status: states.includes('unlisted') ? 'unlisted' : states.includes('in_progress') ? 'in_progress' : 'listed' })

@@ -1,4 +1,4 @@
-import { homeListingChannelsSql, homeListingStatus } from '~/server/integrations/channex/listing-status'
+import { homeListingChannelsSql, homeListingStatus, PUBLIC_STAY_SQL } from '~/server/integrations/channex/listing-status'
 import { isLodgingConfirmationMode, stayConfirmationMode, stayRequestRules } from '~/shared/lodging-booking'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
@@ -326,7 +326,7 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     { query: `SELECT c.product_id, c.unit_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
         b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live, place.timezone,
-        EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = c.organization_id AND pub.product_id = c.product_id AND pub.published = 1) AS published,
+        ${PUBLIC_STAY_SQL} AS website,
         ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
       FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       CROSS JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id AND b.unit = 'nights'
@@ -407,7 +407,7 @@ function hydrateProductRows(
       ...storedStayListing(row),
       assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id),
       live: Number(row.live) === 1,
-      listing_status: homeListingStatus(Number(row.published) === 1, row.listing_channels as string | null, String(row.timezone)),
+      listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null, String(row.timezone)),
       ...storedQuestions(row.questions),
     }
     if (product?.stay) validateStayAlarmDetails(product.details, product.stay.amenity_answers)

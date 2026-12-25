@@ -727,8 +727,10 @@ export class ChannexConnection {
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
     await this.connected(mapping.channel_id)
     await channexRequest(channexAccount(this.env, mapping.channel_id), `/channels/${encodeURIComponent(mapping.channel_id)}/execute/publish`, 'PUT', { listing_id: listingId })
+    // Stamped before the read, so a later observation already stored is not overwritten by this one.
+    const at = now()
     const observation = await airbnbListingObservation(this.env, mapping.channel_id, listingId)
-    await executeBatch(this.db, [airbnbObservationQuery(this.organizationId, { channel_id: mapping.channel_id, listing_id: listingId }, observation, now())], { operation: 'Record Airbnb publication' })
+    await executeBatch(this.db, [airbnbObservationQuery(this.organizationId, { channel_id: mapping.channel_id, listing_id: listingId }, observation, at)], { operation: 'Record Airbnb publication' })
     await publishBusinessInvalidation(this.env, this.organizationId)
     if (!observation.has_availability) fail(409, 'AIRBNB_KEPT_UNLISTED', 'Airbnb kept this listing unlisted. List it from Airbnb.')
     return { listing_id: listingId, listed: true }
@@ -1441,8 +1443,8 @@ export class ChannexConnection {
       FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
         AND import_stage IN ('draft', 'complete')`, [this.organizationId, productId])
     if (!mapping) fail(404, 'CHANNEL_MAPPING_NOT_FOUND', 'Prepare this home in Channex before completing setup.')
-    const channels = await propertyChannels(this.env, mapping.property_id, channelCode)
     const at = now()
+    const channels = await propertyChannels(this.env, mapping.property_id, channelCode)
     const observations = hostedObservationQueries({ organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id }, channels, at)
     if (!channelCode) observations.push({ query: "UPDATE product_channel_mappings SET hosted_setup_at = NULL WHERE organization_id = ? AND product_id = ? AND provider = 'channex'",
       params: [this.organizationId, productId] })

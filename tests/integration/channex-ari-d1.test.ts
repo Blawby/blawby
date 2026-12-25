@@ -622,6 +622,8 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.deepEqual(channex.take().map(request => [request.path, request.values.filter(value => value.property_id === 'prop-1').map(value => [value.date_from, value.date_to])]).filter(([, nights]) => nights!.length),
       [['/restrictions', [[day(501), day(501)]]], ['/availability', [[day(501), day(501)]]]])
     assert.deepEqual(channex.listingWrites, [])
+    // The unmapped home's new night is not sent and names its first blocker, the missing price; the missing mapping is its red Airbnb dot above.
+    assert.deepEqual((await states(unpriced, day(501), day(502)))[0], { state: 'needs_review', detail: `${day(501)} has no nightly price; Channex needs one for every night` })
 
     // Thursday’s nightly closure and Sunday’s standing rule both reach the same rate plan.
     const thursday = day(70)

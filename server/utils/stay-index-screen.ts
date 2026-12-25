@@ -189,7 +189,8 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const rank = (id: string) => { const at = order.indexOf(id); return at === -1 ? order.length : at }
   const rows = [
     { ...row('publication', t(status.status), ''),
-      status_rows: listingChannelRows(status, slug, base, locale, organization.role.split(',').some(role => role === 'owner' || role === 'admin')) },
+      status_rows: listingChannelRows(status, slug, base, locale, organization.role.split(',').some(role => role === 'owner' || role === 'admin'),
+        product.publications.some(entry => entry.organization_id === organization.id && entry.published) && !product.active) },
     { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, 'value_1_photo', 'value_1_photos') : t('add_your_first_photo'), {
       placeholder: !photos.length, photo_summary: rooms, ...(photoTasks ? { note: { status: 'warning', label: photoTasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: photoTasks }) } } : {}),
     }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },

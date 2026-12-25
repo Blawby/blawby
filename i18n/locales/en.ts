@@ -2043,7 +2043,6 @@ export default {
       "send_invite_76a13f": "Send invite",
       "stay_room_office": "Office",
       "stay_property_home": "Home",
-      "organization_team_member": "Member",
       "page_copy_section": "Copy",
       "team_person_job_title": "Role"
     },
@@ -6080,9 +6079,6 @@ export default {
     "invitation_unavailable": "Invitation unavailable",
     "invitation_accept_failed_period": "The invitation could not be accepted.",
     "invitation_decline_failed": "The invitation could not be declined.",
-    "invitation_role_owner": "an owner",
-    "invitation_role_admin": "an admin",
-    "invitation_role_member": "a team member",
     "calculate_rate": "Calculate Your Rate",
     "estimate_rate_description": "Estimate your hourly rate using the imported Federal Poverty Level guidelines.",
     "estimate_rate_note": "This calculator provides an estimate. Final rate determination requires verification of income.",

@@ -231,8 +231,12 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   }
   /** What a saved change leaves to do before opening `to`: this document is read again when it is still open there, or `to` opens outside the dashboard. One being left may no longer exist, as a cancelled stay's Cancel. */
   const savedBefore = async (to: string | undefined, change?: DocumentChange) => {
-    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) left(change)
-    else await saved(change)
+    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) return left(change)
+    await saved(change)
+  }
+  const openSaved = async (action: Parameters<DashboardHost['openRoute']>[0], resume?: () => void) => {
+    try { await host.openRoute({ ...action, onCancelled: resume }) }
+    catch (cause) { resume?.(); throw cause }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
   const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()
@@ -251,9 +255,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (activeAction.current) queued.current = action
     else void host.openRoute(action).catch(cause => setFailure(say(cause)))
   }, [host, say])
-  const goAfterSave = (to: string, replace?: boolean) => {
+  const goAfterSave = (to: string, replace?: boolean, resume?: () => void) => {
     queued.current = undefined
-    void host.openRoute(destination(to, replace)).catch(cause => setFailure(say(cause)))
+    void openSaved(destination(to, replace), resume).catch(cause => setFailure(say(cause)))
   }
   // A document with nothing to show names the screen that replaces it.
   const redirect = doc?.redirect_to
@@ -371,11 +375,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           return
         }
         const to = action.return_to
-        const leave = async () => {
-          await savedBefore(to)
-          if (to) await host.openRoute({ to, presentation: 'page', replace: true })
-        }
-        if (!announce(response, () => void act(leave))) await leave()
+        const resume = await savedBefore(to)
+        const leave = () => to ? openSaved({ to, presentation: 'page', replace: true }, resume) : Promise.resolve()
+        if (!announce(response, () => { if (to) void act(leave) })) await leave()
         if (action.success_label) setSucceeded(action.success_label)
       } else if (action.kind === 'start_checkout') {
         const next = await billing().startCheckout(action.plan, action.return_to)
@@ -535,7 +537,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
  * (the sheet's content is a new instance per opening), so a form opened again has no earlier error or edits.
  */
 export function FormSheet({ host, endpoint, colorScheme, close, refresh }: {
-  host: DashboardHost; endpoint: string | undefined; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void>
+  host: DashboardHost; endpoint: string | undefined; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean, onCancelled?: () => void): Promise<void>
   /** What a save changed is read again when the save lands after its form was replaced, which no longer closes anything. */
   refresh(): Promise<void>
 }) {
@@ -550,7 +552,7 @@ export function FormSheet({ host, endpoint, colorScheme, close, refresh }: {
 }
 
 function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, titled, dismiss: dismissal }: {
-  host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void>; refresh(): Promise<void>
+  host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean, onCancelled?: () => void): Promise<void>; refresh(): Promise<void>
   ink: ReturnType<typeof inkOf>; titled(head: CatalogHead | undefined): void; dismiss: React.RefObject<(() => void) | undefined>
 }) {
   const say = useMessage()
@@ -559,11 +561,12 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
   const returnTo = useRef<string | undefined>(undefined)
   // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
   const sending = useRef(0)
+  const saved = useRef(false)
   const closed = useRef(false)
   // A form replaced while its save was in flight (its screen covered and shown again) is retired: its save closes nothing.
   const retired = useRef(false)
   useEffect(() => { retired.current = false; return () => { retired.current = true } }, [])
-  const shut = useCallback((to?: string, saved?: boolean) => {
+  const shut = useCallback((to?: string, saved?: boolean, onCancelled?: () => void) => {
     if (retired.current) {
       if (closed.current || !saved) return Promise.resolve()
       closed.current = true
@@ -571,19 +574,21 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
     }
     if (closed.current) return Promise.resolve()
     closed.current = true
-    return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(say(cause)) })
+    const resume = () => { closed.current = false; onCancelled?.() }
+    return close(to, saved, resume).catch((cause: unknown) => { resume(); setFailure(say(cause)) })
   }, [close, refresh])
-  const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
+  const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current, saved.current) }, [shut])
   useLayoutEffect(() => { dismissal.current = dismiss }, [dismiss])
   useLayoutEffect(() => { titled(head) }, [head])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined }, [])
   const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: next => { setHead(next); host.titled?.(next) }, closed: dismiss,
+    changed: change => { saved.current = true; host.changed?.(change) },
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
       sending.current++
       try { return await host.request(path, method, body, signal) } finally { sending.current-- }
     },
-    openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut, dismiss])
+    openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true, action.onCancelled) }), [host, shut, dismiss])
   return <>
     {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 24 }}>{failure}</Text> : null}
     <SurfaceInset.Provider value={24}><Suspense fallback={<ActivityIndicator />}><CatalogScreen key={endpoint} host={sheet} endpoint={endpoint} colorScheme={colorScheme} read={read} headless /></Suspense></SurfaceInset.Provider>

@@ -264,10 +264,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     return act(() => command === 'notificationState' ? readDevice(true) : updateDevice(command), 'device')
   }
   const screen = document?.screen
-  async function closeDialog(returnTo: string | undefined, saved?: boolean) {
+  async function closeDialog(returnTo: string | undefined, saved?: boolean, onCancelled?: () => void) {
     if (Platform.OS === 'web') {
       if (!returnTo) throw new Error('The dialog has no return route')
-      await host.openRoute({ to: returnTo, presentation: 'page', replace: true })
+      await host.openRoute({ to: returnTo, presentation: 'page', replace: true, onCancelled })
     } else setNativeDialogRoute(undefined)
     if (saved) await refresh()
   }
@@ -332,6 +332,6 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     </DocumentSheet>
     {/* The form's code is loaded the first time a form opens; from then the sheet stays mounted, so iOS reports its dismissal (Dialog.tsx). */}
     {formOpened ? <Suspense fallback={<ActivityIndicator />}><FormSheet host={host} colorScheme={colorScheme} endpoint={formEndpoint} refresh={refresh}
-      close={(returnTo, saved) => closeDialog(returnTo ?? dialog?.return_to, saved)} /></Suspense> : null}
+      close={(returnTo, saved, onCancelled) => closeDialog(returnTo ?? dialog?.return_to, saved, onCancelled)} /></Suspense> : null}
   </View></DeviceView.Provider>
 }

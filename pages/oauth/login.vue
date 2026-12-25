@@ -26,7 +26,7 @@
           <p class="text-sm font-semibold text-default truncate">{{ existingSession.name || $t('cms.your_account') }}</p>
           <p class="text-xs text-muted truncate">{{ existingSession.email }}</p>
         </div>
-        <PlatformIcon name="circle-check" class="size-4 text-success shrink-0" />
+        <PlatformIcon name="check-circle" class="size-4 text-success shrink-0" />
       </div>
 
       <UButton block size="lg" :loading="loading" :disabled="switching" @click="continueWithSession"> {{ $t('cms.continue_as_value_1', { value_1: existingSession.name?.split(' ')[0] || $t('cms.this_account') }) }}

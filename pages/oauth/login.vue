@@ -5,9 +5,9 @@
     <div v-if="clientName" class="flex items-center justify-center gap-3 mb-8">
       <div class="w-9 h-9 rounded-xl overflow-hidden bg-elevated border border-default flex items-center justify-center shrink-0">
         <img v-if="clientIcon" :src="clientIcon" :alt="clientName" class="w-full h-full object-cover" />
-        <TenantIcon v-else name="link" class="w-4 h-4 text-muted" />
+        <UIcon v-else name="i-lucide-link" class="size-4 text-muted" />
       </div>
-      <TenantIcon name="arrow-right-left" class="w-4 h-4 text-dimmed" />
+      <UIcon name="i-lucide-arrow-right-left" class="size-4 text-dimmed" />
       <div class="w-9 h-9 rounded-xl overflow-hidden bg-elevated border border-default flex items-center justify-center shrink-0">
         <img src="/platform/blawby-180.png" :alt="$t('cms.blawby')" class="w-full h-full object-cover" />
       </div>
@@ -43,7 +43,7 @@
               <p class="text-sm font-semibold text-default truncate">{{ existingSession.name || $t('cms.your_account') }}</p>
               <p class="text-xs text-muted truncate">{{ existingSession.email }}</p>
             </div>
-            <TenantIcon name="check-circle" class="w-4 h-4 text-green-500 shrink-0" />
+            <UIcon name="i-lucide-circle-check" class="size-4 text-success shrink-0" />
           </div>
 
           <UButton block size="lg" :loading="loading" :disabled="switching" @click="continueWithSession"> {{ $t('cms.continue_as_value_1', { value_1: existingSession.name?.split(' ')[0] || $t('cms.this_account') }) }}

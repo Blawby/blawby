@@ -6,6 +6,8 @@
         <img src="/platform/blawby.svg" :alt="$t('cms.blawby_logo')" width="32" height="32" class="h-8 mb-4">
         <h1 class="text-2xl font-bold text-default tracking-tight mt-0.5">
           {{ $t('cms.value_1_wants_to_access_your_blawby_account', { value_1: clientName || $t('cms.this_app') }) }} </h1>
+        <!-- A CIMD client names itself; the host of its client_id is the part nobody else can claim. -->
+        <p v-if="clientHost" class="mt-1 text-sm text-muted">{{ clientHost }}</p>
       </div>
 
       <!-- Signed-in account -->
@@ -33,16 +35,16 @@
             :key="group.title"
             class="flex items-start gap-3"
           >
-            <PlatformIcon :name="group.icon" class="size-5 text-default shrink-0 mt-0.5" />
+            <UIcon :name="group.icon" class="size-5 text-default shrink-0 mt-0.5" />
             <div>
               <p class="text-sm font-bold text-default">{{ group.title }}</p>
-              <ul class="mt-1 space-y-0.5">
+              <ul class="mt-1 space-y-0.5 list-disc pl-4">
                 <li
                   v-for="item in group.items"
                   :key="item"
                   class="text-sm text-muted"
                 >
-                  • {{ item }}
+                  {{ item }}
                 </li>
               </ul>
             </div>
@@ -60,7 +62,7 @@
       <!-- Legal footnotes -->
       <div class="mt-6 space-y-2">
         <p class="text-xs text-dimmed"> <i18n-t keypath="cms.you_can_remove_this_access_at_any_time_in_your_content_1" scope="global"><template #content_1><NuxtLink href="/dashboard/account/profile" class="underline underline-offset-2 hover:text-default transition-colors">{{ $t('cms.account_settings_487f83') }}</NuxtLink></template></i18n-t> </p>
-        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.to_learn_more_about_how_value_1_collects_uses_shares_and_protects" scope="global"><template #value_1>{{ clientName || $t('cms.this_app_d2c823') }}</template><template #content_1><span class="font-medium">{{ $t('cms.value_1_privacy_policy', { value_1: clientName ? `${clientName}'s` : $t('cms.the_app_s') }) }}</span></template></i18n-t> </p>
+        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.to_learn_more_about_how_value_1_collects_uses_shares_and_protects" scope="global"><template #value_1>{{ clientName || $t('cms.this_app_d2c823') }}</template><template #content_1><span class="font-medium">{{ $t('cms.value_1_privacy_policy', { value_1: clientName || $t('cms.this_app') }) }}</span></template></i18n-t> </p>
       </div>
 
   </div>
@@ -68,7 +70,6 @@
 
 <script setup lang="ts">
 import { $fetch } from 'ofetch'
-import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 import { authClient } from '~/lib/auth-client'
 import { fetchOAuthClientPrelogin, isLapsedOAuthRequest, oauthContinuationDestination } from '~/shared/auth/oauth-login'
 const { t } = useI18n()
@@ -84,6 +85,10 @@ const route = useRoute()
 const clientName = ref<string | null>(null)
 const session = authClient.useSession()
 const currentUser = computed(() => session.value.data?.user ?? null)
+const clientHost = computed(() => {
+  const clientId = route.query.client_id
+  return typeof clientId === 'string' && URL.canParse(clientId) ? new URL(clientId).host : null
+})
 
 onMounted(async () => {
   try {
@@ -104,11 +109,11 @@ const requestedScopes = computed(() => {
 
 const permissionGroups = computed(() => {
   const scopes = new Set(requestedScopes.value)
-  const groups: Array<{ icon: PlatformIconName, title: string, items: string[] }> = []
+  const groups: Array<{ icon: string, title: string, items: string[] }> = []
 
   if (scopes.has('openid') || scopes.has('email')) {
     groups.push({
-      icon: 'fingerprint',
+      icon: 'i-lucide-shield-user',
       get title() { return t('cms.verify_your_identity') },
       get items() { return [scopes.has('openid') && t('cms.oauth_scope_identity'), scopes.has('email') && t('cms.oauth_scope_email')].filter((item): item is string => Boolean(item)) },
     })
@@ -116,7 +121,7 @@ const permissionGroups = computed(() => {
 
   if (scopes.has('tenant')) {
     groups.push({
-      icon: 'layout-dashboard',
+      icon: 'i-lucide-layout-grid',
       get title() { return t('cms.access_your_blawby_workspace') },
       get items() { return [t('cms.oauth_scope_content'), t('cms.oauth_scope_media'), t('cms.oauth_scope_customers'), t('cms.oauth_scope_bookings'), t('cms.oauth_scope_payments'), t('cms.oauth_scope_reviews')] },
     })
@@ -124,7 +129,7 @@ const permissionGroups = computed(() => {
 
   if (scopes.has('offline_access')) {
     groups.push({
-      icon: 'key',
+      icon: 'i-lucide-key-round',
       get title() { return t('cms.keep_this_connection_active') },
       get items() { return [t('cms.oauth_scope_offline')] },
     })
@@ -153,7 +158,7 @@ async function switchAccount() {
     // past it lands the user on a sign-in form with their session intact.
     const { error: signOutError } = await authClient.signOut()
     if (signOutError) {
-      error.value = signOutError.message || t('cms.could_not_sign_out_please_try_again')
+      error.value = t('cms.could_not_sign_out_please_try_again')
       switchingAccount.value = false
       return
     }

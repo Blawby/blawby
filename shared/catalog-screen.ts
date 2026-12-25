@@ -226,8 +226,8 @@ const catalogRowSchema = z.object({
   status: z.optional(z.enum(['success', 'neutral', 'warning', 'error'])), placeholder: z.optional(z.boolean()),
   /** Long words shown to this many lines, with `more` to show the rest, as a host's directions or house manual. */
   clamp: z.optional(z.object({ lines: z.int().check(z.positive()), more: z.string() })),
-  /** The summary is the record's own title, shown at title size. */
-  summary_style: z.optional(z.literal('title')),
+  /** `title`: the summary is the record's own title, shown at title size. `email`: it is an email address, read whole and wrapped after its "@" or a ".", never inside a word. */
+  summary_style: z.optional(z.enum(['title', 'email'])),
   hero: z.optional(z.literal(true)),
   label_lines: z.optional(z.int().check(z.positive())),
   summary_lines: z.optional(z.int().check(z.positive())),

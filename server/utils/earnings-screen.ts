@@ -106,7 +106,7 @@ export function bookedDays(row: PaidFor, locale: string, includeYear = false): s
   const first = bookingDay(row.booked_from, row.timezone)
   const last = row.booked_until ? bookingDay(row.booked_until, row.timezone) : first
   if (includeYear) return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-    .formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`)).replace(/[  ]/g, ' ')
+    .formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`)).replace(/[\u2009\u202f]/g, ' ')
   return formatCalendarRange(first, last, locale)
 }
 /** The days a payment is for: its month of a stay paid monthly, first to last night, or the whole booking. */

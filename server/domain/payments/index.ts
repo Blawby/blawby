@@ -1,4 +1,3 @@
-import { paymentMoney } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
 import { STRIPE_METADATA_KEY, stripeMetadataId } from './stripe-metadata'
 import type Stripe from 'stripe'
@@ -14,7 +13,7 @@ import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isRecord } from '~/server/utils/type-guards'
-import { paymentDisplay, paymentRefundsDisplay } from '~/shared/payment-display'
+import { paymentMoney, paymentDisplay, paymentRefundsDisplay } from '~/shared/payment-display'
 
 export interface ApprovedStayBooking {
   bookingId: string

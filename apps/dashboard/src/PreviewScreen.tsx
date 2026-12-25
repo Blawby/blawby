@@ -64,7 +64,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
       style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={text}>{sharing.label}</Text></Pressable> : null}
   </View> : undefined}>
     <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: ink.background }}>
-      {copied && share ? <Text accessibilityRole="status" accessibilityLiveRegion="polite" style={{ ...text, padding: 8 }}>{share.copied}</Text> : null}
+      {copied && share ? <Text role="status" accessibilityLiveRegion="polite" style={{ ...text, padding: 8 }}>{share.copied}</Text> : null}
       <View style={{ flex: 1, alignItems: 'center', backgroundColor: ink.card }}>
         {error ? <Text accessibilityRole="alert" style={{ ...text, padding: 24 }}>{error}</Text>
           : preview?.url ? <WebsitePreview interactive testID="content-preview-frame" embeddingOrigin={host.embeddingOrigin ?? host.apiBaseUrl} url={new URL(preview.url, host.apiBaseUrl).href} label={preview.title}

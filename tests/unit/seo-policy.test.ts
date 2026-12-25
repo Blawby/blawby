@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isNonIndexableHost, isPrivateSeoPath, resolveRuntimeSeoConfig } from '../../server/utils/seo-policy.ts'
-import { TENANT_TYPES } from '../../utils/tenant-routing.ts'
+import { TENANT_TYPES } from '../../server/utils/tenant-routing.ts'
 
 test('isNonIndexableHost classifies staging, cloudflare previews, and demo showcase hosts as non-indexable', () => {
   // Demo showcase hosts

@@ -1,4 +1,4 @@
-import { TENANT_TYPES, type TenantType } from '../../utils/tenant-routing.ts'
+import { TENANT_TYPES, type TenantType } from './tenant-routing.ts'
 import { TENANT_NON_INDEXABLE_EXACT_PATHS } from '../../utils/site-routing.ts'
 import { isEnvironmentTenantAliasHost, isStagingPlatformHost } from './tenant-hosts.ts'
 import { isDemoHost, isDemoOrganization } from '../../shared/demo.ts'

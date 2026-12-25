@@ -1,6 +1,6 @@
 import type { WhatsAppTemplate } from '~/server/utils/whatsapp'
 import { reviewEditorPath } from '~/server/utils/dashboard-links'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import type { NotificationMessage } from './messages'
 import { guestPaymentMessage, ownerPaymentMessage, subscriptionPlanMessage } from './payment-events'
 import type { GuestPaymentNotificationEvent, PaymentNotificationEvent } from './payment-events'

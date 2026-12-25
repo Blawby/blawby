@@ -1,7 +1,7 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { isInternalSelfFetch } from '~/server/utils/api-response'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
-import { normalizedPath } from '~/utils/tenant-routing'
+import { normalizedPath } from '~/server/utils/tenant-routing'
 
 // Tenant resolution middleware: every host, Blawby's own included, resolves
 // to an organization. The organization's site decides whether it renders as

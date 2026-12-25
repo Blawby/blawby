@@ -5,20 +5,21 @@
 //   node scripts/transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite>
 //     [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite>]
 //
-// A source is copied at the migration recorded in its D1 ledger, then the
-// pending forward migrations run on the copy. Any ledger/schema mismatch
-// fails visibly. The result is audited under CHECK and foreign-key enforcement.
+// A source is copied at the migration recorded in its D1 ledger, then every
+// migration it has not had runs on the copied rows, as a deploy would run it.
+// Any ledger/schema mismatch fails visibly. The result is audited under CHECK
+// and foreign-key enforcement.
 //
-// With --payload the script also writes the data-only replacement that
-// `wrangler d1 execute --file` applies to a database built from the same
-// migration chain. With --delta-from it instead inserts only the rows whose
-// primary key the earlier transfer's target did not hold: the rows created in
-// the source after the initial export, copied onto the live replacement.
+// With --payload the script also writes the data-only replacement for a
+// database built from the same migration chain: <payload>.001.sql, .002.sql and
+// so on, which `wrangler d1 execute --file` applies in order. With --delta-from
+// it instead inserts only the rows whose primary key the earlier transfer's
+// target did not hold: the rows created in the source after the initial export,
+// copied onto the live replacement.
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { register } from 'node:module'
 import { basename, resolve } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { CONTENT_DOCUMENT_SCOPE_QUERY, MEDIA_PLACEMENT_OWNER_AUDIT_QUERY } from './audit-orphaned-media-placements.mjs'
@@ -45,17 +46,23 @@ function migrationFiles(directory) {
     .sort()
 }
 
+const V31 = 'migrations-history/v31'
+const productionHotfixes = () => migrationFiles(resolve(V31, 'production-hotfixes')).map(name => resolve(V31, 'production-hotfixes', name))
+
+/** The statements of a migration that change rows; two versions may define a view or a pragma differently and still leave the same rows. */
+const dataStatements = file => readFileSync(file, 'utf8').split('--> statement-breakpoint')
+  .map(statement => statement.replace(/^\s*--.*$/gmu, '').trim())
+  .filter(statement => !/^CREATE\s+TRIGGER\b/iu.test(statement) && /(?:^|;)\s*(?:INSERT|UPDATE|DELETE|REPLACE|WITH)\b/iu.test(statement))
+  .join('\n')
+
 function sourceMigrationChains(currentFiles) {
-  const v31 = 'migrations-history/v31'
-  const v31Staging = migrationFiles(v31).map(name => resolve(v31, name))
-  const hotfixes = resolve(v31, 'production-hotfixes')
-  const v31Hotfixes = migrationFiles(hotfixes).map(name => resolve(hotfixes, name))
+  const v31Staging = migrationFiles(V31).map(name => resolve(V31, name))
   // The production hotfixes were applied to both databases, after two extra
   // migrations on staging. Keep the exact ledger and schema checks for both.
   return [
     currentFiles.map(name => resolve(MIGRATIONS_DIRECTORY, name)),
-    [...v31Staging.filter(file => basename(file) < '0012_'), ...v31Hotfixes],
-    [...v31Staging, ...v31Hotfixes],
+    [...v31Staging.filter(file => basename(file) < '0012_'), ...productionHotfixes()],
+    [...v31Staging, ...productionHotfixes()],
   ]
 }
 
@@ -89,6 +96,51 @@ export function openDatabase(path) {
 // FTS virtual/shadow rows are derived by their canonical table triggers during the copy.
 const tableNames = db => db.prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT IN ('d1_migrations', '__drizzle_migrations') ORDER BY name").all().map(row => row.name)
 const columns = (db, table) => db.prepare(`PRAGMA table_info(${qi(table)})`).all().map(row => row.name)
+/** The v31 columns whose values the transfer itself moves; any other column the current schema lacks stops the copy. */
+const MOVED_COLUMNS = { bookings: ['nights_held_at'], member_scheduling: ['calendar_account_id', 'calendar_ids_json'] }
+
+/**
+ * Copying a row is not the event that created it: a booking's trigger would
+ * announce every past reservation again. Only the search index's derived
+ * writes run while rows are copied; the other triggers return after them.
+ */
+const businessTriggers = db => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' AND name NOT LIKE 'search\\_index\\_%' ESCAPE '\\' ORDER BY name").all()
+
+/** Reservation events the reservation-webhooks task has still to send. */
+const PENDING_RESERVATION_WEBHOOK = "webhook_enqueued_at IS NULL AND event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')"
+export const PENDING_RESERVATION_WEBHOOKS_QUERY = `SELECT count(*) AS n FROM activity_entries WHERE ${PENDING_RESERVATION_WEBHOOK}`
+
+/** Copy every row by column name. A column new in `to` takes its declared default. */
+function copyRows(from, to) {
+  const held = new Set(tableNames(to))
+  const missing = tableNames(from).filter(table => !held.has(table))
+  assert(missing.length === 0, `The current schema has no table for: ${missing.join(', ')}; no rows were written remotely`)
+  to.pragma('foreign_keys = OFF')
+  let addressed = 0
+  to.transaction(() => {
+    const triggers = businessTriggers(to)
+    for (const { name } of triggers) to.exec(`DROP TRIGGER ${qi(name)}`)
+    for (const table of tableNames(from)) {
+      const accepted = columns(to, table)
+      const names = columns(from, table).filter(name => accepted.includes(name))
+      const lost = columns(from, table).filter(name => !accepted.includes(name) && !MOVED_COLUMNS[table]?.includes(name))
+      assert(lost.length === 0, `The current schema has no column for: ${lost.map(name => `${table}.${name}`).join(', ')}; no rows were written remotely`)
+      const rows = transferRows(from, table, names.map(qi).join(','))
+      // v32: a translation is addressed by its source document, so it carries no slug or path of its own.
+      if (table === 'content_documents' && !sameSchema(from, to)) for (const row of rows) {
+        if (row.row_role !== 'representation' || (row.slug === null && row.path === null)) continue
+        Object.assign(row, { slug: null, path: null })
+        addressed++
+      }
+      const insert = to.prepare(`INSERT INTO ${qi(table)} (${names.map(qi).join(',')}) VALUES (${names.map(() => '?').join(',')})`)
+      for (const row of rows) insert.run(...names.map(name => row[name]))
+      assert(digest(rows, names) === digest(to.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `${table}: copy differs`)
+    }
+    for (const { sql } of triggers) to.exec(sql)
+  })()
+  return addressed
+}
+
 const digest = (rows, names) => hash(rows.map(row => JSON.stringify(names.map(name => row[name]))).sort().join('\n'))
 
 /** Advance a private copy; the original replacement artifact stays immutable. */
@@ -136,8 +188,16 @@ const LOCALIZED_OWNER_TABLES = {
   collection: 'collections', media_asset: 'media_assets', article_category: 'article_categories',
 }
 
+/** What the data-changing migrations must have done to every copied row; checked again on the loaded database. */
+export const MIGRATED_ROW_QUERIES = {
+  weekend_prices_are_adjustments: 'SELECT id FROM prices WHERE weekend = 1',
+  every_home_has_a_calendar_export_address: 'SELECT product_id FROM product_stay_configs WHERE calendar_export_token IS NULL',
+  every_cancelled_message_has_a_reason_code: "SELECT id FROM scheduled_guest_messages WHERE status = 'cancelled' AND error_code IS NULL",
+}
+
 /** Every query must return no rows on a valid target. */
 export const TARGET_INVARIANT_QUERIES = {
+  ...MIGRATED_ROW_QUERIES,
   article_tags_absent: "SELECT id FROM content_documents WHERE kind = 'article' AND json_type(metadata_json, '$.tags') IS NOT NULL",
   // Every media object is addressed by the organization that owns it; a key left
   // anywhere else is a row the rename did not reach.
@@ -165,11 +225,14 @@ export const TARGET_INVARIANT_QUERIES = {
   // said twice.
   localized_resource_owner_scope: `SELECT r.id FROM content_documents r WHERE r.kind = 'resource' AND NOT (
     ${Object.entries(LOCALIZED_OWNER_TABLES).map(([type, table]) => `(r.resource_type = '${type}' AND EXISTS (SELECT 1 FROM ${table} o WHERE o.id = r.resource_id AND ${type === 'organization' ? 'o.id' : 'o.organization_id'} = r.organization_id))`).join(' OR ')})`,
+  // An Instagram or Facebook thread has no home.
   channel_thread_scope: `SELECT t.external_thread_id FROM channel_threads t JOIN conversations r ON r.id = t.conversation_id
     LEFT JOIN product_stay_configs c ON c.product_id = t.product_id AND c.organization_id = t.organization_id
     LEFT JOIN bookings b ON b.id = r.booking_id AND b.organization_id = r.organization_id
-    WHERE r.kind <> 'booking' OR r.organization_id <> t.organization_id OR c.product_id IS NULL
-       OR (CASE WHEN b.id IS NULL THEN r.location_id IS NOT c.location_id
+    WHERE r.kind <> 'booking' OR r.organization_id <> t.organization_id
+       OR (CASE WHEN t.provider <> 'channex' THEN t.product_id IS NOT NULL
+          WHEN c.product_id IS NULL THEN 1
+          WHEN b.id IS NULL THEN r.location_id IS NOT c.location_id
           ELSE t.product_id IS NOT coalesce(b.booked_product_id, b.product_id) END)`,
   // A conversation titled by its channel is a channel's thread, or a channel reservation's that named no guest.
   channel_participant_addressable: `SELECT r.id FROM conversations r WHERE json_type(r.payload_json, '$.participant') IS NOT NULL
@@ -213,7 +276,7 @@ export const TARGET_INVARIANT_QUERIES = {
 
 }
 
-export async function auditTargetInvariants(target) {
+export async function auditTargetInvariants(target, earlier = null) {
   const results = Object.entries(TARGET_INVARIANT_QUERIES).map(([name, query]) => ({
     name, violations: target.prepare(query).all().reduce((total, row) => total + Number(row.orphaned_count ?? 1), 0), sql_sha256: hash(query),
   }))
@@ -248,32 +311,26 @@ export async function auditTargetInvariants(target) {
   // R2 row's public URL is fetched: one that does not answer 200 is an image
   // the rewrite would break, and the transfer names it. A deleted asset's
   // object is gone on purpose.
-  const media = target.prepare("SELECT id, public_url FROM media_assets WHERE status = 'active' AND provider = 'cloudflare_r2' AND public_url IS NOT NULL").all()
+  // The initial load already fetched the ones it holds; a final delta fetches only those added since.
+  const servedMedia = db => db.prepare("SELECT id, public_url FROM media_assets WHERE status = 'active' AND provider = 'cloudflare_r2' AND public_url IS NOT NULL").all()
+  const checked = new Set(earlier ? servedMedia(earlier).map(row => row.public_url) : [])
+  const media = servedMedia(target).filter(row => !checked.has(row.public_url))
   const unserved = []
-  let dnsRetries = 0
   for (let offset = 0; offset < media.length; offset += 12) {
     const batch = await Promise.all(media.slice(offset, offset + 12).map(async (row) => {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const response = await fetch(String(row.public_url), { method: 'HEAD', signal: AbortSignal.timeout(20_000) })
-          return response.status === 200 ? null : `${row.id} ${row.public_url}: HTTP ${response.status}`
-        } catch (error) {
-          // "fetch failed" says nothing; the reason is its cause.
-          const cause = error instanceof Error && error.cause instanceof Error ? error.cause : null
-          const code = cause && Reflect.get(cause, 'code')
-          if (attempt < 3 && (code === 'ENOTFOUND' || code === 'EAI_AGAIN')) {
-            dnsRetries++
-            await delay(250 * attempt)
-            continue
-          }
-          const detail = cause ? [code, Reflect.get(cause, 'syscall'), Reflect.get(cause, 'hostname'), cause.message].filter(Boolean).join(' ') : null
-          return `${row.id} ${row.public_url}: ${error instanceof Error ? error.message : String(error)}${detail ? ` (${detail})` : ''} after ${attempt} attempt(s)`
-        }
+      try {
+        const response = await fetch(String(row.public_url), { method: 'HEAD', signal: AbortSignal.timeout(20_000) })
+        return response.status === 200 ? null : `${row.id} ${row.public_url}: HTTP ${response.status}`
+      } catch (error) {
+        // "fetch failed" says nothing; the reason is its cause.
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause : null
+        const detail = cause ? [Reflect.get(cause, 'code'), Reflect.get(cause, 'syscall'), Reflect.get(cause, 'hostname'), cause.message].filter(Boolean).join(' ') : null
+        return `${row.id} ${row.public_url}: ${error instanceof Error ? error.message : String(error)}${detail ? ` (${detail})` : ''}`
       }
     }))
     unserved.push(...batch.filter(Boolean))
   }
-  results.push({ name: 'media_objects_are_served', violations: unserved.length, unserved, dns_retries: dnsRetries })
+  results.push({ name: 'media_objects_are_served', violations: unserved.length, unserved, fetched: media.length })
   return results
 }
 
@@ -287,9 +344,8 @@ function sqlLiteral(value) {
 /** Child-first order: a table appears before every table it references. */
 function childFirstOrder(db, tables) {
   const fks = tables.flatMap(table => db.prepare(`PRAGMA foreign_key_list(${qi(table)})`).all().map(row => ({ child: table, parent: row.table })))
-  // requests -> reviews -> review_requests -> requests is the schema's cycle; requests leads.
-  const order = tables.includes('requests') ? ['requests'] : []
-  const pending = new Set(tables.filter(table => !order.includes(table)))
+  const order = []
+  const pending = new Set(tables)
   while (pending.size) {
     const leaves = [...pending].filter(table => !fks.some(fk => fk.parent === table && fk.child !== table && pending.has(fk.child))).sort()
     assert(leaves.length > 0, `Unresolved foreign key cycle: ${[...pending].join(', ')}`)
@@ -312,131 +368,187 @@ function transferRows(db, table, projection = '*') {
   return db.prepare(`SELECT ${projection} FROM ${qi(table)}${order}`).all()
 }
 
+
+/** Foreign keys as { child, from, parent, to }, one entry per key. */
+function foreignKeys(db, tables) {
+  return tables.flatMap((child) => {
+    const keys = new Map()
+    for (const row of db.prepare(`PRAGMA foreign_key_list(${qi(child)})`).all()) {
+      const key = keys.get(row.id) ?? { child, parent: row.table, from: [], to: [] }
+      key.from.push(row.from)
+      key.to.push(row.to ?? primaryKey(db, row.table)[row.seq])
+      keys.set(row.id, key)
+    }
+    return [...keys.values()]
+  })
+}
+
+/** A row that names another row of its own table follows it. */
+function parentFirst(rows, selfKeys) {
+  const key = (row, names) => JSON.stringify(names.map(name => row[name]))
+  const parents = selfKeys.map(({ from, to }) => ({ from, rows: new Map(rows.map(row => [key(row, to), row])) }))
+  const placed = new Set()
+  const ordered = []
+  const place = (row) => {
+    if (placed.has(row)) return
+    placed.add(row)
+    for (const parent of parents) {
+      const found = parent.rows.get(key(row, parent.from))
+      if (found) place(found)
+    }
+    ordered.push(row)
+  }
+  rows.forEach(place)
+  return ordered
+}
+
+/** What one import file may hold; a single file of every row ended `wrangler d1 execute` with "other side closed". */
+const PAYLOAD_FILE_BYTES = 40_000_000
 /**
- * The full replacement, or with `deltaFrom` only the rows the earlier target
- * did not hold. A delta never deletes or updates: it is applied to a live
- * replacement database that has taken its own writes since, and a row it
- * cannot insert fails the import visibly rather than overwriting one.
+ * The full replacement as import files, or with `earlier` one file with only
+ * the rows the earlier target did not hold. A delta never deletes or updates:
+ * it is applied to a live replacement database that has taken its own writes
+ * since, and a row it cannot insert fails the import visibly rather than
+ * overwriting one.
+ * @param {string} payloadPath
  */
-export function writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth = false, deltaFrom = null } = {}) {
-  assert(!preserveDestinationAuth || !deltaFrom, 'Destination auth preservation cannot be combined with --delta-from')
+export function writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth = false, earlier = null } = {}) {
+  assert(!preserveDestinationAuth || !earlier, 'Destination auth preservation cannot be combined with --delta-from')
   const oauthColumns = ['accessToken', 'refreshToken', 'idToken', 'accessTokenExpiresAt', 'refreshTokenExpiresAt', 'scope']
   const identityColumns = ['id', 'userId', 'providerId', 'accountId']
-  const payloadTextTable = 'CREATE TABLE IF NOT EXISTS __transfer_payload_text (column_name TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY (column_name, part));'
   const tables = tableNames(target).filter(table => !(preserveDestinationAuth && table === 'jwks'))
   const order = childFirstOrder(target, tables)
-  const earlier = deltaFrom ? comparisonDatabase(deltaFrom) : null
+  const fks = foreignKeys(target, tables)
+  // A booking a delta carries brings the event the source recorded; the live replacement must not record a second one.
+  const triggers = businessTriggers(target).filter(({ name }) => !earlier || name.startsWith('reservation_webhook_'))
+  const selfKeys = table => fks.filter(fk => fk.child === table && fk.parent === table)
+  const files = []
+  let lines = []
+  let bytes = 0
+  let statements = 0
+  let usesPayloadText = false
+  const push = (line) => { lines.push(line); bytes += Buffer.byteLength(line) + 1 }
+  const finishFile = () => {
+    if (usesPayloadText) {
+      lines.unshift('CREATE TABLE __transfer_payload_text (column_name TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY (column_name, part));')
+      lines.push('DROP TABLE __transfer_payload_text;')
+    }
+    const path = earlier ? payloadPath : `${payloadPath.replace(/\.sql$/u, '')}.${String(files.length + 1).padStart(3, '0')}.sql`
+    writeFileSync(path, ['PRAGMA foreign_keys = OFF;', 'PRAGMA defer_foreign_keys = ON;', ...triggers.map(({ name }) => `DROP TRIGGER ${qi(name)};`),
+      ...lines, ...triggers.map(({ sql }) => `${sql};`), 'PRAGMA foreign_keys = ON;'].join('\n') + '\n', { mode: 0o600 })
+    files.push(path)
+    statements += lines.length + 3 + 2 * triggers.length
+    lines = []
+    bytes = 0
+    usesPayloadText = false
+  }
+  // A D1 row may hold 2 MB, but each SQL statement is limited to 100 KB.
+  // Assemble oversized text inside this import, preserving its exact bytes
+  // and JSON constraints. Each file creates and removes its own import table.
+  const write = (table, values, render, expressions = {}) => {
+    const sql = Object.fromEntries(Object.entries(values).map(([label, value]) => [label, expressions[label] ?? sqlLiteral(value)]))
+    if (Buffer.byteLength(render(sql)) > 100_000) {
+      usesPayloadText = true
+      push('DELETE FROM __transfer_payload_text WHERE part >= 0;')
+      for (const [label, value] of Object.entries(values)) {
+        if (expressions[label] || typeof value !== 'string') continue
+        let text = '', size = 0, part = 0
+        const flush = () => { push(`INSERT INTO __transfer_payload_text VALUES (${sqlLiteral(label)}, ${part++}, ${sqlLiteral(text)});`); text = ''; size = 0 }
+        for (const character of value) {
+          const length = Buffer.byteLength(character)
+          if (size + length > 40_000) flush()
+          text += character; size += length
+        }
+        flush()
+        sql[label] = `(SELECT group_concat(value, '') FROM (SELECT value FROM __transfer_payload_text WHERE column_name=${sqlLiteral(label)} AND part >= 0 ORDER BY part))`
+      }
+    }
+    assert(Buffer.byteLength(render(sql)) <= 100_000, `D1 statement exceeds 100 KB: ${table}`)
+    push(render(sql))
+  }
+  const insertRow = (table, names, row, expressions) => write(table, Object.fromEntries(names.map(name => [name, row[name]])),
+    sql => `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${names.map(name => sql[name]).join(', ')});`, expressions)
+
   const delta = {}
   const leftBehind = {}
-  try {
-    const lines = ['PRAGMA foreign_keys = OFF;', 'PRAGMA defer_foreign_keys = ON;']
-    let usesPayloadText = preserveDestinationAuth
-    // Capture the destination's opaque OAuth bundle before replacement deletes its accounts or users.
-    if (preserveDestinationAuth) lines.push(payloadTextTable,
-      'DELETE FROM __transfer_payload_text;',
-      `INSERT INTO __transfer_payload_text (column_name, part, value)
-        SELECT json_array(${identityColumns.map(qi).join(', ')}), -1, json_array(${oauthColumns.map(qi).join(', ')})
-        FROM account WHERE providerId <> 'credential';`)
-    if (!earlier) lines.push(...order.map(table => `DELETE FROM ${qi(table)};`))
+  if (earlier) {
     for (const table of [...order].reverse()) {
       const names = columns(target, table)
-      let rows = transferRows(target, table)
-      if (earlier) {
-        const key = primaryKey(target, table)
-        assert(key.length > 0, `${table} has no primary key, so its new rows cannot be told apart`)
-        const held = new Set(earlier.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(table)}`).raw().all().map(values => JSON.stringify(values)))
-        rows = rows.filter(row => !held.has(JSON.stringify(key.map(name => row[name]))))
-        delta[table] = rows.length
-        // A delta carries creations only. What it leaves behind is every row
-        // the earlier target held whose values have changed since, or which is
-        // gone from the source. Those are named, table by table, for whoever
-        // repoints the binding to read first; nothing is updated for them.
-        const current = new Map(target.prepare(`SELECT * FROM ${qi(table)}`).all().map(row => [JSON.stringify(key.map(name => row[name])), JSON.stringify(names.map(name => row[name]))]))
-        const changed = []
-        const deleted = []
-        for (const row of transferRows(earlier, table)) {
-          const id = JSON.stringify(key.map(name => row[name]))
-          if (!current.has(id)) deleted.push(id)
-          else if (current.get(id) !== JSON.stringify(names.map(name => row[name]))) changed.push(id)
-        }
-        if (changed.length || deleted.length) leftBehind[table] = { changed, deleted }
-      }
-      for (const row of rows) {
+      const key = primaryKey(target, table)
+      assert(key.length > 0, `${table} has no primary key, so its new rows cannot be told apart`)
+      const id = row => JSON.stringify(key.map(name => row[name]))
+      const values = row => JSON.stringify(names.map(name => row[name]))
+      const before = transferRows(earlier, table)
+      const held = new Set(before.map(id))
+      const rows = transferRows(target, table)
+      const inserted = rows.filter(row => !held.has(id(row)))
+      delta[table] = inserted.length
+      // A delta carries creations only. What it leaves behind is every row
+      // the earlier target held whose values have changed since, or which is
+      // gone from the source. Those are named, table by table, for whoever
+      // repoints the binding to read first; nothing is updated for them.
+      const current = new Map(rows.map(row => [id(row), values(row)]))
+      const deleted = before.filter(row => !current.has(id(row))).map(id)
+      const changed = before.filter(row => current.has(id(row)) && current.get(id(row)) !== values(row)).map(id)
+      if (changed.length || deleted.length) leftBehind[table] = { changed, deleted }
+      for (const row of inserted) insertRow(table, names, row)
+    }
+  } else {
+    // Capture the destination's opaque OAuth bundle before replacement deletes its accounts or users.
+    if (preserveDestinationAuth) {
+      usesPayloadText = true
+      push(`INSERT INTO __transfer_payload_text (column_name, part, value)
+        SELECT json_array(${identityColumns.map(qi).join(', ')}), -1, json_array(${oauthColumns.map(qi).join(', ')})
+        FROM account WHERE providerId <> 'credential';`)
+    }
+    for (const table of order) push(`DELETE FROM ${qi(table)};`)
+    // Accounts return in the file that captured and deleted them, so a load that stops later has not lost their grants.
+    const first = preserveDestinationAuth ? ['user', 'account'] : []
+    for (const table of [...first, ...[...order].reverse().filter(name => !first.includes(name))]) {
+      const names = columns(target, table)
+      for (const row of parentFirst(transferRows(target, table), selfKeys(table))) {
+        if (bytes >= PAYLOAD_FILE_BYTES && !first.includes(table)) finishFile()
         const preserveOauth = preserveDestinationAuth && table === 'account' && row.providerId !== 'credential'
-        let values = names.map(name => preserveOauth && oauthColumns.includes(name)
-          ? `(SELECT json_extract(value, '$[${oauthColumns.indexOf(name)}]') FROM __transfer_payload_text WHERE part = -1 AND column_name = json_array(${identityColumns.map(column => sqlLiteral(row[column])).join(', ')}))`
-          : sqlLiteral(row[name]))
-        const insert = () => `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${values.join(', ')});`
-        // A D1 row may hold 2 MB, but each SQL statement is limited to 100 KB.
-        // Assemble oversized text inside this import, preserving its exact bytes
-        // and JSON constraints. The import table is removed before verification.
-        if (Buffer.byteLength(insert()) > 100_000) {
-          if (!usesPayloadText) lines.push(payloadTextTable)
-          usesPayloadText = true
-          lines.push('DELETE FROM __transfer_payload_text WHERE part >= 0;')
-          values = names.map((name, index) => {
-            if ((preserveOauth && oauthColumns.includes(name)) || typeof row[name] !== 'string') return values[index]
-            let text = '', bytes = 0, part = 0
-            const flush = () => { lines.push(`INSERT INTO __transfer_payload_text VALUES (${sqlLiteral(name)}, ${part++}, ${sqlLiteral(text)});`); text = ''; bytes = 0 }
-            for (const character of row[name]) {
-              const size = Buffer.byteLength(character)
-              if (bytes + size > 40_000) flush()
-              text += character; bytes += size
-            }
-            flush()
-            return `(SELECT group_concat(value, '') FROM (SELECT value FROM __transfer_payload_text WHERE column_name=${sqlLiteral(name)} AND part >= 0 ORDER BY part))`
-          })
-        }
-        assert(Buffer.byteLength(insert()) <= 100_000, `D1 statement exceeds 100 KB: ${table}`)
-        lines.push(insert())
+        insertRow(table, names, row, preserveOauth ? Object.fromEntries(oauthColumns.map((name, index) => [name,
+          `(SELECT json_extract(value, '$[${index}]') FROM __transfer_payload_text WHERE part = -1 AND column_name = json_array(${identityColumns.map(column => sqlLiteral(row[column])).join(', ')}))`])) : {})
       }
     }
-    if (usesPayloadText) lines.push('DROP TABLE __transfer_payload_text;')
-    lines.push('PRAGMA foreign_keys = ON;')
-    writeFileSync(payloadPath, lines.join('\n') + '\n', { mode: 0o600 })
-
-    const replay = new Database(':memory:')
-    try {
-      replay.exec(schemaSql)
-      replay.pragma('foreign_keys = ON')
-      if (earlier) {
-        // The delta lands on what the earlier target held and must complete it:
-        // every row of this target is then present, and nothing dangles.
-        replay.pragma('foreign_keys = OFF')
-        for (const table of tables) {
-          const names = columns(earlier, table)
-          const insert = replay.prepare(`INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`)
-          for (const row of transferRows(earlier, table)) insert.run(...names.map(name => row[name]))
-        }
-        replay.pragma('foreign_keys = ON')
-        replay.exec(readFileSync(payloadPath, 'utf8'))
-        for (const table of tables) {
-          const key = primaryKey(target, table)
-          const present = new Set(replay.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(table)}`).raw().all().map(values => JSON.stringify(values)))
-          const missing = target.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(table)}`).raw().all().filter(values => !present.has(JSON.stringify(values)))
-          assert(missing.length === 0, `Delta replay is missing ${missing.length} ${table} rows`)
-        }
-      } else {
-        // Replay twice for idempotence. An empty destination has no OAuth credentials to retain.
-        replay.exec(readFileSync(payloadPath, 'utf8'))
-        replay.exec(readFileSync(payloadPath, 'utf8'))
-        for (const table of tables) {
-          const names = columns(target, table)
-          const expected = target.prepare(`SELECT * FROM ${qi(table)}`).all()
-          if (preserveDestinationAuth && table === 'account') for (const row of expected) {
-            if (row.providerId !== 'credential') for (const name of oauthColumns) row[name] = null
-          }
-          assert(digest(expected, names) === digest(replay.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `Payload replay differs: ${table}`)
-        }
-      }
-      assert(replay.pragma('foreign_key_check').length === 0, 'Payload replay has foreign key violations')
-    } finally {
-      replay.close()
-    }
-    return { tables: tables.length, statements: lines.length, ...(earlier ? { delta, left_behind: leftBehind } : {}) }
-  } finally {
-    earlier?.close()
   }
+  finishFile()
+
+  const replay = new Database(':memory:')
+  try {
+    replay.exec(schemaSql)
+    if (earlier) copyRows(earlier, replay)
+    replay.pragma('foreign_keys = ON')
+    // Each file is one transaction with foreign keys enforced at its end, as D1 runs it.
+    const apply = () => { for (const file of files) replay.exec(`BEGIN;\n${readFileSync(file, 'utf8')}\nCOMMIT;`) }
+    apply()
+    // Replay a replacement twice for idempotence. An empty destination has no OAuth credentials to retain.
+    if (!earlier) apply()
+    for (const table of tables) {
+      if (earlier) {
+        // The delta lands on what the earlier target held and must complete it: every row of this target is then present.
+        const key = primaryKey(target, table)
+        const keys = db => db.prepare(`SELECT ${key.map(qi).join(', ')} FROM ${qi(table)}`).raw().all().map(row => JSON.stringify(row))
+        const present = new Set(keys(replay))
+        const missing = keys(target).filter(row => !present.has(row))
+        assert(missing.length === 0, `Delta replay is missing ${missing.length} ${table} rows`)
+        continue
+      }
+      const names = columns(target, table)
+      const expected = target.prepare(`SELECT * FROM ${qi(table)}`).all()
+      if (preserveDestinationAuth && table === 'account') for (const row of expected) {
+        if (row.providerId !== 'credential') for (const name of oauthColumns) row[name] = null
+      }
+      assert(digest(expected, names) === digest(replay.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `Payload replay differs: ${table}`)
+    }
+    assert(sameSchema(replay, target), 'Payload replay leaves another schema')
+    assert(replay.pragma('foreign_key_check').length === 0, 'Payload replay has foreign key violations')
+  } finally {
+    replay.close()
+  }
+  return { tables: tables.length, statements, files, ...(earlier ? { delta, left_behind: leftBehind } : {}) }
 }
 
 /** Every schema object, as SQLite reports it; what a destination must carry for the payload to apply. */
@@ -444,8 +556,8 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
 
 /**
  * @typedef {{ table: string, source_rows: number, target_rows: number }} TableTransfer
- * @typedef {{ baseline_sha256: string, source_migrations: string[], target_migrations: string[], tables: TableTransfer[], transforms: Array<{ name: string, changes: number, sql_sha256: string }>,
- *   invariants: Array<{ name: string, violations: number, sql_sha256: string }>, payload?: { tables: number, statements: number, delta?: Record<string, number>, left_behind?: Record<string, { changed: string[], deleted: string[] }> },
+ * @typedef {{ baseline_sha256: string, source_migrations: string[], target_migrations: string[], tables: TableTransfer[], transforms: Array<{ name: string, changes: number, dropped?: Array<{ member_id: string, calendars: number }> }>,
+ *   weekend_price_homes: string[], pending_reservation_webhooks: number, invariants: Array<{ name: string, violations: number, sql_sha256?: string, fetched?: number }>, payload?: { tables: number, statements: number, files: string[], delta?: Record<string, number>, left_behind?: Record<string, { changed: string[], deleted: string[] }> },
  *   schema?: Array<{ type: string, name: string, sql: string }> }} TransferManifest
  */
 
@@ -455,10 +567,10 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
  * interleaved branch history keeps its pending data-only migrations.
  * @param {string} sourcePath
  * @param {string} targetPath
- * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, deltaFrom?: string | null }} [options]
+ * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, omitWebhooks?: boolean, deltaFrom?: string | null }} [options]
  * @returns {Promise<TransferManifest>}
  */
-export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, deltaFrom = null } = {}) {
+export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, omitWebhooks = false, deltaFrom = null } = {}) {
   assert(!existsSync(targetPath), `Target already exists: ${targetPath}`)
   assert(!deltaFrom || payloadPath, 'A delta is a payload; pass --payload with --delta-from')
   assert(!preserveDestinationAuth || !deltaFrom, 'Destination auth preservation cannot be combined with --delta-from')
@@ -468,13 +580,14 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
   const schemaSql = migrationChainSql()
   const source = openDatabase(resolve(sourcePath))
   let stage
+  let earlier = null
   // The target holds customer and credential rows during preflight. Create it
   // privately before SQLite opens it, including when --out keeps the file.
   writeFileSync(targetPath, '', { flag: 'wx', mode: 0o600 })
   const target = new Database(targetPath)
   /** @type {TransferManifest} */
   const manifest = {
-    baseline_sha256: hash(baseSql), source_migrations: [], target_migrations: files, tables: [], transforms: [], invariants: [],
+    baseline_sha256: hash(baseSql), source_migrations: [], target_migrations: files, tables: [], transforms: [], weekend_price_homes: [], pending_reservation_webhooks: 0, invariants: [],
   }
   try {
     const hasLedger = source.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'").get().n === 1
@@ -484,7 +597,8 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     const applied = new Set(ledger)
     assert(applied.size === ledger.length, 'Source migration ledger contains duplicate filenames')
     assert(ledger[0] === '0000_baseline.sql', 'Source migration ledger must start with 0000_baseline.sql')
-    const sourceChain = sourceMigrationChains(files).find(migrations => {
+    const chains = sourceMigrationChains(files)
+    const sourceChain = chains.find(migrations => {
       if (ledger.length > migrations.length || !ledger.every((name, index) => name === basename(migrations[index]))) return false
       const candidate = new Database(':memory:')
       try {
@@ -496,68 +610,109 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
         if (stage !== candidate) candidate.close()
       }
     })
-    assert(sourceChain && stage, 'Source schema differs from its recorded migration stage; no rows were copied')
-    stage.pragma('foreign_keys = OFF')
-    const sourceTables = tableNames(source)
-    for (const table of sourceTables) {
-      const tableColumns = columns(stage, table)
-      assert(JSON.stringify(columns(source, table)) === JSON.stringify(tableColumns), `${table}: source columns differ from the schema being copied`)
-      const rows = transferRows(source, table)
-      const insert = stage.prepare(`INSERT INTO ${qi(table)} (${tableColumns.map(qi).join(',')}) VALUES (${tableColumns.map(() => '?').join(',')})`)
-      for (const row of rows) insert.run(...tableColumns.map(name => row[name]))
-      assert(digest(rows, tableColumns) === digest(stage.prepare(`SELECT * FROM ${qi(table)}`).all(), tableColumns), `${table}: copy differs`)
+    if (!sourceChain || !stage) {
+      const current = new Database(':memory:')
+      try {
+        current.exec(schemaSql)
+        const known = new Set(tableNames(current))
+        const unknown = tableNames(source).filter(table => !known.has(table))
+        throw new Error(`Source schema differs from its recorded migration stage${unknown.length ? `; the current schema has no table for: ${unknown.join(', ')}` : ''}; no rows were copied`)
+      } finally { current.close() }
     }
-    const forward = sourceChain.slice(ledger.length)
-    for (const migration of forward) stage.exec(readFileSync(migration, 'utf8'))
+    copyRows(source, stage)
+    let pending = sourceChain.slice(ledger.length)
+    if (sourceChain !== chains[0]) {
+      // v31 ends in another baseline. Its rows go into the current baseline as
+      // production's hotfixes left it, and the migrations those hotfixes did
+      // not already apply (they keep the same name) run on the rows there.
+      for (const migration of pending) stage.exec(readFileSync(migration, 'utf8'))
+      const hotfixes = productionHotfixes()
+      const applied = new Map(hotfixes.map(file => [basename(file).slice(5), file]))
+      const v31 = stage
+      try {
+        stage = new Database(':memory:')
+        stage.exec([baseSql, ...hotfixes.map(file => readFileSync(file, 'utf8'))].join('\n'))
+        manifest.transforms.push({ name: 'representation_addresses', changes: copyRows(v31, stage) })
+        // v31 production keeps a member's chosen busy calendars on member_scheduling; the target keeps one row per calendar,
+        // as migrations-history/v31/0013_living_power_man.sql moved them on staging. Their busy times are read again from Google.
+        if (columns(v31, 'member_scheduling').includes('calendar_ids_json')) {
+          const selected = v31.prepare(`SELECT ms.member_id, ms.organization_id, c.value AS calendar_id, ms.calendar_account_id AS account_id FROM member_scheduling ms
+            JOIN member m ON m.id = ms.member_id AND m.organizationId = ms.organization_id
+            JOIN account a ON a.id = ms.calendar_account_id AND a.userId = m.userId AND a.providerId = 'google'
+            JOIN json_each(ms.calendar_ids_json) c
+            WHERE c.key = (SELECT min(d.key) FROM json_each(ms.calendar_ids_json) d WHERE d.value = c.value)
+            ORDER BY ms.member_id, c.key`).all()
+          const insert = stage.prepare('INSERT INTO member_busy_calendars (member_id, organization_id, calendar_id, account_id) VALUES (?, ?, ?, ?)')
+          for (const row of selected) insert.run(row.member_id, row.organization_id, row.calendar_id, row.account_id)
+          // A selection whose Google account is gone or is no longer the member's has nothing to read busy times from: the cutover lists it.
+          const dropped = v31.prepare(`SELECT ms.member_id, (SELECT count(DISTINCT c.value) FROM json_each(ms.calendar_ids_json) c) AS calendars FROM member_scheduling ms
+            WHERE json_array_length(ms.calendar_ids_json) > 0 AND NOT EXISTS (SELECT 1 FROM member m JOIN account a ON a.id = ms.calendar_account_id AND a.userId = m.userId AND a.providerId = 'google'
+              WHERE m.id = ms.member_id AND m.organizationId = ms.organization_id)
+            ORDER BY ms.member_id`).all()
+          manifest.transforms.push({ name: 'member_busy_calendars', changes: selected.length, dropped })
+        }
+      } finally { v31.close() }
+      pending = chains[0].slice(1).filter((file) => {
+        const hotfix = applied.get(basename(file).slice(5))
+        if (!hotfix) return true
+        assert(hash(dataStatements(hotfix)) === hash(dataStatements(file)), `${basename(hotfix)} was applied to the source, but ${basename(file)} changes its rows differently; no rows were copied`)
+        return false
+      })
+    }
+    const weekendHomes = stage.prepare('SELECT DISTINCT v.product_id FROM prices p JOIN product_variants v ON v.id = p.product_variant_id WHERE p.weekend = 1 ORDER BY 1').pluck().all()
+    manifest.weekend_price_homes = weekendHomes
+    stage.pragma('foreign_keys = ON')
+    for (const migration of pending) stage.exec(readFileSync(migration, 'utf8'))
+    // The hotfixed bookings recorded when a moved stay took its nights; 0006 knows only when the booking was made.
+    if (columns(stage, 'bookings').includes('nights_held_at')) stage.exec(`UPDATE stay_nights SET held_order = CAST(ROUND(unixepoch(b.nights_held_at, 'subsec') * 1000) AS INTEGER)
+      FROM bookings b WHERE b.organization_id = stay_nights.organization_id AND b.id = stay_nights.booking_id AND b.nights_held_at IS NOT NULL`)
     const unsupported = stage.prepare('SELECT organization_id, id, kind FROM products ORDER BY organization_id, id').all().filter(row => !PRODUCT_KINDS.includes(row.kind))
     assert(unsupported.length === 0, `Unsupported offerings: ${unsupported.map(row => `${row.organization_id}/${row.id} (${row.kind})`).join(', ')}; no rows were copied`)
-    // The archived v31 chain still declares this retired Stripe retry table.
-    const names = tableNames(stage).filter(table => table !== 'payment_fee_reports')
-    const count = (db, table) => db.prepare(`SELECT count(*) AS n FROM ${qi(table)}`).get().n
     target.exec(schemaSql)
-    target.pragma('foreign_keys = OFF')
-    target.transaction(() => {
-      for (const table of names) {
-        // A column new in the target takes its declared default; every column the source has is copied.
-        const stageColumns = columns(stage, table)
-        const targetColumns = columns(target, table).filter(name => stageColumns.includes(name))
-        const projection = targetColumns.map(qi)
-        if (table === 'stay_nights' && !stageColumns.includes('held_order')) {
-          targetColumns.push('held_order')
-          projection.push(`(SELECT CAST(ROUND(unixepoch(COALESCE(b.nights_held_at, b.created_at), 'subsec') * 1000) AS INTEGER)
-            FROM bookings b WHERE b.organization_id = stay_nights.organization_id AND b.id = stay_nights.booking_id) AS held_order`)
+    copyRows(stage, target)
+    // A staging booking must never call a business's own URL.
+    if (omitWebhooks) target.exec(`DELETE FROM webhook_endpoints; DELETE FROM activity_entries WHERE ${PENDING_RESERVATION_WEBHOOK}`)
+    if (deltaFrom) {
+      earlier = comparisonDatabase(deltaFrom)
+      const keepEarlierValues = (select, update, shouldKeep = () => true) => {
+        const keep = target.prepare(update)
+        for (const row of earlier.prepare(select).iterate()) {
+          if (shouldKeep(row)) keep.run(row)
         }
-        const rows = transferRows(stage, table, projection.join(','))
-        // v32: a translation is addressed by its source document, so it carries no slug or path of its own.
-        if (table === 'content_documents') {
-          const addressed = rows.filter(row => row.row_role === 'representation' && (row.slug !== null || row.path !== null))
-          for (const row of addressed) Object.assign(row, { slug: null, path: null })
-          manifest.transforms.push({ name: 'representation_addresses', changes: addressed.length })
-        }
-        const insert = target.prepare(`INSERT INTO ${qi(table)} (${targetColumns.map(qi).join(',')}) VALUES (${targetColumns.map(() => '?').join(',')})`)
-        for (const row of rows) insert.run(...targetColumns.map(name => row[name]))
-        assert(digest(rows, targetColumns) === digest(target.prepare(`SELECT * FROM ${qi(table)}`).all(), targetColumns), `${table}: target copy differs`)
       }
-      // v31 production keeps a member's chosen busy calendars on member_scheduling; the target keeps one row per calendar,
-      // as migrations-history/v31/0013_living_power_man.sql moved them on staging. Their busy times are read again from Google.
-      if (names.includes('member_scheduling') && columns(stage, 'member_scheduling').includes('calendar_ids_json')) {
-        const selected = stage.prepare(`SELECT ms.member_id, ms.organization_id, c.value AS calendar_id, ms.calendar_account_id AS account_id FROM member_scheduling ms
-          JOIN member m ON m.id = ms.member_id AND m.organizationId = ms.organization_id
-          JOIN account a ON a.id = ms.calendar_account_id AND a.userId = m.userId AND a.providerId = 'google'
-          JOIN json_each(ms.calendar_ids_json) c
-          WHERE c.key = (SELECT min(d.key) FROM json_each(ms.calendar_ids_json) d WHERE d.value = c.value)
-          ORDER BY ms.member_id, c.key`).all()
-        const insert = target.prepare('INSERT INTO member_busy_calendars (member_id, organization_id, calendar_id, account_id) VALUES (?, ?, ?, ?)')
-        for (const row of selected) insert.run(row.member_id, row.organization_id, row.calendar_id, row.account_id)
-        // A selection whose Google account is gone or is no longer the member's has nothing to read busy times from: the cutover lists it.
-        const dropped = stage.prepare(`SELECT ms.member_id, (SELECT count(DISTINCT c.value) FROM json_each(ms.calendar_ids_json) c) AS calendars FROM member_scheduling ms
-          WHERE json_array_length(ms.calendar_ids_json) > 0 AND NOT EXISTS (SELECT 1 FROM member m JOIN account a ON a.id = ms.calendar_account_id AND a.userId = m.userId AND a.providerId = 'google'
-            WHERE m.id = ms.member_id AND m.organizationId = ms.organization_id)
-          ORDER BY ms.member_id`).all()
-        manifest.transforms.push({ name: 'member_busy_calendars', changes: selected.length, dropped })
+      // 0024 draws a random address on every run. A home the earlier transfer
+      // gave one keeps it: it may already be in someone's calendar.
+      if (!columns(source, 'product_stay_configs').includes('calendar_export_token')) {
+        keepEarlierValues(
+          'SELECT organization_id, product_id, calendar_export_token FROM product_stay_configs',
+          'UPDATE product_stay_configs SET calendar_export_token = @calendar_export_token WHERE organization_id = @organization_id AND product_id = @product_id',
+        )
       }
-    })()
-    manifest.tables = names.map(table => ({ table, source_rows: sourceTables.includes(table) ? count(source, table) : 0, target_rows: count(target, table) }))
+      // 0018 timestamps a closure on every run. Reuse the earlier timestamps
+      // when the source still has the open version that this migration closed.
+      if (pending.some(file => basename(file) === '0018_expire_stay_delivery_tasks.sql')) {
+        const open = source.prepare(`SELECT 1 FROM tasks
+          WHERE id = ? AND organization_id = ? AND kind = 'message_delivery' AND status = 'open' AND version = ? - 1`)
+        keepEarlierValues(
+          `SELECT id, organization_id, version, closed_at, updated_at FROM tasks WHERE kind = 'message_delivery' AND status = 'cancelled'`,
+          `UPDATE tasks SET closed_at = @closed_at, updated_at = @updated_at
+          WHERE id = @id AND organization_id = @organization_id AND kind = 'message_delivery' AND status = 'cancelled' AND version = @version`,
+          row => open.get(row.id, row.organization_id, row.version) !== undefined,
+        )
+      }
+    }
+    const activity = columns(source, 'activity_entries')
+    const webhooks = activity.includes('webhook_enqueued_at')
+    const carried = source.prepare(`SELECT * FROM activity_entries${omitWebhooks && webhooks ? ` WHERE NOT (${PENDING_RESERVATION_WEBHOOK})` : ''}`).all()
+    assert(digest(carried, activity) === digest(transferRows(target, 'activity_entries'), activity), 'activity_entries differ from the source: the transfer recorded or changed an event')
+    const sourcePending = webhooks && !omitWebhooks ? source.prepare(PENDING_RESERVATION_WEBHOOKS_QUERY).get().n : 0
+    manifest.pending_reservation_webhooks = target.prepare(PENDING_RESERVATION_WEBHOOKS_QUERY).get().n
+    assert(manifest.pending_reservation_webhooks === sourcePending, `The target would send ${manifest.pending_reservation_webhooks} reservation events; it should have ${sourcePending} to send`)
+    const sourceTables = tableNames(source)
+    const count = (db, table) => db.prepare(`SELECT count(*) AS n FROM ${qi(table)}`).get().n
+    manifest.tables = tableNames(target).map(table => ({ table, source_rows: sourceTables.includes(table) ? count(source, table) : 0, target_rows: count(target, table) }))
+    const unconverted = weekendHomes.filter(id => target.prepare('SELECT weekend_adjustment_percent FROM product_booking_configs WHERE product_id = ?').pluck().get(id) == null)
+    assert(unconverted.length === 0, `Homes with a weekend price and no weekend adjustment: ${unconverted.join(', ')}`)
     const violations = target.pragma('foreign_key_check')
     assert(violations.length === 0, `Foreign key violations after transfer (${violations.length}): ${JSON.stringify(violations.slice(0, 8))}`)
     assert(target.pragma('integrity_check', { simple: true }) === 'ok', 'Integrity check failed')
@@ -566,15 +721,16 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     manifest.schema = target.prepare(SCHEMA_OBJECTS_QUERY).all()
     assert(sameSchema(target, expected), 'Target schema differs from the migration chain')
     expected.close()
-    manifest.invariants = await auditTargetInvariants(target)
+    manifest.invariants = await auditTargetInvariants(target, earlier)
     const broken = manifest.invariants.filter(result => result.violations > 0)
     assert(broken.length === 0, `Invariant violations: ${JSON.stringify(broken)}`)
-    if (payloadPath) manifest.payload = writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth, deltaFrom })
+    if (payloadPath) manifest.payload = writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth, earlier })
     writeFileSync(`${targetPath}.manifest.json`, JSON.stringify(manifest, null, 2), { mode: 0o600 })
     return manifest
   } finally {
     source.close()
     stage?.close()
+    earlier?.close()
     target.close()
   }
 }
@@ -590,8 +746,9 @@ export function printTransferReport(manifest) {
   for (const { member_id, calendars } of manifest.transforms.find(transform => transform.name === 'member_busy_calendars')?.dropped ?? []) {
     console.log(`Not carried, chosen busy calendars whose Google account is not the member's: member ${member_id}, ${calendars} calendar(s)`)
   }
-  const media = manifest.invariants.find(result => result.name === 'media_objects_are_served')
-  if (media?.dns_retries) console.log(`Media audit repeated ${media.dns_retries} failed DNS lookup(s); all active R2 media returned HTTP 200.`)
+  if (manifest.weekend_price_homes.length) console.log(`Weekend prices: ${manifest.weekend_price_homes.length} home(s) now hold a weekend adjustment.`)
+  console.log(`Media files fetched to check they are served: ${manifest.invariants.find(result => result.name === 'media_objects_are_served').fetched}.`)
+  console.log(`Reservation events still to send: ${manifest.pending_reservation_webhooks}.`)
   for (const [table, rows] of Object.entries(manifest.payload?.left_behind ?? {})) {
     if (rows.changed.length) console.log(`Not carried, changed since the initial export: ${table} ${rows.changed.length}: ${rows.changed.join(' ')}`)
     if (rows.deleted.length) console.log(`Not carried, deleted since the initial export: ${table} ${rows.deleted.length}: ${rows.deleted.join(' ')}`)

@@ -164,7 +164,7 @@ function contactSection(input: GuestBookingInput) {
 /**
  * The guest's own word for what they booked, in their language: a table is a
  * reservation, anything else a booking. The caller reads it from the booking's
- * presentation (utils/booking-presentation), never from the vertical alone.
+ * presentation (server/utils/booking-presentation), never from the vertical alone.
  */
 export type GuestBookingWording = 'booking' | 'reservation' | 'stay'
 

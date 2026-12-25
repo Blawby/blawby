@@ -22,10 +22,10 @@ function Message({ canvas, value, variables, placeholder, ink }: Props) {
 
 export default function TokenText(props: Props) {
   const [drawn, setDrawn] = useState(false)
-  // The page draws under the message, which goes once the page has painted.
+  // A drag on it scrolls the form, as RichText's does. The page draws under the message, which goes once the page has painted.
   return <CaretInView>{onCaret => <>
     <View style={drawn ? null : { position: 'absolute', left: 0, right: 0 }} pointerEvents={drawn ? 'auto' : 'none'}>
-      <Editor {...props} onCaret={onCaret} onDrawn={async () => setDrawn(true)} dom={{ matchContents: true, scrollEnabled: false, hideKeyboardAccessoryView: true }} />
+      <Editor {...props} onCaret={onCaret} onDrawn={async () => setDrawn(true)} dom={{ matchContents: true, scrollEnabled: false, nestedScrollEnabled: false, hideKeyboardAccessoryView: true }} />
     </View>
     {drawn ? null : <Message {...props} />}
   </>}</CaretInView>

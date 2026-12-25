@@ -9,11 +9,13 @@ import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobal
 import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePreventRemove'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
+import { useNavigationState } from 'expo-router/build/react-navigation/core/useNavigationState'
+import { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
 import { DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message, readRefused } from '@blawby/dashboard/host'
 import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
-import { createHost, createWriting, dashboardAddress, dismiss } from '../../src/host'
+import { createHost, createWriting, dashboardAddress, dismiss, openerTab } from '../../src/host'
 import { platform } from '../../src/platform'
 import { readDashboardPage } from '../../src/page'
 import { readTodayWork, useWorkspace } from '../../src/workspace'
@@ -116,7 +118,10 @@ function DashboardRoute({ top }: { top: string }) {
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
   const scope = pathname.split('/')[2]
   const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
-  const levels = useMemo(() => shownDashboardLevels(url), [url])
+  const declared = useMemo(() => shownDashboardLevels(url), [url])
+  // The browser's address is all it knows of where a record was opened from; the apps light the tab of the screen under it.
+  const tab = web ? undefined : openerTab(useNavigationState(state => state.routes), useRoute().key, declared)
+  const levels = useMemo(() => tab && tab !== declared[0]?.tab ? declared.map(level => ({ ...level, tab })) : declared, [declared, tab])
   const user = session.data?.user
   const navigation = useNavigation()
   const stack = useRef(navigation)

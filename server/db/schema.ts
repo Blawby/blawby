@@ -1734,7 +1734,7 @@ export const product_channel_mappings = sqliteTable("product_channel_mappings", 
 	rate_plan_id: text(),
 	import_stage: text().$type<'property' | 'room' | 'rate' | 'inventory' | 'verify_inventory' | 'complete'>().notNull(),
 	import_property: text(),
-	// The non-Airbnb channels Channex reports for this home's property, as it reported them: [{ channel_id, channel, is_active, token_invalid, rate_plan_ids, checked_at, not_found_at, last_sync_error, last_sync_error_at }].
+	// The non-Airbnb channels Channex reports for this home's property, as it reported them: [{ channel_id, channel, is_active, token_invalid, rate_plan_ids, checked_at, not_found_at }].
 	hosted_channels: text(),
 	hosted_setup_at: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
@@ -1956,8 +1956,6 @@ export const channex_connections = sqliteTable("channex_connections", {
 	token_invalid: integer({ mode: "boolean" }),
 	rate_plans: text(),
 	checked_at: text(),
-	last_sync_error: text(),
-	last_sync_error_at: text(),
 	// When Channex last answered 404 for this channel; cleared by the next read that finds it.
 	not_found_at: text(),
 	connected_at: text(),

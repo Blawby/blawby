@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4fbc784d-e30b-41a2-9743-086c2f6dab85",
+  "id": "66884cb9-7912-4997-a303-34a0131f4c0d",
   "prevId": "10a532f9-dbcc-41ab-bf99-d11b3ea8c65a",
   "tables": {
     "account": {
@@ -2807,20 +2807,6 @@
         },
         "checked_at": {
           "name": "checked_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_sync_error": {
-          "name": "last_sync_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_sync_error_at": {
-          "name": "last_sync_error_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

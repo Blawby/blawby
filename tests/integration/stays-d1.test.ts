@@ -73,8 +73,8 @@ import { setListingAccess } from '../../server/domain/conversation-participants.
 import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { handleStaysTools, STAYS_TOOLS } from '../../server/utils/mcp-tools/stays.ts'
 import { BOOKINGS_TOOLS, handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
+import { handleProductsTools, PRODUCTS_TOOLS } from '../../server/utils/mcp-tools/products.ts'
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
-import { handleProductsTools } from '../../server/utils/mcp-tools/products.ts'
 import Ajv from 'ajv'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { hashPassword } from 'better-auth/crypto'
@@ -1149,8 +1149,9 @@ test('a member assigned to a home reads its guest conversation and the turnover 
       const organization: McpOrganizationContext = { env, db, userId: membership.userId, isPlatformAdmin: false, scopes: ['organization:read'], organizationId: ORG, organizationSlug: 'org', role, membership }
       // A stay is read through the booking tools; only its nights are the stays tools'.
       const booking = BOOKINGS_TOOLS.some(tool => tool.name === toolName)
-      const result = await (booking ? handleBookingsTools : handleStaysTools)({ organization, toolName, args })
-      const schema = [...BOOKINGS_TOOLS, ...STAYS_TOOLS].find(tool => tool.name === toolName)!.outputSchema
+      const product = PRODUCTS_TOOLS.some(tool => tool.name === toolName)
+      const result = await (booking ? handleBookingsTools : product ? handleProductsTools : handleStaysTools)({ organization, toolName, args })
+      const schema = [...BOOKINGS_TOOLS, ...STAYS_TOOLS, ...PRODUCTS_TOOLS].find(tool => tool.name === toolName)!.outputSchema
       assert(ajv.validate(schema, result), `${toolName} output: ${ajv.errorsText()}`)
       return result as Record<string, unknown>
     }
@@ -1162,6 +1163,9 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert.equal(((await mcp(ownerMembership, 'owner', 'get_product_booking', { booking_id: stay.id })).record as Record<string, unknown>).guest_email, 'ana@example.test')
     assert.deepEqual(await listed(true), [[stay.id, 'nights', { name: 'Ana Silva' }, turnover.starts_at]])
     assert.equal(((await mcp(ownerMembership, 'owner', 'get_stay_calendar', { product_id: cabin.id, ...window })).stays as Array<Record<string, unknown>>)[0]!.guest_name, 'Ana Silva')
+    // A home's listing status is stated by list_products as by get_product, from the one status function.
+    const listedHome = ((await mcp(ownerMembership, 'owner', 'list_products', { kind: 'stay' })).products as Array<Record<string, unknown>>).find(product => product.id === cabin.id)
+    assert.deepEqual([listedHome?.listing_status, ((await mcp(ownerMembership, 'owner', 'get_product', { product_id: cabin.id })).product as Record<string, unknown>).listing_status], ['unlisted', 'unlisted'])
   } finally {
     t.mock.timers.reset()
     await runtime.dispose()

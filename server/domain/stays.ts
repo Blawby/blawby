@@ -2900,7 +2900,7 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     const upcoming = await reconcileNextCalendar(env, organizationId, now, syncFailures)
     if (upcoming !== null) next = Math.min(next, upcoming)
   }
-  if (syncFailures.length) throw new BusinessWakeFailure(syncFailures, 'Could not read an Airbnb listing’s status or calendar', Number.isFinite(next) ? next : null)
+  if (syncFailures.length) throw new BusinessWakeFailure(syncFailures, 'Could not read an Airbnb calendar', Number.isFinite(next) ? next : null)
   return Number.isFinite(next) ? next : null
 }
 

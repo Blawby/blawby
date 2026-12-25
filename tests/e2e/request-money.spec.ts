@@ -115,12 +115,16 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await page.route(url => url.pathname === `/api/dashboard/bookings/${upcomingId}/rent-link`, async route => {
       let resume!: () => void
       stopped = new Promise(resolve => { resume = resolve })
-      await Promise.all(reading)
-      await cardPayments('restricted')
-      const response = await route.fetch()
-      await cardPayments('active')
-      stopped = undefined
-      resume()
+      let response
+      try {
+        await Promise.all(reading)
+        await cardPayments('restricted')
+        response = await route.fetch()
+        await cardPayments('active')
+      } finally {
+        stopped = undefined
+        resume()
+      }
       await route.fulfill({ response })
     }, { times: 1 })
     await page.getByRole('button', { name: 'Send', exact: true }).click()

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState } from 'react'
 import { responseStatus } from '../../../../shared/error-telemetry'
+import { dashboardRefusalDetails } from '../../../../shared/dashboard-first-paint'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardInkAlphaVariables, inkAtAlpha } from '../../../../shared/dashboard-web-css'
 
@@ -33,8 +34,11 @@ export const Unreachable = createContext<FailureWords | undefined>(undefined)
  * document read raises it; any other read says its failure in place.
  */
 export class RefusedRead extends Error {
+  readonly details: ReturnType<typeof dashboardRefusalDetails>
+
   constructor(readonly status: 401 | 403 | 404, readonly code: string | undefined, cause: unknown) {
     super(`Dashboard document read refused (${status})`, { cause })
+    this.details = dashboardRefusalDetails((cause as { data?: unknown } | undefined)?.data)
   }
 }
 

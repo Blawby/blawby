@@ -385,20 +385,27 @@ log beside the review files. Reruns skip logged rows even if the live row was
 later deleted. An unlogged row that matches on read-back counts as already
 applied. The run exits non-zero if it records any refusals.
 
-To apply a single refusal after resolving its cause, set `REFUSED` to the
-printed refused-inserts path, `ROW_NUMBER` to the reviewed line number
-(starting at 1), and `NEW_DB_ID` to the printed replacement ID. Submit only
-that row's bound request and check every result. Booking requests include the atomic event cleanup. The request
-keeps large field values out of the SQL statement text.
+To apply a single refusal after resolving its cause, set `REFUSED`,
+`APPLIED_LOG`, and `NEW_DB_ID` to the paths and replacement ID printed by
+the script. Set `ROW_NUMBER` to the reviewed line number (starting at 1).
+A confirmed replay adds the row to the applied log. Booking requests
+include the atomic event cleanup.
 
 ```bash
-jq -sce --argjson n "$ROW_NUMBER" \
-  'select($n >= 1) | .[$n - 1] | select(.status == "refused") | .request' "$REFUSED" |
+(
+set -euo pipefail
+umask 077
+: "${REFUSED:?}" "${APPLIED_LOG:?}" "${NEW_DB_ID:?}" "${ROW_NUMBER:?}"
+record=$(jq -sce --argjson n "$ROW_NUMBER" \
+  'select($n >= 1) | .[$n - 1] | select(.status == "refused")' "$REFUSED")
+jq -c '.request' <<<"$record" |
   curl --silent --show-error --fail-with-body \
     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
     -H 'Content-Type: application/json' --data-binary @- \
     "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query" |
   jq -e '.success and (.result | length > 0 and all(.[]; .success))'
+jq -c '[.table, .key]' <<<"$record" >> "$APPLIED_LOG"
+)
 ```
 
 Use the booking and night records in the summary to open each affected home

@@ -492,7 +492,7 @@ export async function applyFinalInserts(entries, execute, report, applied = new 
     } catch (error) {
       throw new Error(`Final catch-up stopped at ${table} ${JSON.stringify(id)}: ${error.message}`, { cause: error })
     }
-    report({ table, key: id, status, ...refusal, ...(table === 'bookings' ? { product_id: row.product_id, starts_at: row.starts_at } : table === 'stay_nights' ? { product_id: row.product_id, date: row.date } : {}) })
+    report({ table, key: id, status: refusal ? 'refused' : status, ...refusal, ...(table === 'bookings' ? { product_id: row.product_id, starts_at: row.starts_at } : table === 'stay_nights' ? { product_id: row.product_id, date: row.date } : {}) })
     if (!refusal) applied.add(identity)
   }
 }

@@ -500,16 +500,13 @@ A production bulk load refuses a database the production Worker is already
 serving, and refuses a target that the local Wrangler config binds as `DB`
 in any environment. For a pre-switch catch-up, a checkout may already name
 the replacement. The deployed production Worker determines whether the
-target is serving. A bulk load is
-sent as several files in order. If one fails, the load stops and names it.
+target is serving. A bulk load sends several files in order. If one fails, the load stops and names it.
 Run it again with a fresh `--export` path if you gave one. The load invalidates the old comparison before clearing the database.
 Complete a bulk reload before using another pre-switch catch-up.
-A failed source read, including HTTP 429, or a failed media audit before the
-preflight can be rerun with the same source, target, and options. The
-media URL audit and local schema-generation check run before the cutover.
+A failed source read, including HTTP 429, or a failed media audit during
+preflight leaves remote rows untouched. Rerun after correcting the failure.
 Catch-ups skip the media URL audit and the local schema-generation command,
-and still verify the data, schema and migration ledger. No remote rows
-were written. A preflight refuses existing `--out` and `--export` files before reading the source. Use fresh paths for artifacts you want to keep.
+and still verify the data, schema and migration ledger. A preflight refuses existing `--out` and `--export` files before reading the source. Use fresh paths for artifacts you want to keep.
 Staging refreshes always use the full `--staging` load. It leaves out every business's webhook endpoints and the events
 still to be sent to them.
 

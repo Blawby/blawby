@@ -416,6 +416,8 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       assert.match(result(first, 'bookings', 'source-booking').error!, /UNIQUE/)
       assert.match(result(first, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)
       assert.match(result(first, 'guest_thread_deliveries', 'source-delivery').error!, /FOREIGN KEY/)
+      assert.equal(result(first, 'bookings', 'source-booking').status, 'refused')
+      assert.equal(result(first, 'guest_thread_deliveries', 'source-delivery').status, 'refused')
       assert.deepEqual(result(first, 'bookings', 'source-booking').live_key, ['live-booking'])
       assert.deepEqual(result(first, 'messages', 'source-message').live_key, ['live-message'])
       assert.deepEqual(result(first, 'article_categories', 'source-category').live_key, ['live-category'])

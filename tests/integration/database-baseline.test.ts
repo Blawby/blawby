@@ -166,7 +166,7 @@ test('transfers preserve translated pages, recorded night claim order, and chose
 })
 
 test('a transfer from production runs the data-changing migrations on its rows, and no copied booking records an event', async () => {
-  const { compareSnapshots, confirmSnapshot, printTransferReport, requireConfirmedSnapshot, transferDatabaseExport, applyFinalInserts, writePayload } = await import('../../scripts/transfer-database-export.mjs')
+  const { compareSnapshots, confirmSnapshot, printTransferReport, requireConfirmedSnapshot, transferDatabaseExport, applyFinalInserts, readD1QueryResponse, writePayload } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
   const list = (path: string) => readdirSync(path).filter(name => name.endsWith('.sql')).sort().map(name => `${path}/${name}`)
   const directory = mkdtempSync(join(tmpdir(), 'blawby-production-transfer-'))
@@ -310,6 +310,8 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
         VALUES ('source-day', 'organization_day', 'org', '2026-01-03', '', '{"page_views":5}');
       INSERT INTO rate_limits (key, count) VALUES ('hourly', 42);`)
+    source.exec(`UPDATE activity_entries SET webhook_enqueued_at = '2026-01-03T00:00:00.000Z'
+      WHERE event_name = 'reservation.created' AND json_extract(payload_json, '$.data.booking_id') = 'late';`)
     const revisedBody = 'Updated\0follow-up'
     source.prepare("UPDATE scheduled_guest_messages SET body = ? WHERE id = 'follow-up'").run(revisedBody)
     live.exec(`UPDATE analytics_summaries SET payload_json = '{"page_views":17}', updated_at = '2100-01-01T00:00:00.000Z' WHERE id = 'old-day';
@@ -361,25 +363,48 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       const batch = (sql: string) => d1.batch(splitSql(sql).filter(statement => !/^PRAGMA foreign_keys/i.test(statement.trim())).map(statement => d1.prepare(statement)))
       for (const file of list('migrations')) await batch(readFileSync(file, 'utf8'))
       for (const file of writePayload(live, join(directory, 'seed.sql'), schema).files) await batch(readFileSync(file, 'utf8'))
-      const execute = async (sql: string, params: unknown[]) => {
-        try { return { rows: (await d1.prepare(sql).bind(...params).all()).results } }
-        catch (error) { return { rows: [], error: String(error) } }
+      type Statement = { sql: string; params: string[] }
+      const execute = async (request: Statement | { batch: Statement[] }) => {
+        const statements = 'batch' in request ? request.batch : [request]
+        try {
+          const results = await d1.batch(statements.map(({ sql, params }) => d1.prepare(sql).bind(...params)))
+          return { rows: results[0]!.results }
+        } catch (error) { return { rows: [], error: String(error) } }
       }
       const inserts = JSON.parse(readFileSync(delta.payload!.files[0]!, 'utf8'))
-      type Report = { table: string; key: Array<string | number | null>; status: string; error?: string; request?: { sql: string; params: string[] } }
+      type Report = { table: string; key: Array<string | number | null>; status: string; error?: string; request?: Statement | { batch: Statement[] } }
+      for (const status of [401, 403, 429, 503]) {
+        let requests = 0
+        const seen: Report[] = []
+        await assert.rejects(applyFinalInserts(inserts, async () => {
+          if (++requests === 1) return { rows: [] }
+          return readD1QueryResponse(status === 503
+            ? new Response('upstream unavailable', { status })
+            : Response.json({ success: false, errors: [{ code: 7500, message: 'SQLITE_CONSTRAINT: fixture body' }] }, { status }))
+        }, record => seen.push(record)), new RegExp(`stopped at ${inserts[1].table} .*D1 HTTP ${status}:`, 's'))
+        assert.equal(requests, 2)
+        assert.deepEqual(seen.map(row => row.status), ['applied'])
+      }
+      assert.match((await readD1QueryResponse(Response.json({ success: false, errors: [
+        { code: 7500, message: 'D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT' },
+      ] }, { status: 400 }))).error!, /FOREIGN KEY/)
+      await assert.rejects(readD1QueryResponse(Response.json({ success: false, errors: [
+        { code: 7500, message: 'D1_ERROR: storage unavailable' },
+      ] }, { status: 400 })), /D1 HTTP 400:.*storage unavailable/)
+      const applied = new Set<string>()
       const run = async () => {
         const results: Report[] = []
-        await applyFinalInserts(inserts, execute, (record: Report) => results.push(record))
+        await applyFinalInserts(inserts, execute, (record: Report) => results.push(record), applied)
         return results
       }
       const first = await run()
       const result = (results: Report[], table: string, key: string) => results.find(row => row.table === table && row.key[0] === key)!
-      assert.equal(result(first, 'bookings', 'late').status, 'inserted')
-      assert.equal(result(first, 'content_documents', 'late-page').status, 'inserted')
+      assert.equal(result(first, 'bookings', 'late').status, 'applied')
+      assert.equal(result(first, 'content_documents', 'late-page').status, 'applied')
       assert.match(result(first, 'bookings', 'source-booking').error!, /UNIQUE/)
       assert.match(result(first, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)
       assert.match(result(first, 'guest_thread_deliveries', 'source-delivery').error!, /FOREIGN KEY/)
-      const deliveryRequest = result(first, 'guest_thread_deliveries', 'source-delivery').request!
+      const deliveryRequest = result(first, 'guest_thread_deliveries', 'source-delivery').request as Statement
       assert.ok(Buffer.byteLength(deliveryRequest.sql) < 100_000)
       assert.ok(deliveryRequest.params.includes(deliveryBody))
       assert.deepEqual(await d1.prepare("SELECT organization_id, product_id, starts_at, ends_at, party_size FROM bookings WHERE id = 'late'").first(),
@@ -390,10 +415,13 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       assert.equal(await d1.prepare("SELECT booking_id FROM stay_nights WHERE booking_id = 'source-booking'").first('booking_id'), null)
       assert.equal(await d1.prepare("SELECT id FROM guest_thread_deliveries WHERE id = 'source-delivery'").first('id'), null)
       assert.equal(await d1.prepare("SELECT count(*) AS n FROM stay_nights WHERE date = '2099-05-01'").first('n'), 2)
-      assert.equal(await d1.prepare("SELECT count(*) AS n FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").first('n'), 2)
+      assert.deepEqual((await d1.prepare("SELECT id, webhook_enqueued_at FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all()).results,
+        source.prepare("SELECT id, webhook_enqueued_at FROM activity_entries WHERE json_extract(payload_json, '$.data.booking_id') = 'late'").all())
       assert.equal(await d1.prepare("SELECT count FROM rate_limits WHERE key = 'hourly'").first('count'), 2)
       assert.equal(await d1.prepare("SELECT payload_json ->> '$.page_views' AS views FROM analytics_summaries WHERE id = 'old-day'").first('views'), 17)
+      await d1.prepare("DELETE FROM content_documents WHERE id = 'late-page'").run()
       const again = await run()
+      assert.equal(await d1.prepare("SELECT id FROM content_documents WHERE id = 'late-page'").first('id'), null)
       assert.equal(result(again, 'bookings', 'late').status, 'already applied')
       assert.equal(result(again, 'content_documents', 'late-page').status, 'already applied')
       assert.match(result(again, 'stay_nights', 'source-booking').error!, /FOREIGN KEY/)

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { experimental_readRawConfig as readRawWranglerConfig, unstable_readConfig as readWranglerConfig } from 'wrangler'
-import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, applyFinalInserts, compareSnapshots, confirmSnapshot, printTransferReport, requireConfirmedSnapshot, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
+import { MIGRATED_ROW_QUERIES, PENDING_RESERVATION_WEBHOOKS_QUERY, applyFinalInserts, compareSnapshots, confirmSnapshot, printTransferReport, requireConfirmedSnapshot, readD1QueryResponse, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } from './transfer-database-export.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -65,6 +65,16 @@ if (target === 'production' && values.source === 'DB') {
 const wrangler = resolve('node_modules/wrangler/bin/wrangler.js')
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
 const apiToken = process.env.CLOUDFLARE_API_TOKEN
+let apiRequests = 0
+let remainingQuota = 1200
+const cloudflareFetch: typeof fetch = async (input, options) => {
+  apiRequests++
+  const response = await fetch(input, options)
+  const quotas = [...(response.headers.get('ratelimit') ?? '').matchAll(/;\s*r=(\d+)/gu)]
+    .map(match => Number(match[1]))
+  if (quotas.length) remainingQuota = Math.min(...quotas)
+  return response
+}
 const live = values.source === 'DB' && !values['source-file']
 if (values.export && !values.export.endsWith('.sqlite')) throw new Error('--export keeps the source as SQLite: name it .sqlite.')
 // The database the deployed production Worker is using now, whatever wrangler.toml names.
@@ -73,7 +83,7 @@ const productionBinding = async () => {
   if (!accountId || !apiToken || !workerName) throw new Error('Production snapshot requires CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and a Worker name.')
   const workerUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}`
   const get = async <T>(path: string) => {
-    const response = await fetch(workerUrl + path, { headers: { authorization: `Bearer ${apiToken}` } })
+    const response = await cloudflareFetch(workerUrl + path, { headers: { authorization: `Bearer ${apiToken}` } })
     if (!response.ok) throw new Error(`Could not read the production Worker ${path}: HTTP ${response.status}`)
     const { success, result } = await response.json() as { success?: boolean; result?: T }
     if (!success || !result) throw new Error(`Cloudflare did not return the production Worker ${path}.`)
@@ -177,7 +187,7 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
   let databaseMs = 0
   const raw = async (batch: Array<{ sql: string; params?: string[] }>): Promise<Page[]> => {
     requests++
-    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/raw`, {
+    const response = await cloudflareFetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/raw`, {
       method: 'POST',
       headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({ batch }),
@@ -371,28 +381,42 @@ try {
         if (!productionTargetId || !receiptPath) throw new Error('Production catch-up requires a named target.')
         requireConfirmedSnapshot(receiptPath, deltaFrom)
         await checkProductionTarget()
-        const execute = async (sql: string, params?: SQLInputValue[]) => {
-          const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${productionTargetId}/query`, {
+        const execute = async (request: { sql: string, params?: string[] } | { batch: Array<{sql: string, params: string[]}> }) =>
+          readD1QueryResponse(await cloudflareFetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${productionTargetId}/query`, {
             method: 'POST', headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ sql, params }),
-          })
-          const body = await response.json() as { success?: boolean; result?: Array<{ success?: boolean; results?: object[]; error?: string }>; errors?: Array<{ message: string }> }
-          if (response.ok && body.success && body.result?.length && body.result.every(result => result.success)) return { rows: body.result[0]?.results ?? [] }
-          return { rows: [], error: body.errors?.map(error => error.message).join('; ') || body.result?.find(result => result.error)?.error || `D1 returned HTTP ${response.status} without confirming the statement` }
-        }
+            body: JSON.stringify(request),
+          }))
         if (values.final) {
-          const refused = payloadPath + '.refused.jsonl'
+          const refused = join(dirname(out), `${basename(runDirectory)}.refused.jsonl`)
+          const appliedLog = `${receiptPath}.applied.jsonl`
+          const applied = new Set(existsSync(appliedLog) ? readFileSync(appliedLog, 'utf8').split('\n').filter(Boolean) : [])
+          const entries = JSON.parse(readFileSync(payloadPath, 'utf8')) as Parameters<typeof applyFinalInserts>[0]
+          const pending = entries.filter(entry => !applied.has(JSON.stringify([entry.table, entry.key.map(name => entry.row[name])]))).length
+          const budget = Math.min(1200 - apiRequests, remainingQuota)
+          if (pending * 2 > budget) throw new Error(`Final catch-up can require ${pending * 2} D1 requests. Only ${Math.max(0, budget)} remain in the request budget.`)
+          const counts = { applied: 0, 'already applied': 0, refused: 0 }
           writeFileSync(refused, '', { mode: 0o600 })
-          console.log(`Replacement database ID: ${productionTargetId}. Refused inserts: ${refused}`)
-          await applyFinalInserts(JSON.parse(readFileSync(payloadPath, 'utf8')), execute, record => {
-            if (record.status === 'refused') appendFileSync(refused, JSON.stringify(record) + '\n')
-            if (record.status !== 'inserted' || ['bookings', 'stay_nights'].includes(record.table)) {
-              console.log(JSON.stringify(record, (key, value) => ['sql', 'row', 'request'].includes(key) ? undefined : value))
-            }
-          })
+          console.log(`Replacement database ID: ${productionTargetId}. Refused inserts: ${refused}. Applied log: ${appliedLog}`)
+          try {
+            await applyFinalInserts(entries, execute, record => {
+              const status = record.status as keyof typeof counts
+              counts[status]++
+              if (status === 'refused') appendFileSync(refused, JSON.stringify(record) + '\n')
+              else {
+                const identity = JSON.stringify([record.table, record.key])
+                if (!applied.has(identity)) appendFileSync(appliedLog, identity + '\n', { mode: 0o600 })
+              }
+              if (status !== 'applied' || ['bookings', 'stay_nights'].includes(record.table)) {
+                console.log(JSON.stringify(record, (key, value) => ['row', 'request'].includes(key) ? undefined : value))
+              }
+            }, applied)
+          } finally {
+            console.log(`Final catch-up: ${counts.applied} applied, ${counts['already applied']} already applied, ${counts.refused} refused. Review file: ${refused}`)
+          }
+          if (counts.refused) process.exitCode = 1
         } else {
           console.log(`Pending comparison for --recover if needed: ${targetPath}`)
-          const applied = await execute(readFileSync(payloadPath, 'utf8'))
+          const applied = await execute({ sql: readFileSync(payloadPath, 'utf8') })
           if (applied.error) throw new Error(applied.error)
         }
       } else {
@@ -401,7 +425,10 @@ try {
         // no JSON at all — so success is the parsed result, not the exit code.
         const files = manifest.payload?.files ?? []
         await checkProductionTarget()
-        if (receiptPath) rmSync(receiptPath, { force: true })
+        if (receiptPath) {
+          rmSync(receiptPath, { force: true })
+          rmSync(`${receiptPath}.applied.jsonl`, { force: true })
+        }
         for (const [index, file] of files.entries()) {
           await checkProductionTarget()
           try {
@@ -439,7 +466,7 @@ try {
         confirmSnapshot(receiptPath, targetPath, confirmedPath)
         console.log(`Pass this exact path next: --delta-from ${JSON.stringify(confirmedPath)}`)
       }
-      console.log(`Finished ${values.final ? 'final inserts and review files' : 'snapshot apply'} for ${values.target ?? target}.`)
+      if (!values.final) console.log(`Finished snapshot apply for ${values.target ?? target}.`)
     }
   }
 } finally {

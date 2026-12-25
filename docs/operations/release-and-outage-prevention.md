@@ -211,87 +211,121 @@ export CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${OLD_DB:?}" "${NEW_DB:?}" "${PRIVATE_DIR:?}"
 ```
 
-Wrangler requires the migration target in its config. In the local
-`wrangler.toml`, add a temporary top-level entry with the replacement's name
-and verified WNAM database ID:
+### Cutover sequence
 
-```toml
-[[d1_databases]]
-binding = "DB_REPLACEMENT_MIGRATIONS"
-database_name = "<replacement database name>"
-database_id = "<replacement database ID>"
-migrations_dir = "migrations"
-```
+1. **Create and migrate the replacement.** Keep the deployed binding on `OLD_DB`.
+   Run `yarn wrangler d1 create "$NEW_DB" --location wnam` for a new replacement.
+   Run `yarn wrangler d1 info "$NEW_DB" --env= --json` and confirm its region is
+   `WNAM` and its ID belongs to the intended replacement. Stop if either
+   differs.
 
-Run `yarn wrangler d1 migrations apply DB_REPLACEMENT_MIGRATIONS --env= --remote`.
-Remove the entry after migrations succeed and before the preflight or any
-deployment. Leave the serving `DB` binding on `OLD_DB` through the initial
-bulk load. Run the read-only preflight, keep its report, then bulk-load
-`NEW_DB` by name while production continues serving reads and writes on
-`OLD_DB`.
+   In the local
+   `wrangler.toml`, add a temporary top-level entry with the replacement's name
+   and verified WNAM database ID:
 
-```bash
-node --experimental-strip-types scripts/pull-production-snapshot.ts \
-  --source "$OLD_DB" --out "$PRIVATE_DIR/preflight.sqlite"
-node --experimental-strip-types scripts/pull-production-snapshot.ts \
-  --production --source "$OLD_DB" --target "$NEW_DB" --out "$PRIVATE_DIR/initial.sqlite"
-```
+   ```toml
+   [[d1_databases]]
+   binding = "DB_REPLACEMENT_MIGRATIONS"
+   database_name = "<replacement database name>"
+   database_id = "<replacement database ID>"
+   migrations_dir = "migrations"
+   ```
 
-Before the switch, run a catch-up against the unbound replacement. It applies
-source inserts, updates, and deletes as one batch. The bulk load prints the
-first confirmed comparison path. Set `EARLIER` to that exact path. Keep
-`--out` in the same private directory on every run. The script creates a
-timestamped run directory and prints the next comparison path only after
-D1 confirms the apply. Repeat until the catch-up carries few rows, setting
-`EARLIER` to the path printed by each successful run. A failed apply leaves
-the previous comparison current. Reusing an earlier path after a successful
-run is refused before any remote write.
+   Run `yarn wrangler d1 migrations apply DB_REPLACEMENT_MIGRATIONS --env= --remote`.
+   Remove the entry after migrations succeed and before the preflight or any
+   deployment. Leave the serving `DB` binding on `OLD_DB` through the initial
+   bulk load.
 
-```bash
-node --experimental-strip-types scripts/pull-production-snapshot.ts \
-  --production --source "$OLD_DB" --target "$NEW_DB" \
-  --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite"
-```
+   Check that the migration command succeeds and that the temporary binding
+   has been removed. Stop and fix any migration failure before proceeding.
 
-If D1 explicitly refused a pre-switch batch, rerun the same command with the
-same `EARLIER` and `--out`. The failed run's pending snapshot, manifest, and
-payload remain for inspection. The script creates a fresh run directory and
-keeps using the last confirmed comparison.
+2. **Preflight.** Use a fresh output path. Continue only when the transfer says
+   preflight passed. On an existing path, choose a fresh path. On a failed
+   capture or audit, resolve the failure and rerun.
 
-Use recovery in either of these cases:
+   ```bash
+   node --experimental-strip-types scripts/pull-production-snapshot.ts \
+     --source "$OLD_DB" --out "$PRIVATE_DIR/preflight.sqlite"
+   ```
 
-- The apply response was lost or a rerun hit a unique-key failure. Keep
-  `EARLIER` set to the last confirmed path and set `PENDING` to the candidate
-  printed by the original run, before the retry.
-- An older bulk load left no confirmation. Set both `EARLIER` and `PENDING`
-  to the older **transformed replacement snapshot** that was loaded.
+3. **Bulk load.** After preflight passes, run:
 
-Run this while the replacement is unbound. The command compares the candidate
-with the replacement and confirms its existing path only when the schema
-and all table contents match. If neither the last confirmed copy nor the
-pending copy matches, complete a fresh bulk load. Use the printed path as
-`EARLIER` after recovery.
+   ```bash
+   node --experimental-strip-types scripts/pull-production-snapshot.ts \
+     --production --source "$OLD_DB" --target "$NEW_DB" --out "$PRIVATE_DIR/initial.sqlite"
+   ```
 
-```bash
-node --experimental-strip-types scripts/pull-production-snapshot.ts \
-  --production --source "$OLD_DB" --target "$NEW_DB" \
-  --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite" --recover "$PENDING"
-```
+   Confirm the script prints a new comparison path and set `EARLIER` to it.
+   The load invalidates the previous comparison before clearing the replacement.
+   If a file fails, complete a fresh bulk load before any pre-switch catch-up.
 
-### Cutover order
+4. **Catch up before the switch.** Run the command until it carries few rows.
+   After each success set `EARLIER` to the new printed path.
 
-1. **Hold queue delivery.** Once the replacement matches a confirmed comparison,
-   pause `blawby-events`, `blawby-reservation-webhooks`, and `blawby-airbnb-sync`
-   using `npx wrangler queues pause-delivery <queue>`. Wait for in-flight
-   deliveries to finish. Keep accepting user writes and leave the dead-letter
-   queues alone. [Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
-2. **Run the last pre-switch catch-up.** With delivery held, run the pre-switch
-   command again and set `EARLIER` to its printed path. Repoint only if the
-   printed count due within 30 minutes is zero and there are still at least
-   30 minutes before the earliest pending send. Otherwise let those scheduled
-   messages send and repeat the catch-up.
-3. **Repoint and apply final inserts.** Deploy the Worker with `DB` bound to
-   `NEW_DB`. Wait for old invocations to finish. Keep the queues held and run:
+   ```bash
+   node --experimental-strip-types scripts/pull-production-snapshot.ts \
+     --production --source "$OLD_DB" --target "$NEW_DB" \
+     --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite"
+   ```
+
+   If D1 explicitly refused a pre-switch batch, rerun the same command with the
+   same `EARLIER` and `--out`. The failed run's pending snapshot, manifest, and
+   payload remain for inspection. The script creates a fresh run directory and
+   keeps using the last confirmed comparison.
+
+   Use recovery in either of these cases:
+
+   - The apply response was lost or a rerun hit a unique-key failure. Keep
+     `EARLIER` set to the last confirmed path and set `PENDING` to the candidate
+     printed by the original run, before the retry.
+   - An older bulk load left no confirmation. Set both `EARLIER` and `PENDING`
+     to the older **transformed replacement snapshot** that was loaded.
+
+   Run this while the replacement is unbound. The command compares the candidate
+   with the replacement and confirms its existing path only when the schema
+   and all table contents match. If neither the last confirmed copy nor the
+   pending copy matches, complete a fresh bulk load. Use the printed path as
+   `EARLIER` after recovery.
+
+   ```bash
+   node --experimental-strip-types scripts/pull-production-snapshot.ts \
+     --production --source "$OLD_DB" --target "$NEW_DB" \
+     --pre-switch --delta-from "$EARLIER" --out "$PRIVATE_DIR/catch-up.sqlite" --recover "$PENDING"
+   ```
+
+5. **Hold delivery and make the last pre-switch read.** Once the replacement
+   has a confirmed comparison, run:
+
+   ```bash
+   for queue in blawby-events blawby-reservation-webhooks blawby-airbnb-sync; do
+     npx wrangler queues pause-delivery "$queue" || break
+     npx wrangler queues info "$queue" || break
+   done
+   ```
+
+   Confirm each command printed that delivery was paused. Check the pause
+   state for all three queues in the Cloudflare dashboard, and use the consumer invocation traces in
+   Cloudflare Workers Observability to check that every delivery that was
+   active when paused has completed. Keep accepting user writes. If you cannot
+   confirm the drain, keep delivery paused and stop the switch. Run step 4
+   once more and update `EARLIER`. Proceed only when its output shows zero
+   sends due within 30 minutes and the earliest pending send is still at least
+   30 minutes away. Otherwise let the sends finish and repeat the read.
+   [Pause and purge](https://developers.cloudflare.com/queues/configuration/pause-purge/)
+
+6. **Repoint and drain the old Worker.** Set `PROMOTION_PR` to the approved
+   staging-to-main PR that repoints `DB`. Merge it with
+   `gh pr merge "$PROMOTION_PR" --merge`. Use
+   `gh run list --workflow CI --branch main` to find that merge's workflow,
+   then `gh run watch "$DEPLOY_RUN" --exit-status` to verify deployment.
+   Check the active version in `yarn wrangler deployments status --env=`.
+   In Workers Observability, check that the old version has stopped receiving
+   traffic and that its outstanding HTTP and cron invocation traces have
+   completed. If the deployment fails or you cannot confirm the drain, keep
+   queues held and stop before the final apply.
+
+7. **Apply final inserts.** With the old invocations drained and the queues
+   held, run:
 
    ```bash
    node --experimental-strip-types scripts/pull-production-snapshot.ts \
@@ -299,17 +333,26 @@ node --experimental-strip-types scripts/pull-production-snapshot.ts \
      --final --delta-from "$EARLIER" --out "$PRIVATE_DIR/final.sqlite"
    ```
 
-4. **Reconcile and check the held queues.** After the final insert pass has
-   finished, keep both review files private. Follow the review and writer
-   checks below, including checking reservation events before allowing delivery.
-   Apply reviewed scheduled-message changes before the printed due time.
-5. **Queue adoption.** After reconciliation and the writer checks, run
-   `node scripts/adopt-pending-work.mjs main` with the queues still held, so
-   the calendars carried by the catch-up are included. The command enqueues work
-   on `blawby-events`. Confirm it reports that the work was queued.
-6. **Resume delivery.** After the checks pass and adoption is queued, run
-   `npx wrangler queues resume-delivery <queue>` for each of the three queues.
-   Held messages then process against the new database, subject to queue retention.
+   Confirm the accepted binding and check the applied, already applied, and
+   refused counts. On a refusal, keep delivery held and go to step 8. On an
+   HTTP or API error, fix that error and rerun with the same comparison and
+   private output directory. Preserve the applied log.
+
+8. **Reconcile and check the held queues.** Run the review commands below
+   with the printed paths and database ID. Check every reason and the writer
+   table before proceeding. Apply reviewed scheduled-message changes before
+   the printed due time. If any outcome remains unresolved, keep delivery held.
+
+9. **Queue adoption.** After reconciliation, run
+   `node scripts/adopt-pending-work.mjs main` with delivery still held.
+   Confirm it reports that work was queued on `blawby-events`. If it fails,
+   fix the reported error before resuming delivery.
+
+10. **Resume delivery.** Once all checks pass and adoption is queued, run
+    `npx wrangler queues resume-delivery <queue>` for each of the three
+    queues. Check their state with `npx wrangler queues info <queue>` and
+    check for successful consumer invocations. If a resume fails, fix the
+    reported queue error before declaring the cutover complete.
 
 ### Final insert and review checks
 
@@ -318,34 +361,34 @@ Worker's D1 binding before reading the source and again before applying.
 `--pre-switch` requires a non-serving target, and `--final` requires the
 serving target.
 
-The bulk load took about 10 minutes in rehearsal. The third rehearsal's two
-catch-ups took 201.2 and 189.4 seconds, including 127.1 and 118.3 seconds for
-the full source read, 66.5 and 65.6 seconds for transform, audits, payload
-build and replay, and 7.4 and 5.3 seconds for remote checks and apply. Even
-the run with 10 changed or inserted rows read the whole source. Plan for
-about **3.5 minutes minimum** from repoint through the final catch-up, plus time for old invocations to
-drain and for one D1 request per inserted row. Until each insert applies,
-rows written on the old database since the last pre-switch read can be
-absent on the live database. A booking or night claim can be temporarily missing, and a
-recent login can need to be repeated. A visitor whose session spans the switch
-may be counted as two visits that day.
+**Final catch-up timing pending the fifth rehearsal.** Record its per-row
+request timing and the observed repoint-to-last-insert interval here. A
+booking, night claim, or session written on the old database after the last
+pre-switch read can be absent on the live database until its insert applies.
+A visitor whose session spans the switch may count twice that day.
 
 Page views recorded on the old database after the last pre-switch read are
 not carried. The final catch-up also leaves out rate-limit counters.
 
-The script sends each new row in a separate D1 request, parents first. D1
-batches roll back their neighbours on a failure. A refused row goes into
-the printed local refused-inserts file with the database error, key, full row,
-and its INSERT. Review it before applying any refused SQL. Resolve missing parents
-before relying on their dependents, including references without declared
-foreign keys. If the run stops or a response is lost, rerun the same command.
-A refused insert whose existing row matches is reported as already applied.
-[Cloudflare D1 batch semantics](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch)
+Each unlogged row makes one insert request. Each constraint refusal adds one
+read to check for an exact match, so a final pass for N unlogged rows makes
+N to 2N requests after capture and verification. A booking's insert and its
+webhook cleanup share one request. The script checks the worst case against
+the 1,200-request five-minute limit, accounting for its direct API requests and
+the remaining quota Cloudflare reports. The quota is shared with other use of
+the same account or user. [Cloudflare API rate limits](https://developers.cloudflare.com/fundamentals/api/reference/limits/)
+
+Only SQLite constraint failures enter the refusal file. Any other API error
+stops the run at that row and prints the HTTP status and body when available.
+Fix the reported error and rerun the same command. Keep the private applied
+log beside the review files. Reruns skip logged rows even if the live row was
+later deleted. An unlogged row that matches on read-back counts as already
+applied. The run exits non-zero if it records any refusals.
 
 To apply a single refusal after resolving its cause, set `REFUSED` to the
 printed refused-inserts path, `ROW_NUMBER` to the reviewed line number
 (starting at 1), and `NEW_DB_ID` to the printed replacement ID. Submit only
-that row's bound INSERT request and check the returned result. The request
+that row's bound request and check every result. Booking requests include the atomic event cleanup. The request
 keeps large field values out of the SQL statement text.
 
 ```bash
@@ -355,7 +398,7 @@ jq -sce --argjson n "$ROW_NUMBER" \
     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
     -H 'Content-Type: application/json' --data-binary @- \
     "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$NEW_DB_ID/query" |
-  jq -e '.success and (.result | length == 1 and all(.[]; .success))'
+  jq -e '.success and (.result | length > 0 and all(.[]; .success))'
 ```
 
 Use the booking and night records in the summary to open each affected home
@@ -368,8 +411,8 @@ The live INSERT triggers have these effects during the final pass:
 | Trigger | Effect |
 | --- | --- |
 | `search_index_conversations_insert`, `search_index_messages_insert`, `search_index_products_insert`, `search_index_product_stay_configs_insert`, `search_index_business_locations_insert`, `search_index_bookings_insert` | Index the inserted rows. The catch-up excludes search-index rows. |
-| `reservation_webhook_insert` | Writes a reservation-created activity entry if endpoints exist. The original event can also insert under its different ID, so both can be delivered. Review both events before resuming reservation delivery. |
-| `apply_invited_listing_access` | An inserted member can activate accepted invitation listing grants and clear the invitation's stored grant list. An identical grant is already applied. A differing grant needs review. Check affected members and invitations before reconciling their rows. |
+| `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert and removal of that generated event share one D1 batch so cron cannot see it. The source event carries the original delivery state. |
+| `apply_invited_listing_access` | An inserted member can activate accepted invitation listing grants and clear the invitation's stored grant list. The generated grant has a fresh `created_at`, so even equivalent access can be refused as a different row. Compare the member, listing and access. Keep equivalent live access and mark the refusal reconciled. If access differs, confirm the intended grant with the owner before changing it. |
 
 Apply the reviewed changes and deletes **before the earliest pending due time
 printed by the last pre-switch catch-up**. A message whose due time is edited
@@ -395,6 +438,14 @@ while IFS= read -r row; do
   fi
 done < "$REVIEW"
 ```
+
+For `replacement row changed`, compare both versions and resolve the change
+through the owning workflow. For `replacement row missing`, check whether
+the deletion was intentional before restoring anything. For `referencing
+live child remains`, resolve each child before reconsidering the parent
+delete. For a constraint refusal, inspect the conflicting live key or
+missing parent and replay only after fixing the cause. A clean result or an
+explicit operator decision closes each item.
 
 Durable Object alarms and cron continue to run throughout the switch. Review
 the following before resuming ordinary operations:
@@ -428,7 +479,7 @@ still to be sent to them.
 A transfer carries each member's chosen Google busy calendars without a watch
 channel; the transfer report lists any selection whose Google account is no
 longer the member's, which is not carried. The deploy that repoints the binding
-queues adoption work. The post-reconciliation adoption in step 5 also includes
+queues adoption work. The post-reconciliation adoption in step 9 also includes
 calendars carried by the final catch-up.
 
 Before dropping a table or writer, remove every runtime reader and writer, map

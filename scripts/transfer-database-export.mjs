@@ -3,7 +3,7 @@
 // Never imported by application runtime.
 //
 //   node scripts/transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite>
-//     [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite> [--before-switch]]
+//     [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite>]
 //
 // A source is copied at the migration recorded in its D1 ledger, then every
 // migration it has not had runs on the copied rows, as a deploy would run it.
@@ -418,32 +418,67 @@ export function compareSnapshots(expectedPath, actualPath) {
   } finally { expected.close(); actual.close() }
 }
 
+/** Interpret Cloudflare's REST envelope. 7500 wraps SQLite and platform errors. */
+export async function readD1QueryResponse(response) {
+  const raw = await response.text()
+  let body
+  try { body = JSON.parse(raw) } catch {
+    throw new Error(`D1 HTTP ${response.status}: ${raw}`)
+  }
+  if (response.ok && body?.success === true && body.result?.length && body.result.every(result => result.success)) {
+    return { rows: body.result[0]?.results ?? [] }
+  }
+  if ((response.ok || response.status === 400) && body?.errors?.length &&
+    body.errors.every(error => error.code === 7500 && /\bSQLITE_CONSTRAINT(?:_[A-Z]+)*\b/u.test(error.message))) {
+    return { rows: [], error: body.errors.map(error => error.message).join('; ') }
+  }
+  throw new Error(`D1 HTTP ${response.status}: ${raw}`)
+}
+
 /**
- * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null> }[]} entries
- * @param {(sql: string, params: string[]) => Promise<{ rows: object[], error?: string }>} execute
- * @param {(row: { table: string, key: Array<string | number | null>, status: string, sql?: string }) => void} report
+ * @param {{ table: string, names: string[], key: string[], row: Record<string, string | number | null>, eventIds?: string[] }[]} entries
+ * @param {(request: {sql: string, params: string[]} | {batch: Array<{sql: string, params: string[]}>}) => Promise<{ rows: object[], error?: string }>} execute
+ * @param {(row: { table: string, key: Array<string | number | null>, status: string }) => void} report
+ * @param {Set<string>} applied
  */
-export async function applyFinalInserts(entries, execute, report) {
-  for (const { table, names, key, row } of entries) {
-    const fields = names.map(qi).join(', ')
-    const values = names.map(name => row[name])
-    const prefix = `INSERT INTO ${qi(table)} (${fields}) VALUES `
-    // The REST API declares string parameters. Keep numeric and NULL literals typed.
-    const bind = values => values.map(value => typeof value === 'string' ? '?' : sqlLiteral(value))
-    const strings = values => values.filter(value => typeof value === 'string')
-    const request = { sql: prefix + `(${bind(values).join(', ')});`, params: strings(values) }
-    const result = await execute(request.sql, request.params)
+export async function applyFinalInserts(entries, execute, report, applied = new Set()) {
+  for (const { table, names, key, row, eventIds } of entries) {
     const id = key.map(name => row[name])
-    if (!result.error) {
-      report({ table, key: id, status: 'inserted', ...(['bookings', 'stay_nights'].includes(table) ? { product_id: row.product_id, date: row.date } : {}) })
+    const identity = JSON.stringify([table, id])
+    if (applied.has(identity)) {
+      report({ table, key: id, status: 'already applied' })
       continue
     }
-    const existing = await execute(`SELECT ${fields} FROM ${qi(table)} WHERE ${bind(id).map((value, index) => `${qi(key[index])} IS ${value}`).join(' AND ')}`, strings(id))
-    if (!existing.error && existing.rows.some(live => JSON.stringify(names.map(name => live[name])) === JSON.stringify(values))) {
-      report({ table, key: id, status: 'already applied' })
-    } else {
-      report({ table, key: id, status: 'refused', row, request, error: result.error, ...(existing.error ? { read_error: existing.error } : {}), sql: prefix + `(${values.map(sqlLiteral).join(', ')});` })
+    const fields = names.map(qi).join(', ')
+    const values = names.map(name => row[name])
+    const bind = values => values.map(value => typeof value === 'string' ? '?' : sqlLiteral(value))
+    const strings = values => values.filter(value => typeof value === 'string')
+    const insert = { sql: `INSERT INTO ${qi(table)} (${fields}) VALUES (${bind(values).join(', ')});`, params: strings(values) }
+    const request = table === 'bookings' ? { batch: [insert, {
+      // The booking trigger appends one activity row only when endpoints exist.
+      sql: `DELETE FROM activity_entries WHERE rowid = (SELECT max(rowid) FROM activity_entries)
+        AND organization_id = ? AND EXISTS (SELECT 1 FROM webhook_endpoints WHERE organization_id = ?)
+        AND event_name = 'reservation.created' AND json_extract(payload_json, '$.data.booking_id') = ?
+        AND id NOT IN (SELECT value FROM json_each(?))`,
+      params: [String(row.organization_id), String(row.organization_id), String(row.id), JSON.stringify(eventIds ?? [])],
+    }] } : insert
+    let status = 'applied', refusal
+    try {
+      const result = await execute(request)
+      if (result.error) {
+        const existing = await execute({
+          sql: `SELECT ${fields} FROM ${qi(table)} WHERE ${bind(id).map((value, index) => `${qi(key[index])} IS ${value}`).join(' AND ')}`,
+          params: strings(id),
+        })
+        if (existing.error) throw new Error(existing.error)
+        if (existing.rows.some(live => JSON.stringify(names.map(name => live[name])) === JSON.stringify(values))) status = 'already applied'
+        else { status = 'refused'; refusal = { row, request, error: result.error } }
+      }
+    } catch (error) {
+      throw new Error(`Final catch-up stopped at ${table} ${JSON.stringify(id)}: ${error.message}`, { cause: error })
     }
+    report({ table, key: id, status, ...refusal, ...(table === 'bookings' ? { product_id: row.product_id, starts_at: row.starts_at } : table === 'stay_nights' ? { product_id: row.product_id, date: row.date } : {}) })
+    if (!refusal) applied.add(identity)
   }
 }
 
@@ -577,6 +612,8 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
   const delta = {}
   const reviewedDeletes = new Map()
   const inserts = [], reviewRows = []
+  const bookingEvents = final && target.prepare(`SELECT id FROM activity_entries WHERE organization_id = ?
+    AND event_name = 'reservation.created' AND json_extract(payload_json, '$.data.booking_id') = ?`).pluck()
   const reviewPath = payloadPath + '.review.jsonl'
   const match = (sql, names, prefix) => names.map(name => `${qi(name)} IS ${sql[`${prefix}_${name}`]}`).join(' AND ')
   const fields = (row, names, prefix) => Object.fromEntries(names.map(name => [`${prefix}_${name}`, row[name]]))
@@ -620,7 +657,8 @@ export function writePayload(target, payloadPath, schemaSql, { preserveDestinati
         const previous = deletes?.get(table).has(id(row)) ? undefined : before.get(id(row))
         if (final && (table === 'rate_limits' || isDayCount(table, row))) continue
         if (!previous) {
-          if (final) inserts.push({ table, names, key, row: Object.fromEntries(names.map(name => [name, row[name]])) })
+          if (final) inserts.push({ table, names, key, row: Object.fromEntries(names.map(name => [name, row[name]])),
+            ...(table === 'bookings' ? { eventIds: bookingEvents.all(row.organization_id, row.id) } : {}) })
           else insertRow(table, names, row)
         } else {
           const modified = names.filter(name => sqlLiteral(previous[name]) !== sqlLiteral(row[name]))
@@ -912,11 +950,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const preserveDestinationAuth = flag('--preserve-destination-auth')
   const payloadPath = option('--payload')
   const deltaFrom = option('--delta-from')
-  const beforeSwitch = flag('--before-switch')
-  assert(!beforeSwitch || deltaFrom, '--before-switch requires --delta-from')
   assert(!deltaFrom || payloadPath, '--delta-from requires --payload')
   const [sourcePath, targetPath] = args
-  if (!sourcePath || !targetPath || args.length !== 2) throw new Error('Usage: transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite> [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite> [--before-switch]]')
-  printTransferReport(await transferDatabaseExport(sourcePath, targetPath, { payloadPath, preserveDestinationAuth, deltaFrom, beforeSwitch }))
+  if (!sourcePath || !targetPath || args.length !== 2) throw new Error('Usage: transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite> [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite>]')
+  printTransferReport(await transferDatabaseExport(sourcePath, targetPath, { payloadPath, preserveDestinationAuth, deltaFrom }))
   console.log('Transfer passed.')
 }

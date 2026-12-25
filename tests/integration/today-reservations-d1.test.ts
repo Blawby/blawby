@@ -275,7 +275,9 @@ test('Today shows every booking type as one card for its own business, with the 
         to: `/dashboard/inn/messages/${await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(stay.id).first('id')}` },
     ])
     assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
-    assert.equal(inn.cards[0]!.when, `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).formatRange(new Date(`${inTwoDays}T00:00:00Z`), new Date(`${addLocalDays(inTwoDays, 3)}T00:00:00Z`)).replace(/[\u2009\u202f]/g, ' ')}`)
+    const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    const night = (date: string) => shortDay.format(new Date(`${date}T00:00:00Z`))
+    assert.equal(inn.cards[0]!.when, `${night(inTwoDays)} – ${night(addLocalDays(inTwoDays, 3))}`)
     const readDocument = async (path: string) => {
       const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
         headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example' },

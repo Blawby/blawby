@@ -4,6 +4,7 @@ import { Text, TextInput } from '../Typography'
 import { PageSheet } from '../FormControls'
 import { FieldScroll } from '../KeyboardSpace'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
+import { dateTimeFormat } from '../../../../utils/timezone'
 import type { DashboardProps } from '../host'
 import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
 import { writeDone } from '../catalog/ink'
@@ -35,7 +36,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const source = useMemo(() => ({ url: agreement.url }), [agreement.url])
-  const day = (instant: Date | string) => new Intl.DateTimeFormat(screen.locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: agreement.timezone }).format(new Date(instant))
+  const day = (instant: Date | string) => dateTimeFormat(screen.locale, { calendar: 'gregory', month: 'short', day: 'numeric', year: 'numeric', timeZone: agreement.timezone }).format(new Date(instant))
   const signer = (key: string) => agreement.signers.find(entry => entry.key === key)
   const typed = name.trim()
   const ready = consent && typed.length >= 2

@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronsLeft, ChevronsRight } from '../ScreenGlyphs'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { placesCalendarWindowSchema } from '../../../../shared/home-calendar-viewport'
 import { addLocalDays } from '../../../../shared/calendar-date'
+import { dateTimeFormat } from '../../../../utils/timezone'
 import { ReadFailure } from '../ReadFailure'
 import { EmptyPanel } from '../catalog/Chrome'
 import { inkOf } from '../ink'
@@ -51,7 +52,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   const current = state?.path === endpoint ? state : undefined
   const colors = inkOf(config.presentation.theme, (colorScheme ?? scheme) === 'dark' ? 'dark' : 'light')
   const format = useMemo(() => {
-    const at = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(config.locale, { ...options, timeZone: 'UTC' })
+    const at = (options: Intl.DateTimeFormatOptions) => dateTimeFormat(config.locale, { ...options, calendar: 'gregory', timeZone: 'UTC' })
     const day = at({ month: 'short', day: 'numeric' }), year = at({ month: 'short', day: 'numeric', year: 'numeric' }), weekday = at({ weekday: 'short' }), month = at({ month: 'short' })
     const date = (key: string) => new Date(`${key}T00:00:00Z`)
     return { day: (key: string) => day.format(date(key)), year: (key: string) => year.format(date(key)), weekday: (key: string) => weekday.format(date(key)), month: (key: string) => month.format(date(key)) }

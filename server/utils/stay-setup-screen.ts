@@ -13,7 +13,8 @@ import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-scree
 import { STAY_SETUP_DESCRIPTION_LIMIT } from '~/shared/stay-home-setup'
 import { addressFields } from '~/server/utils/address-fields'
 import { MAP_STYLE } from '~/utils/location-map'
-import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+import { timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 
 /** The home setup guide as the server reads it: its steps, the saved draft and the address the workspace started with. */
 export async function readStayHomeSetupFlow(event: H3Event) {

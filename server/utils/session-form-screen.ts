@@ -34,11 +34,11 @@ function sessionScopePane(query: Record<string, unknown>, sessionId: string | un
     await assertProductEditorRole(resources.organization)
     const [editable, ...rows] = authorized.read(resources.rows)
     if (!editable!.results.length) throw new HTTPError({ statusCode: 404, message: 'Offering not found or access denied', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
-    const read = session ? await session.read(resources.env, rows, { operator: true, include: scheduled }) : { session: undefined, schedule: offering!.read(rows) }
+    const read = session ? await session.read(resources.env, rows, { operator: true, include: scheduled }) : { session: undefined, schedule: offering!.read(rows), place: null }
     const schedule = read.schedule
     if (!schedule) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
     return { ...resources, slug, product: { id: productId, kind: schedule.kind, duration_minutes: schedule.config.duration_minutes, default_capacity: schedule.config.default_capacity, held_online: schedule.config.held_online },
-      locations: [...schedule.locations.values()] as SessionLocation[], saved: read.session }
+      locations: [...schedule.locations.values()] as SessionLocation[], saved: read.session, savedPlace: read.place }
   } } satisfies MemberPane
 }
 
@@ -66,7 +66,7 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
   const sessionId = typeof query.session_id === 'string' && query.session_id !== 'new' ? query.session_id : undefined
   const scope = sessionScopePane(query, sessionId)
   return { slug: scope.slug, statements: scope.statements, read: async resources => {
-    const { slug, product, locations, saved, organization } = await scope.read(resources)
+    const { slug, product, locations, saved, savedPlace, organization } = await scope.read(resources)
     const now = new Date()
     const service = product.kind === 'service'
     const hasGuests = (saved?.claimed ?? 0) > 0
@@ -80,7 +80,6 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
       ? `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(sessionId ?? 'new')}?${new URLSearchParams({
           ...Object.fromEntries(['view', 'month', 'date'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key]]] : [])), product_id: product.id,
         })}` : undefined
-    const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) ?? refuse(t('this_scheduled_time_s_saved_value_1_could_not_be_loaded', { value_1: placeLabel })) : undefined
     if (saved && scopeId && (scopeId === 'online' ? saved.location_id !== null : saved.location_id !== scopeId)) {
       refuse(t('this_value_1_does_not_belong_to_the_value_2_in_this', { value_1: t(service ? 'consultation' : 'session'), value_2: placeLabel }))
     }

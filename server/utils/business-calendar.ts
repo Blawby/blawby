@@ -472,8 +472,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     }
   }
   if (view === 'availability' && !product && !day) {
+    screen.empty_title = text('no_offerings_take_bookings_yet')
     // An offering opens on its own places: the workspace's place filter may name one it is not held at.
-    screen.empty_title = 'No session calendars'
     screen.rows = offeringChoices.flatMap(item => item.booking && (item.kind === 'experience' || item.kind === 'service') ? [
       { id: item.id, label: item.name, summary: item.booking.held_online ? text('online') : undefined, icon: 'i-lucide-calendar-clock',
         symbol: 'calendar.badge.clock', ...root({ product_id: item.id, location_id: undefined, kind: 'offering', view: 'month' }) },

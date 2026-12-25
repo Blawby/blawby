@@ -3295,7 +3295,6 @@
   "cms.this_reset_link_is_invalid_request_a_new_one_and_try_again": "Dieser Link zum Zurücksetzen ist ungültig. Fordere einen neuen an und versuche es erneut.",
   "cms.this_reset_link_is_missing_a_token_or_has_already_been_used": "Diesem Link fehlt ein Token oder er wurde bereits verwendet. Fordere eine neue E-Mail an, um fortzufahren.",
   "cms.this_result_has_no_street_address_choose_another_result_or_enter_it": "Dieses Ergebnis enthält keine Straßenadresse. Wählen Sie ein anderes Ergebnis aus oder geben Sie sie manuell ein.",
-  "cms.this_scheduled_time_s_saved_value_1_could_not_be_loaded": "Die gespeicherten {value_1} dieser geplanten Zeit konnten nicht geladen werden.",
   "cms.this_section_draws_a_line_between_the_sections_around_it_reorder_or": "Dieser Abschnitt zeichnet eine Linie zwischen den umgebenden Abschnitten. Ordnen Sie ihn in der Abschnittsliste neu an oder entfernen Sie ihn dort.",
   "cms.this_stay_records_no_payments_here": "Für diesen Aufenthalt sind hier keine Zahlungen erfasst",
   "cms.this_task_is_a_repair": "Diese Aufgabe ist eine Reparatur",

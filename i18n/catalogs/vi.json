@@ -3330,7 +3330,6 @@
   "cms.this_reset_link_is_invalid_request_a_new_one_and_try_again": "Liên kết đặt lại không hợp lệ. Yêu cầu liên kết mới rồi thử lại.",
   "cms.this_reset_link_is_missing_a_token_or_has_already_been_used": "Liên kết đặt lại thiếu mã hoặc đã dùng. Yêu cầu email mới để tiếp tục.",
   "cms.this_result_has_no_street_address_choose_another_result_or_enter_it": "Kết quả này không có địa chỉ đường. Chọn kết quả khác hoặc nhập thủ công.",
-  "cms.this_scheduled_time_s_saved_value_1_could_not_be_loaded": "Không thể tải {value_1} đã lưu của khung giờ này.",
   "cms.this_section_draws_a_line_between_the_sections_around_it_reorder_or": "Phần này vẽ đường giữa các phần xung quanh. Sắp xếp lại hoặc xóa từ danh sách Phần.",
   "cms.this_stay_records_no_payments_here": "Lưu trú này không ghi nhận thanh toán tại đây",
   "cms.this_task_is_a_repair": "Công việc này là sửa chữa",

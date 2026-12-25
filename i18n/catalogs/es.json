@@ -3295,7 +3295,6 @@
   "cms.this_reset_link_is_invalid_request_a_new_one_and_try_again": "Este enlace de restablecimiento no es válido. Solicita uno nuevo e inténtalo de nuevo.",
   "cms.this_reset_link_is_missing_a_token_or_has_already_been_used": "A este enlace de restablecimiento le falta un token o ya se ha utilizado. Solicita un email nuevo para continuar.",
   "cms.this_result_has_no_street_address_choose_another_result_or_enter_it": "Este resultado no tiene dirección postal. Elige otro resultado o introdúcela manualmente.",
-  "cms.this_scheduled_time_s_saved_value_1_could_not_be_loaded": "No se pudo cargar el {value_1} guardado de este horario programado.",
   "cms.this_section_draws_a_line_between_the_sections_around_it_reorder_or": "Esta sección dibuja una línea entre las secciones que la rodean. Reordénala o elimínala desde la lista de Secciones.",
   "cms.this_stay_records_no_payments_here": "Esta estancia no tiene pagos registrados aquí",
   "cms.this_task_is_a_repair": "Esta tarea es una reparación",

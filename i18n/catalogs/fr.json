@@ -3295,7 +3295,6 @@
   "cms.this_reset_link_is_invalid_request_a_new_one_and_try_again": "Ce lien de réinitialisation n'est pas valide. Demandez-en un nouveau et réessayez.",
   "cms.this_reset_link_is_missing_a_token_or_has_already_been_used": "Ce lien de réinitialisation n'a pas de jeton ou a déjà été utilisé. Demandez un nouvel e-mail pour continuer.",
   "cms.this_result_has_no_street_address_choose_another_result_or_enter_it": "Ce résultat n’a pas d’adresse postale. Choisissez un autre résultat ou saisissez-la manuellement.",
-  "cms.this_scheduled_time_s_saved_value_1_could_not_be_loaded": "Impossible de charger le {value_1} enregistré de cet horaire programmé.",
   "cms.this_section_draws_a_line_between_the_sections_around_it_reorder_or": "Cette section trace une ligne entre les sections voisines. Réorganisez-la ou retirez-la dans la liste des sections.",
   "cms.this_stay_records_no_payments_here": "Aucun paiement n’est enregistré ici pour ce séjour",
   "cms.this_task_is_a_repair": "Cette tâche est une réparation",

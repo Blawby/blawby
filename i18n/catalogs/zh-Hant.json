@@ -3295,7 +3295,6 @@
   "cms.this_reset_link_is_invalid_request_a_new_one_and_try_again": "此重設連結無效。請申請新連結後重試。",
   "cms.this_reset_link_is_missing_a_token_or_has_already_been_used": "此重設連結缺少權杖或已使用。請申請新電子郵件以繼續。",
   "cms.this_result_has_no_street_address_choose_another_result_or_enter_it": "此結果沒有街道地址。請選擇其他結果或手動輸入。",
-  "cms.this_scheduled_time_s_saved_value_1_could_not_be_loaded": "無法載入此已安排時段儲存的{value_1}。",
   "cms.this_section_draws_a_line_between_the_sections_around_it_reorder_or": "此區塊在前後區塊之間繪製一條分隔線。可在「區塊」清單中調整順序或移除。",
   "cms.this_stay_records_no_payments_here": "此住宿在這裡沒有付款紀錄",
   "cms.this_task_is_a_repair": "此任務是維修工作",

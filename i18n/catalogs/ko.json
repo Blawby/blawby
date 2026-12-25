@@ -3295,7 +3295,6 @@
   "cms.this_reset_link_is_invalid_request_a_new_one_and_try_again": "이 재설정 링크는 유효하지 않습니다. 새 링크를 요청하고 다시 시도하세요.",
   "cms.this_reset_link_is_missing_a_token_or_has_already_been_used": "이 재설정 링크에는 토큰이 없거나 이미 사용되었습니다. 계속하려면 새 이메일을 요청하세요.",
   "cms.this_result_has_no_street_address_choose_another_result_or_enter_it": "이 결과에는 상세 주소가 없습니다. 다른 결과를 선택하거나 직접 입력하세요.",
-  "cms.this_scheduled_time_s_saved_value_1_could_not_be_loaded": "이 예정 시간에 저장된 {value_1}을(를) 불러오지 못했습니다.",
   "cms.this_section_draws_a_line_between_the_sections_around_it_reorder_or": "주변 섹션 사이에 선을 표시합니다. 섹션 목록에서 순서를 변경하거나 제거하세요.",
   "cms.this_stay_records_no_payments_here": "이 숙박의 결제는 여기에서 기록하지 않습니다",
   "cms.this_task_is_a_repair": "이 작업은 수리입니다",

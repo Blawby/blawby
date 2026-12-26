@@ -12,6 +12,7 @@ import { prepareToday } from '../../server/domain/today.ts'
 import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
 import { prepareDashboardLocations, type AccountSession } from '../../server/utils/dashboard-context.ts'
 import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
+import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import sharp from 'sharp'
@@ -3175,10 +3176,31 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     // Mar 1 was slept at the cabin and stays there; the nights from Mar 2 are the lake's.
     assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
     // Today, the stay is one card: the guest moves from the cabin to the lake.
-    const todayPlan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date() })
-    const today = (await todayPlan.read(await executeBatch(db, todayPlan.queries))).cards
+    const todayPlan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date(), document: true })
+    const { cards: today, document, resolved_at } = await todayPlan.read(await executeBatch(db, todayPlan.queries))
     const cards = today.filter(card => /^(move|moves-in|moves-out|staying|arrival|departure):/.test(card.id) && card.id.includes(stay.id))
     assert.deepEqual(cards.map(card => [card.id, card.line, card.headline.replace(/^.* moves /, 'moves ')]), [[`move:${stay.id}`, null, 'moves from Cabin to Lake']])
+    assert.equal(localDateAt(new Date(resolved_at), 'America/Denver'), '2027-03-02')
+    const { screen } = todayScreenResponseSchema.parse(document)
+    const moveId = `move:${stay.id}`
+    const moveCards = screen.layout.body.children?.flatMap(section => section.children ?? []).filter(card => card.id === `today-item:${moveId}`)
+    assert.equal(moveCards?.length, 1)
+    const moveCard = moveCards![0]!
+    const headline = 'Ana’s group of 2 moves from Cabin to Lake'
+    assert.deepEqual(moveCard.children?.filter(node => node.kind === 'text').map(node => [node.id, node.text]), [
+      [`when:${moveId}`, '10:00 AM'], [`title:${moveId}`, headline],
+    ])
+    const homeText = []
+    const nodes = [moveCard]
+    while (nodes.length) {
+      const node = nodes.pop()!
+      if (node.text && /Cabin|Lake/.test(node.text)) homeText.push(node.text)
+      nodes.push(...node.children ?? [])
+    }
+    assert.deepEqual(homeText, [headline])
+    assert.equal(moveCard.accessibility_label, headline)
+    assert.equal(moveCard.action?.kind, 'route')
+    assert.equal(moveCard.action.to, `/dashboard/org/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside`)
     // Today's clean is of the cabin the guest left, not the lake they are at.
     const left = await db.prepare('SELECT id FROM tasks WHERE dedupe_key = ?').bind(`turnover:${stay.id}:${cabin.id}:2027-03-02`).first('id')
     assert.equal(today.find(card => card.id === `task:${left}`)?.line, 'Cabin')

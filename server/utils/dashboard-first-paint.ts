@@ -129,14 +129,16 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     for (let hop = 0; hop < OPENING_HOPS && panes.length; hop++) {
       const deepest = panes.at(-1)!
       const document = documents[deepest.documentPath]
-      const next = (hop === 0 && desktop ? directConversationReservation(deepest, document, at) : undefined)
-        ?? openedFrom(deepest, document, at, desktop)
+      const direct = hop === 0 ? directConversationReservation(deepest, document, at) : undefined
+      const next = direct ?? openedFrom(deepest, document, at, desktop)
       if (!next) break
+      opened.push(next)
+      // The request's mobile hint sizes the batch. The browser's viewport decides whether to open the reservation.
+      if (direct && !desktop) break
       const thread = resolve(next).findLast(level => /\/api\/messages\/[^/]+\/screen/.test(level.documentPath))
       if (thread?.path !== deepest.path) lists.set(thread?.path ?? next.split('?')[0]!, deepest.documentPath)
       panes = paintedLevels(resolve(next, lists), desktop)
       await read(panes)
-      opened.push(next)
       at = next
     }
     const paint: DashboardFirstPaint = {

@@ -4562,6 +4562,15 @@ test.describe('dashboard pane hierarchy', () => {
         await expect(record.getByRole('heading', { name: 'Reservation', exact: true })).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath('messages-past-thread-reservation-1440.png') })
 
+        const bareThread = `${messages}/past/${stay.conversation_id}`
+        // A tablet can send a mobile hint and still have room to show the reservation beside its conversation.
+        await page.route(url => url.pathname === bareThread, route => route.continue({
+          headers: { ...route.request().headers(), 'sec-ch-ua-mobile': '?1' },
+        }), { times: 1 })
+        await open(page, bareThread)
+        await expect(page).toHaveURL(`${bareThread}/reservation/${stay.booking_id}`)
+        await expectPanes(page, ['messages-past', 'organization-messages-thread', 'booking-details'])
+
         const pastFilters = new URLSearchParams({ kind: 'guests', q: stay.guest_name, search: '1' })
         const past = `${messages}/past?${pastFilters}`
         const addressed = `${messages}/past/${stay.conversation_id}/reservation/${stay.booking_id}?${new URLSearchParams([...pastFilters, ['pane', 'beside']])}`

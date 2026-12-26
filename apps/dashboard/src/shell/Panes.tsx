@@ -189,9 +189,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
     openRoute: action => { openingFrom(level, action.to); return host.openRoute(action) },
     formCommit: setFormCommit,
     formExit: setFormExit,
-    heldDocument: store.held,
-    readValues: (path, signal) => store.read(path, signal).catch((cause: unknown) => refusedAt(cause, documentPath)),
-    subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
       const read = async (signal?: AbortSignal) => {
         if (method && method !== 'GET') return host.request(path, method, body, signal)

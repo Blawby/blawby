@@ -204,8 +204,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }),
       preloadScreen(level.screen),
     ])
-    const values = (value as { values_from?: { path?: unknown } } | undefined)?.values_from?.path
-    if (!signal.aborted && typeof values === 'string' && values.startsWith('/api/')) await store.prefetch(values, signal)
     if (!draw || signal.aborted || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
     if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       startTransition(() => setDrawingAhead(drawing => activity === warmup.current && store.generation(level.documentPath) === mark &&

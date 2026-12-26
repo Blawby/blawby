@@ -117,11 +117,11 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   const all = root + '/calendar'
   const inbox = root + '/messages'
   const documents: Record<string, { value: unknown; statements: string | null; batches: string | null }> = {}
-  const read = async (route: string): Promise<unknown> => {
+  const read = async (route: string, includeValue = true): Promise<unknown> => {
     const response = await request.get(endpoint(route))
     expect(response.status(), route).toBe(200)
     const value: unknown = await response.json()
-    documents[route] = { value, statements: response.headers()['x-d1-query-count'] ?? null, batches: response.headers()['x-d1-batch-count'] ?? null }
+    documents[route] = { value: includeValue ? value : undefined, statements: response.headers()['x-d1-query-count'] ?? null, batches: response.headers()['x-d1-batch-count'] ?? null }
     return value
   }
   const inventory = calendarHomesOperation(catalogScreenDocumentSchema.parse(await read(all)))?.scope
@@ -167,8 +167,10 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   const listing = `${root}/products/${cabin.home.product_id}`
   const price = listing + '/price'
   const agreement = listing + '/agreement'
-  const agreementValues = catalogScreenDocumentSchema.parse(await read(agreement + '/template')).values_from?.path
-  if (!agreementValues) throw new Error('The agreement editor needs its stored-values endpoint')
+  // The same benchmark runs on staging, where the editor may still read its stored value separately. Omit the private form from the artifact.
+  const agreementDocument = await read(agreement + '/template', false) as { values_from?: { path: string } }
+  catalogScreenDocumentSchema.parse(agreementDocument)
+  const agreementValues = agreementDocument.values_from?.path
   const search = inbox + '?search=1'
   const byId = (name: string) => (page: Page) => page.getByTestId(name).filter({ visible: true }).first()
   const link = (to: string) => (page: Page) => byHref(page, to)
@@ -239,7 +241,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
       const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375 })
       try {
         const target = endpoint(step.to)
-        const targets = step.editable ? [target, agreementValues] : [target]
+        const targets = step.editable && agreementValues ? [target, agreementValues] : [target]
         await context.addInitScript(({ early, targets }) => {
           const original = window.fetch
           let tapped = false

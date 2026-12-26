@@ -34,7 +34,7 @@ import { useMessage, Said, type CatalogInk } from './ink'
 import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowTiles } from './RowTiles'
-import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
+import { RowsFromState, useRowsFrom, withRowsFrom } from './RowsFrom'
 import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
 import { Hours } from './Hours'
@@ -177,13 +177,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const provided = useRowsFrom(host, raw)
-  const stored = useValuesFrom(host, raw)
-  const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading, stored.retry])
   const doc = useMemo(() => {
-    if (!valued) return undefined
-    const assembled = calendarMain(withRowsFrom(valued.document, provided.result))
+    if (!raw) return undefined
+    const assembled = calendarMain(withRowsFrom(raw, provided.result))
     return cardPage && (activeCards || term) ? { ...assembled, cards: activeCards?.cards ?? [] } : assembled
-  }, [valued, provided.result, cardPage, activeCards, term])
+  }, [raw, provided.result, cardPage, activeCards, term])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
@@ -419,7 +417,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
-      {stored.result && stored.failure ? <ReadFailure message={stored.failure} retry={stored.retry} color={ink.accent} label={raw?.values_from?.retry_label} /> : null}
       {failedRead ? <ReadFailure {...failedRead} disabled={busy} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text selectable accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
@@ -520,7 +517,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ ...fit ? {} : fitted ? fitted.column : { flex: 1 }, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? doc.selection === 'single' && doc.rows.some(row => row.action?.kind === 'set_device_appearance')
       ? <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} render={render(doc, ink)} />
-      : <CatalogForm route={route} doc={doc} waiting={valued?.waiting} runSave={act} host={host} ink={ink} saved={saved} savedBefore={savedBefore} go={goAfterSave} announce={announce} confirm={asking.confirm} retitle={setRetitled} toTop={() => scroller.current?.scrollTo({ y: 0, animated: false })} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
+      : <CatalogForm route={route} doc={doc} runSave={act} host={host} ink={ink} saved={saved} savedBefore={savedBefore} go={goAfterSave} announce={announce} confirm={asking.confirm} retitle={setRetitled} toTop={() => scroller.current?.scrollTo({ y: 0, animated: false })} unsaved={setUnsaved} reveal={reveal} footerAction={row => void press(row)}
         render={render(doc, ink)} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.done_label && !doc.edit_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} fullWidth={!doc.compact_sheet} save={<Button ink={ink} label={doc.done_label} primary commit={!doc.compact_sheet} onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />

@@ -150,9 +150,6 @@ export interface DashboardHost {
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
-  heldDocument?(path: string): unknown
-  readValues?(path: string, signal?: AbortSignal): Promise<unknown>
-  subscribeDocument?(path: string, listener: () => void): () => void
   /** What a screen shows may have changed: read it again. `messages` also hears every message of the inbox. */
   subscribeRefresh(listener: (reason?: 'document') => void, messages?: boolean): () => void
   /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */

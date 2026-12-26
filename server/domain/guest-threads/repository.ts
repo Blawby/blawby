@@ -20,7 +20,7 @@ import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
 import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
-import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, turnoverGuestSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
+import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, turnoverDetail, turnoverGuestSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -606,6 +606,11 @@ function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitl
     if (!row.latest_is_current_turnover && !(event === 'reminder' && own && !untitled)) return words
     const checkoutDay = row.job_checkout_at !== null && row.record_timezone !== null ? bookingDay(row.job_checkout_at, row.record_timezone) : null
     const window = turnoverWindow({ starts_at: row.job_starts_at, due_at: row.job_due_at, timezone: row.time_zone }, checkoutDay, locale)
+    if (untitled) {
+      if (!row.record_title) throw new Error('The active turnover has no home')
+      const guest = row.job_guest_name ? firstName(row.job_guest_name) : platformText(locale, 'cms.guest')
+      return { ...words, preview: [turnoverDetail(window, row.record_title, guest, locale), ...post ?? []].join('\n') }
+    }
     const checkout = platformText(locale, 'cms.checkout_value_1', { value_1: [calendarDate(window.startDay, locale), window.start].filter(Boolean).join(', ') })
     return say([[checkout, window.deadline].filter(Boolean).join(' · '), ...post ?? []].join('\n'))
   }

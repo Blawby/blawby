@@ -17,7 +17,7 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
   if (screen !== 'agreement' && !screen.startsWith('agreement/')) return null
   const leaf = screen.split('/')[1]
   const stored = prepareAgreementTemplate({ sql: 'editor_product.organization_id' }, productId)
-  const editor = editorProductPane(slug, productId, [stored.query], { media: true })
+  const editor = editorProductPane(slug, productId, leaf === 'pdf' ? [] : [stored.query], { media: leaf !== 'template' })
   return { slug, statements: editor.statements, read: async resources => {
     const { env, organization, product, rows } = await editor.read(resources)
     if (!hasAgreement(product.kind)) throw new HTTPError({ statusCode: 404, message: 'Only a booked offering has an agreement' })

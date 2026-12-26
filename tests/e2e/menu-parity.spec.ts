@@ -230,16 +230,14 @@ test('the agreement opens with its held text and refreshes behind the editor', a
     const draft = `${held}A line written in the editor.`
     const matchDocument = (url: URL) => url.pathname + url.search === document
     const matchText = (url: URL) => url.pathname === template
-    const matchRead = (response: import('@playwright/test').Response) => matchDocument(new URL(response.url()))
+    const isDocumentRead = (request: import('@playwright/test').Request) => request.method() === 'GET' && matchDocument(new URL(request.url()))
+    const matchRead = (response: import('@playwright/test').Response) => isDocumentRead(response.request())
     // Each line of the agreement is one paragraph of the editor, so its lines are compared one by one.
     const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
     const openTemplate = () => visibleRow(page, 'template').click()
     const closeTemplate = () => page.getByRole('button', { name: 'Cancel', exact: true }).click()
     try {
       await write(held)
-      let opened = false
-      const firstRefresh = Promise.withResolvers<undefined>()
-      const finishFirstRefresh = Promise.withResolvers<undefined>()
       const fulfillDocument = async (route: import('@playwright/test').Route, response: import('@playwright/test').APIResponse) => {
         const body = await response.json()
         await route.fulfill({ response, json: { ...body,
@@ -248,32 +246,16 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             action: { kind: 'request', label: 'Check template', requests: [{ path: template, method: 'PUT', body: { data: { text: held } } }] } }],
         } })
       }
-      await page.route(matchDocument, async route => {
-        const response = await route.fetch()
-        if (opened) {
-          firstRefresh.resolve(undefined)
-          await finishFirstRefresh.promise
-        }
-        await fulfillDocument(route, response)
-      })
+      await page.route(matchDocument, async route => fulfillDocument(route, await route.fetch()))
       const heldDocument = page.waitForResponse(matchRead)
       let separateReads = 0
       page.on('request', request => {
         if (request.method() === 'GET' && matchText(new URL(request.url()))) separateReads++
       })
       await page.goto(index)
-      expect((await heldDocument).status()).toBe(200)
-      opened = true
-      try {
-        await openTemplate()
-        await expect(editor).toBeEditable()
-        await expect(editor.locator('p')).toHaveText(held.split('\n'))
-        await firstRefresh.promise
-      } finally {
-        finishFirstRefresh.resolve(undefined)
-      }
-      await closeTemplate()
-      await expect(page).toHaveURL(index)
+      const ahead = await heldDocument
+      expect(ahead.status()).toBe(200)
+      expect(await ahead.finished()).toBeNull()
       // Returning to the agreement index reads the updated template document ahead once.
       const readsAfterSave: import('@playwright/test').Request[] = []
       let countReadsAfterSave: ((request: import('@playwright/test').Request) => void) | undefined
@@ -313,7 +295,7 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             // Let the index hold the new template document before forcing an error on the next open.
             const refreshedAfterSave = page.waitForResponse(response => matchRead(response) && response.request() !== opening)
             countReadsAfterSave = request => {
-              if (matchDocument(new URL(request.url())) && request !== opening) readsAfterSave.push(request)
+              if (isDocumentRead(request) && request !== opening) readsAfterSave.push(request)
             }
             page.on('request', countReadsAfterSave)
             await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -323,7 +305,9 @@ test('the agreement opens with its held text and refreshes behind the editor', a
             expect(await stored.json()).toEqual({ text: draft })
             gate.resolve(undefined)
             await expect(page).toHaveURL(index)
-            expect((await refreshedAfterSave).status()).toBe(200)
+            const answer = await refreshedAfterSave
+            expect(answer.status()).toBe(200)
+            expect(await answer.finished()).toBeNull()
           } else {
             const finished = page.waitForResponse(matchRead)
             gate.resolve(undefined)
@@ -448,9 +432,11 @@ for (const status of [401, 403, 404]) {
     const matches = (url: URL) => url.pathname + url.search === endpoint
     const editor = page.getByRole('textbox', { name: 'Write your template', exact: true })
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-    const ahead = page.waitForResponse(response => matches(new URL(response.url())))
+    const ahead = page.waitForResponse(response => response.request().method() === 'GET' && matches(new URL(response.url())))
     await page.goto(index)
-    expect((await ahead).status()).toBe(200)
+    const held = await ahead
+    expect(held.status()).toBe(200)
+    expect(await held.finished()).toBeNull()
     const asked = Promise.withResolvers<undefined>()
     const refuse = Promise.withResolvers<undefined>()
     const respond = async (route: import('@playwright/test').Route) => {

@@ -91,14 +91,17 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
   // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
   const homes = input.document && !input.stayEditorHomes ? null : prepareStayHomesDocument(null)
+  const homePresence = input.document && !homes ? stayHomesPresenceQuery() : null
+  const paymentQueries = range === 'today' ? [
+    unpaidQuery(management, {
+      sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
+    checkoutSellerQuery({ query: management.sql, params: [] }),
+  ] : []
   const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
   const queries = [
     membership,
     withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
     withViewer(membership, openWorkQuery(BATCH_VIEWER, to, now.toISOString())),
-    // What the bookings with a payment due today owe, for the people who manage the business.
-    withViewer(membership, unpaidQuery(range === 'today' ? management : { sql: 'NULL' }, {
-      sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
         UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
@@ -108,8 +111,6 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
         UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
           WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
-    // Whether the business can take the money Today asks for.
-    withViewer(membership, checkoutSellerQuery({ query: range === 'today' ? management.sql : 'NULL', params: [] })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
     // Only arrivals need readiness, and only departures need their following clean. The wide UTC window includes every home's local day.
     withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before,
@@ -125,26 +126,30 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         ]),
   ]
   const count = queries.length
-  queries.push(...[...(tasks?.queries ?? []), ...(input.document ? [stayHomesPresenceQuery()] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
+  const paymentsEnd = count + paymentQueries.length
+  const tasksEnd = paymentsEnd + (tasks?.queries.length ?? 0)
+  queries.push(...[...paymentQueries, ...(tasks?.queries ?? []), ...(homePresence ? [homePresence] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
   return { queries, read: (results: D1Result[]) => {
-    const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
-    const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
-      .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
+    const homeRows = results.slice(tasksEnd)
+    const presence = homePresence
+      ? (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
+          .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
+      : []
     return presentToday(results.slice(0, count), input, {
       work,
-      tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
-      homes: homes ? homes.read(homeRows.slice(presence ? 1 : 0)) : null,
-      listingHomes: presence ?? [],
-      hasHomes: Boolean(presence?.length),
+      payments: results.slice(count, paymentsEnd),
+      tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(paymentsEnd, tasksEnd), viewer) : null,
+      homes: homes ? homes.read(homeRows) : null,
+      listingHomes: presence,
     })
   } }
 }
 
 async function presentToday(
-  [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, sellerResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
+  [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
-  context: { work: ReturnType<typeof prepareTodayWork>; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
-    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
+  context: { work: ReturnType<typeof prepareTodayWork>; payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+    homes: import('~/server/domain/stays').StayHome[] | null; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
@@ -457,6 +462,7 @@ async function presentToday(
 
   // Who has to pay: a booking whose rent, balance or deposit fell due on or before today, as its open tasks say,
   // in the amounts its stored payments leave owing. The writes that cancel a booking or settle a debt close its tasks.
+  const [unpaidResult, sellerResult] = context.payments
   const paymentsEnv = (input.presentation ?? native)?.env
   const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
   const setup = paymentsEnv && seller ? await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller) : null
@@ -464,7 +470,7 @@ async function presentToday(
   // The payments action is available to businesses whose kind can take payments.
   const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
   const paymentStep = paymentsNextStep(setup, locale, viewer.slug, 'today')
-  const owing = new Map((unpaidResult!.results as UnpaidRow[]).map(row => [row.id, row]))
+  const owing = new Map((payments.size ? unpaidResult!.results as UnpaidRow[] : []).map(row => [row.id, row]))
   for (const [bookingId, tasks] of payments) {
     const work = tasks[0]!
     const row = owing.get(bookingId)
@@ -576,7 +582,7 @@ async function presentToday(
     ...(context.homes ? { home_context: { homes: context.homes, manage: canUpdateOperations } } : {}),
     actions: {
       add_task: await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['create'] } }),
-      add_stay: (context.homes ? context.homes.length > 0 : context.hasHomes) && canUpdateOperations,
+      add_stay: listingHomes.length > 0 && canUpdateOperations,
     },
   }
   // Installed TodayWork clients still read task sections. Their canonical task plan shares this batch.

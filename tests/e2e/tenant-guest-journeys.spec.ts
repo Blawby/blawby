@@ -1,13 +1,15 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { openTenantPage, waitForNuxtHydration } from './helpers'
 import { seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTables } from './helpers/tables'
+import { localDateAt } from '../../utils/timezone'
 
 type DeliveryRow = { conversation_id: string; channel: 'email' | 'whatsapp'; purpose: string; status: string }
 type NotificationState = { deliveries: DeliveryRow[] }
+type CreatedGuestBooking = { conversation_id: string; booking_id: string; starts_at: string; timezone: string; cancellation_token: string }
 const executionHost = new URL(testBaseUrl()).hostname
 const writableEnvironment = ['localhost', '127.0.0.1'].includes(executionHost)
 
@@ -16,6 +18,35 @@ function wheelClass() {
   const studio = seededTenant('experience')
   const product = studio.products['wheel-class']!
   return { organizationId: studio.organizationId, slug: studio.slug, product, pagePath: `/locations/${studio.locations['ao-nang']!.slug}/products/${product.slug}` }
+}
+
+async function expectCalendarReservation(
+  browser: Browser, request: APIRequestContext, booking: CreatedGuestBooking,
+  slug: string, guest: string, detailLabel: string, locationId?: string,
+) {
+  const owner = await browser.newPage({ storageState: await request.storageState(), viewport: { width: 1280, height: 900 } })
+  try {
+    const root = `${testBaseUrl()}/dashboard/${slug}`
+    const day = new URL(`${root}/calendar/${localDateAt(new Date(booking.starts_at), booking.timezone)}`)
+    if (locationId) day.searchParams.set('location_id', locationId)
+    const reservation = `${root}/messages/${booking.conversation_id}/reservation/${booking.booking_id}?pane=beside`
+    const response = await owner.goto(day.href)
+    expect(response?.status()).toBe(200)
+    const card = owner.locator('#dashboard-panel-calendar-day').getByTestId(`catalog-booking:${booking.conversation_id}`)
+    await expect(card).toHaveCount(1)
+    const guestName = card.getByText(guest, { exact: true })
+    await expect(guestName).toBeVisible()
+    await card.click()
+    await expect(owner).toHaveURL(reservation)
+    const detail = owner.locator('#dashboard-panel-booking-details')
+    await expect(detail.getByTestId('catalog-guest').getByText(guest, { exact: true })).toBeVisible()
+    await expect(detail).toContainText(detailLabel)
+    await owner.goBack()
+    await expect(owner).toHaveURL(day.href)
+    await expect(guestName).toBeVisible()
+  } finally {
+    await owner.close()
+  }
 }
 
 function notificationUrl(baseURL: string, organizationId: string, since: string) {
@@ -96,7 +127,7 @@ test('Ember & Slice menu cards retain their links and prices with a compact rout
 test.describe('tenant guest journeys (disposable local/preview data only)', () => {
   test.skip(!writableEnvironment, 'guest writes are forbidden outside local and preview')
 
-  test('Clayhouse Studio Product booking persists and creates log-only owner dispatch', async ({ page, request }) => {
+  test('Clayhouse Studio Product booking persists and creates log-only owner dispatch', async ({ page, request, browser }) => {
     // Guest submission, persisted readback and dispatch share this whole-journey budget.
     test.slow()
     const since = new Date().toISOString()
@@ -168,7 +199,7 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
     const response = await submission
     expect(response.status()).toBe(201)
     expect(response.request().postDataJSON()).toMatchObject({ guest_phone: '+66812345678' })
-    const booked = await response.json() as { conversation_id: string; booking_id: string; cancellation_token: string }
+    const booked = await response.json() as CreatedGuestBooking
     expect(booked.conversation_id).toEqual(expect.any(String))
     await loginAs(request, testBaseUrl(), 'user-e2e-pottery-owner')
     const persisted = await request.get(`${testBaseUrl()}/api/dashboard/bookings/${booked.booking_id}`, {
@@ -194,9 +225,11 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
       && state.deliveries.some(row => row.purpose === 'guest_acknowledgement' && row.channel === 'email' && row.status === 'sent'),
     )
     expectOwnerDispatch(state)
+
+    await expectCalendarReservation(browser, request, booked, wheel.slug, 'Pottery Journey Test', wheel.product.name)
   })
 
-  test('Ember & Slice table booking persists and creates log-only owner dispatch', async ({ page, request }, testInfo) => {
+  test('Ember & Slice table booking persists and creates log-only owner dispatch', async ({ page, request, browser }, testInfo) => {
     const restaurant = seededTenant('restaurant')
     const brooklyn = restaurant.locations.brooklyn!
     const baseURL = seededSiteURL('restaurant')
@@ -216,7 +249,7 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
       await page.getByRole('button', { name: 'Confirm booking', exact: true }).click()
       const response = await submission
       expect(response.status(), await response.text()).toBe(201)
-      const reservation: { conversation_id?: unknown; cancellation_token?: unknown; message?: unknown } = await response.json()
+      const reservation: CreatedGuestBooking & { message: string } = await response.json()
       expect(reservation.message).toEqual(expect.stringMatching(/^Your reservation for .+ is confirmed\.$/u))
       expect(reservation.conversation_id).toEqual(expect.any(String))
       expect(reservation.cancellation_token).toEqual(expect.any(String))
@@ -246,6 +279,9 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
       await expect(page.getByRole('heading', { name: 'Cancel reservation', exact: true })).toBeVisible()
       await expect(page.locator('main')).toContainText('Reservation for:')
       await expect(page.locator('main')).toContainText('Restaurant Journey Test')
+
+      await loginAs(request, testBaseUrl(), 'user-e2e-demo-owner', restaurant.organizationId)
+      await expectCalendarReservation(browser, request, reservation, restaurant.slug, 'Restaurant Journey Test', brooklyn.title, brooklyn.id)
     } finally {
       await unlock()
     }

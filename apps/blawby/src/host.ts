@@ -182,10 +182,9 @@ export function dismiss(stack: Stack, to: string, record?: string) {
 export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack }; writing: ReturnType<typeof createWriting> }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (!replace) router.push(to as Href)
-    else if (System.OS === 'web') router.replace(to as Href)
     // A form names its parent without the filters the reader opened it with.
-    else if (context.here.current.path.startsWith(to.split('?')[0] + '/')) dismiss(context.stack.current, to)
-    else router.dismissTo(to as Href)
+    else if (System.OS !== 'web' && context.here.current.path.startsWith(to.split('?')[0] + '/')) dismiss(context.stack.current, to)
+    else router.replace(to as Href)
   }
   const organization = () => {
     if (!context.org || !context.organizationId) throw new Error('Organization context is unavailable')

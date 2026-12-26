@@ -67,6 +67,10 @@ export function useRetryLabel() { return useContext(Unreachable)?.retry }
 export function isUnreachable(cause: unknown): boolean {
   return cause instanceof Error && (cause as { unreachable?: unknown }).unreachable === true
 }
+/** A refused request's code and the details the server gave with it. */
+export const refusal = (cause: unknown) => cause instanceof Error && 'code' in cause && typeof cause.code === 'string' && 'data' in cause && cause.data && typeof cause.data === 'object'
+  ? { code: cause.code, data: cause.data as Record<string, unknown> } : undefined
+
 export function responseRefusal(cause: unknown): string | undefined {
   const transport = cause as { status?: number; statusCode?: number; worded?: boolean; error?: { message?: unknown } } | null
   const said = transport?.error?.message

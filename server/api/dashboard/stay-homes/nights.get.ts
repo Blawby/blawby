@@ -30,7 +30,7 @@ export default defineHandler(async event => {
   const resources = await readDashboardMemberResources(event, { slug: org }, [...summary.statements, ...calendarPane.statements])
   const documents: Record<string, unknown> = {}
   const refusals: Record<string, { status: number; message: string }> = {}
-  // Membership applies to both panes. A selection that no longer exists only refuses its own address.
+  // Membership applies to both panes. A pane refusal only affects its own address.
   const read = async (path: string, pane: typeof summary, offset: number) => {
     try {
       documents[path] = await pane.read({ ...resources, rows: resources.rows.slice(offset, offset + pane.statements.length) })
@@ -40,5 +40,10 @@ export default defineHandler(async event => {
     }
   }
   await Promise.all([read(summaryPath, summary, 0), read(grid.documentPath, calendarPane, summary.statements.length)])
-  return jsonResponse({ documents, refusals }, options)
+  const result = { documents, refusals }
+  const refused = refusals[summaryPath] ?? refusals[grid.documentPath]
+  if (refused) {
+    return jsonResponse({ message: refused.message, data: { code: 'SELECTED_NIGHTS_REFRESH_REFUSED', ...result } }, { ...options, status: refused.status })
+  }
+  return jsonResponse(result, options)
 })

@@ -8,7 +8,7 @@ import type { DashboardPresentation } from '../../../shared/dashboard-presentati
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
 import { responseRefusal } from './catalog/ink'
 
-export { isUnreachable, message, readRefused, Said } from './catalog/ink'
+export { isUnreachable, message, readRefused, refusal, Said } from './catalog/ink'
 export { networkFetch } from './network'
 export { changeDocuments } from './shell/documents'
 
@@ -267,8 +267,5 @@ export function settleRouteDraft(route: string | undefined) { if (route !== unde
 
 /** The screen that approves the refund a refused request needs, when the server names one. */
 export const approvalRoute = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined
-/** A refused request's code and the details the server gave with it. */
-export const refusal = (cause: unknown) => cause instanceof Error && 'code' in cause && typeof cause.code === 'string' && 'data' in cause && cause.data && typeof cause.data === 'object'
-  ? { code: cause.code, data: cause.data as Record<string, unknown> } : undefined
 /** The body key a refused request names, which the form shows its message under. */
 export const refusedField = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined

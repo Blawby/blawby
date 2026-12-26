@@ -2985,10 +2985,12 @@ test('standing stay restrictions survive a calendar save and use the home’s we
       const route = `/dashboard/${ORG}/calendar/nights?` + new URLSearchParams({ view: 'homes', product_ids: JSON.stringify([id]), from: monday, to: tuesday })
       const [grid, selection] = resolveDashboardLevels(route).map(level => level.documentPath)
       const refresh = await call(selection + '&include_calendar=true')
-      assert.equal(refresh.status, 200, await refresh.clone().text())
+      assert.equal(refresh.status, id === cabin.id ? 200 : 404, await refresh.clone().text())
       const metrics = getRequestDataMetrics(requestEvent!)
       assert.deepEqual([metrics.batchRoundTrips, metrics.singleStatementRoundTrips], [1, 0])
-      const { documents, refusals } = await refresh.json() as { documents: Record<string, unknown>; refusals: Record<string, { status: number }> }
+      const body = await refresh.json()
+      if (id !== cabin.id) assert.equal(body.data.code, 'SELECTED_NIGHTS_REFRESH_REFUSED')
+      const { documents, refusals } = (id === cabin.id ? body : body.data) as { documents: Record<string, unknown>; refusals: Record<string, { status: number }> }
       const operation = catalogScreenDocumentSchema.parse(documents[grid!]).business_calendar?.operation
       assert.equal(operation?.kind, 'inventory')
       assert.ok(operation.scope?.all_homes_window.homes.some(row => row.home.product_id === cabin.id))

@@ -1,5 +1,6 @@
 import { createContext } from 'react'
 import type { DashboardHost } from '../host'
+import { refusal } from '../catalog/ink'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
 import { resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { responseStatus } from '../../../../shared/error-telemetry'
@@ -114,14 +115,18 @@ export function createDocuments(request: () => DashboardHost['request'], report:
 
   function refreshSelectedNights({ summary, grid }: SelectedNightsRefresh) {
     const controller = new AbortController()
-    const response = request()(summary + '&include_calendar=true', undefined, undefined, controller.signal)
+    const response = request()(summary + '&include_calendar=true', undefined, undefined, controller.signal).catch((cause: unknown) => {
+      const refused = refusal(cause)
+      if (refused?.code !== 'SELECTED_NIGHTS_REFRESH_REFUSED') throw cause
+      return refused.data
+    })
     let readers = 2
     for (const path of [summary, grid]) {
       flightFor(path, false, async signal => {
         signal.addEventListener('abort', () => { if (!--readers) controller.abort() }, { once: true })
         const value = await response as { documents: Record<string, unknown>; refusals?: Record<string, { status: number; message: string }> }
-        const refusal = value.refusals?.[path]
-        if (refusal) throw Object.assign(new Error(refusal.message), { statusCode: refusal.status })
+        const refused = value.refusals?.[path]
+        if (refused) throw Object.assign(new Error(refused.message), { statusCode: refused.status })
         if (value.documents[path] === undefined) throw new Error('The selected nights refresh did not return its document')
         return value.documents[path]
       })

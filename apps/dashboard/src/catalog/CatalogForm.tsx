@@ -52,7 +52,7 @@ import { BoxedTextField, FieldError, FieldFocus, FieldLabel, IconButton, NumberS
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import type { Confirm } from './Actions'
-import { useImage, useLink } from './link'
+import { CloseLabel, useImage, useLink } from './link'
 import { isEmailAddress } from '../../../../shared/email-address'
 import { articleBlocksRequest, articleOf, blockProblem, parseArticleBlocks, reconcileBlocks, withTrailingText, type ArticleBlock, type ArticleBlockProblem } from '../../../../shared/article-blocks'
 
@@ -425,6 +425,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   // Beside its review, the first step is written where the review reads it, and the form is on its last step throughout.
   const beside = useBreakpoints().lg && doc.steps_beside && steps ? steps[0] : undefined
   const back = useContext(SurfaceBack)
+  const closeLabel = useContext(CloseLabel)
   const inset = useContext(SurfaceInset)
   const stepIndex = beside ? steps!.length - 1 : Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
   const step = doc.setup_step ?? steps?.[stepIndex]
@@ -671,7 +672,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       // The browser goes on drawing this writing beside or under its own screens; the apps draw it again from the saved record.
       return Platform.OS === 'web' && path === own && !new URLSearchParams(query).get('editMode') || save(false, false, false, false)
     }
-    const kept = await confirm({ title: status.leave_title, description: status.leave_detail, confirmLabel: doc.save_label!, cancelLabel: status.discard })
+    const kept = await confirm({ title: status.leave_title, description: status.leave_detail, confirmLabel: doc.save_label!, cancelLabel: status.discard, closeLabel })
     return kept === undefined ? false : !kept || resave.current(false, false, false, false)
   }
   const holds = Boolean(doc.save_status) && (dirty || uploads > 0)

@@ -810,12 +810,15 @@ for (const collection of ['blog', 'docs'] as const) {
           await expect(leave).toBeVisible()
           await expect(page).toHaveURL(articleUrl)
           if (answer === 'Discard') {
-            await page.keyboard.press('Escape')
-            await expect(leave).toBeHidden()
-            await expect(page).toHaveURL(articleUrl)
-            await expect(message).toHaveValue(words)
-            await page.evaluate(() => history.back())
-            await expect(leave).toBeVisible()
+            for (const close of ['Close', 'Escape']) {
+              if (close === 'Close') await leave.getByRole('button', { name: 'Close', exact: true }).click()
+              else await page.keyboard.press('Escape')
+              await expect(leave).toBeHidden()
+              await expect(page).toHaveURL(articleUrl)
+              await expect(message).toHaveValue(words)
+              await page.evaluate(() => history.back())
+              await expect(leave).toBeVisible()
+            }
           }
           await leave.getByRole('button', { name: answer, exact: true }).click()
           await expect(page).toHaveURL(listUrl)

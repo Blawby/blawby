@@ -1,6 +1,6 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
-import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRead } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
@@ -27,6 +27,7 @@ import { Round, SheetHandle, SheetTitle } from '../SheetHeader'
 import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
+export const DashboardTitle = createContext<ComponentType<{ title: string }> | null>(null)
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'more_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'not_found_label' | 'not_found_detail' | 'businesses_label' | 'load_failure_image' | 'screen_names'>
 type Head = CatalogHead & { documentPath: string; generation: number; /** Read before a change made elsewhere. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
@@ -584,10 +585,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   const active = levels[foreground]
   const activeHead = active && headFor(active)
   const scope = active?.org ? organizationName : undefined
-  const tabTitle = dashboardTabTitle(activeHead?.title, scope)
-  useLayoutEffect(() => {
-    if (Platform.OS === 'web' && !covered) document.title = tabTitle
-  }, [tabTitle, covered])
+  const Title = useContext(DashboardTitle)
   const lastLeaf = end >= 0 && isLeafLevel(levels, end)
   // Below the pane width a leaf is a sheet over its index. On the web the page's CSS draws it as one, so a leaf opened wide becomes a sheet as the
   // window narrows and a pane again as it widens; `dialog` is only what CSS cannot say, that the sheet is modal. The apps draw it in a Modal.
@@ -663,6 +661,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     return () => { for (const element of under) element.removeAttribute('inert') }
   }, [web, dialog, levels, end])
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at('lg', 'column', 'row') }}>
+    {Title && !covered ? <Title title={dashboardTabTitle(activeHead?.title, scope)} /> : null}
     {levels.map((_, index) => index === sheetLevel ? null : pane(index, false))}
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: over ? 'flex' : at('lg', 'flex', 'none') }}>
       <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />

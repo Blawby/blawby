@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 import { Platform } from 'react-native'
+import { Head } from 'expo-router/head'
 import { Navigator } from 'expo-router/build/views/Navigator'
 import { Stack } from 'expo-router/stack'
+import { DashboardTitle } from '@blawby/dashboard/native'
 import { createWriting, dashboardVisitAddress, screenId } from '../../src/host'
 import { dashboardPageUnavailable } from '../../src/web/dashboard-page'
 import { DashboardRoute, WebVisit } from '../../src/DashboardRoute'
@@ -18,6 +20,10 @@ export default function DashboardLayout() {
   return <Navigator><WorkspaceLayout /></Navigator>
 }
 
+function BrowserTitle({ title }: { title: string }) {
+  return <Head><title>{title}</title></Head>
+}
+
 function WorkspaceLayout() {
   const { state } = Navigator.useContext()
   const [writing] = useState(createWriting)
@@ -26,7 +32,9 @@ function WorkspaceLayout() {
   const unavailable = dashboardPageUnavailable(href)
   // A dialog and its opener are separate visits to the same layout. Reconcile their panes here so a shared pane keeps its controls and DOM.
   return <WebVisit.Provider value={{ state, writing, unavailable }}>
-    {unavailable ? null : <DashboardRoute url={href} state={state} writing={writing} />}
+    {unavailable ? null : <DashboardTitle.Provider value={BrowserTitle}>
+      <DashboardRoute url={href} state={state} writing={writing} />
+    </DashboardTitle.Provider>}
     <Navigator.Slot />
   </WebVisit.Provider>
 }

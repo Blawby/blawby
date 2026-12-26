@@ -214,7 +214,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
     // The seeded platform owns Help. Never follow a link or redirect to a live site from CI.
     const help = new URL('/help', baseURL!).href
-    await expect(detail.getByTestId('catalog-help')).toHaveAttribute('href', help)
+    const helpLink = detail.getByTestId('catalog-help')
+    await expect(helpLink).toHaveAttribute('href', '/help')
+    await expect(helpLink).toHaveJSProperty('href', help)
     const support = await memberPage.request.get(help, { maxRedirects: 0 })
     expect(support.status()).toBe(200)
     expect(await support.text()).toContain('Blawby Support')

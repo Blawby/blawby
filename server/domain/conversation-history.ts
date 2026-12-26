@@ -280,7 +280,9 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                 SELECT json_object('id', m.id, 'turnover', CASE WHEN t.kind = 'turnover' AND ${jobPostAssigneeSql('t', 'm')} THEN json_object(
                   'starts_at', t.starts_at, 'due_at', t.due_at, 'timezone', t.timezone,
                   'checkout_at', COALESCE(b.actual_check_out_date, b.ends_at), 'checkout_timezone', b.timezone,
-                  'home', (SELECT home.internal_name FROM product_stay_configs home WHERE home.organization_id = t.organization_id AND home.product_id = t.product_id),
+                  'home', (SELECT COALESCE(home.internal_name, p.name) FROM product_stay_configs home
+                    JOIN products p ON p.organization_id = home.organization_id AND p.id = home.product_id
+                    WHERE home.organization_id = t.organization_id AND home.product_id = t.product_id),
                   'guest', ${turnoverGuestSql('c')}) END)
                 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
                   AND ${jobPostMatchSql('t', 'm')} ORDER BY m.sequence DESC LIMIT 1) END AS post

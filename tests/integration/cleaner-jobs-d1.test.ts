@@ -66,7 +66,7 @@ const readTeamThread = async (db: DbClient, viewer: MemberAccessPrincipal, id: s
 const isUnread = async (db: DbClient, viewer: MemberAccessPrincipal, id: string) =>
   (await listConversations(db, viewer.organizationId, { userId: viewer.userId, kind: 'job' })).find(row => row.id === id)?.unread
 
-test('a cleaning job lives in the stay’s team conversation from assignment to Done', { timeout: 180_000 }, async () => {
+test('a cleaning job lives in the stay’s team conversation from assignment to Done', { timeout: 180_000 }, async t => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'cleaner-jobs-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: `export class Hub {
@@ -888,6 +888,30 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual(await halWords(), ['Cam has it', 'Cam has it'])
     assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
       ['Cam Cook', 'confirmed', ['Cara', 'Dot']])
+
+    // A guest who has already slept at the studio leaves a clean there when moved to the loft.
+    const movedStay = await createStay(db, env, manager, { product_id: studio.id, idempotency_key: 'mid-stay-move', check_in_date: day(40), check_out_date: day(43), adults: 1, guest_name: 'Pat', guest_email: 'pat@example.test', total_minor: 45_000 })
+    const moveAt = at(day(41), '12:00')
+    t.mock.timers.enable({ apis: ['Date'], now: moveAt })
+    const moved = await moveStay(db, env, manager, movedStay.id, { version: movedStay.version, product_id: loft.id }, 'en')
+    assert.equal(moved.product_id, loft.id)
+    await queue.drain(env, 'stay.changed')
+    await queue.drain(env, 'jobs.changed')
+    const moveOut = await taskRow(`turnover:${movedStay.id}:${studio.id}:${day(41)}`)
+    assert.ok(moveOut)
+    const moveThread = (await teamThreads(cook)).find(item => item.booking_id === movedStay.id)
+    assert.ok(moveThread)
+    const movePost = (await automatic(moveThread.id)).find(post => post.key === jobKey(moveOut))
+    assert.ok(movePost)
+    const moveBody = `Clean Studio after Pat checks out, ${localDay(moveAt)}, 12:00 PM.`
+    const [moveRow] = await listConversations(db, ORG, { userId: cook.userId, releasedApp: true, conversationIds: [moveThread.id] }, moveAt)
+    assert.equal(moveRow?.preview, moveBody)
+
+    // The conversation can read a stored home with only its listing name, as the calendar can.
+    await db.prepare('UPDATE product_stay_configs SET internal_name = NULL WHERE organization_id = ? AND product_id = ?').bind(ORG, studio.id).run()
+    const movePage = await conversationPageFor(db, env, cook, moveThread.id)
+    const activeMove = movePage.entries.find(entry => entry.id === movePost.id)
+    assert.deepEqual([movePage.job_actions?.[movePost.id], activeMove?.type === 'message' && activeMove.body], [moveOut.id, moveBody])
   } finally {
     await runtime.dispose()
   }

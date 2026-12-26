@@ -29,6 +29,8 @@ import readTaskRoute from '../../server/api/organizations/[organization_id]/task
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import writeNightsRoute from '../../server/api/dashboard/stay-homes/nights.post.ts'
+import writeHomeNightsRoute from '../../server/api/dashboard/stay-homes/[product_id]/nights.put.ts'
 import { applySchema } from './support/schema.ts'
 import { prepareDashboardWorkspaceAccess } from '../../server/utils/dashboard-context-service.ts'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
@@ -121,6 +123,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const calendarApp = new H3()
     calendarApp.use(appVersion)
     calendarApp.get('/api/dashboard/bookings/calendar', calendarRoute)
+    calendarApp.post('/api/dashboard/stay-homes/nights', writeNightsRoute)
+    calendarApp.put('/api/dashboard/stay-homes/:product_id/nights', writeHomeNightsRoute)
     const calendarResponse = (query: Record<string, string>, token = sweeperToken, headers: Record<string, string> = {}) => calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${new URLSearchParams(query)}`, {
       headers: { authorization: `Bearer ${token}`, ...headers } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const calendarRead = async (query: Record<string, string>) => {
@@ -134,6 +138,18 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('owner-account', 'owner', 'credential', 'owner', ?, 0, 0)").bind(await hashPassword('owner-fixture-password')).run()
     const ownerToken = (await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: 'owner-fixture-password' }, asResponse: true })).headers.get('set-auth-token')
     await setListingAccess(db, env, principal('owner', 'owner'), { listingId: cabin.id, memberId: 'm-sweeper', access: 'tasks' })
+    // An assigned cleaner can see the home on the cleaning calendar, but cannot close it to guests.
+    const night = db.prepare('SELECT closed FROM product_nights WHERE organization_id = ? AND product_id = ? AND date = ?').bind(ORG, cabin.id, day(5))
+    assert.equal(await night.first(), null)
+    for (const [method, path] of [['POST', 'nights'], ['PUT', `${cabin.id}/nights`]] as const) {
+      const close = await calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/stay-homes/${path}?org=${ORG}`, {
+        method, headers: { authorization: `Bearer ${sweeperToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...method === 'POST' ? { product_ids: [cabin.id] } : {}, from: day(5), to: day(6), closed: true }),
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(close.status, 403, await close.clone().text())
+      assert.equal((await close.json() as { data: { code: string } }).data.code, 'FORBIDDEN')
+      assert.equal(await night.first(), null)
+    }
     await db.prepare("INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES (?, ?, 'channex', 'property', 'room', 'rate', 'complete', 1)").bind(ORG, cabin.id).run()
     await db.prepare("INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, sent_json) VALUES (?, ?, 'channex', ?, 'pushed', '{\"min_stay_arrival\":3}')").bind(ORG, cabin.id, day(5)).run()
     const channelOf = async (token: string | null, headers?: Record<string, string>) => {

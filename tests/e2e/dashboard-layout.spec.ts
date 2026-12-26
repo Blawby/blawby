@@ -3368,9 +3368,23 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
   const edited = async () => Object.fromEntries((await read(window)).map(row => [row.home.product_id, { price_minor: row.nights[0]!.price_minor, min_stay_arrival: row.nights[0]!.min_stay_arrival, source: row.nights[0]!.source }]))
   try {
     await page.setViewportSize(WIDE)
-    await open(page, `/dashboard/${tenant.slug}/calendar?date=${night.date}`)
+    const path = `/dashboard/${tenant.slug}/calendar`
     const grid = page.getByTestId('all-homes-grid')
-    const start = grid.getByTestId(`night-${ids[0]}-${night.date}`)
+    const home = first[0]!.home
+    const homeToday = localDateAt(new Date(), home.timezone)
+    const yesterday = addLocalDays(homeToday, -1)
+    await open(page, `${path}?date=${yesterday}`)
+    const pastNight = grid.getByTestId(`night-${home.product_id}-${yesterday}`)
+    await expect(pastNight).toBeInViewport()
+    await expect(pastNight).toContainText(/\d/)
+    await expect(pastNight).toBeDisabled()
+    const nextNight = grid.getByTestId(`night-${home.product_id}-${addLocalDays(homeToday, 1)}`)
+    await expect(nextNight).toBeInViewport()
+    await expect(nextNight).toBeEnabled()
+
+    await open(page, `${path}?date=${night.date}`)
+    const cells = ids.map(id => grid.getByTestId(`night-${id}-${night.date}`))
+    const start = cells[0]!
     await start.click()
     await start.press('Shift+ArrowDown')
     await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
@@ -3399,9 +3413,23 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await summary.getByRole('radio', { name: 'Unavailable', exact: true }).click()
     await expect(summary.getByRole('radio', { name: 'Unavailable', exact: true })).toBeChecked()
     expect(await available()).toEqual([false, false])
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('date') === night.date)
+    const blocked = /, Blocked(?:,|$)/
+    for (const cell of cells) {
+      await expect(cell).toBeInViewport()
+      await expect(cell).toHaveAccessibleName(blocked)
+    }
+    await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+    await expect(summary.getByRole('radio', { name: 'Unavailable', exact: true })).toBeChecked()
     await summary.getByRole('radio', { name: 'Available', exact: true }).click()
     await expect(summary.getByRole('radio', { name: 'Available', exact: true })).toBeChecked()
     expect(await available()).toEqual([true, true])
+    for (const cell of cells) {
+      const openNight = cell.and(grid.getByRole('button', { disabled: false }))
+      await expect(openNight).toBeInViewport()
+      await expect(openNight).not.toHaveAccessibleName(blocked)
+    }
     // The price card opens its own screen; a save writes both homes and returns to the summary.
     await summary.getByTestId('catalog-night-price').click()
     const setting = page.locator('#dashboard-panel-stay-night-setting')

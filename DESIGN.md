@@ -267,7 +267,7 @@ never deletes its items.
 
 A service's overview leads with Assigned team member (who guests book with;
 changing it never reassigns existing appointments), Consultation pricing,
-Bookings, Description, Page content, Locations and Website visibility. Authored
+Bookings, Description, Page content, Locations and Listing status. Authored
 optional facts show; missing ones are offered through Add detail, not empty
 cards. A practice area with no booking configuration shows no consultation
 concerns.

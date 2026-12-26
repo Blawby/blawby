@@ -1,4 +1,5 @@
 import { Linking, Platform as System } from 'react-native'
+import { Blob as ExpoBlob } from 'expo-blob'
 import type { Href, NavigationState } from 'expo-router'
 import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
 import { router } from 'expo-router/build/imperative-api'
@@ -338,7 +339,10 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       },
       post(path, file, fields) {
         const body = form(fields)
-        body.append('file', new Blob([file.bytes.slice()], { type: 'application/pdf' }), file.name)
+        // Expo's native multipart encoder takes the filename from the part. Browsers use the third argument.
+        const pdf = Object.assign(new ExpoBlob([file.bytes], { type: 'application/pdf' }), { name: file.name })
+        // Expo declares bytes() with ArrayBufferLike even though it returns a copy backed by ArrayBuffer.
+        body.append('file', pdf as Blob, file.name)
         return send(path, 'POST', body, false)
       },
     },

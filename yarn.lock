@@ -1249,6 +1249,7 @@ __metadata:
     expo-apple-authentication: "npm:~58.0.2"
     expo-application: "npm:~58.1.2"
     expo-asset: "npm:~58.0.19"
+    expo-blob: "npm:~58.0.3"
     expo-build-properties: "npm:~58.0.12"
     expo-constants: "npm:~58.0.15"
     expo-document-picker: "npm:~58.0.4"
@@ -12276,6 +12277,15 @@ __metadata:
     react: "*"
     react-native: "*"
   checksum: 10c0/8a2c6c9ba3e40a4351adcc2666506fd815264213d250062c3d918653f2d3ba664fd95e4db3d38c0a51c0d8427f707537ce31edc952df4030e6dc3f090890405e
+  languageName: node
+  linkType: hard
+
+"expo-blob@npm:~58.0.3":
+  version: 58.0.3
+  resolution: "expo-blob@npm:58.0.3"
+  peerDependencies:
+    expo: "*"
+  checksum: 10c0/4cbe7242a19f1564381975ef920b6907f3019237e7a93abfa907de38265f5de32e0c76871148858b59ceb99b6cf8b5e340e24f062b58ea821e5e0328fcb84c20
   languageName: node
   linkType: hard
 

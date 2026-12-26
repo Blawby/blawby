@@ -25,7 +25,7 @@
 import { execFileSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { unstable_readConfig } from 'wrangler'
-import { ChannexError, TRANSFER_CHANNEX_BASE_URL } from '../server/integrations/channex/client.ts'
+import { ChannexError, channexList, TRANSFER_CHANNEX_BASE_URL } from '../server/integrations/channex/client.ts'
 import { ensureChannexWebhook } from '../server/integrations/channex/webhooks.ts'
 
 const { values } = parseArgs({ options: {
@@ -58,11 +58,17 @@ function connectedProperties(): string[] {
 const env = { CHANNEX_BASE_URL: baseUrl, CHANNEX_API_KEY: apiKey }
 const scopes = values.env === 'staging' ? connectedProperties() : [null]
 if (!scopes.length) throw new Error('Staging has no connected Channex property to register a webhook for')
+if (values.env === 'staging') {
+  const properties = new Set((await channexList(env, '/properties', 'property')).map(property => property.id))
+  const missing = scopes.filter(id => id !== null && !properties.has(id))
+  if (missing.length) throw new Error(`Channex does not list ${missing.length} of ${scopes.length} connected staging properties in this account: ${missing.join(', ')}`)
+}
+const registered = await channexList(env, '/webhooks', 'webhook')
 let outstanding = 0
 const failed: string[] = []
 for (const propertyId of scopes) {
   try {
-    const result = await ensureChannexWebhook(env, { origin, secret, propertyId }, values.apply)
+    const result = await ensureChannexWebhook(env, { origin, secret, propertyId }, values.apply, registered)
     if (result.action === 'would_create' || result.action === 'would_update') outstanding += 1
     console.log(`${baseUrl} ${propertyId ?? 'global'} → ${origin}: ${result.action}${result.id ? ` ${result.id}` : ''}`)
     for (const difference of result.differences) console.log(`  ${difference}`)

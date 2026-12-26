@@ -138,10 +138,12 @@ when qualifying a release that changes Airbnb synchronization.
 
 A release that changes the Channex events Blawby takes (`CHANNEX_WEBHOOK_EVENTS`)
 brings every registered webhook into line after its deploy, staging first.
-Channex sends only the events a webhook's `event_mask` names, and delivers a
-property's events to that property's own webhook instead of the global one
-([webhooks](https://docs.channex.io/api-v.1-documentation/webhook-collection)).
-The release operator runs one command per webhook, with the key of the Channex
+Channex sends the events in each webhook's `event_mask`. The property webhook
+takes precedence only when the global webhook has the same callback URL.
+With [different callbacks](https://docs.channex.io/api-v.1-documentation/webhook-collection/update-webhook-api),
+the same event can reach both staging and production. Check the target account,
+each connected property and the callback before applying a change.
+The release operator runs one command per environment and account, with the key of the Channex
 account and the secret of the Worker it calls in the environment:
 
 ```sh
@@ -155,19 +157,20 @@ CHANNEX_API_KEY=<CHANNEX_PRODUCTION_ROUTE api_key> CHANNEX_WEBHOOK_SECRET=<CHANN
 
 - `--env staging`: staging shares the staging.channex.io account with
   production, so each Channex property connected in staging's database gets
-  its own webhook to staging. A property the database names that Channex no
-  longer has fails by name; disconnect that home in staging.
+  its own webhook to staging. If a property is missing from the account,
+  check its connection and any transfer before changing registrations.
 - `--env production`: the global webhook of the staging.channex.io account,
-  for its properties that are not staging's.
+  including any property also connected in staging.
 - `--env production --account transfer`: the global webhook of the
   app.channex.io account, where `CHANNEX_PRODUCTION_ROUTE`'s transferred
   properties live. Production's connected homes are there, so this is the one
   hosts depend on.
 
-Run each again without `--apply`; every scope reports `unchanged`. Then list
-each account's webhooks (`GET /webhooks`). A property webhook that calls
-staging for a property staging's database does not connect still has the old
-event mask: delete it in Channex.
+Run each again without `--apply` and verify that every scope reports `unchanged`.
+List each account's webhooks (`GET /webhooks`) and confirm that they are active.
+Identify any property webhook with no corresponding connection before retiring it.
+Check a delivery in Channex and the resulting reservation, message, review or
+listing status in the intended workspace.
 
 The release that adds `business.created` to `EVENTS` puts the new owner's
 request headers in that message. To go back to a Worker from before it, first

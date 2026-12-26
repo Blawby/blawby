@@ -80,10 +80,10 @@ function differences(webhook: Resource, want: ReturnType<typeof desired>): strin
  * Reconcile one property or global webhook. Two candidates in the same scope
  * are refused.
  */
-export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarget, apply: boolean): Promise<WebhookResult> {
+export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarget, apply: boolean, registered: Resource[]): Promise<WebhookResult> {
   const want = desired(target)
-  const find = async () => {
-    const matches = (await channexList(env, '/webhooks', 'webhook'))
+  const find = (webhooks: Resource[]) => {
+    const matches = webhooks
       .filter(webhook => webhook.attributes.callback_url === want.callback_url
         && propertyOf(webhook) === target.propertyId
         && (webhook.attributes.is_global === true) === want.is_global)
@@ -92,11 +92,11 @@ export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarge
   }
   /** A write is done when Channex's own list shows the webhook Blawby needs. */
   const confirm = async (id: string) => {
-    const written = await find()
+    const written = find(await channexList(env, '/webhooks', 'webhook'))
     const left = written ? differences(written, want) : ['no webhook']
     if (written?.id !== id || left.length) throw new ChannexDataError(`Channex accepted webhook ${id} but lists ${written?.id ?? 'none'} for ${want.callback_url}: ${left.join('; ')}`)
   }
-  const existing = await find()
+  const existing = find(registered)
   if (!existing) {
     if (!apply) return { action: 'would_create', id: null, differences: ['no webhook'] }
     const created = resource((await channexRequest(env, '/webhooks', 'POST', { webhook: want })).data, 'webhook')

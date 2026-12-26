@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { channexList } from '../../server/integrations/channex/client'
 import { ensureChannexWebhook } from '../../server/integrations/channex/webhooks'
 
 // The events whose handler changes what a screen shows.
@@ -55,15 +56,15 @@ async function withFetch<T>(fake: { fetch: (input: string | URL | Request, init?
 test('a hand-made webhook is reported, brought into line once, and then left alone', async () => {
   const channex = fakeChannex(listed())
   await withFetch(channex, async () => {
-    assert.deepEqual(await ensureChannexWebhook(env, target, false), { action: 'would_update', id: 'hook-1',
+    assert.deepEqual(await ensureChannexWebhook(env, target, false, await channexList(env, '/webhooks', 'webhook')), { action: 'would_update', id: 'hook-1',
       differences: [`event_mask is "booking;ari;message;message_thread_booking_assigned;sync_error;sync_warning", needs "${MASK}"`] })
     assert.deepEqual(channex.writes, [])
-    assert.equal((await ensureChannexWebhook(env, target, true)).action, 'updated')
+    assert.equal((await ensureChannexWebhook(env, target, true, await channexList(env, '/webhooks', 'webhook'))).action, 'updated')
     assert.deepEqual(channex.writes, [{ method: 'PUT', path: '/webhooks/hook-1', body: { webhook: {
       callback_url: callback, event_mask: MASK, property_id: 'property-1', is_global: false,
       headers: { 'x-channex-webhook-secret': 'webhook-secret' }, request_params: {}, is_active: true, send_data: true,
     } } }])
-    assert.deepEqual(await ensureChannexWebhook(env, target, true), { action: 'unchanged', id: 'hook-1', differences: [] })
+    assert.deepEqual(await ensureChannexWebhook(env, target, true, await channexList(env, '/webhooks', 'webhook')), { action: 'unchanged', id: 'hook-1', differences: [] })
     assert.equal(channex.writes.length, 1)
   })
 })
@@ -71,15 +72,15 @@ test('a hand-made webhook is reported, brought into line once, and then left alo
 test('a wrong secret is named without echoing it, and a missing global webhook is created', async () => {
   const channex = fakeChannex(listed())
   await withFetch(channex, async () => {
-    const report = await ensureChannexWebhook(env, { ...target, secret: 'rotated-secret' }, false)
+    const report = await ensureChannexWebhook(env, { ...target, secret: 'rotated-secret' }, false, await channexList(env, '/webhooks', 'webhook'))
     assert.deepEqual(report.differences.slice(-1), ['x-channex-webhook-secret does not match CHANNEX_WEBHOOK_SECRET'])
     assert.doesNotMatch(JSON.stringify(report), /rotated-secret|webhook-secret"/)
 
     const global = { origin: 'https://staging.blawby.com/', secret: 'webhook-secret', propertyId: null }
-    assert.deepEqual(await ensureChannexWebhook(env, global, false), { action: 'would_create', id: null, differences: ['no webhook'] })
-    assert.deepEqual(await ensureChannexWebhook(env, global, true), { action: 'created', id: 'hook-new', differences: ['no webhook'] })
+    assert.deepEqual(await ensureChannexWebhook(env, global, false, await channexList(env, '/webhooks', 'webhook')), { action: 'would_create', id: null, differences: ['no webhook'] })
+    assert.deepEqual(await ensureChannexWebhook(env, global, true, await channexList(env, '/webhooks', 'webhook')), { action: 'created', id: 'hook-new', differences: ['no webhook'] })
     assert.partialDeepStrictEqual(channex.writes, [{ method: 'POST', path: '/webhooks', body: { webhook: { callback_url: 'https://staging.blawby.com/api/integrations/channex/webhook', property_id: null, is_global: true } } }])
-    assert.equal((await ensureChannexWebhook(env, global, false)).action, 'unchanged')
+    assert.equal((await ensureChannexWebhook(env, global, false, await channexList(env, '/webhooks', 'webhook'))).action, 'unchanged')
   })
 })
 
@@ -87,6 +88,6 @@ test('two webhooks for one callback and scope are refused', async () => {
   const webhooks = listed()
   webhooks.push({ ...webhooks[1]!, id: 'hook-2' })
   await withFetch(fakeChannex(webhooks), async () => {
-    await assert.rejects(ensureChannexWebhook(env, target, true), /2 webhooks for .* \(property-1\): hook-1, hook-2/)
+    await assert.rejects(ensureChannexWebhook(env, target, true, await channexList(env, '/webhooks', 'webhook')), /2 webhooks for .* \(property-1\): hook-1, hook-2/)
   })
 })

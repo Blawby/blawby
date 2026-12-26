@@ -22,7 +22,7 @@ import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMail
 import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, turnoverDetail, turnoverGuestSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
-import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { BATCH_VIEWER, conversationBookingDetailsSql, ownConversationBookingSql } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
 
 const REPLY_CHANNEL_SQL = "COALESCE((SELECT CASE ct.provider WHEN 'channex' THEN 'airbnb' ELSE ct.provider END FROM channel_threads ct WHERE ct.conversation_id = gt.id AND ct.organization_id = gt.organization_id), CASE WHEN EXISTS (SELECT 1 FROM bookings st WHERE st.id = gt.booking_id AND st.organization_id = gt.organization_id AND st.owner = 'channel') THEN 'airbnb' ELSE 'email' END)"
@@ -314,6 +314,7 @@ type ListRow = {
   created_at: string
   last_message_at: string
   reply_channel: 'email' | 'airbnb' | 'instagram' | 'facebook'
+  readable_booking_id?: string | null
   support: number
   support_case: number
   organization_name: string
@@ -421,6 +422,9 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       -- A buyer's order conversation is about its order, not the branch it ships from.
       (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
       (SELECT ord.status FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_status,
+      ${opts.includeReservation ? `CASE WHEN gt.kind = 'booking' AND ${opts.buyerAudience
+        ? ownConversationBookingSql('gt', 'op', 'page.viewer_user_id')
+        : conversationBookingDetailsSql('op', 'booking_member.id', 'booking_member.role')} THEN op.id END AS readable_booking_id,` : ''}
       op.status AS record_status,
       -- A class date's row says how many are booked on it, as its roster counts them.
       CASE WHEN ps.id IS NOT NULL THEN (SELECT COALESCE(SUM(sb.party_size), 0) FROM bookings sb WHERE sb.organization_id = gt.organization_id AND sb.product_session_id = ps.id AND sb.status = 'confirmed') END AS session_booked,
@@ -447,6 +451,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     LEFT JOIN messages latest ON latest.id = (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1)${jobTaskSql()}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
+    ${opts.includeReservation && !opts.buyerAudience ? 'LEFT JOIN member booking_member ON booking_member.organizationId = gt.organization_id AND booking_member.userId = page.viewer_user_id' : ''}
     LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(json_extract(told_job.payload_json, '$.job.product_id'), op.product_id, ps.product_id, job_task.product_id)
     )
     SELECT listed.*, e.author_kind AS latest_author_kind, e.author_user_id AS latest_author_user_id,
@@ -554,6 +559,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const inquiry = request?.kind === 'booking' ? request.payload.inquiry : undefined
     return {
       id: row.id,
+      ...row.readable_booking_id && !support && row.support_case !== 1 && { booking_id: row.readable_booking_id },
       ...opts.includeSortKey && { last_message_at: row.last_message_at },
       // Its sender reads a help case as any conversation of theirs.
       kind: support || row.support_case === 1 && !opts.buyerAudience && !opts.installedApp ? 'support' : 'guest',

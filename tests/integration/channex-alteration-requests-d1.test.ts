@@ -243,7 +243,7 @@ test('a guest change request lands once in the stay conversation, survives a rel
     // Its Airbnb listing has no observation yet, so the home is Unlisted and Today says so until a check sees it accepting bookings.
     const unlisted = [`listing:${homeId}`, 'Cabin', 'Listing status', `/dashboard/org/products/${homeId}/publication`]
     const quietSuggestions = [unlisted, setup]
-    assert.deepEqual(await today(), [[`task:${changeTask}`, 'Lee’s group of 2 asked to change their stay', 'Review the change', `/dashboard/org/messages/${stay.conversation_id}`], ...quietSuggestions])
+    assert.deepEqual(await today(), [[`task:${changeTask}`, 'Lee’s group of 2 asked to change their stay', 'Review the change', `/dashboard/org/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside`], ...quietSuggestions])
 
     // Assignment allows the conversation and turnover to be read. Deciding the request is still a stay manager's action.
     await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'assigned-member-membership' WHERE organization_id = ?").bind(ORG).run()

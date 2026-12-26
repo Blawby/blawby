@@ -1,3 +1,6 @@
+import { bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql } from '~/server/domain/conversations'
+import { conversationBookingDetailsSql } from '~/server/utils/member-access'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { HTTPError } from 'nitro'
 import { ARTICLE_COLLECTIONS, collectionArticlePath, isArticleCollection } from '~/utils/article-collections'
@@ -39,6 +42,7 @@ interface SearchOptions {
   type?: PublicSearchTypeFilter
   surface?: PlatformKnowledgeSurface
   organizationId?: string | null
+  userId?: string
 }
 
 interface PlatformDocSearchRow {
@@ -183,7 +187,9 @@ function joinWords(...parts: Array<string | null | undefined>) {
  * Drafts, hidden rows and unpublished products are included: this is the
  * member's own search over their own things, not a public surface.
  */
-async function buildWorkspaceDocuments(db: DbClient, organizationId: string): Promise<PlatformKnowledgeDocument[]> {
+async function buildWorkspaceDocuments(db: DbClient, organizationId: string, userId: string): Promise<PlatformKnowledgeDocument[]> {
+  const canReadThread = guestConversationMemberSql('r', 'viewer')
+  const canReadBooking = `(r.kind = 'booking' AND b.id IS NOT NULL AND ${conversationBookingDetailsSql('b', 'viewer.id', 'viewer.role')})`
   const organizationWhere = ' AND s.id = ?'
   const organizationParams = [organizationId]
   const organizations = await queryAll<WorkspaceOrganizationRow>(db, `
@@ -241,13 +247,17 @@ async function buildWorkspaceDocuments(db: DbClient, organizationId: string): Pr
       WHERE d.row_role = 'root' AND d.kind IN ('social_post', 'page', 'article')${organizationWhere}
       ORDER BY cb.document_id, cb.position
     `, organizationParams),
-    queryAll<{ id: string; organization_id: string; kind: string; payload_json: string; location_title: string | null; product_name: string | null }>(db, `
-      SELECT r.id, r.organization_id, r.kind, r.payload_json, bl.title AS location_title,
-        (SELECT p.name FROM bookings b JOIN products p ON p.id = b.product_id WHERE b.id = r.booking_id LIMIT 1) AS product_name
+    queryAll<{ id: string; organization_id: string; kind: string; payload_json: string; location_title: string | null; product_name: string | null; booking_id: string | null; can_read_thread: number }>(db, `
+      SELECT r.id, r.organization_id, r.kind, r.payload_json, bl.title AS location_title, p.name AS product_name,
+        ${canReadThread} AS can_read_thread,
+        CASE WHEN ${canReadBooking} AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('r')} THEN b.id END AS booking_id
       FROM conversations r ${WORKSPACE_ORGANIZATION_SQL} AND s.id = r.organization_id
-      LEFT JOIN business_locations bl ON bl.id = r.location_id
-      WHERE r.kind IN ('contact', 'booking')${organizationWhere}
-    `, organizationParams),
+      JOIN member viewer ON viewer.organizationId = r.organization_id AND viewer.userId = ?
+      LEFT JOIN business_locations bl ON bl.id = r.location_id AND bl.organization_id = r.organization_id
+      LEFT JOIN bookings b ON b.id = r.booking_id AND b.organization_id = r.organization_id
+      LEFT JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+      WHERE r.kind IN ('contact', 'booking') AND (${canReadThread} OR (${canReadBooking} AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('r')}))${organizationWhere}
+    `, [userId, ...organizationParams]),
     queryAll<{ id: string; organization_id: string; role: string; name: string | null; email: string }>(db, `
       SELECT m.id, m."organizationId" AS organization_id, m.role, u.name, u.email
       FROM member m JOIN "user" u ON u.id = m."userId"
@@ -326,8 +336,11 @@ async function buildWorkspaceDocuments(db: DbClient, organizationId: string): Pr
     if (!label?.trim()) throw new HTTPError({ statusCode: 500, message: `Conversation ${row.id} has no participant label`, data: { code: 'REQUEST_PARTICIPANT_INVALID', field: 'guest.name', request_id: row.id } })
     const words = row.kind === 'contact' ? payload.message ?? '' : payload.notes ?? ''
     const about = row.product_name ?? row.location_title ?? ''
+    const thread = guestConversationPath(organization.slug, row.id)
+    const path = !row.can_read_thread && row.booking_id ? bookingEditorPath(organization.slug, row.booking_id)
+      : conversationDestination(thread, row.booking_id ? conversationReservationPath(thread, row.booking_id) : undefined)
     records.push(doc(organization, 'thread', row.id, {
-      title: label.trim(), path: `${base(organization)}/messages/${row.id}`, snippet: words || about,
+      title: label.trim(), path, snippet: words || about,
       // Name and email find the thread.
       section: 'Messages', icon: 'message-circle', body: joinWords(label, guest.name, guest.email, row.kind, about, words),
     }))
@@ -577,10 +590,10 @@ export async function searchPublicResources(
     if (!organizationId) throw new Error('An organization is required for tenant blog search')
     documents = await buildTenantBlogDocuments(db, organizationId)
   } else if (surface === 'dashboard') {
-    if (!organizationId) throw new Error('An organization is required for dashboard search')
+    if (!organizationId || !options.userId) throw new Error('Dashboard search requires a workspace and its viewer')
     const [platform, workspace] = await Promise.all([
       buildPlatformKnowledgeDocuments(db),
-      buildWorkspaceDocuments(db, organizationId),
+      buildWorkspaceDocuments(db, organizationId, options.userId),
     ])
     documents = [...platform, ...workspace]
   } else {

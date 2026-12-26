@@ -55,6 +55,7 @@ export type InboxChannel = 'airbnb' | 'instagram' | 'facebook' | 'direct'
 /** One row of the list, as Airbnb's hosting inbox draws it. */
 export interface InboxRow {
   id: string
+  booking_id?: string
   last_message_at?: string
   kind: InboxThreadKind
   title: string
@@ -98,6 +99,7 @@ export interface ListGuestThreadsOptions {
   conversationIds?: string[]
   includeSortKey?: boolean
   includeSentAt?: boolean
+  includeReservation?: boolean
   buyerAudience?: boolean
   organizationId?: string | null
   locationId?: string | null

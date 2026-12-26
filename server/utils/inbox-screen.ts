@@ -1,5 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardBackTo, childAddress } from '~/shared/dashboard-route'
+import { conversationDestination, conversationReservationPath } from '~/shared/messages-contract'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -100,7 +101,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   else delete values.unread
   if (org === undefined) delete values.kind
   if (parsed.q) values.q = parsed.q
-  const options = { ...parsed, locale: applicationLocale(event), includeSentAt: true, includeSortKey: true, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
+  const options = { ...parsed, locale: applicationLocale(event), includeSentAt: true, includeSortKey: true, includeReservation: true, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
   // A filter narrows the list; a search looks through every conversation the reader can see. An address that names no filter opens on the reader's own.
   const beside = conversation_id as string | undefined
@@ -278,7 +279,10 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const id = thread.id
     // A conversation opens under its mailbox's page, which keeps its filters beside it.
     const [list, listQuery] = inboxScreenLink(slug, values).to.split('?') as [string, string | undefined]
-    const open: Link = { ...link(list + '/' + encodeURIComponent(id) + (listQuery ? '?' + listQuery : ''), thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
+    const path = list + '/' + encodeURIComponent(id)
+    const address = path + (listQuery ? '?' + listQuery : '')
+    const destination = conversationDestination(address, thread.booking_id ? conversationReservationPath(path, scope ? thread.booking_id : null) : undefined)
+    const open: Link = { ...link(destination, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
     // Every conversation keeps Airbnb's order: the home and dates with the time, the bold title, then the preview.
     // A business reads a guest conversation's notice headed "Blawby update", as Airbnb heads its own. A job's notice is said by its row's picture and
@@ -510,7 +514,11 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     }
     if (failing) lines.push(label('scheduled-reason:' + id, t('scheduled_failure_delivery'), 'detail'))
     const controls: Node[] = []
-    if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
+    if (!conversationId && message.conversation_id) {
+      const path = base + '/' + encodeURIComponent(message.conversation_id)
+      const to = conversationDestination(path, message.readable_booking_id ? conversationReservationPath(path, message.readable_booking_id) : undefined)
+      controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(to, 'conversation') })
+    }
     if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, t('edit_quick_reply'), 'action'), action: link(quickRepliesLink(slug).to + '/' + encodeURIComponent(message.template_id), 'quick_reply_editor') })
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
     // A message that failed before reaching its conversation can be sent again, by whoever could have cancelled it.

@@ -5429,11 +5429,14 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
 })
 
 
-test('every phone tab leaves a missing page inside an accessible business', async ({ page, baseURL }, info) => {
+test('the five phone tabs open directly, recover from a missing page and share browser history', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   await page.setViewportSize({ width: 375, height: 900 })
-  const path = `/dashboard/${tenant.slug}/bookings/00000000-0000-0000-0000-000000000000`
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+  const root = `/dashboard/${tenant.slug}`
+  const path = `${root}/bookings/00000000-0000-0000-0000-000000000000`
   expect((await page.goto(path))?.status()).toBe(404)
   const tabs = page.getByTestId('dashboard-nav').locator('a.dn-tab')
   await expect(tabs).toHaveCount(5)
@@ -5446,4 +5449,36 @@ test('every phone tab leaves a missing page inside an accessible business', asyn
     expect((await page.goto(path))?.status()).toBe(404)
     await expect(page.getByTestId('dashboard-not-found')).toBeVisible()
   }
+
+  const screens = [
+    ['', '', page.getByTestId('today-range-upcoming')],
+    ['/products', '', page.getByRole('heading', { name: 'Your listings', exact: true })],
+    ['/messages', '', page.getByRole('heading', { name: 'Messages', exact: true })],
+    ['/menu', '', page.getByRole('heading', { name: 'Menu', exact: true })],
+    ['/calendar', '?view=homes', page.getByTestId('all-homes-grid')],
+  ] as const
+  for (const [suffix, query, screen] of screens) {
+    await open(page, root + suffix)
+    await expect(page).toHaveURL(root + suffix)
+    await expect(tabs.and(page.locator(`[href="${root + suffix + query}"]`))).toHaveAttribute('aria-current', 'page')
+    await expect(screen).toBeVisible()
+  }
+
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+  for (const [suffix, query, screen] of screens) {
+    const to = root + suffix + query
+    const tab = tabs.and(page.locator(`[href="${to}"]`))
+    await tab.click()
+    await expect(page).toHaveURL(to)
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect(screen).toBeVisible()
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+  }
+  await page.goBack()
+  await expect(page).toHaveURL(root + '/menu')
+  await expect(page.getByRole('heading', { name: 'Menu', exact: true })).toBeVisible()
+  await page.goForward()
+  await expect(page).toHaveURL(root + '/calendar?view=homes')
+  await expect(page.getByTestId('all-homes-grid')).toBeVisible()
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
 })

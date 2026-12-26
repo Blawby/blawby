@@ -796,20 +796,38 @@ for (const collection of ['blog', 'docs'] as const) {
         const kept = await article()
         expect(kept.blocks[0]!.data.body).toBe('Written while the photo went up.')
         expect(kept.blocks[1]!.media!.map(item => item.asset_id)).toEqual([attorney!.id, tenant.media['family-gallery-2']!.id, asset_id])
-        // Leaving what is not saved asks once: discarded, the article is as it was; saved, it has what was written.
+        // Browser Back can be cancelled without losing the draft. Discard leaves the saved article in history.
+        const listUrl = `${root}?collection=blog`
+        const articleUrl = `${root}/${id}`
+        const leave = page.getByRole('dialog', { name: 'Save before you leave?', exact: true })
         for (const [answer, words, stored] of [['Discard', 'Not kept.', 'Written while the photo went up.'], ['Save draft', 'Kept on the way out.', 'Kept on the way out.']] as const) {
-          expect((await page.goto(`${root}?collection=blog`))?.status()).toBe(200)
+          expect((await page.goto(listUrl))?.status()).toBe(200)
           await page.getByRole('link').filter({ hasText: `${title} edited` }).first().click()
-          await expect(page).toHaveURL(new RegExp(`${root}/${id}`))
+          await expect(page).toHaveURL(articleUrl)
           await message.fill(words)
           await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
           await page.evaluate(() => history.back())
-          const leave = page.getByRole('dialog', { name: 'Save before you leave?', exact: true })
           await expect(leave).toBeVisible()
-          await expect(page).toHaveURL(new RegExp(`${root}/${id}`))
+          await expect(page).toHaveURL(articleUrl)
+          if (answer === 'Discard') {
+            await page.keyboard.press('Escape')
+            await expect(leave).toBeHidden()
+            await expect(page).toHaveURL(articleUrl)
+            await expect(message).toHaveValue(words)
+            await page.evaluate(() => history.back())
+            await expect(leave).toBeVisible()
+          }
           await leave.getByRole('button', { name: answer, exact: true }).click()
-          await expect(page).toHaveURL(`${root}?collection=blog`)
-          expect((await article()).blocks[0]!.data.body).toBe(stored)
+          await expect(page).toHaveURL(listUrl)
+          const persisted = await article()
+          expect(persisted.blocks[0]!.data.body).toBe(stored)
+          if (answer === 'Discard') {
+            expect(persisted.updated_at).toBe(kept.updated_at)
+            expect(persisted.blocks[1]!.media!.map(item => item.asset_id)).toEqual(kept.blocks[1]!.media!.map(item => item.asset_id))
+            await page.evaluate(() => history.forward())
+            await expect(page).toHaveURL(articleUrl)
+            await expect(message).toHaveValue(stored)
+          }
         }
         expect((await page.goto(`${root}/${id}/settings`))?.status()).toBe(200)
         await expect(page.getByTestId('catalog-languages')).toContainText(/English · \d of \d translated/)

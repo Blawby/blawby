@@ -74,8 +74,6 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [actionError, setActionError] = useState<{ detail: string } | null>(null)
   const [failures, setFailures] = useState<ReadonlyMap<string, ItemFailure>>(new Map())
   const [nativeDialogRoute, setNativeDialogRoute] = useState(route)
-  // The row being opened is the chosen one from the tap: a wide screen reads what it opens beside it before the address changes.
-  const [opening, setOpening] = useState<string>()
   // Each running action holds the control it started from; another card or row on the screen stays usable meanwhile.
   const [acting, setActing] = useState<ReadonlySet<string>>(new Set())
   const running = useRef(new Set<string>())
@@ -215,8 +213,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function perform(action: DashboardLayoutAction, node?: string, item?: string) {
     if (action.kind === 'route' && action.presentation === 'page' && (Platform.OS === 'web' || action.document?.kind !== 'agenda')) {
       if (actionError) setActionError(null)
-      setOpening(action.to)
-      return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) })).finally(() => setOpening(undefined))
+      return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
     }
     return act(async () => {
       if (action.kind === 'route') {
@@ -294,7 +291,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={layoutInk} origin={host.apiBaseUrl} here={opening ?? route ? new URL(opening ?? route!, host.apiBaseUrl).pathname : undefined} embeddingOrigin={host.embeddingOrigin}
+      ink={layoutInk} origin={host.apiBaseUrl} here={route ? new URL(route, host.apiBaseUrl).pathname : undefined} embeddingOrigin={host.embeddingOrigin}
       acting={acting} failures={failures} suggestedReplies={host.suggestedReplies} {...layoutHandlers} />
   }
   function onPaint(_width: number, height: number) {

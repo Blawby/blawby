@@ -23,22 +23,33 @@ test('the destination consumes the read started by navigation even if it already
 
   store.invalidate({ documents: [path] })
   store.open(path)
-  store.finishNavigation(['/api/dashboard/today'])
+  store.finishNavigation('/api/dashboard/today')
   await new Promise<void>(resolve => setImmediate(resolve))
   assert.deepEqual(await store.read(path), { read: 4 })
 })
 
-test('a navigation reads each screen it opens once, and each screen takes its own read', async () => {
+test('a row opened beside its screen takes the read ahead of this address, and checks one from an earlier address again', async () => {
   let requests = 0
-  const store = createDocuments(() => async () => ({ request: ++requests }), unexpectedReport)
-  // A wide tap reads the conversation to learn its reservation, then opens both: each screen takes its own read.
-  assert.deepEqual(await store.open('/thread'), { value: { request: 1 } })
-  store.open('/reservation')
-  store.finishNavigation(['/inbox', '/thread', '/reservation'])
-  assert.deepEqual(await store.read('/thread'), { request: 1 })
-  assert.deepEqual(await store.read('/reservation'), { request: 2 })
-  assert.equal(requests, 2)
+  const store = createDocuments(() => async () => ({ request: ++requests }), () => () => {})
+  store.finishNavigation('/thread')
+  await store.prefetch('/reservation')
+  store.openBeside('/reservation')
+  store.open('/reservation', true)
+  store.finishNavigation('/reservation')
+  assert.deepEqual(await store.arriving('/reservation'), { request: 1 })
+  assert.equal(requests, 1)
 
+  store.finishNavigation('/thread')
+  store.openBeside('/reservation')
+  assert.equal(store.arriving('/reservation'), undefined)
+  assert.deepEqual(await store.read('/reservation'), { request: 2 })
+
+  // A read-ahead answered after the address changed is still the earlier address's.
+  const late = store.prefetch('/late')
+  store.finishNavigation('/thread')
+  await late
+  store.openBeside('/late')
+  assert.equal(store.arriving('/late'), undefined)
 })
 
 test('a pane waiting for a stale prefetch joins one post-write read', async () => {

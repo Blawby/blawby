@@ -408,8 +408,8 @@ export function messageReceived(input: MessageEventInput): MemberAlertMessage {
 export interface InquiryEventInput {
   guestName: string
   /** The guest's words that asked, as the conversation recorded them. */
-  message: string
-  photos: NotificationQuote['photos']
+  message?: string
+  photos?: NotificationQuote['photos']
   record: ConversationRecord & { replyBy: string }
   organizationName: string
   replyUrl: string
@@ -424,14 +424,14 @@ export function inquiryReceivedMessage(input: InquiryEventInput): MemberAlertMes
   return {
     subject: subjectLine('Inquiry', input.guestName, record.homeName, dates, nightCount(String(nights)), record.guests, `reply by ${record.replyBy}`),
     title: `Inquiry for ${record.homeName} for ${dates}`,
-    preheader: `Reply by ${record.replyBy} · ${input.message.slice(0, 100)}`,
+    preheader: input.message ? `Reply by ${record.replyBy} · ${input.message.slice(0, 100)}` : `Reply by ${record.replyBy}`,
     hero: null,
     facts: facts(
       fact('guestName', 'From', input.guestName, true),
       fact('subject', 'Inquiry', `Airbnb inquiry · ${record.homeName}`, true),
       fact('message', 'Asking for', `Reply by ${record.replyBy} · ${dates} · ${nights} night${nights === 1 ? '' : 's'} · ${record.guests}`, true),
     ),
-    quote: { author: first, body: input.message, photos: input.photos },
+    ...(input.message ? { quote: { author: first, body: input.message, photos: input.photos ?? [] } } : {}),
     primaryAction: { url: input.replyUrl, label: 'Reply' },
     finePrint: REPLY_NOTE,
     sections: [recordSection(record)],

@@ -4,7 +4,7 @@ import { autocompletePlaces, findPlaceAt, getPlaceDetails } from '../../server/u
 
 const SESSION = '3f1c2a4e-8b7d-4c1e-9a2b-5d6e7f8a9b0c'
 
-async function capture(body: unknown, run: () => Promise<unknown>) {
+async function capture<T>(body: unknown, run: () => Promise<T>) {
   const originalFetch = globalThis.fetch
   const calls: Array<{ url: string; init: RequestInit | undefined }> = []
   globalThis.fetch = async (input, init) => {
@@ -39,9 +39,43 @@ test('autocomplete keeps well-formed predictions and drops malformed ones', asyn
 
 test('Place Details answers the phone in E.164, from the number that names its country', async () => {
   const listed = await capture({ id: 'ChIJ-a', internationalPhoneNumber: '+66 95 293 2112' }, () => getPlaceDetails('key-1', 'ChIJ-a'))
-  assert.equal((listed.result as { phone: string | null }).phone, '+66952932112')
+  assert.equal(listed.result.phone, '+66952932112')
   const unlisted = await capture({ id: 'ChIJ-a' }, () => getPlaceDetails('key-1', 'ChIJ-a'))
-  assert.equal((unlisted.result as { phone: string | null }).phone, null)
+  assert.equal(unlisted.result.phone, null)
+})
+
+test('a street-only Google result keeps its area components separate from a postal address', async () => {
+  const road = {
+    id: 'road',
+    addressComponents: [
+      { types: ['route'], longText: 'Example Road' },
+      { types: ['sublocality_level_1', 'political'], longText: 'Ao Nang' },
+      { types: ['locality', 'political'], longText: 'Krabi' },
+      { types: ['administrative_area_level_1', 'political'], longText: 'Krabi Province' },
+      { types: ['postal_code'], longText: '81000' },
+      { types: ['country', 'political'], longText: 'Thailand', shortText: 'TH' },
+    ],
+    timeZone: { id: 'Asia/Bangkok' },
+  }
+  for (const purpose of ['address', undefined] as const) {
+    const { result, calls } = await capture(road, () => getPlaceDetails('key-1', 'road', { purpose }))
+    assert.ok(new Headers(calls[0].init?.headers).get('X-Goog-FieldMask')?.split(',').includes('addressComponents'))
+    assert.equal(result.address, null)
+    assert.deepEqual(result.addressArea, { regionCode: 'TH', languageCode: undefined, locality: 'Krabi', sublocality: 'Ao Nang', administrativeArea: 'Krabi Province', postalCode: '81000' })
+    assert.equal(result.timezone, 'Asia/Bangkok')
+  }
+
+  const { result } = await capture({
+    postalAddress: { addressLines: [], administrativeArea: 'England' },
+    addressComponents: [{ types: ['postal_town'], longText: 'Oxford' }],
+  }, () => getPlaceDetails('key-1', 'road', { purpose: 'address' }))
+  assert.equal(result.address, null)
+  assert.deepEqual(result.addressArea, { regionCode: undefined, languageCode: undefined, locality: 'Oxford', sublocality: undefined, administrativeArea: 'England', postalCode: undefined })
+
+  const postalAddress = { addressLines: ['10 Example Road'], regionCode: 'TH', locality: 'Krabi' }
+  const numbered = await capture({ ...road, postalAddress }, () => getPlaceDetails('key-1', 'house', { purpose: 'address' }))
+  assert.deepEqual(numbered.result.address, postalAddress)
+  assert.equal(numbered.result.addressArea, null)
 })
 
 test('a position resolves to its nearest street address, or to its road where there is none', async () => {

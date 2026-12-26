@@ -46,6 +46,7 @@ export default defineHandler(async (event) => {
     google_place_id: place.placeId,
     name: place.name,
     address: place.address,
+    address_area: place.addressArea,
     phone: place.phone,
     maps_url: place.mapsUrl,
     website_url: place.websiteUrl,

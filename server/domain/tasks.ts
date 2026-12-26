@@ -105,6 +105,18 @@ export function jobPostMatchSql(task: string, message: string): string {
 }
 export const jobEndKeys = (taskId: string) => JOB_END_STATES.map(state => `${state}:${taskId}`)
 
+export const jobAssigneeSeatedSql = (task: string, conversation: string) => `EXISTS (
+  SELECT 1 FROM conversation_participants seat
+  JOIN member assigned ON assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id
+  WHERE seat.conversation_id = ${conversation}.id AND seat.role = 'member' AND assigned.id = ${task}.assigned_member_id)`
+
+/** Older posts recorded the assignment through the conversation's seats alone. */
+export const jobPostAssigneeSql = (task: string, message: string) => `(json_extract(${message}.payload_json, '$.member_id') IS NULL
+  OR json_extract(${message}.payload_json, '$.member_id') = ${task}.assigned_member_id)`
+
+export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay
+  WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
+
 /** The active team conversation that both this reader and the current assignee sit in. */
 function jobConversationSql(task: string, booking: string, user: string): string {
   return `SELECT c.id FROM conversations c
@@ -274,7 +286,7 @@ function turnoverTimes(home: TurnoverHome, checkout: string, next: string | null
   return { startsAt, dueAt: arrival !== null && startsAt !== null && arrival < startsAt ? startsAt : arrival }
 }
 
-type TurnoverTiming = Pick<TaskRow, 'starts_at' | 'due_at' | 'timezone'>
+export type TurnoverTiming = Pick<TaskRow, 'starts_at' | 'due_at' | 'timezone'>
 
 /** The checkout day comes from the stay only when the clean has no start time. */
 export function turnoverStartDay({ starts_at, timezone }: Pick<TurnoverTiming, 'starts_at' | 'timezone'>, checkoutDay: string | null): string {
@@ -284,7 +296,7 @@ export function turnoverStartDay({ starts_at, timezone }: Pick<TurnoverTiming, '
 }
 
 /** Format each boundary from its own instant, in the task's timezone. */
-export function turnoverWindow(task: TurnoverTiming, checkoutDay: string, locale: string) {
+export function turnoverWindow(task: TurnoverTiming, checkoutDay: string | null, locale: string) {
   const { starts_at, due_at, timezone } = task
   const startDay = turnoverStartDay(task, checkoutDay)
   const deadlineDay = due_at === null ? null : bookingDay(due_at, timezone)
@@ -298,6 +310,11 @@ export function turnoverWindow(task: TurnoverTiming, checkoutDay: string, locale
   const when = deadline ? [start, deadline].filter(Boolean).join(' · ')
     : start && end ? `${start} – ${end}` : start
   return { startDay, date: date(startDay), start, endLabel, deadline, when }
+}
+
+export function turnoverDetail(window: ReturnType<typeof turnoverWindow>, home: string, guest: string, locale: string): string {
+  const detail = platformText(locale, 'cms.task_clean_home_after_guest_checks_out', { home, guest, when: [window.date, window.start].filter(Boolean).join(', ') })
+  return window.deadline ? `${detail} ${window.deadline}.` : detail
 }
 
 /**
@@ -1023,8 +1040,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       }
       when = window.when
       // The job as its team reads it: "Clean Ocean Avenue Studio after Parity checks out, Sun Nov 15, 11:00 AM."
-      detail = ct('task_clean_home_after_guest_checks_out', { home: product.name, guest: who(stay.guest_name), when: [window.date, window.start].filter(Boolean).join(', ') })
-      if (window.deadline) detail += ` ${window.deadline}.`
+      detail = turnoverDetail(window, product.name, who(stay.guest_name), locale)
       path = viewer.manage ? bookingPath(stay.id) : null
       sheet = { heading: ct('task_turnover'), title: product.name, date: window.date }
       break

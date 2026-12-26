@@ -27,7 +27,7 @@ import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, parseGuestRequest, participantLabel } from './requests'
-import { hostHoldsCleanSql, jobBookingIdSql, jobPostMatchSql, jobReminderText, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, type JobReminder } from './tasks'
+import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, jobReminderText, owedTaskSql, owedWork, type OwedTask, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TurnoverTiming } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -42,7 +42,8 @@ const FAILED_SENDS_SHOWN = 20
 
 type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
 
-type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1; has_checklist: 0 | 1 }
+type ConversationTurnover = TurnoverTiming & { home: string | null; guest: string | null; checkout_at: string | null; checkout_timezone: string | null }
+type ConversationJob = { task_id: string; version: number; post: { id: string; turnover: ConversationTurnover | null } | null; respond: 0 | 1; has_checklist: 0 | 1 }
 
 type ReservationFacts = {
   created_at: string; starts_at: string; ends_at: string; timezone: string; party_size: number; status: string; stay: 0 | 1; product_kind: ProductKind; vertical: string | null
@@ -127,7 +128,7 @@ export async function projectSentConversationMessage(
 
 function presentEntries(
   viewer: { conversation: ConversationRow; userId: string; role: ConversationViewerRole }, history: ConversationHistory,
-  context: HistoryContext & { guestName: string; contactAnswers: string[]; references: ReadonlyMap<string, ChecklistPhoto>
+  context: HistoryContext & { guestName: string; contactAnswers: string[]; references: ReadonlyMap<string, ChecklistPhoto>; turnovers: ReadonlyMap<string, ConversationTurnover>
     /** A session guest's message is named as its booking names them. */
     sessionGuestName: (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => string | null }, now: Date, locale: string,
 ): ConversationEntry[] {
@@ -166,10 +167,19 @@ function presentEntries(
     const photos = history.photos.get(message.id)?.length ?? 0
     const links = mirrored && Array.isArray(payload.attachments) ? payload.attachments.length : 0
     const unshownFiles = Math.max(links - photos, 0) + (Array.isArray(payload.unshownFiles) ? payload.unshownFiles.length : 0)
-    const body = message.event_name === SUBMISSION_EVENT && contactAnswers.length
+    let body = message.event_name === SUBMISSION_EVENT && contactAnswers.length
       ? [entryText(message.body), ...contactAnswers].filter(Boolean).join('\n\n') || null
       : payload.reminder ? jobReminderText(payload.reminder as JobReminder, locale)
         : payload.job && typeof payload.key === 'string' && !payload.key.startsWith('job:') ? jobNotice(payload.job as JobFacts, false, locale) : message.body
+    const turnover = context.turnovers.get(message.id)
+    if (turnover) {
+      if (!turnover.home || !turnover.checkout_timezone || !body) throw new Error('The active turnover card could not be read')
+      const checkoutDay = turnover.checkout_at === null ? null : bookingDay(turnover.checkout_at, turnover.checkout_timezone)
+      const window = turnoverWindow(turnover, checkoutDay, locale)
+      const guest = turnover.guest ? firstName(turnover.guest) : platformText(locale, 'cms.guest')
+      // The first line describes the current window. The notes and handover reasons are as posted.
+      body = [turnoverDetail(window, turnover.home, guest, locale), ...body.split('\n').slice(1)].join('\n')
+    }
     if (!entryText(body) && !photos && !history.files.get(message.id)?.length && !unshownFiles) continue
     const sentAt = mirrored && typeof payload.provider_inserted_at === 'string' ? providerInstant(payload.provider_inserted_at) : message.occurred_at
     const projected = presentMessage(message, history, { author, viewerRole: role, guestName, authorUserId, side, sentAt, body,
@@ -255,8 +265,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
           FROM bookings sb JOIN conversations bc ON bc.organization_id = sb.organization_id AND bc.booking_id = sb.id AND bc.kind = 'booking'
           WHERE sb.organization_id = c.organization_id AND sb.product_session_id = c.product_session_id) END AS session_guests,
         -- A job action belongs to its latest assignment post in the current team's conversation.
-        ${head ? `CASE WHEN c.viewer_role = 'member' AND (c.booking_id IS NOT NULL OR (c.kind = 'team' AND c.location_id IS NOT NULL)) THEN (
-          SELECT json_group_array(json_object('task_id', job.task_id, 'version', job.version, 'message_id', job.message_id, 'respond', job.respond, 'has_checklist', job.has_checklist))
+        CASE WHEN c.viewer_role = 'member' AND (${head ? "c.booking_id IS NOT NULL OR (c.kind = 'team' AND c.location_id IS NOT NULL)" : "c.kind = 'team' AND c.booking_id IS NOT NULL"}) THEN (
+          SELECT json_group_array(json_object('task_id', job.task_id, 'version', job.version, 'post', json(job.post), 'respond', job.respond, 'has_checklist', job.has_checklist))
           FROM (
             SELECT t.id AS task_id, t.version,
               t.kind = 'turnover' AND EXISTS (
@@ -266,12 +276,14 @@ export function prepareConversationPage({ conversationId, userId, organizationId
               -- A clean given to someone answers Accept or Can't do it; the home's host holds his own and only closes it.
               t.kind = 'turnover' AND t.claim_role IS NULL AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id
                 AND NOT ${hostHoldsCleanSql('t')} AS respond,
-              CASE WHEN c.kind = 'team' AND EXISTS (
-              SELECT 1 FROM conversation_participants seat JOIN member assigned
-                ON assigned.id = t.assigned_member_id AND assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id
-              WHERE seat.conversation_id = c.id AND seat.role = 'member'
-            ) THEN (SELECT m.id FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-              AND ${jobPostMatchSql('t', 'm')} ORDER BY m.sequence DESC LIMIT 1) END AS message_id
+              CASE WHEN c.kind = 'team' AND ${jobAssigneeSeatedSql('t', 'c')} THEN (
+                SELECT json_object('id', m.id, 'turnover', CASE WHEN t.kind = 'turnover' AND ${jobPostAssigneeSql('t', 'm')} THEN json_object(
+                  'starts_at', t.starts_at, 'due_at', t.due_at, 'timezone', t.timezone,
+                  'checkout_at', COALESCE(b.actual_check_out_date, b.ends_at), 'checkout_timezone', b.timezone,
+                  'home', (SELECT home.internal_name FROM product_stay_configs home WHERE home.organization_id = t.organization_id AND home.product_id = t.product_id),
+                  'guest', ${turnoverGuestSql('c')}) END)
+                FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
+                  AND ${jobPostMatchSql('t', 'm')} ORDER BY m.sequence DESC LIMIT 1) END AS post
             FROM tasks t WHERE t.organization_id = c.organization_id AND t.status = 'open'
               -- A booking's jobs, or a repair in its place's team conversation.
               AND ((t.kind = 'turnover' AND (${jobBookingIdSql('t')}) = c.booking_id)
@@ -282,7 +294,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
               }))}
             ORDER BY t.created_at, t.id
           ) job
-        ) END` : 'NULL'} AS jobs,
+        ) END AS jobs,
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking' THEN COALESCE(b.status = 'pending', 0) OR EXISTS (SELECT 1 FROM tasks ch
           WHERE ch.organization_id = c.organization_id AND ch.kind = 'booking_change' AND ch.status = 'open' AND ch.subject_id = c.booking_id) END` : 'NULL'} AS review,
         -- The work this member owes in the conversation, the card only they see, as the inbox's Priority row.
@@ -313,7 +325,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       JOIN organization o ON o.id = c.organization_id
       LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id
       LEFT JOIN bookings b ON c.kind IN ('booking', 'team') AND b.id = c.booking_id AND b.organization_id = c.organization_id`,
-    params: [...(access.params ?? []), ...(head ? Array.from({ length: 9 }, () => user.params).flat() : [])],
+    params: [...(access.params ?? []), ...Array.from({ length: head ? 9 : 1 }, () => user.params).flat()],
   }
   // The first page reads its owed work against one clock.
   const queries: BatchQuery[] = [head ? withClock(now, header) : header, {
@@ -347,8 +359,10 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     // A guest or a contact reports a fault in a place; an Instagram or Facebook conversation has no place to fix.
     const createsTasks = role === 'member' && membership && !context.social && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })
+    const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
+    const turnovers = new Map(jobs.flatMap(({ post }) => post?.turnover ? [[post.id, post.turnover] as const] : []))
     const result = {
-      entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now, locale)
+      entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName, turnovers }, now, locale)
         .map(entry => {
           if (entry.type !== 'message' || entry.author_kind !== 'guest' || role !== 'member') return entry
           const actions = [
@@ -365,11 +379,10 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     if (!head) return { conversation_id: conversation.id, ...result }
     if (context.roster === null) throw new Error('Conversation roster was not read')
     const roster = (JSON.parse(context.roster) as ConversationParticipantRow[]).map(person => ({ ...person, name: person.name ?? guestName }))
-    const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
     const job = jobs[0]
-    const jobActions = Object.fromEntries(jobs.flatMap(({ message_id, task_id }) => message_id === null ? [] : [[message_id, task_id] as const]))
-    const jobChecklists = jobs.flatMap(({ message_id, has_checklist }) => message_id && has_checklist ? [message_id] : [])
-    const jobResponses = Object.fromEntries(jobs.flatMap(({ message_id, task_id, version, respond }) => message_id === null || !respond ? [] : [[message_id, { task_id, version }] as const]))
+    const jobActions = Object.fromEntries(jobs.flatMap(({ post, task_id }) => post ? [[post.id, task_id] as const] : []))
+    const jobChecklists = jobs.flatMap(({ post, has_checklist }) => post && has_checklist ? [post.id] : [])
+    const jobResponses = Object.fromEntries(jobs.flatMap(({ post, task_id, version, respond }) => post && respond ? [[post.id, { task_id, version }] as const] : []))
     const managesBookingGuests = context.booking_type !== null || (role === 'member' && conversation.kind === 'booking' && conversation.booking_id !== null)
     const activityPath = context.booking_type ? accountActivityPath(context.booking_type, conversation.id) : null
     const [groupCapabilities, bookingScope, canReadOrder] = await Promise.all([

@@ -704,20 +704,47 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, upcomingAt)
     // Each end of a multi-day clean keeps its own date and time across Tasks, Today and the assignment post.
     const localDay = (instant: Date) => new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(instant)
+    const shortDate = new Intl.DateTimeFormat('en', { timeZone: ZONE, month: 'short', day: 'numeric' })
     const startDate = localDay(at(day(22), '10:00'))
     const deadline = `${localDay(at(day(23), '15:00'))}, 3:00 PM MT`
     const window = `10:00 AM MT · Due ${deadline}`
     const future = await listTasks(db, cara, { range: 'upcoming', assignee: 'me' }, upcomingAt)
     const task = future.sections.find(section => section.id === day(22))?.tasks.find(task => task.id === eveClean.id)
     assert.deepEqual([task?.sheet.date, task?.sheet.checkout?.time, task?.sheet.checkin?.time, task?.when], [startDate, '10:00 AM MT', deadline, window])
-    const eveThread = (await teamThreads(cara.principal)).find(item => item.booking_id === eve.id)!
+    const eveThread = (await teamThreads(owner)).find(item => item.booking_id === eve.id)
+    assert.ok(eveThread)
     const upcoming = (await readToday({ slug: ORG, userId: cara.principal.userId, range: 'upcoming', now: upcomingAt })).cards.find(card => card.id === `task:${eveClean.id}`)
     assert.deepEqual([upcoming?.when, upcoming?.to], [`${startDate} · ${window}`, `/dashboard/${ORG}/messages/${eveThread.id}`])
     const assignmentPost = (await conversationPageFor(db, env, cara.principal, eveThread.id)).entries.find(entry => entry.type === 'message' && entry.job)
-    assert.equal(assignmentPost?.type === 'message' && assignmentPost.body, `Clean Cabin after Eve checks out, ${startDate}, 10:00 AM MT. Due ${deadline}.`)
-    await declineTask(db, cara, eveClean.id, { version: eveClean.version, reason: 'Away that week' })
+    assert.ok(assignmentPost?.type === 'message')
+    const originalBody = `Clean Cabin after Eve checks out, ${startDate}, 10:00 AM MT. Due ${deadline}.`
+    assert.equal(assignmentPost.body, originalBody)
+    assert.equal((await jobRow(eveThread.id, 'cara'))[2], `Checkout: ${shortDate.format(at(day(22), '10:00'))}, 10:00 AM MT · Due ${deadline}`)
+
+    // A stay edit changes the live card and inbox row before another post is sent.
+    await updateStay(db, env, manager, eve.id, { version: eve.version, check_out_date: day(21) }, 'en')
+    await updateStay(db, env, manager, fay.id, { version: fay.version, check_in_date: day(24), check_out_date: day(25) }, 'en')
+    const updatedStart = localDay(at(day(21), '10:00'))
+    const updatedDeadline = `${localDay(at(day(24), '15:00'))}, 3:00 PM MT`
+    const updatedUpcoming = (await readToday({ slug: ORG, userId: cara.principal.userId, range: 'upcoming', now: upcomingAt })).cards.find(card => card.id === `task:${eveClean.id}`)
+    assert.equal(updatedUpcoming?.when, `${updatedStart} · 10:00 AM MT · Due ${updatedDeadline}`)
+    const activePost = (await conversationPageFor(db, env, cara.principal, eveThread.id)).entries.find(entry => entry.id === assignmentPost.id)
+    const updatedBody = `Clean Cabin after Eve checks out, ${updatedStart}, 10:00 AM MT. Due ${updatedDeadline}.`
+    assert.equal(activePost?.type === 'message' && activePost.body, updatedBody)
+    const olderPage = await loadConversationPage(db, env, { conversationId: eveThread.id, userId: 'cara', installedApp: true },
+      { before: assignmentPost.sequence + 1, limit: 40 })
+    const pagedPost = olderPage.entries.find(entry => entry.id === assignmentPost.id)
+    assert.equal(pagedPost?.type === 'message' && pagedPost.body, updatedBody)
+    const updatedPreview = `Checkout: ${shortDate.format(at(day(21), '10:00'))}, 10:00 AM MT · Due ${updatedDeadline}`
+    assert.equal((await jobRow(eveThread.id, 'cara'))[2], updatedPreview)
+    const [installedRow] = await listConversations(db, ORG, { userId: 'cara', releasedApp: true, conversationIds: [eveThread.id] }, upcomingAt)
+    assert.equal(installedRow?.preview, `Clean up after Eve · ${updatedPreview}`)
+    assert.equal((await automatic(eveThread.id)).find(message => message.id === assignmentPost.id)?.body, originalBody)
+    await declineTask(db, cara, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version, reason: 'Away that week' })
     assert.equal((await taskRow(`turnover:${eve.id}`))!.assigned_member_id, 'm-dot')
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))
+    const earlierPost = (await conversationPageFor(db, env, owner, eveThread.id)).entries.find(entry => entry.id === assignmentPost.id)
+    assert.equal(earlierPost?.type === 'message' && earlierPost.body, originalBody)
     await declineTask(db, dot, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version, reason: null })
     assert.equal((await taskRow(`turnover:${eve.id}`))!.assigned_member_id, 'm-cook', 'with no cleaner left it reaches the host')
     assert.deepEqual((await getTask(db, ownerViewer, eveClean.id)).confirmation?.declined, [{ name: 'Cara', reason: 'Away that week' }, { name: 'Dot', reason: null }])

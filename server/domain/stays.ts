@@ -760,7 +760,7 @@ export function prepareStayHomeNames() {
 function stayHomeCardState(row: Record<string, unknown>) {
   return {
     live: Number(row.live) === 1, published: Number(row.published) === 1,
-    listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null, String(row.timezone)),
+    listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null),
     channel: row.channel_stage === null ? null : {
       provider: 'channex' as const, status: Number(row.channel_enabled) === 1 ? 'connected' as const
         : row.channel_stage !== 'complete' || Number(row.channel_importing) === 1 ? 'importing' as const : 'disconnected' as const,
@@ -953,7 +953,7 @@ function stayHomeDetailsFrom(home: StayHomeSelection, row: Record<string, unknow
     ...home, confirmation_mode: stayConfirmationMode(row.confirmation_mode), updated_at: String(row.updated_at),
     check_in_time: nullableText(row.check_in_time), check_in_end_time: nullableText(row.check_in_end_time), check_out_time: nullableText(row.check_out_time), max_guests: Number(row.max_guests),
     description: String(row.description), published: Number(row.published) === 1, live: Number(row.live) === 1,
-    listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
+    listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null),
     latitude: nullableNumber(row.latitude), longitude: nullableNumber(row.longitude), stay_map_sharing: parseStayMapSharing(row.stay_map_sharing),
     property_type_group: nullableText(row.property_type_group) as StayPropertyTypeGroup | null,
     property_type: nullableText(row.property_type) as StayPropertyType | null,
@@ -2211,7 +2211,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
       const calendarHome = (home: StayHomeSelection, row: Record<string, unknown>) => ({
-        ...home, listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null, home.timezone),
+        ...home, listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null),
         can_edit_nights: manage || Number(row.can_edit_nights) === 1,
       })
       const listed: Array<ReturnType<typeof calendarHome> & Partial<Pick<StayHome, 'photos'>>> = input.stays === false

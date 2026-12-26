@@ -1736,7 +1736,6 @@ export const product_channel_mappings = sqliteTable("product_channel_mappings", 
 	import_property: text(),
 	// The non-Airbnb channels Channex reports for this home's property, as it reported them: [{ channel_id, channel, is_active, token_invalid, rate_plan_ids, checked_at, not_found_at }].
 	hosted_channels: text(),
-	vrbo_setup_at: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),

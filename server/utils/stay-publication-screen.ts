@@ -1,5 +1,6 @@
 import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import { HTTPError, type H3Event } from 'nitro'
+import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
 import type { ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { prepareHomesQuote } from '~/server/utils/billing'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
@@ -15,17 +16,15 @@ export function listingBadge(label: string, tone: ListingStatus['tone']): NonNul
   return { label, tone, dot_only: true }
 }
 
-const CHANNEL_NAMES: Record<string, string> = { AirBNB: 'Airbnb', VRBO: 'Vrbo', BookingCom: 'Booking.com', Expedia: 'Expedia' }
-
 /** One row per place the home should be bookable; a red or amber row opens what fixes it, the website's its visibility (Accept bookings sits beside it). */
 export function listingChannelRows(status: ListingStatus, slug: string, base: string, locale: string, manage: boolean): NonNullable<CatalogRow['status_rows']> {
   const dashboard = `/dashboard/${encodeURIComponent(slug)}`
   return status.channels.map(row => {
-    const website = row.channel === 'website'
     const channel = row.channel
-    const destination = website ? `${base}/publication/visibility`
-      : `${dashboard}/integrations${channel === 'AirBNB' ? '/airbnb' : channel === 'VRBO' ? '/vrbo' : ''}`
-    return { id: `channel-${channel}`, label: website ? platformText(locale, 'cms.your_website') : CHANNEL_NAMES[channel] ?? channel,
+    const website = channel === 'website'
+    // Each channel's own connection screen; Booking.com has none of its own, so it opens the connections list.
+    const destination = website ? `${base}/publication/visibility` : `${dashboard}/integrations${channel === 'booking_com' ? '' : `/${channel}`}`
+    return { id: `channel-${channel}`, label: website ? platformText(locale, 'cms.your_website') : STAY_CHANNEL_LABELS[channel],
       badge: listingBadge(platformText(locale, row.status === 'in_progress' ? 'cms.listing_in_progress' : `cms.${row.status}`),
         row.status === 'listed' ? 'success' : row.status === 'in_progress' ? 'warning' : 'error'),
       ...manage && (website || row.status !== 'listed') ? { to: destination } : {} }
@@ -47,7 +46,6 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
     const org = encodeURIComponent(organization.id)
     const published = product.publications.some(row => row.organization_id === organization.id && row.published)
     const status = product.stay.listing_status
-    if (!status) throw new Error('Missing home listing status')
     const document = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
     const leaf = (id: string, label: string, summary: string, extra: Partial<CatalogRow> = {}): CatalogRow =>
       ({ id, label, summary, to: `${base}/publication/${id}`, document: document(`publication/${id}`), ...extra })

@@ -26,7 +26,7 @@ export type OrganizationEventType =
   | 'location.created' | 'location.updated'
   | 'experience.created'
   | 'booking.deposit_set' | 'booking.deposit_recorded' | 'booking.deposit_deleted' | 'booking.payment_recorded' | 'booking.payment_deleted'
-  | 'stay.channel_observed' | 'stay.created' | 'stay.updated' | 'stay.moved' | 'stay.cancelled' | 'stay.payment_recorded' | 'stay.payment_deleted' | 'stay.nights_changed' | 'stay.nights_imported' | 'stay.reservations_import_requested' | 'stay.migration_imported' | 'stay.migration_verified'
+  | 'stay.created' | 'stay.updated' | 'stay.moved' | 'stay.cancelled' | 'stay.payment_recorded' | 'stay.payment_deleted' | 'stay.nights_changed' | 'stay.nights_imported' | 'stay.reservations_import_requested' | 'stay.migration_imported' | 'stay.migration_verified'
   | 'team.message_sent' | 'team.group_created' | 'team.group_updated'
   | 'message_template.created' | 'message_template.updated' | 'message_template.deleted' | 'scheduled_message.cancelled' | 'stay.instructions_updated' | 'stay.checklist_updated'
   | 'domain.connected' | 'domain.verified' | 'domain.failed'

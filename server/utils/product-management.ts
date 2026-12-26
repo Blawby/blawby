@@ -325,12 +325,11 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     // How a home is booked is its booking configuration, presented here with what the home is.
     { query: `SELECT c.product_id, c.unit_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
-        b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live, place.timezone,
+        b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live,
         ${PUBLIC_STAY_SQL} AS website,
         ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
       FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       CROSS JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id AND b.unit = 'nights'
-      JOIN business_locations place ON place.organization_id = c.organization_id AND place.id = c.location_id
       WHERE c.organization_id = ${org} AND c.product_id IN (${selection.query})`, params },
     // A tracked variant's stock at each location (Shopify's inventory levels).
     { query: `SELECT l.product_variant_id, l.location_id, l.available FROM inventory_levels l
@@ -407,7 +406,7 @@ function hydrateProductRows(
       ...storedStayListing(row),
       assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id),
       live: Number(row.live) === 1,
-      listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null, String(row.timezone)),
+      listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null),
       ...storedQuestions(row.questions),
     }
     if (product?.stay) validateStayAlarmDetails(product.details, product.stay.amenity_answers)
@@ -532,8 +531,8 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
         WHERE l.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND pl.product_id = ? AND p.kind = 'dish' AND l.status = 'active' AND pl.published = 1`,
       params: [...(typeof organization === 'string' ? [organization] : []), productId],
     }, bookingScheduleScopesQuery(organization, { query: 'SELECT ?', params: [productId] }),
-    checkoutSellerQuery(typeof organization === 'string' ? { query: '?', params: [organization] } : { query: organization.sql, params: [] }), ...pagePlan.queries],
-    async read([published, originRow, locations, schedules, seller, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product, organizationCurrency?: string | null) {
+    checkoutSellerQuery(typeof organization === 'string' ? { query: '?', params: [organization] } : { query: organization.sql, params: [] }), listingOrganizationQuery(organization), ...pagePlan.queries],
+    async read([published, originRow, locations, schedules, seller, organizationRow, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product, organizationCurrency?: string | null) {
       const organizationId = product.organization_id
       const siteProduct = hasSiteProductPage(product.kind)
       const path = siteProduct ? presentationForProduct(product).productPath('', product.slug) : product.page?.path ?? null
@@ -552,7 +551,7 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
       if (origin && product.kind === 'dish') for (const location of locations!.results as { id: string; slug: string }[]) {
         publicUrls[location.id] = new URL(presentationForProduct(product).productPath(location.slug, product.slug), origin).toString()
       }
-      return { readiness, listing_status: await offeringListingStatus(db, organizationId, product, booking), publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
+      return { readiness, listing_status: await offeringListingStatus(db, product, organizationRow!, booking), publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
         customLinkUrl: product.kind === 'stay' && siteOrigin && path ? new URL(path, siteOrigin).toString() : null }
     },
   }
@@ -561,11 +560,16 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
 /** Whether a guest books the offering, so what is stored for its booking decides whether they can. */
 const needsBookingReadiness = (product: Pick<Product, 'kind' | 'booking'>) => product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking)
 
-/** An offering is listed when it is published and, if guests book it, can be booked; a home's status also reads its channels and is stored with it. */
-async function offeringListingStatus(db: DbClient, organizationId: string, product: Product, booking: Pick<NonNullable<Parameters<typeof productBookingReadiness>[3]>, 'env' | 'paymentSetup' | 'currency' | 'scheduledScopes'>): Promise<ListingStatus> {
-  if (product.stay?.listing_status) return product.stay.listing_status
-  const published = product.publications.some(publication => publication.organization_id === organizationId && publication.published)
-  return listingStatus(published && (!needsBookingReadiness(product) || (await productBookingReadiness(db, organizationId, product, { ...booking, requireActive: true })).ready), null, 'UTC')
+const listingOrganizationQuery = (organization: string | { sql: string }): BatchQuery => ({
+  query: `SELECT o.status, o.default_currency FROM organization o WHERE o.id = ${typeof organization === 'string' ? '?' : organization.sql}`, params: typeof organization === 'string' ? [organization] : [],
+})
+
+/** An offering is listed when the business's website is live, it is published and, if guests book it, can be booked; a home's status also reads its channels and is stored with it. */
+async function offeringListingStatus(db: DbClient, product: Product, organization: D1Result, booking: Pick<NonNullable<Parameters<typeof productBookingReadiness>[3]>, 'env' | 'paymentSetup' | 'currency' | 'scheduledScopes'>): Promise<ListingStatus> {
+  if (product.stay) return product.stay.listing_status
+  const organizationId = product.organization_id
+  const published = (organization.results[0] as { status: string }).status === 'active' && product.publications.some(publication => publication.organization_id === organizationId && publication.published)
+  return listingStatus(published && (!needsBookingReadiness(product) || (await productBookingReadiness(db, organizationId, product, { ...booking, requireActive: true })).ready), null)
 }
 
 /** The listing status of each offering `ids` selects, as statements for the caller's batch. */
@@ -576,7 +580,7 @@ export function prepareListingStatuses(organizationId: string | { sql: string },
     queries: [
       bookingScheduleScopesQuery(organizationId, ids),
       checkoutSellerQuery({ query: org, params }),
-      { query: `SELECT o.default_currency FROM organization o WHERE o.id = ${org}`, params },
+      listingOrganizationQuery(organizationId),
     ],
     async read([schedules, seller, organization]: D1Result[], db: DbClient, env: CloudflareEnv, owner: string, products: Product[]): Promise<Map<string, ListingStatus>> {
       if (!products.length) return new Map()
@@ -585,7 +589,7 @@ export function prepareListingStatuses(organizationId: string | { sql: string },
         ? checkedOrganizationCurrency(owner, (organization!.results[0] as { default_currency: string | null }).default_currency) : undefined
       let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
       const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, owner, env, checkoutSellerFromRows(seller!.results))
-      return new Map(await Promise.all(products.map(async product => [product.id, await offeringListingStatus(db, owner, product, {
+      return new Map(await Promise.all(products.map(async product => [product.id, await offeringListingStatus(db, product, organization!, {
         env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(),
       })] as const)))
     },
@@ -1140,7 +1144,7 @@ interface PlannedProduct {
   variants: PlannedVariant[]
   details: Record<string, ProductDetailValue>
   source: ProductSource
-  stay: Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null
+  stay: Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live' | 'listing_status'> | null
 }
 
 const STAY_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -1153,7 +1157,7 @@ function stayUnitLabel(kind: ProductKind, unitLabel: string | null): string | nu
 }
 
 /** A place to stay is at one location of this organization, with stay settings the calendar and channels enforce. */
-async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }, locale = 'en'): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
+async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }, locale = 'en'): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live' | 'listing_status'> | null> {
   if (kind !== 'stay') {
     if (value !== undefined && value !== null) invalid('Only a place to stay takes stay settings')
     return null

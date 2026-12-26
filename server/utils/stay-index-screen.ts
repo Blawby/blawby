@@ -170,7 +170,6 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const iconRows = (features: Array<{ label: string; icon?: string }>) => ({ features: features.slice(0, 3), ...features.length > 3 ? { more_label: t('value_1_more', { value_1: features.length - 3 }) } : {} })
   const place = (locations ?? []).find(entry => entry.id === stay.location_id)
   const status = stay.listing_status
-  if (!status) throw new Error('Missing home listing status')
   const typeLabel = stay.listing_type ? `${stayListingTypes(locale)[stay.listing_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}`
     : stay.property_type ? `${stayPropertyTypes(locale)[stay.property_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}` : ''
   const numbers = new Intl.NumberFormat(locale)

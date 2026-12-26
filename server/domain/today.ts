@@ -129,7 +129,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
     const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
-      .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels, home.timezone, now) }))
+      .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
     return presentToday(results.slice(0, count), input, {
       work,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
@@ -527,8 +527,10 @@ async function presentToday(
   }
   // The operator's name for each home, whichever read supplied it.
   const listingHomes = context.homes?.map(home => ({ ...home, name: home.internal_name })) ?? context.listingHomes
-  if (range === 'today' && administration) for (const home of listingHomes) {
-    if (!home.listing_status.channels.some(channel => channel.channel === 'AirBNB' && channel.status === 'unlisted')) continue
+  // A home Airbnb is not taking bookings for is the owner's work until Channex or Airbnb says otherwise; it has no skip, because skipping it would hide the very listing that stopped selling.
+  const unlistedHomes = range === 'today' && administration
+    ? listingHomes.filter(home => home.listing_status.channels.some(channel => channel.channel === 'airbnb' && channel.status === 'unlisted')) : []
+  for (const home of unlistedHomes) {
     add({ id: `listing:${home.product_id}`, noun: 'task', order: [1, home.name], bookings: [],
       day: today(home.timezone), when: null, image_url: picture('product', home.product_id),
       icon: todayIcon('stay'), headline: home.name, line: 'Airbnb',
@@ -542,8 +544,7 @@ async function presentToday(
   const connectedHome = listingHomes.some(home => home.listing_status.status === 'listed' && home.listing_status.channels.length > 1)
   const published = input.document && range === 'today' &&
     (supportingResults[0]!.results[0] as { published: number } | undefined)?.published === 1
-  const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || (viewer.vertical === 'lodging'
-    ? listingHomes.some(home => home.listing_status.status === 'listed') : published))
+  const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || published)
   const platforms = input.document && input.presentation?.notificationOffers ? configuredNotificationPlatforms(input.presentation.env) : null
   const notification = platforms && (platforms.web || platforms.ios || platforms.android) && range === 'today' && !native?.query.kind && !native?.query.location_id
     && viewer.onboarding_status === 'active' && (viewer.status === 'active' || viewer.status === 'inactive')
@@ -611,7 +612,7 @@ async function presentToday(
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds, event !== undefined && releasedApp(event),
     ),
-    has_today_work: context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
+    has_today_work: unlistedHomes.length > 0 || context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

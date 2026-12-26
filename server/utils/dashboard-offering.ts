@@ -1,4 +1,5 @@
 import type { ListingStatus } from '~/server/integrations/channex/listing-status'
+import { listingChannelRows } from '~/server/utils/stay-publication-screen'
 import { translationControl } from '~/server/utils/localization'
 import type { Product } from '~/server/types/products'
 import { catalogMenuLink, catalogProductDocument, contentScreenEndpoint, type CatalogListEdit, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -293,6 +294,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         settings_path: `/dashboard/${organization.slug}/website/preferences/localization` } } : {}),
       ...(product.kind === 'table' ? {} : { row_style: 'cards' }), rows: [
       ...(wide ? [photo] : []),
+      { ...leaf('publication', t(publicLinks.listing_status.status)),
+        status_rows: listingChannelRows(publicLinks.listing_status, organization.slug, web, locale, canPublish).map(row => row.to ? { ...row, to: row.to + webQuery } : row) },
       leaf('name', t('name'), product.name),
       leaf('description', description, product.description || t('nothing_written_yet')),
       ...(service ? [{ id: 'page', label: t('page_content'), summary: product.page?.title ?? t('no_page'), ...(wide ? {
@@ -325,7 +328,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(wide ? [{ ...leaf('collections', t(dish ? 'menu_sections' : 'collections'), sectionsSummary() || (dish ? t('not_in_a_menu_section') : undefined)),
         optional_detail: !dish && !product.collections.length }] : []),
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', ') || t(service ? 'no_offices_set' : 'no_locations_set'))] : []),
-      { ...leaf('publication', t('listing_status'), t(publicLinks.listing_status.status)), status: publicLinks.listing_status.tone },
       { ...leaf('order-url', orderUrlLabel, product.order_url ?? undefined), ...(product.order_url ? {} : { optional_detail: true }) },
       ...(manages ? [leaf('kind', t('type'), productKindLabels(locale)[product.kind])] : []),
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')

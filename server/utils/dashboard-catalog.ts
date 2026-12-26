@@ -642,9 +642,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const inScope = location && entry.product.locations.some(binding => binding.location_id === location.id) ? location.id : undefined
       const row = item(entry.product, inScope)
       const status = statusOf(entry.product)
-      if (entry.product.kind === 'stay') return { ...row, badge: listingBadge(t(status.status), status.tone), image: mediaStillUrl(entry.image), image_fit: 'cover' }
-      const unavailable = !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
-      return { ...row, summary: [unavailable ? t('unavailable') : null, t(status.status), row.summary].filter(Boolean).join(' · '),
+      const unavailable = entry.product.kind !== 'stay' && !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
+      return { ...row, badge: listingBadge(t(status.status), status.tone), ...(unavailable ? { summary: [t('unavailable'), row.summary].filter(Boolean).join(' · ') } : {}),
         image: mediaStillUrl(entry.image), image_fit: 'cover' }
     }
     if (query.view === 'menu') {

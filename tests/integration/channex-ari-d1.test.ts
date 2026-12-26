@@ -8,7 +8,7 @@ import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
 import { createProduct, deleteProduct, getProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, setStayNightsAtHomes, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { withViewer, membershipByIdQuery } from '../../server/utils/member-access.ts'
 import { captureEvents } from './support/events.ts'
@@ -456,24 +456,27 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.deepEqual((await readHomeCalendar(db, manager, { productId: connected, from: day(10), to: day(12) })).nights.map(night => [night.date, night.booking_id, night.available, night.channel]),
       [10, 11].map(offset => [day(offset), null, true, { state: 'pushed', detail: null }]))
 
-    // A partial rejection is not success: the nights it names read needs_review; availability still goes.
+    // Both edits stay saved when Channex partially rejects one home's update.
     const warnings = [{ property_id: 'prop-1', rate_plan_id: 'rate-1', date_from: day(20), date_to: day(20), rate: '0.01', warning: { rate: ['must be greater than 0'] } }]
     channex.answer['/restrictions'] = () => new Response(JSON.stringify({ data: [], meta: { message: 'Success', warnings } }), { status: 200 })
     let rejected: Record<string, unknown> | undefined
-    await assert.rejects(setStayNights(db, env, manager, { product_id: connected, from: day(20), to: day(21), price_minor: 1 }),
+    const window = { from: day(20), to: day(21) }
+    await assert.rejects(setStayNightsAtHomes(db, env, manager, [connected, local].map(product_id => ({ product_id, ...window, price_minor: 1 }))),
       (error: { status?: number; message?: string; data?: Record<string, unknown> }) => {
         assert.equal(error.status, 503)
         assert.partialDeepStrictEqual(error.data, { code: 'CHANNEL_PUSH_FAILED', field: 'channel_push', committed: true, product_id: connected, channel_push: { state: 'needs_review' } })
-        assert.deepEqual(error.data?.ranges, [{ from: day(20), to: day(21) }])
+        assert.deepEqual(error.data?.ranges, [window])
         assert.match(error.message!, /rejected part of the restrictions update/)
         assert.match(String(error.data?.reason), /must be greater than 0/)
         rejected = error.data
         return true
       })
-    const rejectedCalendar = await readHomeCalendar(db, manager, { productId: connected, from: day(20), to: day(21) })
+    const rejectedCalendar = await readHomeCalendar(db, manager, { productId: connected, ...window })
     assert.deepEqual(rejectedCalendar.nights.map(night => [night.date, night.price_minor, night.closed]), [[day(20), 1, false]])
     assert.deepEqual(channex.take().map(request => request.path), ['/restrictions', '/availability'])
     assert.deepEqual(rejectedCalendar.nights.map(night => night.channel), [rejected!.channel_push])
+    const localCalendar = await readHomeCalendar(db, manager, { productId: local, ...window })
+    assert.deepEqual(localCalendar.nights.map(night => [night.date, night.price_minor, night.channel]), [[day(20), 1, null]])
 
     // A write Channex never confirmed stays pending with Channex's answer; the
     // deadline sends only the part Channex has not confirmed.

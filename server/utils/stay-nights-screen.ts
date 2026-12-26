@@ -329,7 +329,7 @@ export async function writeStayNights(event: H3Event) {
   })
   if (!inputs.length) throw new HTTPError({ statusCode: 422, message: 'Every selected night is booked', data: { code: 'NO_EDITABLE_NIGHTS' } })
   const results = await setStayNightsAtHomes(db, env, access, inputs, { requireUnbooked: true, requireCurrentOrFuture: true, respectWeeklyRules: true })
-  return jsonResponse({ airbnb_unsynced: results.flatMap(result => result.airbnb_unsynced), homes: results.map(result => ({ product_id: result.home.product_id, channel_push: result.channel_push })) })
+  return jsonResponse({ airbnb_unsynced: results.flatMap(result => result.airbnb_unsynced), homes: results.map(({ product_id, channel_push }) => ({ product_id, channel_push })) })
 }
 
 /** The selection a host's date ranges name: each range is its start and end night, and the response names the summary of those nights. */

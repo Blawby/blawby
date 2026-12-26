@@ -3453,7 +3453,9 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     page.on('request', seen)
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await setting.getByRole('button', { name: 'Save', exact: true }).click()
-    expect((await saved).status()).toBe(200)
+    const receipt = await saved
+    expect(receipt.status()).toBe(200)
+    expect(await receipt.json()).toEqual({ airbnb_unsynced: [], homes: ids.map(product_id => ({ product_id, channel_push: null })) })
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights`)
     await expect(start).toContainText(String(price))
     page.off('request', seen)

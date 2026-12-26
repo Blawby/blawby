@@ -4801,7 +4801,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       fail(409, 'STAY_HOME_CHANGED', 'The listing changed while its nights were being edited. Reload the calendar and try again.', 'product_id')
     }
   }
-  const finish = async (results: D1Result[]) => {
+  const finish = async <T extends object>(results: D1Result[], buildResult: (target: { product_id: string; from: string; to: string }) => T | Promise<T>) => {
     const policyDates = clearingPolicy ? (results[0]!.results as Array<{ date: string }>).map(row => row.date) : dates
     const airbnb_unsynced = home.channel?.status !== 'connected' || (!clearingPolicy && patch.cancellation_policy === undefined) || !policyDates.length
       ? [] : home.airbnb_listings.filter(listing => listing.enabled).map(listing => ({
@@ -4815,13 +4815,14 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       if (last?.[1] === night) last[1] = addLocalDays(night, 1)
       else ranges.push([night, addLocalDays(night, 1)])
     }
-    const channelPush = touchesChannel ? await pushNights(db, env, access, home.product_id, ranges, 'saved', reset || patch.closed !== undefined) : null
-    const calendar = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
+    // The final statement queues every connected target, including any affected sibling homes.
+    const queued = touchesChannel && results.at(-1)!.meta.changes > 0
+    const channelPush = queued ? await pushNights(db, env, access, home.product_id, ranges, 'saved', reset || patch.closed !== undefined) : null
+    const result = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
-      // The write receipt preserves the stored closure and occupancy contract.
-      return readHomeCalendar(db, inputAccess, { productId: home.product_id, from, to, showBookingWindow: false })
+      return buildResult({ product_id: home.product_id, from, to })
     })
-    return { ...calendar, airbnb_unsynced }
+    return { ...result, airbnb_unsynced }
   }
   return { queries, refusal, finish }
 }
@@ -4831,7 +4832,7 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
   const write = await prepareStayNights(db, env, inputAccess, input, options)
   if (!write) fail(422, 'NO_EDITABLE_NIGHTS', 'The selected nights are restricted by the weekly rule', 'from')
   const results = await executeBatch(db, write.queries, { operation: 'Set stay nights' }).catch(async (cause: unknown) => { await write.refusal(cause); throw cause })
-  return write.finish(results)
+  return write.finish(results, ({ product_id, from, to }) => readHomeCalendar(db, inputAccess, { productId: product_id, from, to, showBookingWindow: false }))
 }
 
 /** The same nights write across several homes: every home's statements in one D1 batch, so a refused night leaves every home as it was. */
@@ -4851,11 +4852,12 @@ export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, i
   const settled = await Promise.allSettled(writes.map(write => {
     const batch = results.slice(offset, offset + write.queries.length)
     offset += write.queries.length
-    return write.finish(batch)
+    return write.finish(batch, ({ product_id }) => ({ product_id }))
   }))
-  const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-  if (failed) throw failed.reason
-  return settled.map(result => (result as PromiseFulfilledResult<Awaited<ReturnType<typeof setStayNights>>>).value)
+  return settled.map(result => {
+    if (result.status === 'rejected') throw result.reason
+    return result.value
+  })
 }
 
 /** One night of a channel's calendar. Airbnb's minimum applies to arrivals on that date. */

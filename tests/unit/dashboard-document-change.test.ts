@@ -231,6 +231,8 @@ test('a product write expires its calendar and catalog filters within its worksp
   assert.equal(affectedDocument(change, calendar('first-product')), true)
   assert.equal(affectedDocument(change, calendar()), true)
   assert.equal(affectedDocument(change, calendar('second-product')), false)
+  assert.equal(affectedDocument(change, businessCalendarLink('fixture', { view: 'homes', product_id: 'second-product' }).document.endpoint), true)
+  assert.equal(affectedDocument(change, businessCalendarLink('other', { view: 'homes', product_id: 'second-product' }).document.endpoint), false)
   assert.equal(affectedDocument(change, calendar('first-product', 'other')), false)
   assert.equal(affectedDocument(change, '/api/dashboard/bookings/calendar?view=settings&path=%2Fdashboard%2Ffixture%2Fcalendar%2Fsettings'), false)
   assert.equal(affectedDocument(change, '/api/dashboard/catalog?org=fixture&document=true&kind=stay'), true)
@@ -266,9 +268,9 @@ test('an access change discards the workspace’s prefetched Inbox before its ne
 test('workspace writers expire their dependent panes and preserve unrelated records', () => {
   const doc = (path: string) => resolveDashboardLevels(path).at(-1)!.documentPath
   const root = '/dashboard/fixture'
-  const check = (path: string, affected: string[], kept: string[], documents: string[] = []) => {
+  const check = (path: string, affected: string[], kept: string[], documents?: string[]) => {
     const levels = resolveDashboardLevels(root + path)
-    const change = writeDocuments(levels.at(-1)!, levels.slice(0, -1), 'org-key', { documents })
+    const change = writeDocuments(levels.at(-1)!, levels.slice(0, -1), 'org-key', documents && { documents })
     for (const target of affected) assert.equal(affectedDocument(change, doc(root + target)), true, target)
     for (const target of kept) assert.equal(affectedDocument(change, doc(root + target)), false, target)
   }
@@ -279,6 +281,13 @@ test('workspace writers expire their dependent panes and preserve unrelated reco
   assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/home/agreement-template'), true)
   assert.equal(affectedDocument(agreementWrite, '/api/editor/organizations/org-key/products/other/agreement-template'), false)
   check('/calendar/settings/stay/nightly?product_id=home', ['/calendar?view=homes&product_id=home', '/products/home', '/products/home/price', '/products/home/availability'], ['/products/other/price'])
+  const nights = '/calendar/nights'
+  const selection = '?' + new URLSearchParams({ product_ids: JSON.stringify(['first-home', 'second-home']), from: '2027-01-02', to: '2027-01-03' })
+  const otherNight = nights + '/price' + selection.replace('from=2027-01-02', 'from=2027-01-01')
+  const price = nights + '/price' + selection
+  const percentage = price + '&mode=percent'
+  check(price, ['/calendar', nights + selection, percentage, nights + '/minimum' + selection], [otherNight])
+  check(percentage, ['/calendar', nights + selection, price, nights + '/minimum' + selection], [otherNight + '&mode=percent'])
   check('/bookings/booking/refund', ['/menu', '/payments/unpaid', '/earnings/booking-value', '/insights', '/insights/rates/nightly-rate?kind=stay'], ['/products/home'])
   check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/products/home', '/website'], ['/earnings', '/messages'])
   check('/website/preferences/status', ['', '/website', '/website/preferences'], ['/locations', '/messages'])

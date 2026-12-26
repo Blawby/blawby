@@ -61,6 +61,8 @@ export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversati
   photo_rows: string
   file_rows: string | null
   delivery_rows: string | null
+  /** The turnover's timezone at submission, when the stored records establish it. */
+  checklist_timezone: string | null
   /** A submitted checklist's cleaner, when they sit in its conversation: who the host follows up with. */
   assigned_user_id?: string | null
   job_status?: TaskStatus | null
@@ -93,7 +95,7 @@ export function conversationHistorySql(
   ) END` : 'NULL'
   return { query: `WITH page AS MATERIALIZED (
       SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id,
-        m.event_name, m.occurred_at, m.body, m.payload_json${authorized ? ', a.viewer_role, a.kind' : ''}
+        m.event_name, m.occurred_at, m.body, m.payload_json, m.dedupe_key${authorized ? ', a.viewer_role, a.kind' : ''}
       FROM messages m${authorized ? ' CROSS JOIN authorized a ON a.id = m.conversation_id WHERE m.conversation_id = (SELECT id FROM authorized) AND' : ' WHERE'} ${scope.query}
         ${window.before === null ? '' : 'AND m.sequence < ?'}
       ORDER BY m.sequence DESC LIMIT ?
@@ -113,12 +115,17 @@ export function conversationHistorySql(
         'cloudflare_image_id', f.cloudflare_image_id, 'public_url', f.public_url, 'thumbnail_url', f.thumbnail_url, 'file_name', f.file_name,
         'file_size', f.file_size)) FROM (${files}) f) END AS file_rows,
       ${receipts} AS delivery_rows,
-      CASE WHEN json_type(m.payload_json, '$.checklist') = 'object' THEN (
-        SELECT assigned.userId FROM tasks t
-        JOIN member assigned ON assigned.id = t.assigned_member_id AND assigned.organizationId = t.organization_id
+      -- Older submissions can use the exact close version or a move-out task, whose timezone is fixed at creation.
+      COALESCE(json_extract(m.payload_json, '$.timezone'), CASE
+        WHEN m.dedupe_key = 'task-closed:' || checklist_task.id || ':' || checklist_task.version
+          OR instr(checklist_task.dedupe_key, 'turnover:' || checklist_task.subject_id || ':') = 1
+        THEN checklist_task.timezone
+      END) AS checklist_timezone,
+      CASE WHEN m.enrich AND json_type(m.payload_json, '$.checklist') = 'object' THEN (
+        SELECT submitted.userId FROM member submitted
         JOIN conversation_participants seat ON seat.conversation_id = m.conversation_id
-          AND seat.organization_id = m.organization_id AND seat.user_id = assigned.userId AND seat.role = 'member'
-        WHERE t.organization_id = m.organization_id AND t.id = json_extract(m.payload_json, '$.checklist.task_id')
+          AND seat.organization_id = m.organization_id AND seat.user_id = submitted.userId AND seat.role = 'member'
+        WHERE submitted.organizationId = m.organization_id AND submitted.userId = m.author_user_id
       ) END AS assigned_user_id,
       CASE WHEN m.enrich THEN ${referenceAssetsSql('m')} END AS reference_assets,
       CASE WHEN m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
@@ -132,7 +139,10 @@ export function conversationHistorySql(
           FROM tasks t WHERE t.organization_id = m.organization_id
           AND t.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1))
         END AS job_confirmation
-    FROM display m LEFT JOIN authors a ON a.id = m.author_user_id ${visibleAuthors} ORDER BY m.sequence`,
+    FROM display m LEFT JOIN authors a ON a.id = m.author_user_id ${visibleAuthors}
+    LEFT JOIN tasks checklist_task ON m.enrich AND checklist_task.organization_id = m.organization_id
+      AND checklist_task.id = json_extract(m.payload_json, '$.checklist.task_id')
+    ORDER BY m.sequence`,
   params: [...(scope.params ?? []), ...(window.before === null ? [] : [window.before]), window.limit + 1, window.limit] }
 }
 

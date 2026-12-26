@@ -2,9 +2,9 @@ import { affectedDocument } from '../../../shared/dashboard-document-change'
 import { Said } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
-import { preloadScreen } from '@blawby/dashboard/native'
+import { preloadScreen, widthNow } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
-import { resolveDashboardLevels } from '../../../shared/dashboard-route'
+import { paintedLevels, resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
@@ -249,8 +249,8 @@ export const platform: Platform = {
     useEffect(() => { services.setUserId(userId ?? null) }, [userId])
     // Billing resumes signed in: honor the analytics choice made while signed out.
     useEffect(() => { void reconcileAnalyticsConsent() }, [])
-    // Which screen of a business was opened, and at which of its tabs.
-    const level = levels.at(-1)
+    // On a phone a paired reservation is addressed before the reader actually opens it.
+    const level = paintedLevels(levels, widthNow('lg')).at(-1)
     const tab = new URLSearchParams(url.split('?')[1]).get('tab')
     const section = level && level.org !== null && business ? `${level.id}${tab ? `:${tab}` : ''}` : null
     useEffect(() => {

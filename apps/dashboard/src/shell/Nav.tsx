@@ -1,5 +1,5 @@
 import React from 'react'
-import { Image, Pressable, View, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Platform, Pressable, View, type TextStyle, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import type { ShellWorkspace } from '../host'
 import { icons } from '../icons'
@@ -37,15 +37,20 @@ export function ShellNav({ workspace, tabs, active, unread, todayWork, ink, acco
   const shown = (bottom: boolean, top: boolean) => pick<ViewStyle['display']>(bottom ? 'flex' : 'none', top ? 'flex' : 'none')
   // In the apps a phone's bar is a tab bar to assistive technology; `at` gives the apps their width's own value.
   const tabBar = pick(true, false)
+  const iosTabBar = Platform.OS === 'ios' && tabBar
   const home = workspace.sections[0]?.to ?? '/dashboard'
   const menu = tabs.find(section => section.id === 'menu')
   const others = tabs.filter(section => section !== menu)
   const gutter = at('sm', 16, 24)
   const linkProps = (section: Section, selected: boolean) => !tabBar
     ? { ...link(section.to, () => go(section.to)), 'aria-current': selected ? 'page' as const : undefined }
-    : { accessibilityRole: 'tab' as const, accessibilityState: { selected }, onPress: () => go(section.to) }
-  const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label" style={{ color: pick(selected ? ink.accent : ink.secondary, top),
-    fontFamily: nav.font_family, fontWeight: String(selected ? nav.selected_font_weight : nav.font_weight) as TextStyle['fontWeight'], fontSize: pick(nav.font_size, 14), lineHeight: pick(undefined, 20) }}>{section.label}</Text>
+    : { accessibilityRole: 'tab' as const, accessibilityState: { selected }, onPress: () => go(section.to),
+        ...(iosTabBar ? { accessibilityShowsLargeContentViewer: true, accessibilityLargeContentTitle: section.label } : {}) }
+  // Keep persistent iOS tabs compact, with the full label available in the Large Content Viewer.
+  const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label"
+    {...(iosTabBar ? { dynamicTypeRamp: 'caption2' as const, maxFontSizeMultiplier: 1.2 } : {})}
+    style={{ color: pick(selected ? ink.accent : ink.secondary, top), textAlign: iosTabBar ? 'center' : undefined,
+      fontFamily: nav.font_family, fontWeight: String(selected ? nav.selected_font_weight : nav.font_weight) as TextStyle['fontWeight'], fontSize: pick(nav.font_size, 14), lineHeight: pick(undefined, 20) }}>{section.label}</Text>
   // A tab's mark sits on a tab's picture in the bottom bar and after its label in the top bar.
   const mark = (section: Section, place: 'picture' | 'label') => {
     const marked = section.indicator === 'unread_conversations' ? unread : section.indicator === 'today_work' && todayWork
@@ -64,7 +69,7 @@ export function ShellNav({ workspace, tabs, active, unread, todayWork, ink, acco
   // A cell of the bottom bar shares its width with every other; in the top bar a tab is its label with a line under it while it is open.
   const cell = { flexGrow: pick(1, 0, true), flexBasis: pick<number | 'auto'>(0, 'auto'), minWidth: 0, alignItems: 'center' as const, justifyContent: 'center' as const }
   return <View testID="dashboard-nav" {...(tabBar ? { accessibilityRole: 'tablist' as const } : {})}
-    style={{ flexDirection: 'row', alignItems: 'center', gap: pick(0, 16), height: pick(nav.height, 72), paddingHorizontal: pick(0, gutter),
+    style={{ flexDirection: 'row', alignItems: 'center', gap: pick(0, 16), ...(iosTabBar ? { minHeight: nav.height } : { height: pick(nav.height, 72) }), paddingHorizontal: pick(0, gutter),
       borderTopWidth: pick(nav.border_width, 0), borderBottomWidth: pick(0, 1), borderColor: ink.border, backgroundColor: ink.background }}>
     <View style={{ display: shown(false, true), flex: 1, flexDirection: 'row', minHeight: 32 }}>
       <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

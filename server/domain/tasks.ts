@@ -9,7 +9,7 @@ import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { d1JsonStringSet, execute, executeBatch, mergeStatements, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBookingDetailsSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { conversationMemberSql, messageQueries, participantGuard } from '~/server/domain/conversations'
@@ -1440,7 +1440,7 @@ export interface OpenWorkRow {
   party_size: number | null; guest_name: string | null
   /** The guest's account picture, for a card about them. */
   guest_image_url: string | null; product_kind: ProductKind | null; product_name: string | null; location_title: string | null
-  guest_conversation_id: string | null; viewer_seated: number
+  guest_conversation_id: string | null; viewer_seated: number; viewer_can_read_booking: number
   /** The team conversation this job was posted in, when the viewer sits in it. */
   team_conversation_id: string | null
   /** A failed message's template title. */
@@ -1544,6 +1544,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: stri
         p.kind AS product_kind, COALESCE(sc.internal_name, p.name) AS product_name, l.title AS location_title,
         r.id AS guest_conversation_id, sc.offer_cleans_on_decline OR sc.offer_cleans_to_all AS show_cleaning_assignment,
         ${conversationMemberSql('r', viewer.user)} AS viewer_seated,
+        (b.id IS NOT NULL AND ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)}) AS viewer_can_read_booking,
         (SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.user_id = ${viewer.user} AND seat.role = 'member'
           WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
             AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
@@ -1955,7 +1956,11 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const message = conversationId ? messageQueries({
     conversationId, authorKind: 'member', authorUserId: viewer.principal.userId,
     body, dedupeKey: `task-closed:${taskId}:${current.version + 1}`, occurredAt: now,
-    ...(authored ? { payload: { task_outcome: true, ...(submission ? { checklist: submission } : {}), ...(skippedChecklist ? { checklist_skipped: true } : {}) } } : {}),
+    ...(authored ? { payload: {
+      task_outcome: true,
+      ...(submission ? { checklist: submission, timezone: current.timezone } : {}),
+      ...(skippedChecklist ? { checklist_skipped: true } : {}),
+    } } : {}),
     guard: participantGuard('c', viewer.principal.userId, 'member'),
   }) : null
   try {

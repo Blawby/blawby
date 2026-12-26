@@ -7,7 +7,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -91,14 +91,16 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
   // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
   const homes = input.document && !input.stayEditorHomes ? null : prepareStayHomesDocument(null)
-  const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
+  const homePresence = input.document && !homes ? stayHomesPresenceQuery() : null
+  const paymentQueries = range === 'today' ? [
+    unpaidQuery(management, {
+      sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
+    checkoutSellerQuery({ query: management.sql, params: [] }),
+  ] : []
   const queries = [
     membership,
     withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
     withViewer(membership, openWorkQuery(BATCH_VIEWER, to, now.toISOString())),
-    // What the bookings with a payment due today owe, for the people who manage the business.
-    withViewer(membership, unpaidQuery(range === 'today' ? management : { sql: 'NULL' }, {
-      sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
         UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
@@ -108,8 +110,6 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
         UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
           WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
-    // Whether the business can take the money Today asks for.
-    withViewer(membership, checkoutSellerQuery({ query: range === 'today' ? management.sql : 'NULL', params: [] })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
     // Only arrivals need readiness, and only departures need their following clean. The wide UTC window includes every home's local day.
     withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before,
@@ -117,7 +117,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       FROM bookings b INDEXED BY bookings_org_starts_idx
       WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, wideTo, wideTo, wideFrom] }),
     ...(input.document
-      ? [...(range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : []), withViewer(membership, work.query)]
+      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -125,26 +125,29 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         ]),
   ]
   const count = queries.length
-  queries.push(...[...(tasks?.queries ?? []), ...(input.document ? [stayHomesPresenceQuery()] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
+  const paymentsEnd = count + paymentQueries.length
+  const tasksEnd = paymentsEnd + (tasks?.queries.length ?? 0)
+  queries.push(...[...paymentQueries, ...(tasks?.queries ?? []), ...(homePresence ? [homePresence] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
   return { queries, read: (results: D1Result[]) => {
-    const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
-    const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
-      .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
+    const homeRows = results.slice(tasksEnd)
+    const presence = homePresence
+      ? (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
+          .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
+      : []
     return presentToday(results.slice(0, count), input, {
-      work,
-      tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
-      homes: homes ? homes.read(homeRows.slice(presence ? 1 : 0)) : null,
-      listingHomes: presence ?? [],
-      hasHomes: Boolean(presence?.length),
+      payments: results.slice(count, paymentsEnd),
+      tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(paymentsEnd, tasksEnd), viewer) : null,
+      homes: homes ? homes.read(homeRows) : null,
+      listingHomes: presence,
     })
   } }
 }
 
 async function presentToday(
-  [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, sellerResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
+  [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
-  context: { work: ReturnType<typeof prepareTodayWork>; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
-    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
+  context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+    homes: import('~/server/domain/stays').StayHome[] | null; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
@@ -176,7 +179,11 @@ async function presentToday(
     if (day === today(timezone)) return platformText(locale, 'cms_metadata.today.due_today')
     return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
   }
-  const recordPath = (bookingId: string, conversationId: string | null, seated: number) => bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null)
+  // Installed Android sends only a bearer session and opens a reservation URL in its booking screen, which has no composer.
+  const legacy = native || event && (releasedApp(event) || !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? ''))
+  const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => seated && conversationId && (legacy || !readable)
+    ? guestConversationPath(viewer.slug, conversationId)
+    : readable ? bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null) : null
   const first = (name: string | null) => name?.trim().split(/\s+/)[0] || null
   // Who booked, in the business's word: a home's guests, a law firm's client or clients.
   // A law firm's cards are about a client and a consultation, everyone else's about a guest and a reservation.
@@ -215,7 +222,7 @@ async function presentToday(
     const place = record.unit === 'nights' ? record.product_name : [record.product_kind === 'table' ? null : record.product_name, record.location_id === null ? platformText(locale, 'cms.online') : record.location_title].filter(Boolean).join(' · ') || null
     const bookingMoneyLine = administration ? money(record, locale, now) : null
     const line = [place, bookingMoneyLine].filter(Boolean).join(' · ') || null
-    const to = recordPath(record.id, record.conversation_id, record.viewer_seated)
+    const to = recordPath(record.id, record.conversation_id, record.viewer_seated, record.viewer_can_read_details)
     const opens = record.conversation_id && record.viewer_seated
     const welcome = record.conversation_id && opens ? welcomeOf(record.conversation_id) : undefined
     const named = !guest
@@ -331,7 +338,7 @@ async function presentToday(
     const listed = range === 'today' ? isTodaysWork(work, now) : day !== null && shows(day, work.timezone)
     const guest = first(work.guest_name)
     const group = work.party_size === null ? guestGroup(null, 1, locale, legal) : guestGroup(work.guest_name, work.party_size, locale, legal)
-    const to = work.booking_id ? recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated) : null
+    const to = work.booking_id ? recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated, work.viewer_can_read_booking) : null
     const facts = { manage, service: legal, assignee: work.assigned_member_id === null ? null : { name: work.assignee_name, you: work.assigned_to_viewer === 1 } }
     if (work.kind === 'custom') {
       // A task someone added: the viewer's, or nobody's for an owner or admin; closed in one tap from its card.
@@ -457,6 +464,7 @@ async function presentToday(
 
   // Who has to pay: a booking whose rent, balance or deposit fell due on or before today, as its open tasks say,
   // in the amounts its stored payments leave owing. The writes that cancel a booking or settle a debt close its tasks.
+  const [unpaidResult, sellerResult] = context.payments
   const paymentsEnv = (input.presentation ?? native)?.env
   const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
   const setup = paymentsEnv && seller ? await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller) : null
@@ -464,7 +472,7 @@ async function presentToday(
   // The payments action is available to businesses whose kind can take payments.
   const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
   const paymentStep = paymentsNextStep(setup, locale, viewer.slug, 'today')
-  const owing = new Map((unpaidResult!.results as UnpaidRow[]).map(row => [row.id, row]))
+  const owing = new Map((payments.size ? unpaidResult!.results as UnpaidRow[] : []).map(row => [row.id, row]))
   for (const [bookingId, tasks] of payments) {
     const work = tasks[0]!
     const row = owing.get(bookingId)
@@ -509,7 +517,7 @@ async function presentToday(
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, work.guest_image_url), icon: 'i-lucide-credit-card', headline,
       line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, due.findLast(entry => entry.reason === 'rent')!.period_end!, locale) : amount].filter(Boolean).join(' · '),
       action: { ...opens && guest ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : opened, ...(rentPeriod ? { detail: toCollect(amount) } : {}) },
-      to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null, ...collect })
+      to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated, work.viewer_can_read_booking), draft: null, ...collect })
   }
 
   let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS
@@ -576,7 +584,7 @@ async function presentToday(
     ...(context.homes ? { home_context: { homes: context.homes, manage: canUpdateOperations } } : {}),
     actions: {
       add_task: await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['create'] } }),
-      add_stay: (context.homes ? context.homes.length > 0 : context.hasHomes) && canUpdateOperations,
+      add_stay: listingHomes.length > 0 && canUpdateOperations,
     },
   }
   // Installed TodayWork clients still read task sections. Their canonical task plan shares this batch.
@@ -614,7 +622,8 @@ async function presentToday(
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds, event !== undefined && releasedApp(event),
     ),
-    has_today_work: unlistedHomes.length > 0 || context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
+    // The work read includes undated tasks and every local day through today, even when showing Upcoming.
+    has_today_work: unlistedHomes.length > 0 || works.some(work => work.viewer_does && isTodaysWork(work, now)),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

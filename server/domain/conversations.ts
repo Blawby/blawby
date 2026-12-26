@@ -663,8 +663,9 @@ export type ConversationAccessRow = ConversationRow & {
   viewer_role: ParticipantRole; read_through: number | null; member_id: string | null; member_role: string | null
 }
 
-export function conversationAccessQuery(userId: string | BatchQuery, conversationId: string | BatchQuery, organizationId?: string): BatchQuery {
+export function conversationAccessQuery(userId: string | BatchQuery, conversationId: string | BatchQuery, organizationId?: string | BatchQuery): BatchQuery {
   const user = bound(userId), conversation = bound(conversationId)
+  const organization = organizationId === undefined ? undefined : bound(organizationId)
   // Whether the reader is the conversation's guest is read once: D1 plans an expression again everywhere it is written.
   const member = `(NOT who.guest AND membership.id IS NOT NULL AND (${guestConversationMemberSql('c', 'membership', 'who.guest')}
     OR (c.kind = 'team' AND seat.role = 'member')))`
@@ -678,8 +679,8 @@ export function conversationAccessQuery(userId: string | BatchQuery, conversatio
     LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = who.user_id
     LEFT JOIN member membership ON membership.organizationId = c.organization_id AND membership.userId = who.user_id
     LEFT JOIN messages reader ON reader.id = seat.last_read_message_id AND reader.conversation_id = c.id
-    WHERE ${organizationId === undefined ? `(who.guest OR ${member})` : `c.organization_id = ? AND ${member}`}`,
-  params: [...user.params, ...conversation.params, ...organizationId === undefined ? [] : [organizationId]] }
+    WHERE ${organization ? `c.organization_id = ${organization.query} AND ${member}` : `(who.guest OR ${member})`}`,
+  params: [...user.params, ...conversation.params, ...organization?.params ?? []] }
 }
 
 export function conversationAccessFromRow(row: ConversationAccessRow | null | undefined, userId: string) {

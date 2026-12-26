@@ -154,9 +154,25 @@ test.describe('Plan and billing', () => {
         await expect(index.getByTestId('catalog-portal')).toContainText('Card, invoices and receipts, cancel')
         await expect(index.getByTestId('catalog-cancel')).toHaveCount(0)
 
-        if (width === 1440) await expect(page).toHaveURL(new URL(`${GROWTH}/billing/upgrade`, baseURL).href)
-        else await open(page, `${GROWTH}/billing/upgrade`)
         const upgrade = page.locator('#dashboard-panel-organization-upgrade')
+        if (width === 1440) {
+          await expect(page).toHaveURL(new URL(`${GROWTH}/billing/upgrade`, baseURL).href)
+          await expect(upgrade.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
+        } else {
+          await expect(page).toHaveURL(new URL(`${GROWTH}/billing`, baseURL).href)
+        }
+
+        await open(page, `${GROWTH}/menu`)
+        const billingLink = page.locator('#dashboard-panel-organization-settings').getByRole('link', { name: 'Plan and billing', exact: true })
+        const billingDestination = `${GROWTH}/billing/upgrade?pane=beside`
+        await expect(billingLink).toHaveAttribute('href', billingDestination)
+        await billingLink.click()
+        await expect(page).toHaveURL(new URL(billingDestination, baseURL).href)
+        if (width === WIDTHS[0]) {
+          await expect(upgrade).toBeHidden()
+          await index.getByRole('link', { name: 'Upgrade to Business', exact: true }).click()
+          await expect(page).toHaveURL(new URL(`${GROWTH}/billing/upgrade`, baseURL).href)
+        }
         await expect(upgrade.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
         await expect(upgrade.getByText('$149 per month. This upgrade applies immediately. Blawby calculates any prorated charge for the rest of your billing period.', { exact: true })).toBeVisible()
         // The four things Business adds and the action; the services are bought from their own introductions.
@@ -334,9 +350,29 @@ test.describe('Plan and billing', () => {
       await expect(payments).toContainText('We’re reviewing your business information.')
     }
 
-    // An agency takes no payment on its website, so managed ads is its first offer.
     await loginAs(page.request, baseURL!, undefined, agency.organizationId)
-    await open(page, `/dashboard/${agency.slug}/menu`)
+    const agencyRoot = `/dashboard/${agency.slug}`
+    const blog = `${agencyRoot}/website/blog`
+    const catalog = `${agencyRoot}/products`
+    await open(page, blog)
+    const blogPanel = page.locator('#dashboard-panel-organization-blog')
+    const emptyBlog = blogPanel.getByRole('heading', { name: 'No posts yet', exact: true })
+    await expect(emptyBlog).toBeVisible()
+    await expect(blogPanel.getByRole('link', { name: 'Write a post', exact: true })).toHaveAttribute('href', `${blog}/new`)
+    const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+    await page.getByTestId('dashboard-nav').locator(`a[href="${catalog}"]`).click()
+    await expect(page).toHaveURL(at(catalog))
+    const catalogPanel = page.locator('#dashboard-panel-catalog')
+    await expect(catalogPanel.getByRole('heading', { name: 'No offerings yet', exact: true })).toBeVisible()
+    await expect(catalogPanel.getByTestId(/^(dashboard-action-add(-home)?|empty-action)$/)).toHaveCount(0)
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+    await page.goBack({ waitUntil: 'commit' })
+    await expect(page).toHaveURL(at(blog))
+    await expect(emptyBlog).toBeVisible()
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+
+    // An agency takes no payment on its website, so managed ads is its first offer.
+    await open(page, `${agencyRoot}/menu`)
     const ads = page.getByTestId('dashboard-menu-managed-ads')
     await expect(ads).toContainText('Chris hand-manages your campaigns and meets with you weekly.')
     await expect(payments).toHaveCount(0)

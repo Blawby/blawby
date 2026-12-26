@@ -4,6 +4,8 @@ import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
+import { screenAddress } from '../../../../shared/dashboard-route'
+import { INBOX_FILTER_KEYS } from '../../../../shared/inbox-screen'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { newRequestId } from '../requestId'
 import { FormSheet } from './CatalogScreen'
@@ -15,7 +17,7 @@ import { DateTimeField } from '../DateTimeField'
 import { alpha, useMessage, Said, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
-import { SurfaceBack } from '../SaveBar'
+import { SurfaceBack, SurfacePath } from '../SaveBar'
 import { useBreakpoints } from '../shell/breakpoints'
 import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistDetail, ChecklistSheet } from './ThreadChecklist'
@@ -109,6 +111,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const say = useMessage(undefined, host)
   const data = doc.thread!
   const back = useContext(SurfaceBack)
+  const active = useContext(SurfacePath) === data.path
   const compact = !useBreakpoints().md
   const L: ThreadWords = useCallback((key, values) => threadLabel(data.labels, key, values), [data.labels])
   const [page, setPage] = useState<ConversationPage>(data.page)
@@ -232,10 +235,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const newest = page.entries.findLast(entry => entry.type !== 'day')
   const newestBusinessId = page.entries.findLast(entry => entry.type === 'message' && entry.side === 'business')?.id
 
-  // Opening a conversation reads it through to the newest message: one position for this reader, never a GET that writes.
+  // A conversation on screen reads through to its newest message, one position for this reader.
   const [readError, setReadError] = useState('')
   const readNewest = useCallback(async () => {
-    if (!visible) return
+    if (!active || !visible) return
     if (!newest || newest.sequence <= (page.page.read_through ?? 0)) return
     if (!page.entries.some(entry => entry.type !== 'day' && (entry.type !== 'message' || entry.author_user_id !== data.viewer_user_id))) return
     if (readThrough.current === newest.id) return
@@ -245,7 +248,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       if (!isRecord(result) || result.read !== true) throw new Said(L('cms.message_read_state_could_not_be_saved'))
       setReadError('')
     } catch (cause) { readThrough.current = null; setReadError(say(cause)) }
-  }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, visible])
+  }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, active, visible])
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
   useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id])
@@ -260,9 +263,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
   useEffect(() => {
-    if (route === undefined || !visible) return
+    if (!active || !visible) return
     return receiveRouteDraft(data.path, written => setDraft(current => current.trim() ? `${current}\n${written}` : written))
-  }, [data.path, route, visible])
+  }, [data.path, active, visible])
   // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
   const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
   const attach = useRef((_picked: PickedPhotos) => {})
@@ -416,7 +419,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
   const headerPeople = conversation.kind === 'team' || airbnbSupport ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
-  const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
+  const open = (to: string) => {
+    const filters = new URLSearchParams([...query].filter(([key]) => INBOX_FILTER_KEYS.some(filter => filter === key)))
+    void host.openRoute({ to: to === reservationTo ? screenAddress(to, filters) : to, presentation: 'page' })
+  }
   // The conversation is gone from this reader's list: the list reads again, then it opens.
   // Leaving returns to the mailbox the conversation was opened from.
   const left = () => { host.changed?.(); void host.openRoute({ to: data.path.slice(0, data.path.lastIndexOf('/')), presentation: 'page' }) }

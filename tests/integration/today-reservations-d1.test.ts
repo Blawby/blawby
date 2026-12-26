@@ -276,7 +276,7 @@ async function releasedTaskFormSchema(): Promise<{ safeParse(value: unknown): { 
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
 
 test('Today shows every booking type as one card for its own business, with the welcome as its action only where it applies', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, events, app, token, event, metrics, today } = await boot()
+  const { runtime, db, env, events, app, token, cookie, event, metrics, today } = await boot()
   try {
     const nativeToday = await today('bistro', 'today', true)
     assert.ok(nativeToday.website)
@@ -356,13 +356,14 @@ test('Today shows every booking type as one card for its own business, with the 
     // These reads, like the released iOS app's, do not say the viewer's zone, so each time names the home's.
     const visit = (instant: string) => `${new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))} · ${new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric' }).format(new Date(instant))}`
     const record = async (conversationId: string) => String(await db.prepare('SELECT booking_id FROM conversations WHERE id = ?').bind(conversationId).first('booking_id'))
+    const [evaBooking, ianBooking] = await Promise.all([record(evaConsultation), record(ianConsultation)])
 
     // A card about one person shows them, a class everyone booked into it.
     assert.deepEqual([...law.cards, ...bistro.cards, ...studio.cards].map(card => card.guest?.initial ?? null), ['E', 'I', 'N', null])
     // Each business sees its own bookings and nothing of another's, in the business's own word.
     assert.deepEqual(law.cards.map(shape), [
-      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${evaConsultation}` },
-      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${ianConsultation}` },
+      { id: `booking:${evaBooking}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${evaConsultation}/reservation/${evaBooking}?pane=beside` },
+      { id: `booking:${ianBooking}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${ianConsultation}/reservation/${ianBooking}?pane=beside` },
     ])
     assert.deepEqual([law.title, law.cards[0]!.when], ['You have 2 upcoming consultations', visit(estate.startsAt)])
     // A class is one card for everyone booked into it, and opens the date's own conversation to write to them all.
@@ -380,7 +381,7 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(nativeTurnover.kind, 'turnover')
     assert.equal(nativeTurnover.status, 'open')
     assert.deepEqual(inn.cards.map(shape), [
-      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
+      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/inn/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside` },
       // The owner's own clean opens the job's conversation, where its Done is.
       { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '', icon: 'i-lucide-brush-cleaning' },
         to: `/dashboard/inn/messages/${await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(stay.id).first('id')}` },
@@ -389,17 +390,22 @@ test('Today shows every booking type as one card for its own business, with the 
     const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
     const night = (date: string) => shortDay.format(new Date(`${date}T00:00:00Z`))
     assert.equal(inn.cards[0]!.when, `${night(inTwoDays)} – ${night(addLocalDays(inTwoDays, 3))}`)
-    const readDocument = async (path: string) => {
+    const readDocument = async (path: string, headers: Record<string, string> = { authorization: `Bearer ${token}`, origin: 'https://proof.example' }) => {
       const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
-        headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example' },
+        headers,
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
       assert.equal(response.status, 200, await response.clone().text())
       return await response.json()
     }
-    const upcoming = todayScreenResponseSchema.parse(await readDocument('/api/dashboard/today?org=inn&range=upcoming&document=true'))
-    const upcomingCard = upcoming.screen.layout.body.children?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:booking:${stay.id}`)
+    const upcomingPath = '/api/dashboard/today?org=inn&range=upcoming&document=true'
+    const stayCard = (document: unknown) => todayScreenResponseSchema.parse(document).screen.layout.body.children?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:booking:${stay.id}`)
+    const upcomingCard = stayCard(await readDocument(upcomingPath, { cookie }))
     assert.deepEqual(upcomingCard?.children?.map(node => node.id.split(':')[0]), ['when', 'guest-initial', 'title', 'line', 'divider', 'action'])
     assert.equal(upcomingCard?.action?.kind === 'route' && upcomingCard.action.to, inn.cards[0]!.to)
+    const androidAction = stayCard(await readDocument(upcomingPath, { authorization: `Bearer ${token}` }))?.action
+    assert.equal(androidAction?.kind, 'route')
+    assert.equal(androidAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
+    assert.ok(androidAction.draft?.includes(directions))
 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
     assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])
@@ -447,7 +453,7 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(hours?.lines, hoursEditor.rows.slice(1).map(row => `${row.label} · ${row.summary}`))
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [
-      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
+      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}/reservation/${table.body.booking_id}?pane=beside` },
     ])
     assert.equal(bistro.title, 'You have 1 upcoming reservation')
     // Upcoming bookings are not today's: Today holds only the setup a business that cannot take payment has left.

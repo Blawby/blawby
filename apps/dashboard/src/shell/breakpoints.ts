@@ -24,11 +24,6 @@ export function useAt(): At {
 /** Whether the window is at least `from` wide now: for a choice made as something opens, never for what is drawn. */
 export const widthNow = (from: DashboardWidth) => Dimensions.get('window').width >= widths[from]
 
-/** Whether the leaf `opened` names is a sheet over its index now: below `lg`. */
-export function useSheet(opened: string | undefined): boolean {
-  return !useBreakpoints().lg && opened !== undefined
-}
-
 /** A pane hidden by the width: `whenShown` is undefined while it shows, or settles as it shows again. */
 export type WhenShown = () => Promise<void> | undefined
 const always: WhenShown = () => undefined

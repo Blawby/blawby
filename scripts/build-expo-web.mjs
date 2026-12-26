@@ -35,7 +35,8 @@ const scripts = readdirSync(scriptDir).filter(file => file.endsWith('.js'))
 // Every dynamic import names, in the code that makes it, all the scripts it needs by the imported module's id (Expo's granular chunking, app.json):
 // `"paths":{"<id>":[scripts]}`. A module can share a script with others, so its id, not the script holding it, names its import. Each module of a
 // script is one section of the script's map and ends `},<id>,<dependencies>)`; the maps are read here and not served.
-const imports = new Map(scripts.flatMap(file => [...readFileSync(resolve(scriptDir, file), 'utf8').matchAll(/"paths":(\{(?:"\d+":\[[^\]]*\],?)*\})/g)]
+// The flat import table contains filenames such as [...path]. Let JSON parse the arrays, including brackets inside strings.
+const imports = new Map(scripts.flatMap(file => [...readFileSync(resolve(scriptDir, file), 'utf8').matchAll(/"paths":(\{"\d+":\[[^{}]*\})/g)]
   .flatMap(match => Object.entries(JSON.parse(match[1])))))
 const moduleIds = new Map()
 for (const file of scripts) {
@@ -99,8 +100,10 @@ const page = {
   // The Latin faces the dashboard's text is drawn in, Poppins and Today's Jost titles: the page downloads them beside its scripts, so its first
   // paint is in them and nothing moves when a face arrives after it.
   font_preloads: [...poppins.filter(([weight]) => weight < 700).map(([, [[url]]]) => url), jost[0][0]],
-  // Expo Router loads the root layout after its entry has run; the page names its scripts so they download beside it.
-  route: importOf('/apps/blawby/app/_layout.tsx'),
+  // Both layouts run on every dashboard page. Include the focused route beside them without loading the other tabs.
+  layouts: [...new Set([...importOf('/apps/blawby/app/_layout.tsx'), ...importOf('/apps/blawby/app/dashboard/_layout.tsx')])],
+  routes: Object.fromEntries(readdirSync(resolve(root, 'apps/blawby/app/dashboard/[scope]')).filter(file => file.endsWith('.tsx'))
+    .map(file => [file.slice(0, -4), importOf('/apps/blawby/app/dashboard/[scope]/' + file)])),
   screens,
 }
 mkdirSync(resolve(out, 'server'), { recursive: true })

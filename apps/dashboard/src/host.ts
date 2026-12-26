@@ -3,7 +3,7 @@ import type { DeviceNotificationState } from '../../../shared/device-notificatio
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { dashboardAppWords } from '../../../shared/dashboard-app-words'
-import type { DashboardLevel } from '../../../shared/dashboard-route'
+import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
 import { responseRefusal } from './catalog/ink'
@@ -150,9 +150,6 @@ export interface DashboardHost {
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
-  heldDocument?(path: string): unknown
-  readValues?(path: string, signal?: AbortSignal): Promise<unknown>
-  subscribeDocument?(path: string, listener: () => void): () => void
   /** What a screen shows may have changed: read it again. `messages` also hears every message of the inbox. */
   subscribeRefresh(listener: (reason?: 'document') => void, messages?: boolean): () => void
   /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
@@ -251,8 +248,11 @@ const atDestination = (route: string, destination: string) => route === destinat
 export function handRouteDraft(to: string, draft: string | undefined) {
   handed = null
   if (!draft) return
-  for (const receive of receivers) if (receive(pathOf(to), draft)) return
-  handed = { path: pathOf(to), draft }
+  const levels = resolveDashboardLevels(to)
+  const thread = levels.at(-2)
+  const path = levels.at(-1)?.thirdPane && (thread?.id === CONVERSATION_LEVEL_ID || thread?.id === ACCOUNT_CONVERSATION_LEVEL_ID) ? thread.path : pathOf(to)
+  for (const receive of receivers) if (receive(path, draft)) return
+  handed = { path, draft }
 }
 /** A conversation on screen at `route` takes the draft handed to its path, now or while it stays there. Returns the unsubscribe. */
 export function receiveRouteDraft(route: string | undefined, take: (draft: string) => void) {

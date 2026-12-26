@@ -1,10 +1,11 @@
 import { isCurrencyCode } from '~/shared/currencies'
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { formatMinorAmount } from '~/shared/prices'
+import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import type { HomeCalendarViewport, HomeCalendarWindow } from '~/shared/home-calendar-viewport'
 import { homeCalendarToday, parseCalendarEditorHomeIds, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow, allHomesMonthStart } from '~/shared/business-calendar'
 import { platformText } from '~/shared/platform-locales'
-import { bookingConversationOrRecordPath, bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
+import { guestConversationPath, bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { calendarShowsBookingWindow, releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
@@ -26,7 +27,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -412,7 +413,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
         // The web opens the guest's thread for a cleaner, who has no reservation page, and nothing for one outside the thread; the released apps open the turnover.
         ...(input.native ? { to: bookingEditorPath(input.slug, record.id) } : record.viewer_can_read_details ? { to: calendarReservationPath(input.slug, record.id) }
-          : record.viewer_seated ? { to: bookingConversationOrRecordPath(input.slug, record.id, record.conversation_id) } : {}),
+          : record.viewer_seated && record.conversation_id ? { to: guestConversationPath(input.slug, record.conversation_id) } : {}),
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
@@ -463,8 +464,14 @@ async function dashboardHomesCalendar(event: H3Event, window: HomesWindow, orgSl
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const homes = prepareHomesCalendar(event, window, slug, includeHomes)
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, homes.queries, window.page ? { singleStatement: true } : undefined)
-  return homes.read(rows, { env, organization })
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
+  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [...homes.queries, capabilities.query], window.page ? { singleStatement: true } : undefined)
+  const calendar = capabilities.read(rows.at(-1)!)
+  // The homes' own documents stay with the people who operate them.
+  const principal = memberAccessPrincipal(organization, { env, event })
+  const access = await stayAccessFor(principal, calendar.has_homes && !includeHomes)
+  const prices = await readsPrices(principal)
+  return homes.read(rows.slice(0, -1), calendar, access, prices)
 }
 
 /** A cleaner's calendar has no prices, booking rules, channel outcomes (which name the minimums) or steps left to publish a home. */
@@ -476,18 +483,12 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights', explainMinimumGaps: window.unit === 'nights' })
   // The released iPhone app's night sheet reads the chosen homes' own settings with their nights. Its decoder names photos, and nothing in it reads one.
   const context = includeHomes ? prepareStayHomeCores(plan.homes) : null
-  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
-  const queries = [...plan.queries, ...(context?.queries ?? []), ...(location ? [location] : []), capabilities.query]
+  const queries = [...plan.queries, ...(context?.queries ?? []), ...(location ? [location] : [])]
   // `shown` narrows what was read to the dates the document carries, for a read whose dates were chosen before the business's timezone was known.
-  return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization }: Pick<MemberResources, 'env' | 'organization'>, shown: { from: string; to: string; anchor?: string } = window) => {
-    const modes = capabilities.read(rows.at(-1)!)
-    // The homes' own documents stay with the people who operate them.
-    const principal = memberAccessPrincipal(organization, { env, event })
-    const access = await stayAccessFor(principal, modes.has_homes && !includeHomes)
-    const prices = await readsPrices(principal)
+  return { queries, read: (rows: MemberResources['rows'], capabilities: CalendarCapabilities, access: StayAccess, prices: boolean, shown: { from: string; to: string; anchor?: string } = window) => {
     const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
-    if (location && !calendar.homes.length && !rows.at(-2)!.results.length) {
+    if (location && !calendar.homes.length && !rows.at(-1)!.results.length) {
       throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
     }
     if (window.productIds && window.productIds.length !== calendar.homes.length) {
@@ -539,14 +540,14 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       }
       return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), ...(record.segments_json ? { version: record.version } : {}), accessibility_label: stay.guest_name || platformText(locale, 'cms.reserved'), label: stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: (native ? bookingEditorPath : calendarReservationPath)(slug, stay.booking_id) }
-          : native ? { to: bookingEditorPath(slug, stay.booking_id) } : stay.conversation_id ? { to: bookingConversationOrRecordPath(slug, stay.booking_id, stay.conversation_id) } : {}) }
+          : native ? { to: bookingEditorPath(slug, stay.booking_id) } : stay.conversation_id ? { to: guestConversationPath(slug, stay.conversation_id) } : {}) }
     }
     // A stay that checks out on the first morning is in the window: without it the grid takes a stay it already had as cancelled.
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date >= shown.from
     const stays = calendar.stays.filter(inWindow).map(labelled)
     // A guest moved partway through a stay is drawn on each home they slept at; `bookings` keeps one row per stay for the released apps.
     const segments = calendar.segments.filter(inWindow).map(labelled)
-    const inventory = { calendar: modes, from: shown.from, to: shown.to, homes, places: [],
+    const inventory = { calendar: capabilities, from: shown.from, to: shown.to, homes, places: [],
       manage: access.manage, presentation: localizedCalendarPresentation(locale),
       ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)).map(home => ({ ...dashboardStayHome(home), photos: [] })), manage: access.manage } } : {}),
     }
@@ -614,7 +615,9 @@ function calendarAirbnbSetupQuery(): BatchQuery {
 
 export async function readCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
   const scope = prepareCalendarPlacePresence(event, query, orgSlug, query.pagination === 'grid')
-  return scope.read(await readDashboardMemberResources(event, { slug: scope.slug }, scope.statements))
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
+  const source = await readDashboardMemberResources(event, { slug: scope.slug }, [...scope.statements, capabilities.query])
+  return scope.read({ ...source, rows: source.rows.slice(0, -1) }, capabilities.read(source.rows.at(-1)!))
 }
 
 /** The homes grid's scope and first window as statements of the caller's membership batch; the calendar page's batch carries them too. */
@@ -647,10 +650,8 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id`, params: ids.params },
     location ?? calendarAirbnbSetupQuery(),
   ]
-  return { slug, statements: [...scopeQueries, ...first.queries], read: async ({ env, organization, rows: all, session }: MemberResources) => {
+  return { slug, statements: [...scopeQueries, ...first.queries], read: async ({ env, organization, rows: all, session }: MemberResources, calendar: CalendarCapabilities) => {
     const rows = all.slice(0, scopeQueries.length)
-    // The first window's batch reads the calendar's capabilities as its last statement.
-    const calendar = first.capabilities.read(all.at(-1)!)
     const principal = memberAccessPrincipal(organization, { env, event })
     const access = await stayAccessFor(principal, calendar.has_homes)
     const prices = await readsPrices(principal)
@@ -716,7 +717,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
       ...(calendar.can_create_stay ? { add_stay_to: releasedApp(event) ? `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` : `${route}/stays/new` } : {}),
     } satisfies HomeCalendarViewport
-    const window = await first.read(all.slice(scopeQueries.length), { env, organization },
+    const window = first.read(all.slice(scopeQueries.length), calendar, access, prices,
       { ...(from ? datesFrom(from) : allHomesFirstWindow(now, earliest, firstDays(from))), anchor: all_homes.viewport.anchor })
     if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')
     for (const { home } of window.homes) homeCalendarToday(all_homes.today_by_timezone, home.timezone)

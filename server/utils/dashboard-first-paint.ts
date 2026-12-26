@@ -1,7 +1,7 @@
 import type { H3Event } from 'nitro/h3'
 import { setHeader } from 'nitro/h3'
 import { accountScreenView } from '~/shared/account-screen'
-import { dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
+import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
 import { dashboardRefusalDetails, type DashboardFirstPaint, type DashboardNotFound, type DashboardRefusalDetails } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
@@ -26,6 +26,7 @@ import { cloudflareEnv } from '~/server/utils/api-response'
 import { insightsPane } from '~/server/domain/insights'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
 import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
+import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { isRecord } from '~/server/utils/type-guards'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
@@ -127,12 +128,17 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const lists = new Map<string, string>()
     for (let hop = 0; hop < OPENING_HOPS && panes.length; hop++) {
       const deepest = panes.at(-1)!
-      const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
+      const document = documents[deepest.documentPath]
+      const direct = hop === 0 ? directConversationReservation(deepest, document, at) : undefined
+      const next = direct ?? openedFrom(deepest, document, at, desktop)
       if (!next) break
-      lists.set(next.split('?')[0]!, deepest.documentPath)
+      opened.push(next)
+      // The request's mobile hint sizes the batch. The browser's viewport decides whether to open the reservation.
+      if (direct && !desktop) break
+      const thread = resolve(next).findLast(level => /\/api\/messages\/[^/]+\/screen/.test(level.documentPath))
+      if (thread?.path !== deepest.path) lists.set(thread?.path ?? next.split('?')[0]!, deepest.documentPath)
       panes = paintedLevels(resolve(next, lists), desktop)
       await read(panes)
-      opened.push(next)
       at = next
     }
     const paint: DashboardFirstPaint = {
@@ -242,7 +248,8 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string,
         const value = await document(level.documentPath)
         // The rows a screen's rows choose are the ones its auto_open names: a create_open is the shell's own step, read by no chosen pane.
         const target = next.length ? openedFrom(level, value, at, true, true) : undefined
-        const opened = target ? resolveDashboardLevels(target).at(-1) : undefined
+        const levels = target ? resolveDashboardLevels(target) : []
+        const opened = levels.at(-1)?.beside ? levels.at(-2) : levels.at(-1)
         // A row in another workspace is read by its own workspace's pane, not by rows this batch read under this one.
         if (target && opened && opened.org === slug && opened.documentPath !== level.documentPath) draw(opened, next[0]!, target, next.slice(1))
         return value
@@ -356,6 +363,16 @@ export function prepareAccountPage(event: H3Event, url: string) {
         ? Promise.reject(pane.refuse()) : plans[index + 1]!.read(session, own(index + 1))))
     } }
   }
+}
+
+function directConversationReservation(level: DashboardLevel, document: unknown, at: string) {
+  const personal = level.id === ACCOUNT_CONVERSATION_LEVEL_ID
+  if ((!personal && level.id !== CONVERSATION_LEVEL_ID) || !dashboardAutoOpens(level, at)) return undefined
+  const address = new URL(at, 'https://dashboard.local')
+  if (personal && address.searchParams.get('intent') === 'booking-change') return undefined
+  const thread = (document as CatalogScreenDocument | undefined)?.thread
+  if (!thread?.reservation_to || thread.page.conversation.kind !== 'guest') return undefined
+  return thread.reservation_to + address.search
 }
 
 /** The row a screen opens on arrival, as the shell's panes open it; `autoOnly`, only the row its auto_open names. */

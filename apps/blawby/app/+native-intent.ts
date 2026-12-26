@@ -6,6 +6,18 @@ import { dashboardRedirect } from '../../../shared/dashboard-route'
 // so the router lets it go instead of opening it as a screen.
 const sessionReturns = ['blawby://billing/', 'krabiclaw://airbnb/callback']
 
+let openDashboardLink: ((path: string) => Promise<boolean>) | undefined
+
+export function handleDashboardLinks(open: NonNullable<typeof openDashboardLink>) {
+  openDashboardLink = open
+  return () => { if (openDashboardLink === open) openDashboardLink = undefined }
+}
+
+/** Only a focused dashboard visit takes over link handling. Boot and auth links stay with Expo Router. */
+export function followWarmDashboardLink(path: string) {
+  return openDashboardLink?.(path)
+}
+
 export function validInvitationId(id: unknown): id is string {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id)
 }
@@ -26,7 +38,11 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
   if (!initial) clearInitialURL()
   // A dashboard link that starts the app opens where the app lands (app/index.tsx), which follows it once someone is signed in.
   const linked = linkedDashboardPath(path)
-  if (linked) return initial ? '/' : linked
+  if (linked) {
+    if (initial) return '/'
+    // The default warm-link action can reuse a screen by file name, replacing its visit parameters.
+    return followWarmDashboardLink(linked)?.then(() => null) ?? linked
+  }
   const prefix = /^(?:blawby|krabiclaw):\/\/invitation(?=[/?#]|$)/.exec(path)
   if (prefix) {
     const query = /^\/?\?([^#]*)$/.exec(path.slice(prefix[0].length))

@@ -9,7 +9,8 @@ import { createTables } from './support/table-product.ts'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { createDeliveryReceipt, getDeliveryById, recordDeliveryOutcome } from '../../server/domain/guest-threads/deliveries.ts'
-import { appendMessage, resolveConversationAccess } from '../../server/domain/conversations.ts'
+import { appendMessage, findMessageByDedupeKey, resolveConversationAccess } from '../../server/domain/conversations.ts'
+import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { executeGuestThreadOperation, sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { listConversations, readGuestInbox, setConversationSeat } from '../../server/domain/guest-threads/repository.ts'
 import { moveBooking, requestBookingChange, respondToBookingChange } from '../../server/domain/guest-threads/booking-changes.ts'
@@ -22,6 +23,9 @@ import { registerDevice } from '../../server/domain/devices.ts'
 import { guestPaymentMessage, ownerPaymentMessage } from '../../server/notifications/payment-events.ts'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { memberAccessPrincipal, resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { readDashboardAnswer } from '../../server/utils/dashboard-first-paint.ts'
+import type { CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import { hashPassword } from 'better-auth/crypto'
 import { H3 } from 'nitro/h3'
 import bookingChangeRoute from '../../server/api/public/booking-changes/[conversation_id]/[message_id].ts'
@@ -458,7 +462,7 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
       "INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone, vertical, theme_id) VALUES ('org-turnover', 'Turnover Retreat', 'turnover', 'turnover', 'USD', 'Asia/Bangkok', 'lodging', 'tenant-theme-v1')",
       "INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('turnover-en', 'org-turnover', 'en', 1, 'published')",
       "INSERT INTO user (id, name, email) VALUES ('owner-turnover', 'Owner', 'owner@provider-proof.com'), ('cleaner-turnover', 'Cleaner', 'cleaner@provider-proof.com'), ('unassigned-turnover', 'Unassigned', 'unassigned@provider-proof.com')",
-      "INSERT INTO member (id, organizationId, userId, role) VALUES ('member-owner-turnover', 'org-turnover', 'owner-turnover', 'owner'), ('member-cleaner-turnover', 'org-turnover', 'cleaner-turnover', 'member'), ('member-unassigned-turnover', 'org-turnover', 'unassigned-turnover', 'member')",
+      "INSERT INTO member (id, organizationId, userId, role) VALUES ('member-owner-turnover', 'org-turnover', 'owner-turnover', 'owner'), ('member-cleaner-turnover', 'org-turnover', 'cleaner-turnover', 'cleaner'), ('member-unassigned-turnover', 'org-turnover', 'unassigned-turnover', 'member')",
       "INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('location-turnover', 'org-turnover', 'retreat', 'Retreat', 'Asia/Bangkok', 'active')",
       "INSERT INTO session (id, expiresAt, token, userId) VALUES ('session-cleaner', unixepoch() + 3600, 'session-token-cleaner', 'cleaner-turnover'), ('session-unassigned', unixepoch() + 3600, 'session-token-unassigned', 'unassigned-turnover')",
     ]) await db.prepare(statement).run()
@@ -474,6 +478,9 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
       kind: 'stay', name: 'Turnover Cabin', variants: [{ name: 'Turnover Cabin', prices: [{ unit_amount: 15000, currency: 'USD' }] }],
       stay: { location_id: 'location-turnover', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 2, assigned_member_id: 'member-cleaner-turnover' },
     } })
+    const ownerMembership = await resolveOrganizationMembership(env, { organizationId: access.organizationId, userId: access.actorId })
+    assert(ownerMembership)
+    await setListingAccess(db, env, memberAccessPrincipal(ownerMembership, { env }), { listingId: home.id, memberId: 'member-cleaner-turnover', access: 'tasks' })
     // A site checkout saves the guest's whole name in guest_name.
     const checkIn = addLocalDays(localDateAt(new Date(), 'Asia/Bangkok'), 14)
     const checkOut = addLocalDays(checkIn, 2)
@@ -495,6 +502,7 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     const memberTitle = `Reservation canceled - Ana, ${subjectDay}`
     assert.equal(ownerEmail!.subject, `Reservation cancelled: Ana Silva - Turnover Cabin @ ${formatCalendarRange(checkIn, checkOut, 'en-US')} · 2 nights · 2 adults, 1 child · $123.45 refunded`)
     for (const fact of ['guest@provider-proof.com', '$123.45', '3:30 PM']) assert(ownerEmail!.text.includes(fact), `the owner's alert states ${fact}`)
+    assert(ownerEmail!.html.includes(`href="https://proof.example/dashboard/turnover/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside"`))
     const androidMessage = {
       fid,
       data: { organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
@@ -517,6 +525,28 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
       organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
       path: `/dashboard/turnover/messages/${stay.conversation_id}`,
     })
+    const app = new H3().get('/dashboard/**', readDashboardAnswer)
+    const open = async (path: string) => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, {
+        headers: { authorization: 'Bearer session-token-cleaner' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200)
+      return await response.json() as Awaited<ReturnType<typeof readDashboardAnswer>>
+    }
+    const path = fcm[0]!.data.path!
+    const destination = await open(path)
+    assert('paint' in destination)
+    assert.deepEqual(destination.paint.opened, [])
+    const document = Object.values(destination.paint.documents).find((value): value is CatalogScreenDocument => (value as CatalogScreenDocument).thread?.path === path)
+    const thread = document?.thread
+    assert(thread)
+    assert.equal(thread.page.conversation.kind, 'guest')
+    assert.equal(thread.reservation_to, undefined)
+    assert.equal(thread.page.conversation.booking_id, null)
+    const cancellation = await findMessageByDedupeKey(db, `stay-cancellation:${stay.id}`)
+    assert(cancellation)
+    assert(thread.page.entries.some(entry => entry.id === cancellation.id))
+    assert.equal((await open(`${path}/reservation/${stay.id}?pane=beside`) as { notFound?: string }).notFound, 'page')
     for (const secret of ['Silva', 'guest@provider-proof.com', '$123.45', 'Door code']) {
       assert(!JSON.stringify([pushes, fcm]).includes(secret), `the member's alert leaves out ${secret}`)
     }

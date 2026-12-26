@@ -41,6 +41,7 @@ import onboardingFlowRoute from '../../server/api/dashboard/onboarding/flow.post
 import onboardingStepRoute from '../../server/api/dashboard/onboarding/step.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
 import menuRoute from '../../server/api/dashboard/menu.get.ts'
+import dashboardSearchRoute from '../../server/api/dashboard/search.get.ts'
 import settingsRoute from '../../server/api/dashboard/settings.get.ts'
 import homePatchRoute from '../../server/api/dashboard/stay-homes/[product_id].patch.ts'
 import homesRoute from '../../server/api/dashboard/stay-homes/index.get.ts'
@@ -150,6 +151,7 @@ async function boot(t: TestContext) {
   app.get('/api/dashboard/members', membersRoute)
   app.get('/api/dashboard/memberships/:subscription_id', membershipRoute)
   app.get('/api/dashboard/menu', menuRoute)
+  app.get('/api/dashboard/search', dashboardSearchRoute)
   app.get('/api/dashboard/message-templates', templatesRoute)
   app.post('/api/dashboard/message-templates', templateCreateRoute)
   app.get('/api/dashboard/message-templates/offerings', templateOfferingsRoute)
@@ -901,4 +903,15 @@ test('Swift InboxRowView and ConversationHeader: a help-page case is its senderâ
   const { screen } = await call('GET', '/api/messages?view=screen&org=platform', undefined, 200, 'dashboard')
   assert.deepEqual(screen.layout.header.children.find((node: { id: string }) => node.id === 'inbox-filters').children.map((node: { text: string }) => node.text), ['All', 'Unread', 'People', 'Support', 'Team', 'Jobs'])
   assert.deepEqual((await readWorkspaceInbox(db, 'blawby', { locale: 'en', userId: OWNER, kind: 'support', limit: 10, offset: 0 })).threads.map(row => [row.id, row.kind, row.title]), [[id, 'support', 'Hana Host']])
+  const searchPath = (slug: string) => `/api/dashboard/search?${new URLSearchParams({ org: slug, q: 'My calendar is not connecting' })}`
+  const search = async (slug: string) => {
+    const { results } = await call('GET', searchPath(slug), undefined, 200, 'dashboard')
+    return (results as Array<{ type: string; path: string; snippet: string }>)
+      .filter(result => result.type === 'thread').map(({ path, snippet }) => [path, snippet])
+  }
+  assert.deepEqual(await search('platform'), [[`/dashboard/platform/messages/${id}`, 'My calendar is not connecting.']])
+  assert.deepEqual(await search(ORG), [])
+  await run("UPDATE member SET role = 'member' WHERE id = 'm-blawby'")
+  const denied = await call('GET', searchPath('platform'), undefined, 404, 'dashboard')
+  assert.deepEqual(denied, { status: 404, message: 'Not found or access denied' })
 })

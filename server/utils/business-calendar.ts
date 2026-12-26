@@ -187,8 +187,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
   return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
-    // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
-    statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
+    statements: [...page, ...slotStatements, ...(homes?.statements ?? [])] }
 }
 
 /** The calendar screen as a pane: the dashboard page's batch carries its statements. */
@@ -298,7 +297,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const homesScope = view === 'homes' ? bookingOperation('homes') : undefined
   // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
   if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
-  const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages + slotCount), rows[0]!] }) : undefined
+  const read = homesScope ? await homes!.read({ ...source, rows: source.rows.slice(pages + slotCount) }, capabilities) : undefined
   const scope = read?.all_homes === undefined ? undefined : read
   // A month before or after the grid's first day, the day clamped to that month's length.
   const monthFrom = (months: -1 | 1) => { const from = parseDate(anchor).add({ months }).toString(); return root({ from, date: undefined, month: from.slice(0, 7) }).to }
@@ -445,8 +444,9 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
       const manual = Boolean(closure || (override?.kind === 'hours' && !override.periods.length))
       const open = location.status !== 'active' ? text('this_location_is_not_active') : closed
         ? closure?.note || override?.note || text(manual ? 'you_blocked_this_date' : 'closed_in_your_regular_hours') : undefined
-      // A day with timed bookings leads with them; whether the rest of it is open follows.
-      const booked = (payload?.items ?? []).filter(item => item.day_key === day && item.kind === 'booking' && item.status !== 'cancelled')
+      // The office's availability counts its own consultations. The day agenda also shows online consultations.
+      const booked = (payload?.items ?? []).filter(item => item.day_key === day && item.kind === 'booking' && item.status !== 'cancelled'
+        && (organization.vertical !== 'service' || item.location_id === location.id))
         .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
       const bookedNoun = booked.length ? resolveAggregateBookingPresentation(booked.map(({ id, product_kind: kind }) => {
         if (!kind || !PRODUCT_KINDS.includes(kind)) throw new Error(`Calendar booking ${id} has no valid product kind`)

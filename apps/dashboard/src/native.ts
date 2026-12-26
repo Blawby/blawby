@@ -1,6 +1,7 @@
 export { Dashboard } from './Dashboard'
+export { widthNow } from './shell/breakpoints'
 export { DashboardShell } from './shell/Shell'
-export { AddressBoundary } from './shell/Panes'
+export { AddressBoundary, DashboardTitle } from './shell/Panes'
 export { createDocuments, DashboardDocuments, shownDashboardLevels } from './shell/documents'
 export { inkOf } from './ink'
 export { ModalScope, useScopeModalShown } from './Dialog'

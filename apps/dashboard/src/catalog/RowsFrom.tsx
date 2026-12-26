@@ -1,80 +1,41 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { Text } from '../Typography'
-import { catalogRowsFromSchema, catalogValuesFromSchema, type CatalogRowsFrom, type CatalogScreenDocument, type CatalogValuesFrom } from '../../../../shared/catalog-screen'
+import { catalogRowsFromSchema, type CatalogRowsFrom, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { ReadFailure } from '../ReadFailure'
 import { useMessage, type CatalogInk } from './ink'
 
-type Reading<T> = { source: string | CatalogScreenDocument | undefined; result?: T; failure?: string }
+type Reading = { source: CatalogScreenDocument; result?: CatalogRowsFrom; failure?: string }
 
 /**
  * What a screen reads once it has painted, from the one request its document names, as Insights reads a Marketing page's numbers.
  * Each read of the document reads it again, so a choice made on the screen is answered by the read after it.
  */
-function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument | undefined, request: { path: string; loading_label: string } | undefined, parse: (value: unknown) => T, held = false) {
+export function useRowsFrom(host: DashboardHost, document: CatalogScreenDocument | undefined) {
   const say = useMessage(undefined, host)
   const [attempt, setAttempt] = useState(0)
   const currentHost = useRef(host)
   currentHost.current = host
-  const path = request?.path
-  // A stored-value read belongs to the endpoint, even if the form's document was refreshed.
-  const source = held ? path : document
-  const seed = (): Reading<T> => {
-    const value = held && path ? host.heldDocument?.(path) : undefined
-    return { source, result: value === undefined ? undefined : parse(value) }
-  }
-  const [reading, setReading] = useState(seed)
-  if (held && reading.source !== source) setReading(seed())
+  const path = document?.rows_from?.path
+  const [reading, setReading] = useState<Reading>()
   useEffect(() => {
     if (!document || !path) return
     const controller = new AbortController()
-    const read = held && currentHost.current.readValues
-      ? currentHost.current.readValues(path, controller.signal)
-      : currentHost.current.request(path, 'GET', undefined, controller.signal)
-    void read.then(value => {
-      if (!controller.signal.aborted) setReading({ source, result: parse(value) })
+    void currentHost.current.request(path, 'GET', undefined, controller.signal).then(value => {
+      if (!controller.signal.aborted) setReading({ source: document, result: catalogRowsFromSchema.parse(value) })
     }).catch(cause => {
       if (controller.signal.aborted) return
-      const failure = say(cause, held ? 'document' : 'read')
-      setReading(previous => ({ source, failure, result: previous.source === source ? previous.result : undefined }))
+      const failure = say(cause, 'read')
+      setReading(previous => ({ source: document, failure, result: previous?.source === document ? previous.result : undefined }))
     })
     return () => controller.abort()
-  }, [source, path, attempt, parse, say, held])
-  useEffect(() => {
-    if (held && path) return currentHost.current.subscribeDocument?.(path, () => setAttempt(count => count + 1))
-  }, [path, held, host.subscribeDocument])
-  const current = reading?.source === source ? reading : undefined
+  }, [document, path, attempt, say])
+  const current = reading?.source === document ? reading : undefined
   const result = current?.result
   const retry = useCallback(() => setAttempt(count => count + 1), [])
-  return { result, failure: current?.failure, loading: Boolean(path && !result && !current?.failure), label: request?.loading_label, retry }
+  return { result, failure: current?.failure, loading: Boolean(path && !result && !current?.failure), label: document?.rows_from?.loading_label, retry }
 }
-
-const parseRows = (value: unknown) => catalogRowsFromSchema.parse(value)
-const parseValues = (value: unknown) => catalogValuesFromSchema.parse(value)
-
-/** A screen's provider rows, from its `rows_from` request. */
-export const useRowsFrom = (host: DashboardHost, document: CatalogScreenDocument | undefined) => useAfterPaint<CatalogRowsFrom>(host, document, document?.rows_from, parseRows)
-
-/** A form's stored values, from its `values_from` request. */
-export const useValuesFrom = (host: DashboardHost, document: CatalogScreenDocument | undefined) => useAfterPaint<CatalogValuesFrom>(host, document, document?.values_from, parseValues, true)
-
-/**
- * The document with its stored values: once answered, each named field holds its stored value. Until then the named fields are off and say the loading
- * label; a failure is said in them with a way to read again. `waiting` keeps Save off until the values have arrived.
- */
-export function withValuesFrom(document: CatalogScreenDocument, state: Pick<ReturnType<typeof useValuesFrom>, 'result' | 'loading' | 'failure' | 'retry'>): { document: CatalogScreenDocument; waiting?: ValuesWaiting } {
-  const request = document.values_from
-  if (!request) return { document }
-  const named = (key: string) => request.fields.includes(key)
-  const answered = state.result
-  if (answered) return { document: { ...document, fields: document.fields.map(field => named(field.key) ? { ...field, value: answered[field.key] ?? '' } : field) } }
-  return { document: { ...document, fields: document.fields.map(field => named(field.key) ? { ...field, disabled: true, ...state.loading ? { placeholder: request.loading_label } : {} } : field) },
-    waiting: { fields: request.fields, failure: state.failure, retry_label: request.retry_label, retry: state.retry } }
-}
-
-/** Fields still waiting for their stored values: Save stays off, and a failed read says why and can be read again. */
-export type ValuesWaiting = { fields: string[]; failure?: string; retry_label: string; retry(): void }
 
 /** The document with its provider rows: one of the same id replaces the painted row, the rest join their groups. */
 export function withRowsFrom(document: CatalogScreenDocument, result: CatalogRowsFrom | undefined): CatalogScreenDocument {

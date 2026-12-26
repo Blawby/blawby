@@ -1,3 +1,4 @@
+import { conversationPath } from './inbox-screen'
 import type { DashboardLayoutNode } from './dashboard-layout'
 import type { ChecklistSubmissionView } from './turnover-checklist-types'
 
@@ -36,11 +37,23 @@ export function isPlatformMessageAuthor(value: string): value is typeof PLATFORM
 export type ConversationViewerRole = 'guest' | 'member'
 
 export function guestConversationPath(orgSlug: string, conversationId: string): string {
-  return `/dashboard/${encodeURIComponent(orgSlug)}/messages/${encodeURIComponent(conversationId)}`
+  return conversationPath(orgSlug, conversationId)
 }
 
 export function accountReservationPath(conversationId: string): string {
-  return `${guestConversationPath('account', conversationId)}/reservation`
+  return conversationReservationPath(guestConversationPath('account', conversationId), null)
+}
+
+export function conversationReservationPath(thread: string, bookingId: string | null): string {
+  return `${thread}/reservation${bookingId === null ? '' : '/' + encodeURIComponent(bookingId)}`
+}
+
+/** A conversation entry can show its reservation beside the thread where there is room. */
+export function conversationDestination(thread: string, reservation: string | undefined): string {
+  if (!reservation) return thread
+  const query = new URL(thread, 'https://dashboard.local').searchParams
+  query.set('pane', 'beside')
+  return `${reservation}?${query}`
 }
 
 export function bookingEditorPath(orgSlug: string, bookingId: string): string {
@@ -54,7 +67,9 @@ export function calendarReservationPath(orgSlug: string, bookingId: string): str
 
 /** A scheduling role can read a reservation without having a seat in its conversation. */
 export function bookingConversationOrRecordPath(orgSlug: string, bookingId: string, readableConversationId: string | null): string {
-  return readableConversationId === null ? bookingEditorPath(orgSlug, bookingId) : guestConversationPath(orgSlug, readableConversationId)
+  if (readableConversationId === null) return bookingEditorPath(orgSlug, bookingId)
+  const thread = guestConversationPath(orgSlug, readableConversationId)
+  return conversationDestination(thread, conversationReservationPath(thread, bookingId))
 }
 
 export interface MessageLink { label: string; url: string }

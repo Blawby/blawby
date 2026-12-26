@@ -141,9 +141,9 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (!connections++) disconnect = subscribeChanges(scope => { store.invalidate(scope); store.refresh(scope) })
       return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpening() } }
     },
-    finishNavigation(path?: string) {
+    finishNavigation(path?: string, foreground?: string) {
       navigation++
-      if (opening?.path !== path) closeOpening()
+      if (opening && opening.path !== path && opening.path !== foreground) closeOpening()
     },
     open(path?: string, eager = true) {
       if (path && opening?.path === path) return
@@ -156,6 +156,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         if ('error' in outcome) throw outcome.error
         return outcome.value
       } }
+      return () => { if (opening?.controller === controller) closeOpening() }
     },
     /** A screen opens the row its document names beside it, which was read ahead with it: that answer is the row's own read. One from an earlier address is checked again. */
     openBeside(path: string) {

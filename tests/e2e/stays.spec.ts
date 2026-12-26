@@ -46,10 +46,10 @@ async function expectStatus(response: Pick<APIResponse, 'status' | 'text'>, stat
 async function commitListingLeaf(page: Page, status = 200) {
   const written = page.waitForResponse(response => ['POST', 'PUT', 'PATCH'].includes(response.request().method()) && /^\/api\/(editor|dashboard)\//.test(new URL(response.url()).pathname))
   const dialogs = page.getByRole('dialog')
-  const save = (await dialogs.count() ? dialogs.last() : page).getByRole('button', { name: 'Save', exact: true })
+  const save = (await dialogs.count() ? dialogs.last() : page).getByRole('button', { name: 'Save', exact: true, disabled: false })
   await save.click()
   await expectStatus(await written, status)
-  await expect.poll(async () => await save.count() === 0 || await save.isDisabled()).toBe(true)
+  await expect(save).toHaveCount(0)
 }
 
 /** The photos a home needs before it is listed. */
@@ -1514,7 +1514,15 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await captureWholePage(page, info.outputPath('today-dot-375.png'))
   for (const booking of [prior, arrival]) {
     await page.goto(`/dashboard/${slug}/bookings/${booking.data!.booking_id}/payment`)
-    await page.locator('#dashboard-panel-booking-payment').getByRole('textbox', { name: 'Amount (THB)', exact: true }).fill('100')
+    const amount = page.locator('#dashboard-panel-booking-payment').getByRole('textbox', { name: 'Amount (THB)', exact: true })
+    if (booking === prior) {
+      await amount.fill('-100')
+      await expect(page.getByTestId('catalog-save')).toBeDisabled()
+      await amount.fill('0')
+      await expect(page.getByTestId('catalog-save')).toBeDisabled()
+    }
+    await amount.fill('100')
+    if (booking === prior) await captureWholePage(page, info.outputPath('stay-host-parity-record-payment-375.png'))
     await page.getByTestId('catalog-save').click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/bookings/${booking.data!.booking_id}`)
   }

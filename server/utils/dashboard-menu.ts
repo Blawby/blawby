@@ -20,11 +20,12 @@ import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
 import { hasPayments, nextOffer, offerCard, planUpgradeDestination } from '~/shared/offers'
-import { BUSINESS_PLAN_ID } from '~/shared/billing-model'
+import { billingPlanActions, BUSINESS_PLAN_ID } from '~/shared/billing-model'
 import { prepareServices } from '~/server/utils/organization-services'
 import { connectStatus, stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
-import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { hasBillingUpdatePermission, organizationPlanStatus } from '~/server/utils/billing'
+import { prepareOrganizationSubscriptionTerms } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { platformText } from '~/shared/platform-locales'
 
@@ -74,7 +75,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const readsAnalytics = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ analytics: ['read'] }))
   const scope = { sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }
   const insights = prepareInsightsIndex()
-  const billing = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
+  const billing = prepareOrganizationSubscriptionTerms({ sql: BATCH_VIEWER.organization })
   const earned = years.length * 2
   const queries: BatchQuery[] = [...years.flatMap(year => earningsYearQueries(scope, year)), ...insights.queries,
   publicReviewAggregateQuery(`organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END`, []), mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
@@ -112,14 +113,18 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   }
   const base = `/dashboard/${encodeURIComponent(organization.slug)}`
   const connectsPayments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
-  const paymentsEntitled = getPlanEntitlements(billing.read(rows.at(-1)!, organization.id)).payments === true
+  const { status } = organizationPlanStatus(organization.id, billing.read(rows.at(-1)!), now)
+  const paymentsEntitled = getPlanEntitlements(status.plan).payments === true
+  const canUpdateBilling = await hasBillingUpdatePermission(organization.id, organization.role)
+  const billingTo = !released && canUpdateBilling && billingPlanActions(status).changes.some(change => change.timing === 'immediate')
+    ? `${base}/billing/upgrade?pane=beside` : `${base}/billing`
   const agreed = (rows.at(-2)!.results as Array<{ service: string }>).map(row => row.service)
   const vertical = normalizeVertical(organization.vertical) as OrganizationVertical
   const account = stripeConnectedAccountFromRow(rows.at(-3)!.results[0])
   const offered = nextOffer({
     vertical, payments_entitled: paymentsEntitled, payments_status: paymentsEntitled ? connectStatus(account) ?? null : null,
     services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy') },
-    can: { update_billing: await roleAllows({ ...principal, permissions: { billing: ['update'] } }), connect_payments: connectsPayments },
+    can: { update_billing: canUpdateBilling, connect_payments: connectsPayments },
   }, locale)
   // The released native Menus draw the offer from here. A released iPhone opens Plan and billing for any of them, so it is given only what is taken up
   // there; Android opens only the billing and payments pages it has screens for.
@@ -132,7 +137,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
       ? [destination('locations', locationIndexTitle(organization.vertical, locale), 'i-lucide-map-pin', 'mappin.and.ellipse', 'business-locations')] : []),
     ...(permissions.team ? [destination('team', text('team'), 'i-lucide-users', 'person.2', 'team')] : []),
     ...(await roleAllows({ ...principal, permissions: { integrations: ['read'] } }) ? [destination('integrations', text('connections'), 'i-lucide-plug', 'link', 'connections')] : []),
-    ...(permissions.billing ? [destination('billing', text('billing'), 'i-lucide-receipt', 'doc.text', 'billing')] : []),
+    ...(permissions.billing ? [destination('billing', text('billing'), 'i-lucide-receipt', 'doc.text', 'billing', billingTo)] : []),
     ...(canOpenPlatformAccounts(organization, user.role) ? [destination('platform-accounts', text('platform_accounts'), 'i-lucide-shield-user', 'person.badge.key', 'platform-accounts')] : []),
     ...(canOpenPlatformReports(organization, user.role) ? [destination('platform-reports', text('platform_reports'), 'i-lucide-flag', 'flag', 'platform-reports')] : []),
     { id: 'account', native: 'account', ...ACCOUNT_SETTINGS_DESTINATION, label: text('account'), document: accountScreenReference(ACCOUNT_SETTINGS_DESTINATION.to) },
@@ -144,13 +149,14 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
   const personal: CatalogRow = { id: 'switch-personal', label: text('switch_personal'), icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
     native: 'switch-personal', action: { kind: 'switch_workspace', label: text('switch_personal'), organization_id: null, to: '/dashboard/account' } }
+  const signOut = accountSignOutRow(locale)
   const navigation = [
     ...groups,
     ...native ? [
       { id: workspaces.id, label: workspaces.label, subtitle: workspaces.summary, icon: workspaces.icon, native: workspaces.native, action: {} },
       help, ...(payments ? [payments] : []),
     ] : [{ ...personal, action: {} }],
-    { ...accountSignOutRow(locale), action: {} },
+    { ...signOut, action: {} },
   ]
   const primary_action = features.includes('stays') && await roleAllows({ ...principal, permissions: { products: ['create'] } })
     ? { ...destination('add-listing', text('create_listing'), 'i-lucide-plus', 'plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: text('host_home') } : null
@@ -161,7 +167,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const profileTo = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
   const screen: CatalogScreenDocument = {
     title: text('menu'), presentation: dashboardPresentation, fields: [], card_image_size: 48, insights: index, permissions,
-    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), accountSignOutRow(locale)],
+    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), signOut],
     // Earnings and Insights share a row on a phone, as Airbnb's Menu: Earnings names its month over the month's figure,
     // Insights puts its rating and review count on one line over the listings' photos.
     cards: [

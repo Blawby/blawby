@@ -389,13 +389,13 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const labels = stayPaymentMethodLabels(locale)
     return form(overdue ? t('rent_payment') : t('record_a_payment'), [
       ...(months ? [{ key: 'period_start', label: t('for'), kind: 'select' as const, value: first?.period_start ?? 'whole-stay', choices: months }] : []),
-      { key: 'amount_minor', label: t('amount'), kind: 'money', suffix: currency, value: first ? minorAmountToMajor(open(first), currency) : '', signed: true, minor_digits: currencyFractionDigits(currency), hint: t('negative_for_a_refund') },
+      { key: 'amount_minor', label: t('amount'), kind: 'money', suffix: currency, value: first ? minorAmountToMajor(open(first), currency) : '', min: 1, minor_digits: currencyFractionDigits(currency) },
       { key: 'method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })) },
       { key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone), today: localDateAt(new Date(), timezone) },
       { key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true },
     ], { kind: 'submit_request', path: `${path}/payments?org=${org}`, method: 'POST', idempotency_key: 'idempotency_key', return_to: back },
     { rows: actions, save_label: t('record_payment'), lead: overdue ? t('value_1_value_2_left', { value_1: formatCalendarDate(overdue.due_on, locale, { month: 'long', day: 'numeric', year: 'numeric' }),
-      value_2: formatMinorAmount(open(overdue), currency, locale) }) : t('money_you_received_or_refunded_outside_blawby_recording_it_moves_no_money') })
+      value_2: formatMinorAmount(open(overdue), currency, locale) }) : t('record_money_you_received_outside_blawby_this_does_not_charge_your_guest') })
   }
 
   if (leaf === 'refund') {

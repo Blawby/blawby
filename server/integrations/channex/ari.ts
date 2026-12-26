@@ -242,13 +242,20 @@ export async function logAriCall(db: DbClient, call: { organizationId: string; p
     VALUES (?, ?, ?, 'channex', 'outbound', ?, ?, ?, ?, ?, ?)`, [crypto.randomUUID(), call.organizationId, call.productId, call.kind, call.propertyId, call.status, call.detail, call.taskId, new Date().toISOString()])
 }
 
+function missingChannelCredential(env: ChannexEnv) {
+  if (!env.CHANNEX_BASE_URL?.trim()) return 'CHANNEX_BASE_URL'
+  if (!env.CHANNEX_API_KEY?.trim()) return 'CHANNEX_API_KEY'
+  return null
+}
+
 async function connectedMapping(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<Mapping | null> {
   const mapping = await queryFirst<Mapping>(db, `SELECT mapping.property_id, mapping.room_type_id, mapping.rate_plan_id FROM product_channel_mappings mapping
     JOIN products product ON product.organization_id = mapping.organization_id AND product.id = mapping.product_id AND product.removed_at IS NULL
     WHERE mapping.organization_id = ? AND mapping.product_id = ? AND mapping.provider = 'channex' AND mapping.enabled = 1`, [organizationId, productId])
-  if (mapping && (!env.CHANNEX_BASE_URL?.trim() || !env.CHANNEX_API_KEY?.trim())) throw new HTTPError({ statusCode: 503,
+  const field = mapping && missingChannelCredential(env)
+  if (field) throw new HTTPError({ statusCode: 503,
     message: 'CHANNEX_BASE_URL and CHANNEX_API_KEY are required to change a home connected to Channex',
-    data: { code: 'CHANNEL_CONFIGURATION_REQUIRED', field: !env.CHANNEX_BASE_URL?.trim() ? 'CHANNEX_BASE_URL' : 'CHANNEX_API_KEY', product_id: productId } })
+    data: { code: 'CHANNEL_CONFIGURATION_REQUIRED', field, product_id: productId } })
   return mapping
 }
 
@@ -257,7 +264,8 @@ async function connectedMapping(db: DbClient, env: ChannexEnv, organizationId: s
  * Called before the write, so a change is never stored without its push.
  */
 export async function requireChannelPush(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<void> {
-  await connectedMapping(db, env, organizationId, productId)
+  // Only missing credentials can refuse a write here. Delivery reads the current mapping after the commit.
+  if (missingChannelCredential(env)) await connectedMapping(db, env, organizationId, productId)
 }
 
 /** Native weekday defaults preserve only actual imported or authored weekday rules. */
@@ -343,9 +351,7 @@ export async function configureStayCalendar(db: DbClient, env: ChannexEnv, organ
  * while Channex's rate limit or an unconfirmed call holds them.
  */
 export async function pushStayNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, dates: readonly string[], read: StayNightReader, queue: NightQueue = 'dates'): Promise<ChannelPush | null> {
-  const mapping = await connectedMapping(db, env, organizationId, home.product_id)
-  if (!mapping) return null
-  return queueAndDeliver(db, env, organizationId, home, mapping, dates, read, queue)
+  return queueAndDeliver(db, env, organizationId, home, dates, read, queue)
 }
 
 /**
@@ -356,7 +362,7 @@ export async function pushStayNights(db: DbClient, env: ChannexEnv & GuestInboxP
  */
 export async function pushStayCalendar(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: ChannexMapping, read: StayNightReader): Promise<ChannelPush> {
   const from = today(home.timezone)
-  const outcome = await queueAndDeliver(db, env, organizationId, home, mapping, calendarDates(from), read, 'calendar')
+  const outcome = await queueAndDeliver(db, env, organizationId, home, calendarDates(from), read, 'calendar', mapping)
   if (!outcome) throw new Error(`The calendar of ${home.product_id} has no night from ${from} to send`)
   return outcome
 }
@@ -412,11 +418,13 @@ export function pendingConnectedChannelCalendarQuery(organizationId: string, pro
   return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, defaults ? DEFAULTS_PENDING : null)
 }
 
-async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar' = 'dates'): Promise<ChannelPush | null> {
+async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar', calendarMapping?: Mapping): Promise<ChannelPush | null> {
   const from = today(home.timezone)
   const to = addLocalDays(from, STAY_CALENDAR_DAYS)
   const queued = [...new Set(dates.filter(date => date >= from && date < to))].sort()
   if (!queued.length) return null
+  const mapping = calendarMapping ?? await connectedMapping(db, env, organizationId, home.product_id)
+  if (!mapping) return null
   if (queue !== 'saved') {
     // A requested full sync can resume an existing delivery without restarting its verification deadline.
     const guard = queue === 'calendar' ? {

@@ -59,9 +59,9 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, dashboardOrigin, destinationUnavailable, getPlatformDomain, platformOrigin, resolveDashboardSlugs } from '~/server/utils/dashboard-notification-links'
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
 import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
-import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
@@ -72,7 +72,8 @@ import { PLATFORM_CONTACT_EMAIL } from '~/utils/site-routing'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { indexStoredPublicLocalizations, type ExactPublicLocalization, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
-import { platformLocale } from '~/shared/platform-locales'
+import { platformLocale, platformText } from '~/shared/platform-locales'
+import { workspaceAgendaFilters } from '~/server/utils/agenda-layout'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveLocationContact } from '~/server/utils/contact-resolution'
 import { formatMinorAmount } from '~/shared/prices'
@@ -349,6 +350,9 @@ export interface NotificationRecipient {
   pushDevices: UserDevice[]
   /** An owner or admin, who reads the whole event; anyone else reads it as the event projects for them. */
   organizationWide: boolean
+  formerAssignee: boolean
+  conversation_id: string | null
+  booking_id: string | null
 }
 
 /**
@@ -376,14 +380,20 @@ async function resolveOwnerRecipients(
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
     memberIds?: string[]
+    formerAssigneeMemberId?: string
     requestId?: string
     guestMessage?: boolean
+    schedule?: { conversation_id: string; booking_id: string }
     /** A message in this conversation: the people who muted it hear nothing about it. */
     messageConversationId?: string
   },
 ): Promise<NotificationRecipient[]> {
   const [listed, messagingEnabled, muted] = await Promise.all([
-    listOrganizationNotificationMembers(env, opts.organizationId, { includeMemberIds: [...(opts.assignedMemberId ? [opts.assignedMemberId] : []), ...(opts.memberIds ?? [])], requestId: opts.requestId, guestMessage: opts.guestMessage }),
+    listOrganizationNotificationMembers(env, opts.organizationId, {
+      includeMemberIds: [...(opts.assignedMemberId ? [opts.assignedMemberId] : []), ...(opts.memberIds ?? [])],
+      formerAssigneeMemberId: opts.formerAssigneeMemberId,
+      requestId: opts.requestId, guestMessage: opts.guestMessage, schedule: opts.schedule,
+    }),
     hasOrganizationEntitlement(env, opts.organizationId, 'messaging'),
     opts.messageConversationId ? queryAll<{ user_id: string }>(db, 'SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND organization_id = ? AND muted_at IS NOT NULL',
       [opts.messageConversationId, opts.organizationId]) : Promise.resolve([]),
@@ -404,6 +414,9 @@ async function resolveOwnerRecipients(
       unsubscribeOneClickUrl: unsubscribe?.oneClickUrl ?? null,
       pushDevices,
       organizationWide: member.organizationWide,
+      formerAssignee: member.formerAssignee,
+      conversation_id: member.conversation_id,
+      booking_id: member.booking_id,
     }
   }))
   return recipients
@@ -652,8 +665,16 @@ function memberNotificationSends(
   },
 ): Array<Promise<unknown>> {
   const devices = recipient.pushDevices
-  // The app opens `path`; the installed frozen apps still read the target's kind and record id.
-  const path = devices.some(device => device.kind !== 'web') ? targetPath(env, db, input.organizationId, input.target) : undefined
+  const { conversation_id, booking_id } = recipient
+  const primary = new URL(input.message.primaryAction.url, platformOrigin(env))
+  const thread = input.target.kind === 'guest' && conversation_id === input.target.conversation_id
+    && primary.origin === platformOrigin(env) && primary.pathname.endsWith('/messages/' + encodeURIComponent(conversation_id))
+  const destination = thread
+    ? conversationDestination(primary.pathname + primary.search, booking_id ? conversationReservationPath(primary.pathname, booking_id) : undefined)
+    : undefined
+  const message = destination ? { ...input.message, primaryAction: { ...input.message.primaryAction, url: new URL(destination, primary).href } } : input.message
+  // Frozen apps still read the target's kind and record id.
+  const path = devices.some(device => device.kind !== 'web') ? destination ?? targetPath(env, db, input.organizationId, input.target) : undefined
   const pushSends = devices.map(async device => {
     const destination = device.kind === 'web' ? undefined : await path
     return sendPushThreadNotification(env, db, {
@@ -662,7 +683,7 @@ function memberNotificationSends(
       alert: {
         title: input.message.title, body: input.message.preheader,
         image: input.message.quote?.photos[0]?.imageUrl ?? null,
-        url: async () => input.message.primaryAction.url,
+        url: async () => message.primaryAction.url,
         threadId: input.target.kind === 'guest' || input.target.kind === 'team' ? input.target.conversation_id : null,
         data: { organization_id: input.organizationId, user_id: recipient.userId, ...input.target, ...(destination && { path: destination }) },
       },
@@ -676,14 +697,14 @@ function memberNotificationSends(
     : pushSends
   const email = async (to: string) => {
     const delivery = threadDelivery(input.context, 'owner_alert', 'email', input.template, to, input.eventKey)
-    const message = input.target.kind === 'team' ? {
-      ...input.message,
+    const emailMessage = input.target.kind === 'team' ? {
+      ...message,
       primaryAction: {
-        ...input.message.primaryAction,
+        ...message.primaryAction,
         url: `${platformOrigin(env)}/auth/team-notification/${await teamNotificationReference(env.BETTER_AUTH_SECRET, delivery.idempotencyKey, recipient.userId)}`,
       },
-    } : input.message
-    const rendered = await (await loadEmailRender()).renderNotificationEmail(message, {
+    } : message
+    const rendered = await (await loadEmailRender()).renderNotificationEmail(emailMessage, {
       platformDomain: getPlatformDomain(env),
       preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
       unsubscribeUrl: recipient.unsubscribeUrl,
@@ -708,7 +729,7 @@ function memberNotificationSends(
         send: () => {
           let vars: Record<string, string>
           try {
-            vars = toWhatsAppVars(input.message, template).vars
+            vars = toWhatsAppVars(message, template).vars
           } catch (error) {
             if (!(error instanceof WhatsAppTemplateRefusal)) throw error
             return Promise.resolve({ success: false as const, status: 'failed' as const, error: error.message })
@@ -880,6 +901,8 @@ export async function notifyOwner(
     surfaceDeliveryFailures?: boolean
     /** Explicit assignment audience from the event snapshot. When supplied, no later assignee is inferred. */
     memberIds?: string[]
+    /** The former assignee from an accepted change's snapshot. */
+    formerAssigneeMemberId?: string
     /** Blawby operator addresses copied on operational mail: routing, not a person's preference, so no opt-out link. */
     operatorEmails?: string[]
     /** A conversation whose responsible members are recipients, without the event being a fact on it. */
@@ -902,16 +925,11 @@ export async function notifyOwner(
   const stayId = opts.memberAlert?.stayId
   const bookingRecordId = stayId ?? opts.bookingRecordId
   const conversationId = threadContext?.conversationId ?? opts.bookingConversationId ?? null
-  let schedule: { slug: string; seats: Set<string>; bookingId: string } | null = null
+  let schedule: { slug: string; conversation_id: string; booking_id: string } | undefined
   if (isScheduleNotification(opts.template)) {
-    if (!bookingRecordId) throw new Error(`Schedule notification ${opts.template} has no booking destination`)
-    const destination = await queryFirst<{ slug: string; seats: string }>(db, `SELECT slug,
-      (SELECT json_group_array(m.userId) FROM conversations c
-       JOIN member m ON m.organizationId = c.organization_id
-       WHERE c.organization_id = organization.id AND c.id = ? AND ${guestConversationMemberSql('c', 'm')}) AS seats
-      FROM organization WHERE id = ?`, [conversationId, opts.organizationId])
-    if (!destination) throw destinationUnavailable('organization_id', opts.organizationId)
-    schedule = { slug: destination.slug, seats: new Set(JSON.parse(destination.seats) as string[]), bookingId: bookingRecordId }
+    if (!bookingRecordId || !conversationId) throw new Error(`Schedule notification ${opts.template} has no booking destination`)
+    const { orgSlug } = await resolveDashboardSlugs(env, db, { organizationId: opts.organizationId })
+    schedule = { slug: orgSlug, conversation_id: conversationId, booking_id: bookingRecordId }
   }
   let deliveryContext: DeliveryAnchor
   if (threadContext) deliveryContext = threadContext
@@ -933,36 +951,59 @@ export async function notifyOwner(
     criticalEmail: opts.criticalEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
+    formerAssigneeMemberId: opts.formerAssigneeMemberId,
     requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
     guestMessage: opts.message.category === 'messages',
+    schedule,
     ...opts.message.category === 'messages' && threadContext?.conversationId ? { messageConversationId: threadContext.conversationId } : {},
   })
 
   // The owner reads mail sent for their business, framed by its own mark.
   const organizationLogoUrl = await organizationLogo(db, opts.organizationId)
-  const linkMessage = (message: MemberAlertMessage, readableConversationId: string | null): MemberAlertMessage => {
-    if (!schedule) return { ...message, organizationLogoUrl }
-    const url = new URL(bookingConversationOrRecordPath(schedule.slug, schedule.bookingId, readableConversationId), platformOrigin(env)).href
-    return { ...message, organizationLogoUrl, primaryAction: { ...message.primaryAction, url } }
-  }
+  const linkMessage = (message: MemberAlertMessage, path?: string): MemberAlertMessage => ({
+    ...message, organizationLogoUrl,
+    ...(path && { primaryAction: { ...message.primaryAction, url: new URL(path, platformOrigin(env)).href } }),
+  })
 
   const results = await Promise.allSettled(recipients.flatMap(recipient => {
-    const readableConversationId = schedule?.seats.has(recipient.userId) ? conversationId : null
-    const read = linkMessage(!recipient.organizationWide && opts.memberAlert ? opts.memberAlert.message : opts.message, readableConversationId)
+    const { conversation_id, booking_id } = recipient
+    const path = schedule && (conversation_id ? guestConversationPath(schedule.slug, conversation_id)
+      : booking_id ? bookingEditorPath(schedule.slug, booking_id) : undefined)
+    if (schedule && !path) {
+      if (!recipient.formerAssignee) return []
+      const locale = 'en'
+      const upcoming = workspaceAgendaFilters(schedule.slug, locale).find(filter => filter.value === 'upcoming')!
+      const url = new URL(upcoming.to, platformOrigin(env)).href
+      const title = platformText(locale, 'booking.change_accepted')
+      const detail = 'You’re no longer assigned. Check your upcoming schedule for your current assignments.'
+      const template = 'booking_assignment_ended'
+      return memberNotificationSends(env, db, recipient, {
+        organizationId: opts.organizationId, context: deliveryContext,
+        template, pushTemplate: template, whatsappTemplate: null, payload: {},
+        target: { kind: 'link', url },
+        message: {
+          subject: title, title, preheader: detail, intro: detail, hero: null, facts: [],
+          locale, category: 'reservations_bookings', emailPurpose: 'transactional',
+          emailReason: 'You received this email because you were previously assigned.',
+          primaryAction: { url, label: upcoming.label },
+        },
+      })
+    }
+    const read = linkMessage(!recipient.organizationWide && opts.memberAlert ? opts.memberAlert.message : opts.message, path)
     return memberNotificationSends(env, db, recipient, {
       ...opts, message: read,
       context: deliveryContext,
       pushTemplate: opts.template, whatsappTemplate: opts.whatsappTemplate ?? null,
       eventKey: opts.deliveryEventKey,
-      target: readableConversationId ? { kind: 'guest', conversation_id: readableConversationId }
-        : stayId ? { kind: 'stay', booking_id: stayId }
+      target: schedule && conversation_id ? { kind: 'guest', conversation_id }
+        : stayId && booking_id === stayId ? { kind: 'stay', booking_id }
           : !schedule && deliveryContext.conversationId ? { kind: 'guest', conversation_id: deliveryContext.conversationId }
             : { kind: 'link', url: read.primaryAction.url },
     })
   }))
   const memberEmails = new Set(recipients.map(recipient => recipient.email?.toLowerCase()))
   const operatorEmails = [...new Set(opts.operatorEmails ?? [])].filter(to => !memberEmails.has(to.toLowerCase()))
-  const message = linkMessage(opts.message, null)
+  const message = linkMessage(opts.message, schedule ? bookingEditorPath(schedule.slug, schedule.booking_id) : undefined)
   const operatorResults = await Promise.allSettled(operatorEmails.map(async (to) => {
     const rendered = await (await loadEmailRender()).renderNotificationEmail(message, {
       platformDomain: getPlatformDomain(env),
@@ -1774,6 +1815,7 @@ export async function notifyBookingChangeOwner(
     FROM bookings b JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id WHERE b.organization_id = ? AND b.id = ? AND b.product_id = ?`, [opts.organizationId, opts.stay.id, opts.stay.product_id]) : null
   if (opts.stay && !stay) throw new HTTPError({ statusCode: 500, message: 'The changed stay is not at its home', data: { code: 'STAY_REQUIRED', field: 'stay', conversation_id: opts.threadId } })
   const audience = stay ? await stayTurnoverAudience(env, db, opts.organizationId, stay, stay.check_in_time) : null
+  const assignment = opts.assignment
   await notifyOwner(env, db, {
     organizationId: opts.organizationId, organizationName: opts.organizationName, locationId: opts.locationId,
     ...(submissionType === 'stay' ? {} : { submissionType, submissionId: opts.submissionId }),
@@ -1790,8 +1832,10 @@ export async function notifyBookingChangeOwner(
     source: { conversationId: opts.threadId, messageId: opts.messageId },
     message: ownerMessage,
     memberIds: audience ? audience.memberIds
-      : opts.assignment ? [...new Set([opts.assignment.beforeMemberId, ...(change.status === 'accepted' ? [opts.assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
+      : assignment ? [...new Set([assignment.beforeMemberId, ...(change.status === 'accepted' ? [assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
         : submissionType === 'booking' ? [] : undefined,
+    formerAssigneeMemberId: submissionType === 'booking' && change.status === 'accepted' && assignment?.beforeMemberId
+      && assignment.beforeMemberId !== assignment.afterMemberId ? assignment.beforeMemberId : undefined,
     memberAlert: audience && opts.stay ? { message: bookingChangeMessage(bookingChangeWithoutMoney(input, audience.stayUrl, memberGuestName({ name: change.guestName }))), stayId: opts.stay.id } : undefined,
     whatsappTemplate: 'booking_change_update',
   })

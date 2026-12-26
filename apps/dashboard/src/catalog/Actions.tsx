@@ -1,13 +1,16 @@
 import React, { useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
+import { Backdrop } from '../Backdrop'
 import { dialogSurface, Modal } from '../Dialog'
+import { X } from '../Glyphs'
+import { Round } from '../SheetHeader'
 import { activationReviewSchema, type ActivationReview, type CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 
-interface Ask { title: string; description: string; confirmLabel: string; cancelLabel: string }
+interface Ask { title: string; description: string; confirmLabel: string; cancelLabel: string; closeLabel?: string }
 
 export type Confirm = (question: Ask) => Promise<boolean | undefined>
 
@@ -18,9 +21,13 @@ export function useConfirm(ink: CatalogInk | undefined) {
   const confirm: Confirm = question => new Promise(resolve => { settle.current = resolve; setAsk(question) })
   const close = (answer?: boolean) => { settle.current?.(answer); setAsk(undefined) }
   const dialog = <Modal visible={Boolean(ask)} transparent animationType="fade" onRequestClose={() => close()}>
-    {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
-      <View role="dialog" accessibilityLabel={ask.title} accessibilityViewIsModal style={{ ...dialogSurface(ink), maxWidth: 420 }}>
-        <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{ask.title}</Text>
+    {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ask.closeLabel ? undefined : ink.scrim }}>
+      {ask.closeLabel && <Backdrop onPress={() => close()} color={ink.scrim} />}
+      <View role="dialog" accessibilityLabel={ask.title} accessibilityViewIsModal onAccessibilityEscape={() => close()} style={{ ...dialogSurface(ink), maxWidth: 420 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text accessibilityRole="header" style={{ flex: 1, color: ink.text, fontWeight: '600', fontSize: 18 }}>{ask.title}</Text>
+          {ask.closeLabel && <Round ink={ink} label={ask.closeLabel} onPress={() => close()}><X size={18} color={ink.text} /></Round>}
+        </View>
         <Text style={{ color: ink.secondary }}>{ask.description}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 12 }}>
           <Pressable accessibilityRole="button" onPress={() => close(false)} style={{ flexShrink: 1, padding: 12 }}><Text style={{ color: ink.text }}>{ask.cancelLabel}</Text></Pressable>

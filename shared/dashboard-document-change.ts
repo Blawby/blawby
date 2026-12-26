@@ -8,7 +8,7 @@ import { taskCollectionPath } from './task-form'
 export interface DocumentChange {
   documents: readonly string[]
   writer?: symbol
-  kind?: 'order'
+  kind?: 'order' | 'stay-nights'
   assignmentOrg?: string
   assignmentOrganizationId?: string
   access?: { slug: string | null; organizationId: string | null }
@@ -40,7 +40,9 @@ function identity(path: string): string {
     return JSON.stringify([url.pathname, query.get('org'), query.get('product_id'), query.get('screen')])
   }
   if (url.pathname === '/api/dashboard/stay-homes/nights') {
+    // The summary and both price modes read the same selection as its other settings.
     query.delete('concern')
+    query.delete('mode')
     query.sort()
     return url.pathname + '?' + query
   }
@@ -95,7 +97,9 @@ export function affectedDocument(scope: DocumentChange, path: string): boolean {
   if (target.pathname === calendarEndpoint && target.searchParams.get('view') === 'screen' && target.searchParams.has('path')) {
     const calendar = new URL(target.searchParams.get('path')!, base)
     const workspace = calendar.pathname.split('/')[2]
-    const product = calendar.searchParams.get('product_id')
+    // All Homes uses product_id to scroll to a home, and its document reads the full grid.
+    const mode = calendar.searchParams.get('view')
+    const product = mode === 'homes' || mode === 'all_homes' ? null : calendar.searchParams.get('product_id')
     if (scope.assignmentOrg && workspace === encodeURIComponent(scope.assignmentOrg)) return true
     return scope.documents.some(document => {
       const url = new URL(document, base)
@@ -173,6 +177,8 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
       if (organizationId) paths.push(`/api/editor/organizations/${encodeURIComponent(organizationId)}/products/${encodeURIComponent(id)}/agreement-template`)
     }
   }
+  // Night edits change inventory and its delivery receipts. Today work, listing status and workspace access have their own writes.
   return { documents: [...new Set(paths)],
+    ...(nights && !change && target.searchParams.get('concern') !== 'dates' ? { kind: 'stay-nights' as const } : {}),
     ...(team ? { assignmentOrg: level.org!, assignmentOrganizationId: organizationId ?? undefined } : {}) }
 }

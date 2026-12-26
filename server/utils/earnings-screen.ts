@@ -13,7 +13,7 @@ import { earningsScreenEndpoint, type EarningsLeaf } from '~/shared/catalog-rout
 import { channelReservationLabelKey, earningsParts, paidEarnings, shownEarnings, transactionStateLabel, type BookingValueReport, type EarningsOverview, type EarningsMonth, type EarningsPerformance, type PaidFor, type TransactionsScreen } from '~/shared/earnings-display'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, isValidCalendarDate } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate } from '~/utils/timezone'
 import { bookingDay } from '~/server/domain/requests'
 import { unpaidBookings, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { businessMonth } from '~/server/domain/payments/earnings'
@@ -26,8 +26,9 @@ import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 
 export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
 
-type Refund = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
-  title: string; buyer_name: string | null; buyer_image: string | null; created_at?: string; business_timezone: string } & PaidFor
+type FinancialEntry = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
+  title: string; buyer_name: string | null; buyer_image: string | null } & PaidFor
+type Refund = FinancialEntry & { created_at: string; payment_timezone: string }
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
   title: string; buyer_name: string | null; buyer_image: string | null; guest_name: string | null; guest_image_url: string | null; paid_for: PaidFor
   fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
@@ -57,7 +58,7 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
     // With no month asked for, the plan reads the business's month now in its own clock.
     const plan = prepareDashboardEarnings({ month: query(event, 'month'), ...(leaf === 'performance' ? { comparison: 'previous_year' } : {}) }, locale, now)
     // Earnings leads with the payments still to collect: the balances its reservations owe, read in the same batch for the people who see who owes.
-    const owed = leaf === 'index' ? [unpaidQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ settings: ['update'] }))} THEN ${BATCH_VIEWER.organization} END` })] : []
+    const owed = leaf === 'index' ? [unpaidQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ settings: ['update'] }))} THEN ${BATCH_VIEWER.organization} END` }, undefined, BATCH_VIEWER)] : []
     return { slug, statements: [...plan.queries, ...owed], read: async resources => {
       const performance = await plan.read({ ...resources, rows: resources.rows.slice(0, plan.queries.length) })
       const owing = owed.length ? resources.rows.at(-1)!.results as UnpaidRow[] : []
@@ -258,17 +259,17 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
 
   if (leaf === 'refunds') {
     const refundsAfter = query(event, 'refunds_after'), disputesAfter = query(event, 'disputes_after')
-    type Page = { rows: Refund[]; next_cursor: string | null }
-    const [refunds, disputes] = await view<[Page, Page]>()
+    type Page<Row> = { rows: Row[]; next_cursor: string | null }
+    const [refunds, disputes] = await view<[Page<Refund>, Page<FinancialEntry>]>()
     // Each names the buyer, then what was paid for with its booking's dates, its state in Stripe's words with the day a refund was made, and its amount: negative while the money is the buyer's again.
-    const entry = (row: Refund, group: 'refunds' | 'disputes', words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? subject(row.title, row),
-      ...(row.buyer_name ? { summary: subject(row.title, row), avatar: true, image: row.buyer_image } : {}), lines: [[words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...row.created_at ? [formatCalendarDate(bookingDay(row.created_at, row.business_timezone), locale, { dateStyle: 'medium' })] : []].join(' · '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
+    const entry = (row: FinancialEntry, group: 'refunds' | 'disputes', words: Record<string, string>, ...dates: string[]): CatalogRow => ({ id: row.id, group, label: row.buyer_name ?? subject(row.title, row),
+      ...(row.buyer_name ? { summary: subject(row.title, row), avatar: true, image: row.buyer_image } : {}), lines: [[words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), ...dates].join(' · '), ...(readFeeReturns(row.fee_returns_json) ?? []).map(credit => `${t('cms.blawby_payment_fee_returned')} · ${money(credit.amount, credit.currency)}`)],
       value_align: 'end' as const, value: row.amount === null ? t('cms.everything_still_held_for_this_payment') : money(RETURNED[group].includes(row.status) ? -row.amount : row.amount, row.currency),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
       to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })
     return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds'), empty_label: t('cms.no_refunds_yet'), empty_illustration: '/images/empty-states/payments.webp' }, { id: 'disputes', label: t('cms.disputes'), empty_label: t('cms.no_disputes'), empty_illustration: '/images/empty-states/payments.webp' }],
       rows: [
-        ...refunds.rows.map(row => entry(row, 'refunds', REFUND_STATUS)),
+        ...refunds.rows.map(row => entry(row, 'refunds', REFUND_STATUS, formatTimestamp(row.created_at, locale, row.payment_timezone, { dateStyle: 'medium' }))),
         ...(refunds.next_cursor ? [{ id: 'refunds-more', group: 'refunds', label: t('cms.show_more'), append: true as const, append_group: 'refunds', ...route('refunds', { refunds_after: refunds.next_cursor, disputes_after: disputesAfter }) }] : []),
         ...disputes.rows.map(row => entry(row, 'disputes', DISPUTE_STATUS)),
         ...(disputes.next_cursor ? [{ id: 'disputes-more', group: 'disputes', label: t('cms.show_more'), append: true as const, append_group: 'disputes', ...route('refunds', { refunds_after: refundsAfter, disputes_after: disputes.next_cursor }) }] : []),

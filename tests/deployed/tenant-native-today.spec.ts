@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { insightsIndexSchema, insightsOverviewSchema, insightsPageSchema } from '../../shared/insights-contract'
 import { paymentMoney } from '../../shared/payment-display'
 import { dashboardPresentationSchema } from '../../shared/dashboard-presentation-contract'
-import type { EarningsPerformance } from '../../shared/earnings-display'
+import { arrivedEarnings, type EarningsPerformance } from '../../shared/earnings-display'
 import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 
 const text = z.string()
@@ -218,10 +218,11 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
     const report = await read('/api/dashboard/payments', { org, view: 'performance', year: month.slice(0, 4), month }) as EarningsPerformance
     earningsShape.parse(report)
     const current = report.months.find(row => row.month === month)!
-    expect(card.amount).toBe(current.total)
-    expect(card.value).toBe(paymentMoney(current.total, report.currency))
+    const arrived = arrivedEarnings(current)
+    expect(card.amount).toBe(arrived)
+    expect(card.value).toBe(paymentMoney(arrived, report.currency))
     expect(card.currency).toBe(report.currency)
-    expect(card.bars).toEqual(report.months.map(row => row.total))
+    expect(card.bars).toEqual(report.months.map(arrivedEarnings))
     expect(menu.presentation).toEqual(overview.presentation)
   }
 

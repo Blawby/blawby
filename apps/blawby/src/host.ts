@@ -249,10 +249,9 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     subscribeRefresh: platform.subscribeRefresh,
     connectivity: platform.connectivity,
     subscribeConversation: platform.subscribeConversation,
-    // A write can finish the last thing due today, or add one, whichever screen it was made on: the tabs read again whether any is left.
     changed(scope) {
       platform.changed(scope)
-      void readWorkspaces()
+      if (scope?.kind !== 'stay-nights') void readWorkspaces()
     },
     printItinerary: platform.printItinerary,
     ...platform.extras(context),

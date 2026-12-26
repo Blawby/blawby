@@ -3415,7 +3415,10 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
     // The save is one write; the calendar is read again once, its document carrying the dates on screen, and the grid redraws their cells.
     const requests: URL[] = []
-    const seen = (request: import('@playwright/test').Request) => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/dashboard/')) requests.push(url) }
+    const seen = (request: import('@playwright/test').Request) => {
+      const url = new URL(request.url())
+      if (url.pathname.startsWith('/api/dashboard/') || url.pathname === '/api/account/organizations') requests.push(url)
+    }
     page.on('request', seen)
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await setting.getByRole('button', { name: 'Save', exact: true }).click()

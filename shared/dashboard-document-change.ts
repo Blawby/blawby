@@ -8,7 +8,7 @@ import { taskCollectionPath } from './task-form'
 export interface DocumentChange {
   documents: readonly string[]
   writer?: symbol
-  kind?: 'order'
+  kind?: 'order' | 'stay-nights'
   assignmentOrg?: string
   assignmentOrganizationId?: string
   access?: { slug: string | null; organizationId: string | null }
@@ -175,6 +175,8 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
       if (organizationId) paths.push(`/api/editor/organizations/${encodeURIComponent(organizationId)}/products/${encodeURIComponent(id)}/agreement-template`)
     }
   }
+  // Night edits change inventory and its delivery receipts. Today work, listing status and workspace access have their own writes.
   return { documents: [...new Set(paths)],
+    ...(nights && !change && target.searchParams.get('concern') !== 'dates' ? { kind: 'stay-nights' as const } : {}),
     ...(team ? { assignmentOrg: level.org!, assignmentOrganizationId: organizationId ?? undefined } : {}) }
 }

@@ -17,6 +17,7 @@ import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { resolveDashboardRoute } from '~/shared/dashboard-route'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { airbnbNotice, connectedAssistants } from '~/server/utils/product-screen-pane'
@@ -176,30 +177,34 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       base: { product_ids: ids, calendar: route, ...(weekdays ? { weekdays } : {}) } },
   } satisfies CatalogScreenDocument)
 
-  // Disjoint dates, booked nights and other homes start a separate price calculation.
-  const priceRanges: Array<{ home: (typeof free)[number]['home']; nights: Array<(typeof free)[number]['night']> }> = []
-  if (concern === 'price' && prices) for (const { home, night } of free) {
-    const previous = priceRanges.at(-1)
-    if (previous?.home === home && addLocalDays(previous.nights.at(-1)!.date, 1) === night.date) previous.nights.push(night)
-    else priceRanges.push({ home, nights: [night] })
+  const priceForm = (mode: 'set' | 'percent') => {
+    // Disjoint dates, booked nights and other homes start a separate price calculation.
+    const priceRanges: Array<{ home: (typeof free)[number]['home']; nights: Array<(typeof free)[number]['night']> }> = []
+    for (const { home, night } of free) {
+      const previous = priceRanges.at(-1)
+      if (previous?.home === home && addLocalDays(previous.nights.at(-1)!.date, 1) === night.date) previous.nights.push(night)
+      else priceRanges.push({ home, nights: [night] })
+    }
+    const totals = priceRanges.map(({ home, nights }) => stayNightPriceTotal(home, nights))
+    const guestTotal = totals.length && totals.every(total => total !== null) ? totals.reduce<number>((sum, total) => sum + total!, 0) : null
+    const guestTotalLabel = guestTotal === null ? undefined : t('current_guest_total_before_taxes', { amount: formatMinorAmount(guestTotal, currency, locale, 'omit_whole_fraction') })
+    return form(t('nightly_price_for_selected_dates'), mode === 'set'
+      ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: digits, min: 0,
+        figure: { money: { currency, locale }, ...(editor && { help: { label: t('pricing'), to: `${editor}/price` } }) },
+        value: typeof price === 'number' ? minorAmountToMajor(price, currency) : '', placeholder: price === undefined ? t('mixed_prices') : t('use_listing_price'), note: basePrice, hint: guestTotalLabel }]
+      : [{ key: 'price_change_percent', label: t('adjust_by_percentage'), kind: 'number', value: '', min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, placeholder: '0',
+        suffix: '%', hint: guestTotalLabel, figure: { range: { min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, step: 1, initial: 0 } } }],
+    [{ id: 'restore', label: t('restore_listing_price'), action: request(t('restore_listing_price'), { price_minor: null }) }],
+    { filters: [{ value: 'set', label: t('set_price'), to: screen('price') }, { value: 'percent', label: t('adjust_by_percentage'), to: screen('price', { mode: 'percent' }) }],
+      filter_label: t('price_change'), active_filter: mode, filter_style: 'segmented' })
   }
-  const totals = priceRanges.map(({ home, nights }) => stayNightPriceTotal(home, nights))
-  const guestTotal = totals.length && totals.every(total => total !== null) ? totals.reduce<number>((sum, total) => sum + total!, 0) : null
-  const guestTotalLabel = guestTotal === null ? undefined : t('current_guest_total_before_taxes', { amount: formatMinorAmount(guestTotal, currency, locale, 'omit_whole_fraction') })
-  if (concern === 'price') return form(t('nightly_price_for_selected_dates'), mode === 'set'
-    ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: digits, min: 0,
-      figure: { money: { currency, locale }, ...(editor && { help: { label: t('pricing'), to: `${editor}/price` } }) },
-      value: typeof price === 'number' ? minorAmountToMajor(price, currency) : '', placeholder: price === undefined ? t('mixed_prices') : t('use_listing_price'), note: basePrice, hint: guestTotalLabel }]
-    : [{ key: 'price_change_percent', label: t('adjust_by_percentage'), kind: 'number', value: '', min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, placeholder: '0',
-      suffix: '%', hint: guestTotalLabel, figure: { range: { min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, step: 1, initial: 0 } } }],
-  [{ id: 'restore', label: t('restore_listing_price'), action: request(t('restore_listing_price'), { price_minor: null }) }],
-  { filters: [{ value: 'set', label: t('set_price'), to: screen('price') }, { value: 'percent', label: t('adjust_by_percentage'), to: screen('price', { mode: 'percent' }) }],
-    filter_label: t('price_change'), active_filter: mode, filter_style: 'segmented' })
-
-  if (concern === 'minimum') return form(t('minimum_nights'), [{ key: 'min_stay_arrival', label: t('minimum_nights_on_arrival'), kind: 'number', value: nightMinimum === undefined ? '' : String(nightMinimum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
+  const minimumForm = () => form(t('minimum_nights'), [{ key: 'min_stay_arrival', label: t('minimum_nights_on_arrival'), kind: 'number', value: nightMinimum === undefined ? '' : String(nightMinimum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
     placeholder: nightMinimum === undefined ? t('mixed_settings') : t('use_home_default'), hint: minimumLabel, suffix: nouns, figure: { step: 1 },
     presets: [{ label: t('1_night'), value: '1' }, { label: t('3_nights'), value: '3' }, { label: t('1_week'), value: '7' },
       { label: minimum === undefined ? t('home_default') : t('home_default_value_1', { value_1: minimum }), value: '' }] }])
+
+  if (concern === 'price') return priceForm(mode)
+  if (concern === 'minimum') return minimumForm()
 
   const policies = new Set(free.map(({ home, night }) => bookedPolicyFor(1, home, night.cancellation_policy)))
   const policy = policies.size === 1 ? [...policies][0]! : undefined
@@ -296,7 +301,11 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     ...page, title: dates, title_to: screen('dates'), lead: undefined, fields: [], back_to: route, compact_sheet: true, row_style: 'tiles',
     // A stay on the nights selected, at their home, when they are all free and follow one another: Add stay opens with both filled in.
     ...(one && editable && free.length === chosen.length && chosen.every(({ night }, index) => night.date === addLocalDays(chosen[0]!.night.date, index)) ? { header_actions: [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: chosen[0]!.night.date, check_out_date: addLocalDays(chosen[0]!.night.date, chosen.length) })}` }] } : {}),
-    read_ahead: free.length && editable ? [...(prices ? [screen('price')] : []), screen('minimum')] : [],
+    // The two editors share this selection and its permissions. A direct visit still reads its own form.
+    ...(editable && { documents: {
+      ...(prices && { [resolveDashboardRoute(screen('price'))!.documentPath]: priceForm('set') }),
+      [resolveDashboardRoute(screen('minimum'))!.documentPath]: minimumForm(),
+    } }),
     rows: [
       availability,
       // A price describes free nights: a selection of booked nights alone has none.

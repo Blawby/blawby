@@ -900,6 +900,8 @@ const catalogScreenSchema = z.object({
   /** Under the empty title, a line saying what to do and the button that does it, as Vue's "Add your first location". */
   empty_detail: z.optional(z.string()), empty_action: z.optional(z.object({ label: z.string(), to: z.string() })),
   presentation: z.optional(dashboardPresentationSchema), auto_open: z.optional(z.string()), create_open: z.optional(z.string()), read_ahead: dashboardReadAheadSchema,
+  /** As on the first paint, the destination parses its own document when opened. */
+  documents: z.optional(z.record(z.string().check(z.startsWith('/api/dashboard/stay-homes/nights?')), z.unknown())),
   card_image_size: z.optional(z.number().check(z.positive())), image_size: z.optional(z.number().check(z.positive())), empty_image_size: z.optional(z.number().check(z.positive())),
   page_size: z.optional(z.int().check(z.positive())), more_label: z.optional(z.string()),
   issues: z.optional(z.array(z.object({ group: z.string(), title: z.string(), detail: z.string() }))),

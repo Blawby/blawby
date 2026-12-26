@@ -19,12 +19,9 @@ import { ShellNav } from './Nav'
 import { data, useAt, useBreakpoints, widthNow } from './breakpoints'
 import { Panes } from './Panes'
 import { changeDocuments, createDocuments, DashboardDocuments, subscribeChanges } from './documents'
-import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
+import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
 import { EmptyDateLabel } from '../FormControls'
-
-// Keep the save scope through the return visit, including across native shells that share a store.
-const nightEditorSaves = new WeakMap<ReturnType<typeof createDocuments>, DocumentChange>()
 
 const readAheadRoutes = (value: unknown) => {
   if (typeof value !== 'object' || value === null) return []
@@ -103,11 +100,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const foregroundDocument = levels[foreground]?.documentPath
   const destinationDocument = leaf?.documentPath
   useLayoutEffect(() => { store.finishNavigation(destinationDocument, foregroundDocument) }, [store, url, destinationDocument, foregroundDocument])
-  useLayoutEffect(() => {
-    if (covered) return
-    const save = nightEditorSaves.get(store)
-    if (save && !(leaf?.id === 'stay-nights' && destinationDocument && affectedDocument(save, destinationDocument))) nightEditorSaves.delete(store)
-  }, [store, url, leaf?.id, destinationDocument, covered])
   const shown = useRef(levels)
   shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.
@@ -144,7 +136,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
     await open(action)
   }, changed(scope) {
-    if (scope?.kind === 'stay-nights' && shown.current.at(-1)?.id === 'stay-night-setting') nightEditorSaves.set(store, scope)
     if (scope) changeDocuments(scope)
     host.changed?.(scope)
   } }), [host, open, store, web])
@@ -249,10 +240,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         for (const level of destinations) {
           if (controller.signal.aborted) return
           if (level.org !== current?.org || targets.has(level.documentPath)) continue
-          if (current?.id === 'stay-nights' && level.id === 'stay-night-setting') {
-            const save = nightEditorSaves.get(store)
-            if (save && affectedDocument(save, current.documentPath) && affectedDocument(save, level.documentPath)) continue
-          }
           targets.add(level.documentPath)
           try { await readAhead(level, false, controller.signal) } catch (error) {
             if (!controller.signal.aborted) readAheadError(error)
@@ -263,6 +250,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
     const schedule = (path: string, value: unknown) => {
       if (!sources.has(path)) return
+      if (leaf?.id === 'stay-nights' && path === leaf.documentPath) {
+        const documents = (value as { documents?: Record<string, unknown> } | undefined)?.documents
+        if (documents) store.seed(documents)
+      }
       const routes = readAheadRoutes(value)
       const signature = routes.join('\n')
       if ((scheduled.get(path) ?? '') === signature) return

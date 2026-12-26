@@ -2501,6 +2501,16 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
       assert.deepEqual([metrics.batchRoundTrips, metrics.singleStatementRoundTrips], [1, 0])
       return catalogScreenDocumentSchema.parse(await response.json())
     }
+    const summary = await readNightSetting('summary')
+    const editors = Object.entries(summary.documents!)
+    assert.deepEqual(editors.map(([key]) => new URL(key, 'https://proof.example').searchParams.get('concern')), ['price', 'minimum'])
+    for (const [key, editor] of editors) {
+      const query = new URL(key, 'https://proof.example').searchParams
+      assert.equal(query.get('org'), ORG)
+      assert.equal(query.get('calendar'), calendar)
+      assert.equal(query.get('ranges'), selected.searchParams.get('ranges'))
+      assert.deepEqual(catalogScreenDocumentSchema.parse(editor), await readNightSetting(query.get('concern')!))
+    }
     const policyDocument = await readNightSetting('cancellation')
     assert.deepEqual(policyDocument.fields[0]!.choices?.map(choice => choice.value), ['flexible', 'moderate', 'limited', 'firm', 'non_refundable'])
     assert.equal(policyDocument.commit?.kind, 'submit_request')

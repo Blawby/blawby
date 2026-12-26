@@ -363,8 +363,8 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, pr
       organizationId: home.organization_id, eventType: 'review.import_failed', entityType: 'product', entityId: home.product_id,
       metadata: { ...result, channex_review_id: ref.data.id },
     })])
-    // Channex sends the review again only after a 5xx.
-    throw reviewError(503, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
+    // The review cannot be imported as Channex holds it: Channex does not send a 4xx again.
+    throw reviewError(422, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
   }
   return { status: 'mirrored', review_sync: result }
 }

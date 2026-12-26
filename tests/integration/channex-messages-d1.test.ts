@@ -936,8 +936,8 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.equal(await unchanged(), unchangedAt)
     assert.equal(await invalidations(), cacheBefore)
     assert.equal(requests.length, 17)
-    // A review that did not import answers 503, so Channex sends it again.
-    await assert.rejects(mirrorChannexGuestReview(db, env, 'property', { id: 'odd-score' }, new Date()), { status: 503, data: { code: 'REVIEW_NOT_IMPORTED', field: 'payload.id' } })
+    // A review that cannot be imported answers 422, which Channex does not send again, and is recorded once.
+    await assert.rejects(mirrorChannexGuestReview(db, env, 'property', { id: 'odd-score' }, new Date()), { status: 422, data: { code: 'REVIEW_NOT_IMPORTED', field: 'payload.id' } })
     assert.equal(await db.prepare("SELECT count(*) AS count FROM activity_entries WHERE event_name = 'review.import_failed'").first('count'), 1)
 
     // Insights counts what the site shows: an imported review awaiting approval is in neither.

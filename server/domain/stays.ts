@@ -5023,10 +5023,9 @@ export type ChannelStayTerms = Pick<Stay, 'status' | 'overbooked' | 'product_id'
  * current revision — the terms it replaced and the terms it wrote, read back
  * from the revision's own audit so a replay finds the same change. `change`
  * is null for a revision another has superseded, and for one landed before
- * its terms were recorded. `alongside` is written in the same batch: the
- * revision's own log row, so a revision is never landed without it.
+ * its terms were recorded.
  */
-export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicationEnv & CloudflareEnv, organizationId: string, productId: string, booking: ChannelBooking, alongside: BatchQuery[] = []): Promise<Stay & { applied: boolean; change: { previous: ChannelStayTerms | null; terms: ChannelStayTerms } | null }> {
+export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicationEnv & CloudflareEnv, organizationId: string, productId: string, booking: ChannelBooking): Promise<Stay & { applied: boolean; change: { previous: ChannelStayTerms | null; terms: ChannelStayTerms } | null }> {
   date(booking.check_in_date, 'check_in_date')
   date(booking.check_out_date, 'check_out_date')
   if (booking.check_out_date <= booking.check_in_date) throw new Error(`Channel booking ${booking.external_booking_id} ends before it starts`)
@@ -5052,10 +5051,7 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   if (existing && reimported !== null && booking.cancelled) {
     const revisions = `channel-revision:${JSON.stringify([organizationId, booking.provider, booking.external_booking_id]).slice(0, -1)},`
     if (await queryFirst(db, `SELECT 1 FROM activity_entries WHERE dedupe_key >= ? AND dedupe_key < ? AND organization_id = ? AND json_extract(payload_json, '$.entityId') = ?`,
-      [revisions, `${revisions.slice(0, -1)}-`, organizationId, existing.id])) {
-      if (alongside.length) await executeBatch(db, alongside, { operation: 'Record channel booking revision' })
-      return { ...await storedStay(db, organizationId, existing.id), applied: false, change: null }
-    }
+      [revisions, `${revisions.slice(0, -1)}-`, organizationId, existing.id])) return { ...await storedStay(db, organizationId, existing.id), applied: false, change: null }
   }
   const conversation =await queryFirst<{ organization_id: string; product_id: string; conversation_id: string }>(db,
     'SELECT organization_id, product_id, conversation_id AS conversation_id FROM channel_threads WHERE provider = ? AND external_booking_id = ?', [booking.provider, booking.external_booking_id])
@@ -5134,7 +5130,6 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   if (existing && existing.provider_updated_at !== null && existing.provider_updated_at >= booking.provider_updated_at) {
     const stored = await storedStay(db, organizationId, existing.id)
     await publish(stored, existing.revision_id, [])
-    if (alongside.length) await executeBatch(db, alongside, { operation: 'Record channel booking revision' })
     return { ...await storedStay(db, organizationId, existing.id), applied: false, change: existing.revision_id === booking.revision_id ? await recordedChange() : null }
   }
   const id = existing?.id ?? crypto.randomUUID()
@@ -5258,7 +5253,6 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   ...turnovers.queries,
   // A booking its channel now collects for owes the business nothing here.
   closedBookingPaymentTasksQuery(organizationId, id, now),
-  ...alongside,
   ]
   const writes = await executeBatch(db, write, { operation: 'Apply channel booking' })
   const changed = writes[existing?.external_booking_id === null || reimported !== null ? 1 : 0]?.results.length

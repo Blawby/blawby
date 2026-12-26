@@ -1,6 +1,7 @@
 import englishManifest from '../i18n/locales/en'
 import { PLATFORM_CATALOG_LOCALES, loadPlatformCatalog, readPlatformCatalog } from '#platform-catalogs'
 import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
+import { NOTIFICATION_CATEGORIES, type NotificationCategory } from './notification-categories'
 import { effectScope } from 'vue'
 import { createI18n } from 'vue-i18n'
 
@@ -117,4 +118,26 @@ export function platformText(locale: string, key: string, values: Record<string,
 export function phoneFieldWords(locale: string, country?: string | null) {
   return { country_label: platformText(locale, 'booking.phone_country'), search_label: platformText(locale, 'booking.search_phone_countries'), code_label: platformText(locale, 'booking.phone_country_code'),
     ...(country && /^[A-Z]{2}$/.test(country) ? { country } : {}) }
+}
+
+/**
+ * What each business calls the requests in their notification settings. A law practice takes consultation requests from
+ * clients; it never has guests or bookings.
+ */
+const VERTICAL_CATEGORY_WORDS = ['restaurant', 'experience', 'lodging', 'service'] as const
+
+/**
+ * Category names in the words of the businesses this person belongs to, so a
+ * lawyer reads "Consultation requests" and someone with a restaurant and a
+ * practice reads "Reservations and consultation requests". Message settings cover every conversation, independently of the business vertical.
+ */
+export function notificationCategoryLabels(verticals: readonly string[], locale = 'en'): Record<NotificationCategory, string> {
+  const labels = Object.fromEntries(NOTIFICATION_CATEGORIES.map(category => [category, platformText(locale, `cms_metadata.notifications.${category}`)])) as Record<NotificationCategory, string>
+  const words = VERTICAL_CATEGORY_WORDS.filter(vertical => verticals.includes(vertical))
+    .map(vertical => platformText(locale, `cms_metadata.notifications.requests_${vertical}`))
+  if (!words.length) return labels
+  return {
+    ...labels,
+    reservations_bookings: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(words),
+  }
 }

@@ -1,4 +1,5 @@
-import { currencyFractionDigits, type CurrencyCode } from './currencies.ts'
+import type { CurrencyCode } from './currencies.ts'
+import { stayWeekendPrice } from './prices.ts'
 import type { StayChannel } from './stay-channels.ts'
 import { platformText } from './platform-locales.ts'
 
@@ -290,15 +291,6 @@ export const NIGHT_PRICE_CHANGE_PERCENT = 50
 export const STAY_WEEKEND_ADJUSTMENT_MIN = -50
 export const STAY_WEEKEND_ADJUSTMENT_MAX = 50
 
-/** A weekend amount follows the base price. */
-export function stayWeekendPrice(base: number | null, adjustment: number | undefined, currency: CurrencyCode): number | null {
-  if (base === null || adjustment === undefined) return base
-  const unit = 10n ** BigInt(currencyFractionDigits(currency))
-  const numerator = BigInt(base) * (10_000n + BigInt(Math.round(adjustment * 100)))
-  const denominator = 10_000n * unit
-  return Number(((numerator + denominator / 2n) / denominator) * unit)
-}
-
 /** Convert an existing amount to the nearest hundredth of a percent, with ties away from zero. */
 export function stayWeekendAdjustment(base: number, weekend: number): number {
   if (!Number.isSafeInteger(base) || base <= 0 || !Number.isSafeInteger(weekend) || weekend < 0) throw new RangeError('Weekend adjustment requires a positive base price and a valid weekend price')
@@ -322,12 +314,6 @@ export function dashboardStayHome<T extends { calendar_rules: StayCalendarRules 
   }
 }
 
-/** A night's price moved by a whole percent, rounded to its minor unit: the nights write and its read-back agree on this. */
-export function changeNightPrice(priceMinor: number, percent: number): number {
-  // Exact integers, half up: floating point loses minor units on large amounts.
-  const scaled = BigInt(priceMinor) * BigInt(100 + percent)
-  return Number(scaled / 100n + (scaled % 100n >= 50n ? 1n : 0n))
-}
 /** A migrated OTA reservation stays managed on its channel before its provider revision arrives. */
 export function isChannelManagedStay(stay: { owner: 'app' | 'channel'; channel: StayChannel }): boolean {
   return stay.owner === 'channel' || stay.channel !== 'direct'

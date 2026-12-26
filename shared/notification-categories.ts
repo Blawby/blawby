@@ -1,5 +1,3 @@
-import { platformText } from './platform-locales'
-
 /**
  * What a person can be notified about, and over which channel.
  *
@@ -64,29 +62,6 @@ export const NOTIFICATION_CATEGORY_DEFAULTS = {
   product_news: { email: true, whatsapp: false, push: false },
 } as const satisfies Record<NotificationCategory, NotificationCategorySetting>
 
-/**
- * What each business calls the requests in their notification settings. A law practice takes consultation requests from
- * clients; it never has guests or bookings.
- */
-const VERTICAL_CATEGORY_WORDS = ['restaurant', 'experience', 'lodging', 'service'] as const
-
-
-/**
- * Category names in the words of the businesses this person belongs to, so a
- * lawyer reads "Consultation requests" and someone with a restaurant and a
- * practice reads "Reservations and consultation requests". Message settings cover every conversation, independently of the business vertical.
- */
-export function notificationCategoryLabels(verticals: readonly string[], locale = 'en'): Record<NotificationCategory, string> {
-  const labels = Object.fromEntries(NOTIFICATION_CATEGORIES.map(category => [category, platformText(locale, `cms_metadata.notifications.${category}`)])) as Record<NotificationCategory, string>
-  const words = VERTICAL_CATEGORY_WORDS.filter(vertical => verticals.includes(vertical))
-    .map(vertical => platformText(locale, `cms_metadata.notifications.requests_${vertical}`))
-  if (!words.length) return labels
-  return {
-    ...labels,
-    reservations_bookings: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(words),
-  }
-}
-
 export const NOTIFICATION_CATEGORY_ICONS = {
   account_security: 'i-lucide-shield-check',
   reservations_bookings: 'i-lucide-calendar-check',
@@ -97,12 +72,3 @@ export const NOTIFICATION_CATEGORY_ICONS = {
   organization_and_billing: 'i-lucide-credit-card',
   product_news: 'i-lucide-megaphone',
 } as const satisfies Record<NotificationCategory, string>
-
-/** The state a settings row previews, without restating the channel names twice. */
-export function describeNotificationSetting(setting: NotificationCategorySetting, locale = 'en'): string {
-  const channels = ([['email', setting.email], ['whatsapp', setting.whatsapp], ['push', setting.push]] as const)
-    .filter(([, enabled]) => enabled)
-    .map(([channel]) => platformText(locale, `cms_metadata.notifications.channel_${channel}`))
-  return channels.length ? new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(channels)
-    : platformText(locale, 'cms_metadata.notifications.off')
-}

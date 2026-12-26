@@ -1,3 +1,4 @@
+import { StatusDot } from './OverviewCards'
 import React, { useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, View } from 'react-native'
 import { Figure, Text } from '../Typography'
@@ -11,7 +12,7 @@ import { Picture } from '../Picture'
 import { ArrowLeft, ChevronRight } from '../Glyphs'
 import { ArrowRight, ChevronLeft, Ellipsis, ImagePlus } from '../ScreenGlyphs'
 import { MenuPopover } from '../MenuPopover'
-import { alpha, tones, useInkScheme, useMessage, type CatalogInk } from './ink'
+import { alpha, useInkScheme, useMessage, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { useColumns, type ColumnStep } from '../shell/columns'
 
@@ -141,7 +142,7 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
   const pill = { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
     backgroundColor: ink.card, boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, spreadDistance: 0, color: alpha(ink.shadow, 0.18) }] } as const
   const pillContent = (badge: NonNullable<typeof cards[number]['badge']>) => <>
-    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[badge.tone] }} />
+    <StatusDot tone={badge.tone} ink={ink} />
     <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{badge.label}</Text>
   </>
   const columns = steps!.findLast(([from]) => width >= from)![1]
@@ -153,7 +154,7 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
       // The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone, read as part of the tile. A status that names a
       // step to take opens that step itself, so it is drawn beside the tile's own link rather than inside it, and the tile still opens the listing.
       return <View key={card.id} {...web?.cell} style={{ width: web ? undefined : size }}>
-      <Pressable testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
+      <Pressable testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary, badge?.label].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
         {...link(card.to!, () => go(card.to!))} style={{ gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
         {/* The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone. */}
         <View style={{ width: '100%', aspectRatio: layout.image_ratio }}>
@@ -163,10 +164,14 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
               <ImagePlus size={28} color={ink.secondary} />
               {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
             </View>}
-          {badge && !badge.to ? <View style={pill}>{pillContent(badge)}</View> : null}
+          {badge && !badge.to && !badge.dot_only ? <View style={pill}>{pillContent(badge)}</View> : null}
         </View>
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
-        <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
+        {/* A home's booking status is its dot alone, beside its name, as on its Listing status. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {badge?.dot_only ? <StatusDot booking tone={badge.tone} ink={ink} /> : null}
+          <Text numberOfLines={2} style={{ flexShrink: 1, color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
+        </View>
         {card.summary ? <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
       </Pressable>
       {badge?.to ? <Pressable testID={`selector-badge-${card.id}`} {...link(badge.to, () => go(badge.to!))} style={{ ...pill, left: 12 + (active ? 3 : 0) }}>{pillContent(badge)}</Pressable> : null}
@@ -318,7 +323,7 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
             <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
             {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
             {card.value ? <Text style={{ color: ink.text, fontSize: p.body_size, fontWeight: '600' }}>{card.value}</Text> : null}
-            {card.badge ? <Text style={{ color: ink.accent, fontSize: p.body_size }}>{card.badge.label}</Text> : null}
+            {card.badge?.dot_only ? <View accessible accessibilityLabel={card.badge.label}><StatusDot booking tone={card.badge.tone} ink={ink} /></View> : card.badge ? <Text style={{ color: ink.accent, fontSize: p.body_size }}>{card.badge.label}</Text> : null}
             {card.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: p.body_size }}>{line}</Text>)}
             {card.open_label ? <Pressable testID={`dashboard-menu-${card.id}-open`} disabled={unavailable} {...nav}
               style={{ alignSelf: 'flex-start', padding: 10, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>

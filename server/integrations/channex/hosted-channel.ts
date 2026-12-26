@@ -3,7 +3,7 @@ import { executeBatch, presentProductSql, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { ChannexConnection } from './channel-connection'
 import { organizationFeaturesFromRow, organizationFeaturesQuery, staysRequired } from '~/server/utils/cms-capabilities'
-import { channexAccount, channexRequest, mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from './client'
+import { channexAccount, channexRequest, mapsActiveRate, propertyChannels, VRBO_CHANNEL, VRBO_IFRAME_CHANNEL, type ChannexEnv } from './client'
 import { object, string } from './data'
 
 export function vrboEnabled(env: { CHANNEX_VRBO_ENABLED?: string }): boolean {
@@ -78,7 +78,7 @@ export async function startVrboSetup(db: DbClient, env: CloudflareEnv, organizat
     app_mode: 'headless',
     redirect_to: '/channels',
     property_id: propertyId,
-    channels: VRBO_CHANNEL,
+    channels: VRBO_IFRAME_CHANNEL,
   }).toString()
   return { url: url.href }
 }

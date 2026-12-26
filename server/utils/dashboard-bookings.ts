@@ -498,7 +498,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     // The released app opens only the native screens these addresses name, and its decoder requires each home's and night's minimum.
     const native = releasedApp(event)
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
-    const homes = calendar.homes.map(({ home, nights, status, website_published, can_edit_nights }) => {
+    const homes = calendar.homes.map(({ home, nights, listing_status, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })
       // The apps' own calendars open one home at this address; on the web a home's name opens its calendar settings.
@@ -506,7 +506,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams(place)}`
       const to = native ? route + '&month=' + (shown.anchor ?? shown.from).slice(0, 7) : access.manage && !access.operationalOnly ? calendarSettingsLink(slug, place, '/stay').to : undefined
       return {
-        home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null, ...(native ? {} : { min_nights: undefined }) }, ...(prices && (status !== 'listed' || !website_published) ? { status_label: platformText(locale, `cms.${status === 'draft' ? 'complete_steps_to_publish' : status}`) } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
+        home: prices ? home : { ...home, base_price_minor: null, calendar_rules: null, ...(native ? {} : { min_nights: undefined }) }, ...(prices ? { status_label: platformText(locale, `cms.${listing_status.status}`), status_tone: listing_status.tone } : {}), currency_fraction_digits: currencyFractionDigits(home.currency),
         nights: nights.filter(night => night.date >= shown.from && night.date < shown.to).map(night => prices ? dashboardCalendarNight(night, locale)
           : { ...dashboardCalendarNight({ ...night, price_minor: null, max_stay: null, minimum_gap: undefined, channel: null }, locale), ...(native ? {} : { min_stay_arrival: undefined }) }), ...(to ? { to } : {}),
         ...(can_edit_nights ? { night_editor: {

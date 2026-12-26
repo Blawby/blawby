@@ -4577,8 +4577,9 @@ test.describe('dashboard pane hierarchy', () => {
         await expect(page).toHaveURL(`${bareThread}/reservation/${stay.booking_id}`)
         await expectPanes(page, ['messages-past', 'organization-messages-thread', 'booking-details'])
 
-        const pastFilters = new URLSearchParams({ kind: 'guests', q: stay.guest_name, search: '1' })
-        const past = `${messages}/past?${pastFilters}`
+        const pastFilters = new URLSearchParams({ q: stay.guest_name, search: '1' })
+        const past = `${messages}/past?${new URLSearchParams([['kind', 'guests'], ...pastFilters])}`
+        // The reservation link omits the workspace manager's default Guests filter.
         const addressed = `${messages}/past/${stay.conversation_id}/reservation/${stay.booking_id}?${new URLSearchParams([...pastFilters, ['pane', 'beside']])}`
         for (const [width, panes] of [
           [375, ['organization-messages-thread']],

@@ -86,10 +86,10 @@ export function dashboardAddress(name: string, params: Readonly<Record<string, u
     const path = [rest.path].flat()
     if (!path.length || !path.every(part => typeof part === 'string')) throw new Error('Dashboard route has no path')
     pathParams.path = path
-    delete rest.path
   }
   const pathname = resolveHref({ pathname: '/dashboard/' + name.replace(/\/index$/, ''), params: pathParams } as Href)
-  const query = Object.entries(rest).filter((entry): entry is [string, string] => entry[0] !== '#' && typeof entry[1] === 'string')
+  const query = Object.entries(rest).filter((entry): entry is [string, string] =>
+    entry[0] !== '#' && !Object.hasOwn(pathParams, entry[0]) && typeof entry[1] === 'string')
   return pathname + (query.length ? '?' + new URLSearchParams(query) : '')
 }
 /**

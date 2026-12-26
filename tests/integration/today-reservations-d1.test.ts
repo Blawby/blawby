@@ -246,13 +246,14 @@ test('Today shows every booking type as one card for its own business, with the 
     // These reads, like the released iOS app's, do not say the viewer's zone, so each time names the home's.
     const visit = (instant: string) => `${new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))} · ${new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric' }).format(new Date(instant))}`
     const record = async (conversationId: string) => String(await db.prepare('SELECT booking_id FROM conversations WHERE id = ?').bind(conversationId).first('booking_id'))
+    const [evaBooking, ianBooking] = await Promise.all([record(evaConsultation), record(ianConsultation)])
 
     // A card about one person shows them, a class everyone booked into it.
     assert.deepEqual([...law.cards, ...bistro.cards, ...studio.cards].map(card => card.guest?.initial ?? null), ['E', 'I', 'N', null])
     // Each business sees its own bookings and nothing of another's, in the business's own word.
     assert.deepEqual(law.cards.map(shape), [
-      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${evaConsultation}` },
-      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${ianConsultation}` },
+      { id: `booking:${evaBooking}`, headline: 'Eva has a consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${evaConsultation}/reservation/${evaBooking}?pane=beside` },
+      { id: `booking:${ianBooking}`, headline: 'Ian has a consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/law/messages/${ianConsultation}/reservation/${ianBooking}?pane=beside` },
     ])
     assert.deepEqual([law.title, law.cards[0]!.when], ['You have 2 upcoming consultations', visit(estate.startsAt)])
     // A class is one card for everyone booked into it, and opens the date's own conversation to write to them all.

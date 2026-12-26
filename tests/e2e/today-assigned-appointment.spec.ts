@@ -106,7 +106,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(booked.status).toBe('pending')
     const bookingPath = `${DASHBOARD}/bookings/${bookingId}`
     const conversationPath = `${DASHBOARD}/messages/${requestId}`
-    const reservationPath = `${conversationPath}/reservation/${bookingId}`
+    const reservationPath = `${conversationPath}/reservation/${bookingId}?pane=beside`
     const read = await body<{ booking: DashboardBookingDetails }>(
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(read.booking).toMatchObject({ status: 'pending', assigned_member_id: actor.id, location_title: 'Online' })
@@ -130,7 +130,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect([today.title, today.cards]).toEqual(['You have 1 request', [{
       id: `booking:${bookingId}`, // This read sends no viewer zone, as the released iOS app does not, so the time names the practice's zone (UTC here).
       when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, guest: { image_url: null, initial: guestFirstName.charAt(0) }, icon: 'i-lucide-scale', done: null,
-      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' }, to: conversationPath, destination: null, draft: null,
+      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' }, to: reservationPath, destination: null, draft: null,
     }]])
 
     const memberPage = await memberContext.newPage()
@@ -190,8 +190,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
     const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), `${DASHBOARD}/calendar/${day}`, 'calendar-day')
-    expect(calendarDay.rows.filter(row => row.to === conversationPath)).toHaveLength(1)
-    await memberPage.locator(`#dashboard-panel-calendar-day a[href="${conversationPath}"]`).click()
+    expect(calendarDay.rows.filter(row => row.to === reservationPath)).toHaveLength(1)
+    await memberPage.locator(`#dashboard-panel-calendar-day a[href="${reservationPath}"]`).click()
     await expect(memberPage).toHaveURL(new URL(reservationPath, baseURL!).toString())
     const thread = memberPage.locator('#dashboard-panel-organization-messages-thread')
     const detail = memberPage.locator('#dashboard-panel-booking-details')
@@ -300,7 +300,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect([after.title, after.cards]).toEqual(['Nothing needs you today', []])
     const upcoming = await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG, range: 'upcoming' } }), 200)
     expect([upcoming.title, upcoming.cards.map(card => [card.id, card.headline, card.action.title, card.to])]).toEqual(['You have 1 upcoming consultation',
-      [[`booking:${bookingId}`, `${guestFirstName} has a consultation`, 'Say hello to your client', conversationPath]]])
+      [[`booking:${bookingId}`, `${guestFirstName} has a consultation`, 'Say hello to your client', reservationPath]]])
     await memberPage.setViewportSize({ width: 1440, height: 900 })
     // Watch a fresh page so the pending-request capture cannot refresh during the cold read.
     const coldToday = await memberContext.newPage()

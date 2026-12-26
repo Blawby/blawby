@@ -1,5 +1,5 @@
 import { ReadFailure } from './ReadFailure'
-import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -162,17 +162,20 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     return () => { latest.current++ }
   }, [path, refresh, served, kind, say])
   useEffect(() => subscribeRefresh(() => void refresh()), [subscribeRefresh, refresh])
+  // A visit stays mounted behind the next route. Keep its cadence and catch up once on return.
+  const onInterval = useEffectEvent(() => {
+    if (covered) due.current = path
+    else if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh()
+  })
+  useEffect(() => {
+    if (!covered && due.current === path) void refresh()
+  }, [covered, path, refresh])
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds
     if (!interval) return
-    // A visit stays mounted behind the next route. Catch up once if its interval elapsed there.
-    if (!covered && due.current === path) void refresh()
-    const timer = setInterval(() => {
-      if (covered) due.current = path
-      else if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh()
-    }, interval * 1000)
+    const timer = setInterval(() => onInterval(), interval * 1000)
     return () => clearInterval(timer)
-  }, [document?.screen.refresh_interval_seconds, refresh, covered, path])
+  }, [document?.screen.refresh_interval_seconds, path])
   const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])

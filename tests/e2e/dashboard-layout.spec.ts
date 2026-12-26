@@ -3329,7 +3329,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   expect(nightReads.map(({ searchParams }) => [searchParams.get('concern'), searchParams.get('from'), searchParams.get('to')])).toEqual([[null, night.date, addLocalDays(night.date, 1)]])
   // The price is already on screen while the normal freshness check is still in flight.
   const setting = page.locator('#dashboard-panel-stay-night-setting')
-  const held = Promise.withResolvers<void>()
+  const held = Promise.withResolvers<undefined>()
   const pricePath = new URL(editors[0]![0], baseURL).href
   await page.route(pricePath, async route => { await held.promise; await route.continue() }, { times: 1 })
   const fresh = page.waitForResponse(pricePath)
@@ -3339,7 +3339,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
     const currency = calendar.homes[0]!.home.currency
     await expect(setting.getByRole('textbox', { name: `Nightly price (${currency})`, exact: true })).toHaveValue(
       night.price_minor === null ? '' : minorAmountToMajor(night.price_minor, currency))
-  } finally { held.resolve() }
+  } finally { held.resolve(undefined) }
   expect((await fresh).status()).toBe(200)
   await setting.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()

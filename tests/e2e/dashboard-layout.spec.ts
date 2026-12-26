@@ -5465,6 +5465,7 @@ test('the five phone tabs open directly, recover from a missing page and share b
     await expect(page).toHaveURL(root + suffix)
     await expect(tabs.and(page.locator(`[href="${root + suffix + query}"]`))).toHaveAttribute('aria-current', 'page')
     await expect(screen).toBeVisible()
+    if (suffix === '/calendar') await expect(page).toHaveTitle(`Calendar · ${tenant.name}`)
   }
 
   const timeOrigin = await page.evaluate(() => performance.timeOrigin)
@@ -5480,8 +5481,10 @@ test('the five phone tabs open directly, recover from a missing page and share b
   await page.goBack()
   await expect(page).toHaveURL(root + '/menu')
   await expect(page.getByRole('heading', { name: 'Menu', exact: true })).toBeVisible()
+  await expect(page).toHaveTitle(`Menu · ${tenant.name}`)
   await page.goForward()
   await expect(page).toHaveURL(root + '/calendar?view=homes')
   await expect(page.getByTestId('all-homes-grid')).toBeVisible()
+  await expect(page).toHaveTitle(`Calendar · ${tenant.name}`)
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
 })

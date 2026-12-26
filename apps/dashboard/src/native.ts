@@ -1,4 +1,5 @@
 export { Dashboard } from './Dashboard'
+export { widthNow } from './shell/breakpoints'
 export { DashboardShell } from './shell/Shell'
 export { AddressBoundary, DashboardTitle } from './shell/Panes'
 export { createDocuments, DashboardDocuments, shownDashboardLevels } from './shell/documents'

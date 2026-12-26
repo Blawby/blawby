@@ -154,8 +154,13 @@ test.describe('Plan and billing', () => {
         await expect(index.getByTestId('catalog-portal')).toContainText('Card, invoices and receipts, cancel')
         await expect(index.getByTestId('catalog-cancel')).toHaveCount(0)
 
-        if (width === 1440) await expect(page).toHaveURL(new URL(`${GROWTH}/billing/upgrade`, baseURL).href)
-        else await expect(page).toHaveURL(new URL(`${GROWTH}/billing`, baseURL).href)
+        const upgrade = page.locator('#dashboard-panel-organization-upgrade')
+        if (width === 1440) {
+          await expect(page).toHaveURL(new URL(`${GROWTH}/billing/upgrade`, baseURL).href)
+          await expect(upgrade.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
+        } else {
+          await expect(page).toHaveURL(new URL(`${GROWTH}/billing`, baseURL).href)
+        }
 
         await open(page, `${GROWTH}/menu`)
         const billingLink = page.locator('#dashboard-panel-organization-settings').getByRole('link', { name: 'Plan and billing', exact: true })
@@ -164,11 +169,10 @@ test.describe('Plan and billing', () => {
         await billingLink.click()
         await expect(page).toHaveURL(new URL(billingDestination, baseURL).href)
         if (width === WIDTHS[0]) {
-          await expect(page.locator('#dashboard-panel-organization-upgrade')).toBeHidden()
+          await expect(upgrade).toBeHidden()
           await index.getByRole('link', { name: 'Upgrade to Business', exact: true }).click()
           await expect(page).toHaveURL(new URL(`${GROWTH}/billing/upgrade`, baseURL).href)
         }
-        const upgrade = page.locator('#dashboard-panel-organization-upgrade')
         await expect(upgrade.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
         await expect(upgrade.getByText('$149 per month. This upgrade applies immediately. Blawby calculates any prorated charge for the rest of your billing period.', { exact: true })).toBeVisible()
         // The four things Business adds and the action; the services are bought from their own introductions.

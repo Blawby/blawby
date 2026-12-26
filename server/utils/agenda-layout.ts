@@ -1,3 +1,4 @@
+import { accountReservationPath, conversationDestination } from '~/shared/messages-contract'
 import { dashboardStayHome } from '~/shared/bookings'
 import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
@@ -285,7 +286,7 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
     return { ...group('row', 'today-card:' + card.id, 'visit', [
       group('column', 'copy:' + card.id, 'labels', labels),
       { id: 'image:' + card.id, kind: 'image', style: card.image_url ? 'personal_photo' : 'personal_art', url: visual },
-    ]), role: 'listitem', action: { ...route(card.to, 'guest-conversation'), query: { conversation_id: conversation } } }
+    ]), role: 'listitem', action: { ...route(conversationDestination(card.to, accountReservationPath(conversation)), 'guest-conversation'), query: { conversation_id: conversation } } }
   })
   const empty = group('column', 'today-empty', 'empty', [
     { id: 'today-empty-image', kind: 'image', url: '/images/empty-states/calendar.webp', style: 'empty_image' },

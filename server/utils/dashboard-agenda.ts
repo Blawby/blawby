@@ -12,7 +12,7 @@ import { CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { postEditorPath } from '~/server/utils/dashboard-links'
 import type { AccountPane } from '~/server/utils/dashboard-context'
 import { agendaToTodayCard, todayFeedSchema, type TodayFeedPayload } from '~/shared/dashboard-today'
-import { accountReservationPath, bookingConversationOrRecordPath, conversationDestination, guestConversationPath } from '~/shared/messages-contract'
+import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared/messages-contract'
 import { staySegmentsFrom, type Stay } from '~/server/domain/stays'
 import { STAY_CHANNEL_LABELS, stayGuestFirstName } from '~/shared/bookings'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -464,7 +464,7 @@ export function prepareAgenda(
           status: stay.status, organization_id: stay.organization_id, location_id: stay.location_id, location_title: stay.location_title,
           guest_image_url: stay.guest_image_url, guest_first_name: scope.buyerUserId ? null : stayGuestFirstName(stay.guest_name), overbooked: !isStaff && Number(stay.overbooked) === 1, check_out_date: stay.check_out_date,
           resource_image_url: pictures.get(`${stay.organization_id}\nproduct\n${home.product_id}`) ?? null, name: home.product_name, party_size: stay.party_size,
-          to: scope.buyerUserId ? conversationDestination(guestConversationPath('account', stay.conversation_id), accountReservationPath(stay.conversation_id))
+          to: scope.buyerUserId ? guestConversationPath('account', stay.conversation_id)
             : stay.viewer_can_read_details ? bookingConversationOrRecordPath(organizationPath!, stay.id, stay.viewer_seated ? stay.conversation_id : null)
               : stay.viewer_seated ? guestConversationPath(organizationPath!, stay.conversation_id) : null,
         })

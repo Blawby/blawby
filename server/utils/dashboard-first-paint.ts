@@ -1,7 +1,7 @@
 import type { H3Event } from 'nitro/h3'
 import { setHeader } from 'nitro/h3'
 import { accountScreenView } from '~/shared/account-screen'
-import { CONVERSATION_LEVEL_ID, dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
+import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
 import { dashboardRefusalDetails, type DashboardFirstPaint, type DashboardNotFound, type DashboardRefusalDetails } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
@@ -365,11 +365,13 @@ export function prepareAccountPage(event: H3Event, url: string) {
 }
 
 function directConversationReservation(level: DashboardLevel, document: unknown, at: string) {
-  if (level.id !== CONVERSATION_LEVEL_ID || !dashboardAutoOpens(level, at)) return undefined
+  const personal = level.id === ACCOUNT_CONVERSATION_LEVEL_ID
+  if (!personal && level.id !== CONVERSATION_LEVEL_ID || !dashboardAutoOpens(level, at)) return undefined
+  const address = new URL(at, 'https://dashboard.local')
+  if (personal && address.searchParams.get('intent') === 'booking-change') return undefined
   const thread = (document as CatalogScreenDocument | undefined)?.thread
   if (!thread?.reservation_to || thread.page.conversation.kind !== 'guest' || isAirbnbSupport(thread.page.conversation)) return undefined
-  const query = new URL(at, 'https://dashboard.local').search
-  return thread.reservation_to + query
+  return thread.reservation_to + address.search
 }
 
 /** The row a screen opens on arrival, as the shell's panes open it; `autoOnly`, only the row its auto_open names. */

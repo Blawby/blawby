@@ -3,7 +3,7 @@ import type { DeviceNotificationState } from '../../../shared/device-notificatio
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { dashboardAppWords } from '../../../shared/dashboard-app-words'
-import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
+import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
 import { responseRefusal } from './catalog/ink'
@@ -253,7 +253,7 @@ export function handRouteDraft(to: string, draft: string | undefined) {
   if (!draft) return
   const levels = resolveDashboardLevels(to)
   const thread = levels.at(-2)
-  const path = levels.at(-1)?.thirdPane && (thread?.id === CONVERSATION_LEVEL_ID || thread?.id === 'account-message') ? thread.path : pathOf(to)
+  const path = levels.at(-1)?.thirdPane && (thread?.id === CONVERSATION_LEVEL_ID || thread?.id === ACCOUNT_CONVERSATION_LEVEL_ID) ? thread.path : pathOf(to)
   for (const receive of receivers) if (receive(path, draft)) return
   handed = { path, draft }
 }

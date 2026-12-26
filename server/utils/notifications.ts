@@ -973,7 +973,7 @@ export async function notifyOwner(
   }))
   const memberEmails = new Set(recipients.map(recipient => recipient.email?.toLowerCase()))
   const operatorEmails = [...new Set(opts.operatorEmails ?? [])].filter(to => !memberEmails.has(to.toLowerCase()))
-  const message = linkMessage(opts.message, null)
+  const message = linkMessage(opts.message, null, false)
   const operatorResults = await Promise.allSettled(operatorEmails.map(async (to) => {
     const rendered = await (await loadEmailRender()).renderNotificationEmail(message, {
       platformDomain: getPlatformDomain(env),

@@ -1264,7 +1264,6 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
   await page.addLocatorHandler(offer, () => offer.getByTestId('notification-dismiss').click())
   await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
   let conversation = ''
-  let reservationPath = ''
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 900 })
     // Today is drawn for the day it is read: Eva leaves Cabin 05 two days after the seed's day, and each day has its own arrival.
@@ -1294,7 +1293,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(address).toMatch(new RegExp(`^${root}/messages/[^/?]+/reservation/[^/?]+\\?pane=beside$`))
     const [thread, booking] = address!.split('?')[0]!.split('/reservation/')
     if (!thread || !booking) throw new Error('Today must name both the conversation and its reservation')
-    reservationPath = `${thread}/reservation/${booking}`
+    const reservationPath = `${thread}/reservation/${booking}`
     const journeyRequests: string[] = []
     const observeJourney = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname.startsWith('/api/')) journeyRequests.push(new URL(request.url()).pathname + new URL(request.url()).search) }
     page.on('request', observeJourney)
@@ -1338,8 +1337,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       }
       page.on('request', countReservationRead)
       await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
-      await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
-      reservationPath = new URL(page.url()).pathname
+      await expect(page).toHaveURL(reservationPath)
       await expect(page.locator('#dashboard-panel-booking-details').getByText(left, { exact: true })).toBeVisible()
       // Showing the addressed reservation on its own reuses the document already read with the thread.
       await expect.poll(() => reservationReads.slice()).toEqual(['/api/analytics/interactions'])

@@ -12,7 +12,7 @@ import { planSourceMessages, resendScheduledGuestMessage, sendDueOutbox } from '
 import { prepareToday } from '../../server/domain/today.ts'
 import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { joinedMemberPrincipal } from '../../server/utils/member-access.ts'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, bookingEditorPath, guestConversationPath, type ConversationPage } from '../../shared/messages-contract.ts'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, bookingEditorPath, type ConversationPage } from '../../shared/messages-contract.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DashboardInvalidation } from '../../shared/dashboard-invalidations.ts'
@@ -168,7 +168,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const today = await read(later)
     // A message a provider refused says it didn't send and opens its conversation, where the reason is.
     const delivery = today.cards.find(card => card.headline === 'Welcome to Eve didn’t send')
-    assert.deepEqual([delivery?.action, delivery?.to], [{ title: 'Open conversation', detail: '', icon: 'i-lucide-messages-square' }, guestConversationPath('org', eve.conversation_id)])
+    assert.deepEqual([delivery?.action, delivery?.to], [{ title: 'Open conversation', detail: '', icon: 'i-lucide-messages-square' }, `/dashboard/org/messages/${eve.conversation_id}/reservation/${eve.id}?pane=beside`])
     assert.ok(!today.cards.some(card => card.headline === 'Welcome to Dee didn’t send'))
     const contact = today.cards.find(card => card.headline === 'Add Dee’s email')
     assert.deepEqual([contact?.action, contact?.to], [{ title: 'Add email', detail: 'Welcome', icon: 'i-lucide-pencil' }, `${bookingEditorPath('org', dee.id)}/guest?${new URLSearchParams({ back: '/dashboard/org' })}`])

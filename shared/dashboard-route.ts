@@ -143,6 +143,7 @@ const layout = (documentPath: string, org: string): DashboardRoute => ({ screen:
 const CONVERSATION_ROOTS = [['messages', undefined], ['messages/past', 'past'], ['messages/blocked', 'blocked']] as const
 /** The level a business's conversation is, under whichever mailbox it was opened from. */
 export const CONVERSATION_LEVEL_ID = 'organization-messages-thread'
+export const ACCOUNT_CONVERSATION_LEVEL_ID = 'account-message'
 
 
 /** The query of a selection of nights: the homes, its dates (one range, or several as `ranges`) and weekdays, and how a price changes. */
@@ -403,7 +404,7 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     if (rest === '/') return { route: { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }, flags: { id: 'account-today', index: false, tab: 'today' } }
     if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages' } }
     const thread = /^\/messages\/([^/]+)$/.exec(rest)
-    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages' } }
+    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: ACCOUNT_CONVERSATION_LEVEL_ID, index: true, tab: 'messages' } }
     // A booked conversation's reservation is the account's own record of it, beside the conversation; its activity id is the conversation's.
     const reservation = /^\/messages\/([^/]+)\/reservation(\/agreement\/sign)?$/.exec(rest)
     if (reservation) {

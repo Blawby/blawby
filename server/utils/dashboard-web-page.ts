@@ -3,7 +3,7 @@ import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
 import { calendarDocumentRenderers, calendarHomesOperation, dashboardInitialUnread, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
-import { CONVERSATION_LEVEL_ID, resolveDashboardLevels } from '~/shared/dashboard-route'
+import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, resolveDashboardLevels } from '~/shared/dashboard-route'
 import type { DashboardLayoutNode, LayoutDocument } from '~/shared/dashboard-layout'
 import { dashboardFontFamily, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss, dashboardWidthQueries } from '~/shared/dashboard-web-css'
@@ -51,7 +51,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
   // Consume the server's destination before Expo reads window.location. The actual viewport decides whether a beside pane fits.
-  const entryAddress = level && (level.id === CONVERSATION_LEVEL_ID || level.id === 'organization-billing') && 'paint' in answer && answer.paint.opened[0]
+  const entryAddress = level && (level.id === CONVERSATION_LEVEL_ID || level.id === ACCOUNT_CONVERSATION_LEVEL_ID || level.id === 'organization-billing') && 'paint' in answer && answer.paint.opened[0]
   const entryScript = entryAddress ? `<script>
 if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) {
   const element = document.getElementById(${JSON.stringify(DASHBOARD_PAYLOAD_ELEMENT)})

@@ -912,5 +912,6 @@ test('Swift InboxRowView and ConversationHeader: a help-page case is its senderâ
   assert.deepEqual(await search('platform'), [[`/dashboard/platform/messages/${id}`, 'My calendar is not connecting.']])
   assert.deepEqual(await search(ORG), [])
   await run("UPDATE member SET role = 'member' WHERE id = 'm-blawby'")
-  await call('GET', searchPath('platform'), undefined, 404, 'dashboard')
+  const denied = await call('GET', searchPath('platform'), undefined, 404, 'dashboard')
+  assert.deepEqual(denied, { status: 404, message: 'Not found or access denied' })
 })

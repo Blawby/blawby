@@ -186,12 +186,23 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect((await memberPage.goto(new URL(`${productPath}/description?editMode=preview&previewViewport=desktop`, baseURL!).toString()))?.status()).toBe(200)
     await expect(memberPage.getByRole('dialog', { name: 'Legal Services preview', exact: true }).getByText('Your role does not have access to website previews.', { exact: true })).toBeVisible()
     await expect(memberPage.getByTestId('content-preview-frame')).toHaveCount(0)
-    // The consultation is the Calendar's: it is on its day there.
+    // The owner's day agenda includes the online request, while availability follows the seeded office's hours.
+    const calendarPath = `${DASHBOARD}/calendar/${day}`
+    const ownerCalendarResponse = await page.request.get(calendarPath)
+    expect(ownerCalendarResponse.status()).toBe(200)
+    const ownerCalendarDay = await embeddedDashboardDocument(page, await ownerCalendarResponse.text(), calendarPath, 'calendar-day')
+    expect(ownerCalendarDay.rows.filter(row => row.id === `booking:${requestId}`)).toHaveLength(1)
+    const isWeekend = [0, 6].includes(dayDate.getUTCDay())
+    expect(ownerCalendarDay.business_calendar?.availability).toMatchObject(isWeekend
+      ? { title: 'Blocked', detail: 'Closed in your regular hours.' }
+      : { title: 'Available', detail: 'This date is open in your calendar.' })
+
+    // The assigned member can open the consultation from its day.
     await memberPage.setViewportSize({ width: 1280, height: 900 })
-    const calendarDocument = await memberPage.goto(`${DASHBOARD}/calendar/${day}`)
+    const calendarDocument = await memberPage.goto(calendarPath)
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
-    const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), `${DASHBOARD}/calendar/${day}`, 'calendar-day')
+    const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), calendarPath, 'calendar-day')
     expect(calendarDay.rows.filter(row => row.to === conversationWithReservationPath)).toHaveLength(1)
     await memberPage.locator(`#dashboard-panel-calendar-day a[href="${conversationWithReservationPath}"]`).click()
     const conversationWithReservationUrl = new URL(conversationWithReservationPath, baseURL!).href

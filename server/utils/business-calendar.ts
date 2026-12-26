@@ -445,8 +445,9 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
       const manual = Boolean(closure || (override?.kind === 'hours' && !override.periods.length))
       const open = location.status !== 'active' ? text('this_location_is_not_active') : closed
         ? closure?.note || override?.note || text(manual ? 'you_blocked_this_date' : 'closed_in_your_regular_hours') : undefined
-      // A day with timed bookings leads with them; whether the rest of it is open follows.
-      const booked = (payload?.items ?? []).filter(item => item.day_key === day && item.kind === 'booking' && item.status !== 'cancelled')
+      // The office's availability counts its own consultations. The day agenda also shows online consultations.
+      const booked = (payload?.items ?? []).filter(item => item.day_key === day && item.kind === 'booking' && item.status !== 'cancelled'
+        && (organization.vertical !== 'service' || item.location_id === location.id))
         .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
       const bookedNoun = booked.length ? resolveAggregateBookingPresentation(booked.map(({ id, product_kind: kind }) => {
         if (!kind || !PRODUCT_KINDS.includes(kind)) throw new Error(`Calendar booking ${id} has no valid product kind`)

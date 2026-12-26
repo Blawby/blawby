@@ -156,8 +156,12 @@ test('MCP Ads writes refresh the dashboard without advancing the public site rev
   } as unknown as typeof hubs
   const resourceName = 'customers/1234567890/adGroups/12'
   let providerStatus = 200
-  const provider = t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+  const provider = t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     assert.match(String(input), /^https:\/\/googleads\.googleapis\.com\/v\d+\/customers\/1234567890\/googleAds:mutate$/)
+    assert.equal(init?.method, 'POST')
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      mutateOperations: [{ adGroupOperation: { update: { resourceName, status: 'PAUSED' }, updateMask: 'status' } }],
+    })
     return providerStatus === 200
       ? Response.json({ mutateOperationResponses: [{ adGroupResult: { resourceName } }] })
       : Response.json({ error: { message: 'Change denied' } }, { status: providerStatus })

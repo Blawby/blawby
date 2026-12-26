@@ -11,6 +11,7 @@ import { appendLayoutPage, matchesExpectedFields, nextLayoutPage } from './layou
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
+import { DialogsHidden } from './Dialog'
 import { FieldScroll } from './KeyboardSpace'
 import { usePull } from './pull'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
@@ -107,7 +108,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     scroll.current?.scrollTo({ y: restoreOffset.current, animated: false })
     restoreOffset.current = undefined
   }, [document, path])
+  const covered = useContext(DialogsHidden)
+  const due = useRef<string | undefined>(undefined)
   const refresh = useCallback(async () => {
+    due.current = undefined
     const read = ++latest.current
     refreshing.current = read
     try {
@@ -161,9 +165,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds
     if (!interval) return
-    const timer = setInterval(() => { if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh() }, interval * 1000)
+    // A visit stays mounted behind the next route. Catch up once if its interval elapsed there.
+    if (!covered && due.current === path) void refresh()
+    const timer = setInterval(() => {
+      if (covered) due.current = path
+      else if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh()
+    }, interval * 1000)
     return () => clearInterval(timer)
-  }, [document?.screen.refresh_interval_seconds, refresh])
+  }, [document?.screen.refresh_interval_seconds, refresh, covered, path])
   const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])

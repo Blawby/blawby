@@ -28,6 +28,7 @@ export interface ShellState {
   levels: readonly DashboardLevel[]
   /** The workspace's business, null in the reader's own. */
   organizationId: string | null
+  workspaceReady: boolean
   userId: string | undefined
   sessionId: string | undefined
   /** The apps have pushed another screen over this one; the browser has one screen. */

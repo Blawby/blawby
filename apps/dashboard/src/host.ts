@@ -9,7 +9,7 @@ import type { ExpoErrorReport } from '../../../shared/error-telemetry'
 import { responseRefusal } from './catalog/ink'
 
 export { isUnreachable, message, readRefused, Said } from './catalog/ink'
-export { networkFetch } from './network'
+export { networkFetch, refusal } from './network'
 export { changeDocuments } from './shell/documents'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
@@ -90,8 +90,8 @@ export interface DashboardHost {
   printItinerary?(itinerary: CatalogItinerary): void
   /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread' | 'has_today_work'>): void
-  /** A write invalidates the named documents. The shell supplies a pane's scope. */
-  changed?(scope?: DocumentChange): void
+  /** A write invalidates the named documents. The shell supplies the pane's scope and can prepare the document the save returns to. */
+  changed?(scope?: DocumentChange, returnTo?: string): void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */
@@ -267,8 +267,5 @@ export function settleRouteDraft(route: string | undefined) { if (route !== unde
 
 /** The screen that approves the refund a refused request needs, when the server names one. */
 export const approvalRoute = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined
-/** A refused request's code and the details the server gave with it. */
-export const refusal = (cause: unknown) => cause instanceof Error && 'code' in cause && typeof cause.code === 'string' && 'data' in cause && cause.data && typeof cause.data === 'object'
-  ? { code: cause.code, data: cause.data as Record<string, unknown> } : undefined
 /** The body key a refused request names, which the form shows its message under. */
 export const refusedField = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined

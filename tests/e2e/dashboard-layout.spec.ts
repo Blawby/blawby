@@ -5167,13 +5167,18 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(catalogService).toContainText(renamed)
       await expect(catalogService).toContainText('Add a photo')
       await expect(catalogService).toHaveAccessibleName(/ Unlisted$/)
-      await page.screenshot({ path: info.outputPath('listing-editor-catalog-offerings.png'), animations: 'disabled' })
+      await page.screenshot({ path: info.outputPath('catalog-paged-offerings.png'), animations: 'disabled' })
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()
       // The editor opens on its rows, with no concern chosen, as when the service was made.
       await expect(page).toHaveURL(`${services}/products/${productId}`)
       await expectPanes(page, ['product'])
+      const listingStatus = page.locator('#dashboard-panel-product').getByTestId('catalog-publication')
+      await expect(listingStatus).toContainText('Listing status')
+      await expect(listingStatus).toContainText('Unlisted')
+      await listingStatus.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath('catalog-paged-offering-editor.png'), animations: 'disabled' })
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },

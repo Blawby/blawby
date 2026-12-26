@@ -407,7 +407,8 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   const [origin, setOrigin] = useState(() => addLocalDays(restored?.position.firstDay ?? viewport.anchor, -runway))
   // Keep the exact position for Back. React only needs an update when a date enters or leaves the viewport.
   const [column, setColumn] = useState(() => runway + (restored?.position.dayFraction ?? 0))
-  const [motion, setMotion] = useState<{ start: number; end: number } | 'gliding' | null>(null)
+  const [scrolling, setScrolling] = useState(false)
+  const [held, setHeld] = useState<{ start: number; end: number }>()
   const liveColumn = useRef(column)
   const [initialOffset] = useState(() => ({ x: column * cellWidth, y: 0 }))
   const [offset] = useState(() => new Animated.Value(initialOffset.x))
@@ -462,7 +463,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
   const paged = Boolean(firstDates?.pagination) || new URLSearchParams(viewport.endpoint.split('?')[1]).get('view') === 'homes_page'
   // Read the visible dates after scrolling settles.
-  const data = useHomeCalendar({ scope, operation: viewport, todayByTimezone: document.today_by_timezone, viewport: refreshing || motion !== null ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
+  const data = useHomeCalendar({ scope, operation: viewport, todayByTimezone: document.today_by_timezone, viewport: refreshing || scrolling ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
   // Dates read again on a pull or a refresh. A failed read is the grid's to show.
   const { reread } = data
   // The document carries the first page's opening dates: the ones on screen are read with it, and the pull ends once both are drawn.
@@ -474,7 +475,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     if (window) reread(window)
     void reload!().then(() => startTransition(() => setPull('grid')))
   }
-  const gridRead = motion === null && !data.rereading && !data.loading
+  const gridRead = !scrolling && !data.rereading && !data.loading
   useEffect(() => { if (pull === 'grid' && gridRead) setPull(undefined) }, [pull, gridRead])
   const { subscribeRefresh } = host
   useEffect(() => reload && subscribeRefresh(() => {
@@ -503,7 +504,6 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   // The header marks the document's today, or the reader's device date when the page was read without their zone.
   const { today } = document
   // Keep the iOS touch target mounted until lift, even when it moves under the pinned home column.
-  const held = motion === 'gliding' ? null : motion
   const end = first + count
   const renderStart = held ? Math.min(held.start, first) : first
   const renderEnd = held ? Math.max(held.end, end) : end
@@ -526,7 +526,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   const bars = useMemo(() => staysInView([...stays.values()].flat(), lanes, columns, cellWidth, rowHeight), [stays, lanes, columns, cellWidth, rowHeight])
 
   const jump = useCallback((day: string, fraction = 0) => {
-    setMotion(null)
+    setScrolling(false)
     liveColumn.current = runway + fraction
     trackOrigin.current = addLocalDays(day, -runway)
     setOrigin(trackOrigin.current)
@@ -563,7 +563,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     },
   }), [cellWidth, dayCount, offset, jump, trackDays, viewportColumns])
   function settle(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    setMotion(null)
+    setScrolling(false)
     if (alignedCellWidth.current !== cellWidth) return
     const next = Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth
     const index = Math.floor(next)
@@ -572,11 +572,6 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
       liveColumn.current = next
       setColumn(next)
     }
-  }
-  function endDrag(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    const { contentOffset, targetContentOffset } = event.nativeEvent
-    if (Platform.OS === 'ios' && targetContentOffset && targetContentOffset.x !== contentOffset.x) setMotion('gliding')
-    else settle(event)
   }
   const rememberRow = useCallback((offset: number, maxOffset: number) => {
     const y = Math.min(maxOffset, Math.max(0, offset))
@@ -977,7 +972,8 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
       open={booking => { if (booking.to) void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
-        setMotion(null)
+        setScrolling(false)
+        setHeld(undefined)
         setColumn(liveColumn.current)
         setLayout({ width: box.width, height: box.height })
       }
@@ -986,8 +982,13 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
         style={styles.screen} scrollEventThrottle={16} showsHorizontalScrollIndicator={false}
         contentOffset={initialOffset} onContentSizeChange={Platform.OS === 'web' ? undefined : align}
         onScroll={onScroll}
-        onScrollBeginDrag={() => setMotion(Platform.OS === 'ios' ? { start: first, end } : null)} onMomentumScrollBegin={() => setMotion('gliding')}
-        onMomentumScrollEnd={settle} onScrollEndDrag={endDrag}>
+        {...Platform.OS === 'ios' && {
+          onTouchStart: () => setHeld({ start: first, end }),
+          onTouchEnd: event => { if (!event.nativeEvent.touches.length) setHeld(undefined) },
+          onTouchCancel: () => setHeld(undefined),
+        }}
+        onScrollBeginDrag={() => setScrolling(Platform.OS === 'ios')} onMomentumScrollBegin={() => setScrolling(true)}
+        onMomentumScrollEnd={settle} onScrollEndDrag={settle}>
         <View style={{ width, height: layout.height }}>
           <View style={[styles.dateHeader, {
             height: dayHeaderHeight, borderColor: colors.border,

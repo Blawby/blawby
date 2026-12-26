@@ -46,10 +46,10 @@ async function expectStatus(response: Pick<APIResponse, 'status' | 'text'>, stat
 async function commitListingLeaf(page: Page, status = 200) {
   const written = page.waitForResponse(response => ['POST', 'PUT', 'PATCH'].includes(response.request().method()) && /^\/api\/(editor|dashboard)\//.test(new URL(response.url()).pathname))
   const dialogs = page.getByRole('dialog')
-  const save = (await dialogs.count() ? dialogs.last() : page).getByRole('button', { name: 'Save', exact: true })
+  const save = (await dialogs.count() ? dialogs.last() : page).getByRole('button', { name: 'Save', exact: true, disabled: false })
   await save.click()
   await expectStatus(await written, status)
-  await expect.poll(async () => await save.count() === 0 || await save.isDisabled()).toBe(true)
+  await expect(save).toHaveCount(0)
 }
 
 /** The photos a home needs before it is listed. */

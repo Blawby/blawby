@@ -521,28 +521,24 @@ const TYPE_RICHNESS: Partial<Record<PublicSearchType, number>> = {
   route: 1,
 }
 
-function computeLexicalBoost(query: string, result: Pick<PublicSearchResult, 'title' | 'section'>) {
-  const q = query.toLowerCase().trim()
-  if (!q) return 0
+function computeLexicalBoost(query: string, queryWords: string[], result: Pick<PublicSearchResult, 'title' | 'section'>) {
+  if (!query) return 0
 
   const title = result.title.toLowerCase()
   const section = result.section.toLowerCase()
   let boost = 0
 
-  if (title === q) {
+  if (title === query) {
     boost += 0.5
-  } else if (title.includes(q)) {
+  } else if (title.includes(query)) {
     boost += 0.3
-  } else {
-    const queryWords = q.split(/\s+/).filter(Boolean)
+  } else if (queryWords.length > 1) {
     const titleWords = new Set(title.split(/\s+/).filter(Boolean))
     const overlap = queryWords.filter(word => titleWords.has(word)).length
-    if (queryWords.length > 0) {
-      boost += 0.15 * (overlap / queryWords.length)
-    }
+    boost += 0.15 * (overlap / queryWords.length)
   }
 
-  if (section && q && section.includes(q)) {
+  if (section.includes(query)) {
     boost += 0.1
   }
 
@@ -657,6 +653,9 @@ export function prepareDashboardSearch(query: string) {
 
 function rankSearchDocuments(documents: PlatformKnowledgeDocument[], normalized: string, terms: string[], options: Omit<SearchOptions, 'surface'> & { surface?: PlatformKnowledgeSurface }): PublicSearchResult[] {
   const surface = options.surface ?? 'public'
+  const phraseIsTerm = terms.length === 1 && terms[0] === normalized
+  const boostQuery = normalized.toLowerCase().trim()
+  const boostWords = boostQuery.split(/\s+/).filter(Boolean)
   const candidates: RankedSearchDocument[] = []
   for (const document of documents) {
     if (!document.surfaces.includes(surface) || (options.type && options.type !== 'all' && document.type !== options.type)) continue
@@ -665,12 +664,14 @@ function rankSearchDocuments(documents: PlatformKnowledgeDocument[], normalized:
     const content = searchText(document.body)
     const section = searchText(document.section)
     const matched = terms.filter(term => title.includes(term) || content.includes(term) || section.includes(term))
-    const phrase = title.includes(normalized) || content.includes(normalized) || section.includes(normalized)
+    const phrase = phraseIsTerm
+      ? matched.length > 0
+      : title.includes(normalized) || content.includes(normalized) || section.includes(normalized)
     if (!phrase && (!matched.length || (surface === 'tenant_blog' && matched.length < terms.length))) continue
 
     const titleMatches = matched.filter(term => title.includes(term)).length
     const score = (phrase ? 1 : 0) + (matched.length + titleMatches) / Math.max(terms.length, 1)
-      + computeLexicalBoost(normalized, document)
+      + computeLexicalBoost(boostQuery, boostWords, document)
     candidates.push({ document, score, matched })
   }
 

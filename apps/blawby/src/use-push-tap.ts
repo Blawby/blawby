@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Linking, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
-import type { Href } from 'expo-router'
-import { router } from 'expo-router/build/imperative-api'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { useRootNavigationState } from 'expo-router/build/hooks/useRootNavigationState'
+import { followWarmDashboardLink } from '../app/+native-intent'
 
 /** Where a tap on a notification goes for the signed-in reader: its dashboard page, or a web page it names; nothing for another reader's. */
 export function tapDestination(tap: Notifications.NotificationResponse, userId: string | undefined): { path: string } | { url: string } | undefined {
@@ -31,7 +30,8 @@ export function usePushTap(userId: string | undefined, ready: boolean) {
   const [defect, setDefect] = useState<Error>()
   const handled = useRef<string | null>(null)
   const navigationKey = useRootNavigationState()?.key
-  const landing = usePathname() === '/' || !userId
+  const pathname = usePathname()
+  const landing = pathname === '/' || !userId
   const landed = useRef(!landing)
   landed.current = !landing
   if (defect) throw defect
@@ -47,10 +47,11 @@ export function usePushTap(userId: string | undefined, ready: boolean) {
     if (!ready || !userId || !navigationKey || !response) return
     const { identifier } = response.notification.request
     if (handled.current === identifier) return
+    const destination = tapDestination(response, userId)
+    // A dashboard tap waits for the dashboard if an invitation is in front of it.
+    if (destination && 'path' in destination && !followWarmDashboardLink(destination.path)) return
     handled.current = identifier
     if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) Notifications.clearLastNotificationResponse()
-    const destination = tapDestination(response, userId)
-    if (destination && 'path' in destination) router.navigate(destination.path as Href)
-    else if (destination) void Linking.openURL(destination.url).catch(setDefect)
-  }, [navigationKey, ready, response, userId])
+    if (destination && 'url' in destination) void Linking.openURL(destination.url).catch(setDefect)
+  }, [navigationKey, pathname, ready, response, userId])
 }

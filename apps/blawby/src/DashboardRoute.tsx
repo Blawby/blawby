@@ -2,20 +2,22 @@ import React, { createContext, use, useCallback, useLayoutEffect, useMemo, useRe
 import { ActivityIndicator, Platform, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { Href, NavigationState } from 'expo-router'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
-import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePreventRemove'
-import { useIsFocused } from 'expo-router/build/useIsFocused'
-import type { NavigationState } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { useNavigationState } from 'expo-router/build/react-navigation/core/useNavigationState'
+import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePreventRemove'
 import { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
+import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { AddressBoundary, DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import type { DashboardPage } from '../../../shared/dashboard-first-paint'
+import { dashboardPresentation } from '../../../shared/dashboard-presentation'
+import { handleDashboardLinks } from '../app/+native-intent'
 import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from './AppStateScreen'
 import { authClient } from './auth'
-import { accountMenuOpener, createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress } from './host'
+import { accountMenuOpener, createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress, sheetOpener } from './host'
 import { platform } from './platform'
 import { readTodayWork, useWorkspace } from './workspace'
 
@@ -38,9 +40,9 @@ function leavingFor(state: NavigationState, action: { type: string; payload?: ob
 }
 
 /** The focused route attaches the layout's pending edits to Expo Router's removal and browser unload handling. */
-function HeldWriting({ state, writing }: { state: NavigationState; writing: ReturnType<typeof createWriting> }) {
+function HeldWriting({ state, writing, covered }: { state: NavigationState; writing: ReturnType<typeof createWriting>; covered?: boolean }) {
   const held = useSyncExternalStore(writing.subscribe, writing.held, () => false)
-  const release = usePreventRemove(held, ({ data, repeat }) => {
+  const release = usePreventRemove(held && !covered, ({ data, repeat }) => {
     const target = leavingFor(state, data.action)
     const back = Platform.OS === 'web' && data.action.type === 'RESET'
       ? state.routes.findIndex((route, index) => index < state.index && route.key === target?.key) : -1
@@ -78,19 +80,38 @@ function NativeRoute() {
   const covered = !useIsFocused()
   const state = useNavigationState(state => state)
   const [writing] = useState(createWriting)
-  return <DashboardRoute url={url} activeScope={activeScope} covered={covered} state={state} writing={writing} visit={key}>
-    <HeldWriting state={state} writing={writing} />
-  </DashboardRoute>
+  const modalScope = useRef({}).current
+  const modalShown = useScopeModalShown(modalScope)
+  const scope = url.split('?')[0]?.split('/')[2]
+  // A covered workspace's dialog gets its dismissal callback before the workspace unmounts.
+  const showVisit = !covered || scope === activeScope || modalShown
+    || (activeScope === 'account' && state.routes[accountMenuOpener(state)]?.key === key)
+  const [linkFailure, setLinkFailure] = useState<{ cause: unknown }>()
+  useLayoutEffect(() => {
+    if (covered) return
+    let focused = true
+    const unlisten = handleDashboardLinks(to => {
+      if (screenAddress(url) === screenAddress(to)) return
+      // A push keeps this visit in history, so Expo Router's removal guard does not run.
+      void writing.leaves(to, () => { if (focused) router.push(to as Href) }).catch((cause: unknown) => setLinkFailure({ cause }))
+    })
+    return () => { focused = false; unlisten() }
+  }, [covered, url, writing])
+  if (linkFailure) throw linkFailure.cause
+  return <>
+    <HeldWriting state={state} writing={writing} covered={covered} />
+    {showVisit ? <ModalScope.Provider value={modalScope}>
+      <DashboardRoute url={url} covered={covered} state={state} writing={writing} visit={key} />
+    </ModalScope.Provider> : null}
+  </>
 }
 
 interface DashboardRouteProps {
   url: string
-  activeScope?: string
   covered?: boolean
   state: NavigationState
   writing: ReturnType<typeof createWriting>
   visit?: string
-  children?: React.ReactNode
 }
 
 /** Draws the server-defined panes. The web layout keeps this view mounted across the visits that share its panes. */
@@ -100,7 +121,7 @@ export function DashboardRoute(props: DashboardRouteProps) {
   </AddressBoundary>
 }
 
-function DashboardContent({ url, activeScope, covered = false, state, writing, visit, children }: DashboardRouteProps) {
+function DashboardContent({ url, covered = false, state, writing, visit }: DashboardRouteProps) {
   const [pathname, search] = url.split('?') as [string, string?]
   const query = Object.fromEntries(new URLSearchParams(search))
   const session = authClient.useSession()
@@ -125,14 +146,15 @@ function DashboardContent({ url, activeScope, covered = false, state, writing, v
   const insets = useSafeAreaInsets()
   const words = useMemo(appWords, [])
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])
-  // A covered screen of another workspace stops drawing once its own sheet has left: taken away while up, iOS would still be dismissing it as
-  // the next screen's opens.
-  const modalScope = useRef({}).current
-  const modalShown = useScopeModalShown(modalScope)
-  if (covered && scope !== activeScope && !modalShown) {
-    const menu = activeScope === 'account' ? state.routes[accountMenuOpener(state)] : undefined
-    if (!menu || menu.key !== visit) return null
-  }
+  const visits = state.routes.filter(route => !route.isPreloaded)
+  const at = visits.findIndex(route => route.key === visit)
+  const current = visits[at]
+  const nextAddress = current ? dashboardVisitAddress(visits[at + 1]) : undefined
+  const nextLayer = nextAddress ? sheetOpener(current, nextAddress) : undefined
+  const opener = sheetOpener(visits[at - 1], url) !== undefined
+  const coveredByStep = nextLayer === 'step'
+  const native = useMemo(() => visit ? { top: insets.top, bottom: insets.bottom, initial: at === 0, opener, coveredByStep } : undefined,
+    [visit, insets.top, insets.bottom, at, opener, coveredByStep])
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.
   if (org && ready && !business) return <BusinessUnavailableScreen />
@@ -144,14 +166,13 @@ function DashboardContent({ url, activeScope, covered = false, state, writing, v
     title: chrome.page_failure_label, message: unreachable, image: chrome.load_failure_image, retry_label: chrome.retry_label, retry: load,
   } : undefined
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
-  return <View style={{ flex: 1, backgroundColor: workspace && inkOf(workspace.presentation, shell.colorScheme ?? 'light').background }}>
-    {children}
-    {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
-    <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
-      {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} words={words} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={business?.has_today_work}
-        initialDocuments={shell.initialDocuments} account={account} impersonating={impersonated ? user?.email : undefined} /></ModalScope.Provider>
-        : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />}
-    </SafeAreaInsetsContext.Provider></SafeAreaView>
+  const content = card || ready && !problem ? <DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} words={words} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={business?.has_today_work}
+    native={native}
+    initialDocuments={shell.initialDocuments} account={account} impersonating={impersonated ? user?.email : undefined} /> : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />
+  const body = <SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>{content}</SafeAreaInsetsContext.Provider>
+  if (visit && (card || ready && !problem)) return body
+  return <View style={{ flex: 1, backgroundColor: inkOf(workspace?.presentation ?? dashboardPresentation, shell.colorScheme ?? 'light').background }}>
+    <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>{body}</SafeAreaView>
   </View>
 }
 

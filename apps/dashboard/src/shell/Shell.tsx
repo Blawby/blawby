@@ -44,7 +44,10 @@ const opensNext = (level: DashboardLevel, value: unknown, address: string, fromL
 }
 
 /** The panes above the keyboard, whose own dialogs hold it while they are open. The tab bar and the shell's notices stay under it. */
-const PaneSpace = ({ children }: { children: React.ReactNode }) => <KeyboardSpace idle={useDialogOpen()}>{children}</KeyboardSpace>
+function PaneSpace({ children, covered }: { children: React.ReactNode; covered?: boolean }) {
+  const dialog = useDialogOpen()
+  return <KeyboardSpace idle={covered || dialog}>{children}</KeyboardSpace>
+}
 
 /**
  * The dashboard around every screen, on the web and in the apps: the workspace's tabs (a top bar from the tablet width, a bottom bar below it), the
@@ -52,7 +55,9 @@ const PaneSpace = ({ children }: { children: React.ReactNode }) => <KeyboardSpac
  * description and the documents the panes read. It draws again only for props of its own: the router and the session refreshing above it do not
  * redraw it.
  */
-export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, words, personal, covered, scopeKnown, account, unread, todayWork, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+export const DashboardShell = memo(function DashboardShell({ host, url, levels, workspace, words, personal, covered, scopeKnown, account, unread, todayWork, impersonating, failure, alert, colorScheme, initialDocuments, native }: ShellProps & {
+  native?: { top: number; bottom: number; initial: boolean; opener: boolean; coveredByStep: boolean }
+}) {
   useLayoutEffect(finishDashboardFrame, [])
   const at = useAt()
   const systemScheme = useColorScheme()
@@ -88,6 +93,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const preparedNight = useRef<{ path: string; generation: number; preview: unknown; shown?: true }>(undefined)
   const { lg, wide } = useBreakpoints()
   const arrangement = useMemo(() => shownLevels(levels, lg, wide), [levels, lg, wide])
+  const leaf = levels.at(-1)
+  const overOpener = Boolean(native?.opener && (arrangement.sheet >= 0 || leaf?.aside))
+  const coveredSheet = native?.coveredByStep === true
   const foreground = arrangement.sheet >= 0 ? arrangement.sheet : arrangement.inline.at(-1) ?? -1
   const foregroundDocument = levels[foreground]?.documentPath
   const destinationDocument = levels.at(-1)?.documentPath
@@ -348,23 +356,31 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
 
   // One bar for every width: the page's CSS sets it under the panes below the tablet width on the web; the apps draw it where their width has it.
   // Before its workspace is described the bar is its frame alone; website setup and choosing a business have none to describe, so no bar.
-  const nav = workspace ? <ShellNav workspace={workspace} tabs={tabs} active={active} unread={unread} todayWork={todayWork} ink={ink} account={account} origin={host.apiBaseUrl} go={go} intent={intent} />
-    : levels.some(level => level.org === null && level.tabs === false) ? null : <View testID="dashboard-nav" style={{ height: 72, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }} />
   const navFirst = web || at('md', !tabs.length, true)
+  const navHeight = navFirst ? 72 : workspace?.navigation.height ?? 72
+  const nav = overOpener ? null : workspace ? <ShellNav workspace={workspace} tabs={tabs} active={active} unread={unread} todayWork={todayWork} ink={ink} account={account} origin={host.apiBaseUrl} go={go} intent={intent} />
+    : levels.some(level => level.org === null && level.tabs === false) ? null : <View testID="dashboard-nav" style={{ height: navHeight, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }} />
+  const sheet = arrangement.sheet >= 0 && !coveredSheet
+  const panes = native && {
+    top: native.top, bottom: native.bottom, initial: native.initial,
+    before: navFirst && (nav || overOpener) ? navHeight : 0, after: !navFirst && nav ? navHeight : 0,
+    overOpener, coveredSheet,
+  }
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: overOpener && !hideContent ? 'transparent' : ink.background }}>
     {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
-    {navFirst ? nav : null}
+    {!native && navFirst ? nav : null}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
     {hideContent && chrome ? <Offline {...chrome.offline} ink={ink} retryLabel={chrome.retry_label} /> : null}
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
-      <PaneSpace>{levels.length ? <Panes host={paneHost} url={url} levels={levels} arrangement={arrangement} foreground={foreground} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
+      <PaneSpace covered={covered}>{levels.length ? <Panes native={panes} host={paneHost} url={url} levels={levels} arrangement={arrangement} foreground={foreground} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
         arrivingDocument={store.arriving} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}</PaneSpace>
     </View>
-    {navFirst ? null : nav}
+    {native && nav ? <View accessibilityElementsHidden={sheet} importantForAccessibility={sheet ? 'no-hide-descendants' : 'auto'} style={{ position: 'absolute', left: 0, right: 0, zIndex: sheet ? 0 : 2,
+      ...(navFirst ? { top: native.top } : { bottom: native.bottom }) }}>{nav}</View> : navFirst ? null : nav}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 2, left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at('sm', 16, 0) }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, maxWidth: '100%', paddingHorizontal: 24, paddingVertical: 16,

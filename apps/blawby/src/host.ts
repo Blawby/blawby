@@ -7,7 +7,7 @@ import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type 
 import { shownDashboardLevels } from '@blawby/dashboard/native'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
-import { resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
+import { resolveDashboardLevels, screenAddress as paneAddress, type DashboardLevel } from '../../../shared/dashboard-route'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -92,13 +92,6 @@ export function dashboardAddress(name: string, params: Readonly<Record<string, u
     entry[0] !== '#' && !Object.hasOwn(pathParams, entry[0]) && typeof entry[1] === 'string')
   return pathname + (query.length ? '?' + new URLSearchParams(query) : '')
 }
-/**
- * The address Expo Router uses to identify a dashboard screen.
- */
-export function screenId(name: string, params: Readonly<Record<string, unknown>>) {
-  return screenAddress(dashboardAddress(name, params))
-}
-
 export function screenAddress(address: string) {
   const url = new URL(address, 'https://blawby.invalid')
   url.searchParams.sort()
@@ -125,8 +118,7 @@ export function createWriting() {
         const mine = asked = Symbol()
         try { if (!await settle(to)) return false } finally { if (asked === mine) asked = undefined }
       }
-      const leave = resume ?? this.release
-      leave?.()
+      resume?.()
       return true
     },
   }
@@ -137,8 +129,38 @@ export function dashboardVisitAddress(route: Pick<StackRoute, 'name' | 'params'>
   return route?.name.startsWith('[scope]/') ? dashboardAddress(route.name, { ...route.params }) : undefined
 }
 
+function sheetBackdrop(address: string) {
+  const levels = resolveDashboardLevels(address)
+  const leaf = levels.at(-1)
+  // Ordinary leaves keep their responsive panes within the route. Sheets and fixed-width panels can reuse the prior visit.
+  if (!leaf?.sheet && !leaf?.aside) return undefined
+  const parent = levels.at(-2)
+  return leaf.over ?? (parent && paneAddress(parent.path, new URL(address, 'https://blawby.invalid').searchParams, leaf.query))
+}
+
+function matchesVisit(address: string, to: string) {
+  const asked = new URL(to, 'https://blawby.invalid')
+  const shown = new URL(address, asked.origin)
+  if (shown.pathname !== asked.pathname || shown.searchParams.get('editMode') !== asked.searchParams.get('editMode')) return false
+  // All Homes carries the grid's opening `from` as `date` when `from` becomes the night selection.
+  if (asked.searchParams.has('date') && !shown.searchParams.has('date') && shown.searchParams.has('from') && resolveDashboardLevels(to).at(-1)?.screen === 'business_calendar') {
+    shown.searchParams.set('date', shown.searchParams.get('from')!)
+  }
+  return [...asked.searchParams].every(([key, value]) => shown.searchParams.get(key) === value)
+}
+
+/** The preceding visit supplies the backdrop if it draws the parent, including a previous step over that same parent. */
+export function sheetOpener(previous: Pick<StackRoute, 'name' | 'params'> | undefined, address: string) {
+  const to = sheetBackdrop(address)
+  const before = dashboardVisitAddress(previous)
+  if (!to || !before) return undefined
+  if (matchesVisit(before, to)) return 'parent'
+  const backdrop = sheetBackdrop(before)
+  return backdrop && screenAddress(backdrop) === screenAddress(to) ? 'step' : undefined
+}
+
 /** The Menu immediately below the native Account settings flow. */
-export function accountMenuOpener({ index, routes }: NavigationState) {
+export function accountMenuOpener({ index, routes }: Pick<NavigationState, 'index' | 'routes'>) {
   for (let at = index; at > 0; at--) {
     const url = dashboardVisitAddress(routes[at])
     if (!url || !resolveDashboardLevels(url).some(level => level.id === 'account-profile')) break
@@ -146,7 +168,6 @@ export function accountMenuOpener({ index, routes }: NavigationState) {
   }
   return -1
 }
-
 /** The place in `under`, the screens under a record, of the one it was opened over; its own forms are not it. */
 function openedOver(under: readonly StackRoute[], record: string) {
   const at = under.findLastIndex(route => { const path = dashboardVisitAddress(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
@@ -175,21 +196,13 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
   if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
   const { index, routes } = state
   const under = routes.slice(0, index)
-  const asked = new URL(to, 'https://blawby.invalid')
-  const opener = record === undefined ? -1 : openedOver(under, record)
+  const opener = record !== undefined ? openedOver(under, record)
+    : System.OS !== 'web' && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : -1
   const destination = opener >= 0 ? opener : under.findLastIndex(route => {
     const address = dashboardVisitAddress(route)
-    if (address === undefined) return false
-    const shown = new URL(address, asked.origin)
-    return shown.pathname === asked.pathname && shown.searchParams.get('editMode') === asked.searchParams.get('editMode')
-      && [...asked.searchParams].every(([key, value]) => shown.searchParams.get(key) === value)
+    return address !== undefined && matchesVisit(address, to)
   })
-  if (System.OS !== 'web') {
-    if (opener >= 0 && opener === index - 1) router.back()
-    else router.dismissTo((destination >= 0 ? dashboardVisitAddress(routes[destination]!)! : to) as Href)
-    return
-  }
-  // Several browser visits can have the same address. Pop to the matching visit so its Forward entry remains available.
+  // Pop to the visit itself, with its filters and state, even when multiple visits share its address.
   if (destination >= 0) router.dismiss(index - destination)
   else router.replace(to as Href)
 }
@@ -197,7 +210,11 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
 /** A workspace's device, account and navigation adapters, shared across its visits. */
 export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: NavigationState }; writing: ReturnType<typeof createWriting> }): DashboardHost {
   const open = (to: string, replace = false) => {
-    if (!replace) router.push(to as Href)
+    if (!replace) {
+      const { routes, index } = context.stack.current
+      const active = dashboardVisitAddress(routes[index])
+      if (System.OS === 'web' || active === undefined || screenAddress(active) !== screenAddress(to)) router.push(to as Href)
+    }
     // A form names its parent without the filters the reader opened it with.
     else if (System.OS !== 'web' && context.here.current.path.startsWith(to.split('?')[0] + '/')) dismiss(context.stack.current, to)
     else router.replace(to as Href)
@@ -235,10 +252,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     },
     useNavigating: useIsNavigating,
     async dismiss(to, record) {
-      const state = context.stack.current
-      const opener = record === undefined && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : -1
-      const target = opener < 0 ? to : dashboardVisitAddress(state.routes[opener])!
-      if (await context.writing.leaves(target)) dismiss(context.stack.current, target, record)
+      if (await context.writing.leaves(to, context.writing.release)) dismiss(context.stack.current, to, record)
     },
     async openRoute(action) {
       if (action.presentation === 'external') {
@@ -249,7 +263,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
         return
       }
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-      if (!await context.writing.leaves(action.to)) { action.onCancelled?.(); return }
+      if (!await context.writing.leaves(action.to, action.replace ? context.writing.release : undefined)) { action.onCancelled?.(); return }
       if (System.OS !== 'web' && action.replace && context.here.current.path.startsWith('/dashboard/account/invitations/')) {
         await platform.land(action.to)
         return

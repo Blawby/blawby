@@ -3,21 +3,37 @@ import { Platform } from 'react-native'
 import { Head } from 'expo-router/head'
 import { Navigator } from 'expo-router/build/views/Navigator'
 import { Stack } from 'expo-router/stack'
+import type { NativeStackNavigationOptions } from 'expo-router'
+import { useNavigationState } from 'expo-router/build/react-navigation/core/useNavigationState'
+import { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
 import { DashboardTitle } from '@blawby/dashboard/native'
-import { createWriting, dashboardVisitAddress, screenId } from '../../src/host'
+import { createWriting, dashboardVisitAddress, sheetOpener } from '../../src/host'
 import { dashboardPageUnavailable } from '../../src/web/dashboard-page'
 import { DashboardRoute, WebVisit } from '../../src/DashboardRoute'
 
 export default function DashboardLayout() {
-  if (Platform.OS !== 'web') return <Stack screenOptions={{ headerShown: false }}>
-    <Stack.Screen name="[scope]/index" dangerouslySingular={screenId} />
-    <Stack.Screen name="[scope]/calendar" dangerouslySingular={screenId} />
-    <Stack.Screen name="[scope]/products" dangerouslySingular={screenId} />
-    <Stack.Screen name="[scope]/messages" dangerouslySingular={screenId} />
-    <Stack.Screen name="[scope]/menu" dangerouslySingular={screenId} />
-    <Stack.Screen name="[scope]/[...path]" dangerouslySingular={screenId} />
-  </Stack>
-  return <Navigator><WorkspaceLayout /></Navigator>
+  return Platform.OS === 'web' ? <Navigator><WorkspaceLayout /></Navigator> : <NativeWorkspaceLayout />
+}
+
+function NativeWorkspaceLayout() {
+  const { key } = useRoute()
+  // Expo Router seeds the child stack on its parent route before either layout renders.
+  const state = useNavigationState(state => state.routes.find(route => route.key === key)?.state)
+  if (!state) throw new Error('Dashboard layout has no stack state')
+  const routes = state.routes.filter(route => !route.isPreloaded)
+  const sheets = routes.map((visit, index) => {
+    const address = dashboardVisitAddress(visit)
+    return index > 0 && address !== undefined && sheetOpener(routes[index - 1], address) !== undefined
+  })
+  // Keep one stack of visits. Singular pushes move old keys, which can reshuffle UIKit's presented controllers.
+  return <Stack screenOptions={({ route }): NativeStackNavigationOptions => {
+    const index = routes.findIndex(visit => visit.key === route.key)
+    // Keep the native presentation stable on rotation. The pane owns its layout at the new width.
+    if (sheets[index]) return { headerShown: false, presentation: 'transparentModal', animation: 'slide_from_bottom', gestureEnabled: false, gestureDirection: 'horizontal' }
+    // UIKit pushes a card behind any presented modal. Present a full screen above that part of the same history.
+    const aboveSheet = Platform.OS === 'ios' && index > 0 && sheets.slice(0, index).some(Boolean)
+    return { headerShown: false, presentation: aboveSheet ? 'fullScreenModal' : 'card' }
+  }} />
 }
 
 function BrowserTitle({ title }: { title: string }) {

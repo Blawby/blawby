@@ -38,20 +38,19 @@ const leave = (turn: Turn) => {
   changed()
 }
 const takesTurns = Platform.OS === 'ios'
-/** Whether a view is drawn in a modal rather than on the screen itself. */
-export const InModal = createContext(false)
+/** A routed sheet owns its scroll. A dialog also owns the native modal presenting its nested dialogs. */
+export const InModal = createContext<'sheet' | 'dialog' | false>(false)
 /** A dialog is showing, so the keyboard is its own and not the screen's under it. */
 export const useDialogOpen = () => useSyncExternalStore(watch, dialogOpen)
-/** The screen a modal belongs to, so the screen can tell whether its own modal is still on screen or leaving. */
+/** A scoped dialog keeps its screen mounted until iOS finishes dismissing it. */
 export const ModalScope = createContext<object | undefined>(undefined)
-/** A modal of this screen has been handed to iOS and is not yet reported dismissed. */
 export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].handed)
 
 /** Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. */
 export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {
   const hidden = useContext(DialogsHidden)
   const scope = useContext(ModalScope)
-  const nested = useContext(InModal)
+  const nested = useContext(InModal) === 'dialog'
   const waits = takesTurns && !nested
   const wants = requested && !hidden
   const self = useRef({}).current
@@ -71,7 +70,7 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
       turn.current = undefined
       if (stopped !== handed.current) leave(stopped)
     }
-  }, [wants, waits])
+  }, [scope, wants, waits])
   useLayoutEffect(() => {
     if (!visible || !turn.current || turn.current.handed) return
     turn.current.handed = true
@@ -152,6 +151,6 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
       restore()
       onDismiss?.()
     }}>
-    <InModal.Provider value><KeyboardSpace pageSheet={props.presentationStyle === 'pageSheet'}>{kept.current}</KeyboardSpace></InModal.Provider>
+    <InModal.Provider value="dialog"><KeyboardSpace pageSheet={props.presentationStyle === 'pageSheet'}>{kept.current}</KeyboardSpace></InModal.Provider>
   </NativeModal>
 }

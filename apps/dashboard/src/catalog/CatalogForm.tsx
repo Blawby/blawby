@@ -673,7 +673,11 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       return Platform.OS === 'web' && path === own && !new URLSearchParams(query).get('editMode') || save(false, false, false, false)
     }
     const kept = await confirm({ title: status.leave_title, description: status.leave_detail, confirmLabel: doc.save_label!, cancelLabel: status.discard, closeLabel })
-    return kept === undefined ? false : !kept || resave.current(false, false, false, false)
+    if (kept === undefined) return false
+    if (kept) return resave.current(false, false, false, false)
+    // A pushed visit can leave this editor mounted underneath it.
+    reset()
+    return true
   }
   const holds = Boolean(doc.save_status) && (dirty || uploads > 0)
   const { holdWriting } = host

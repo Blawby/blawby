@@ -13,8 +13,19 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
   // Better Auth accepts case-sensitive organization slugs; realtime must use
   // the same saved identity as the dashboard and membership lookup.
   const slug = `e2e-inbox-Access-${crypto.randomUUID().slice(0, 8)}`
+  // Released clients distinguish a failed upgrade from loss of access on an open socket.
+  const handshake = () => reader.get('/api/dashboard/guest-inbox/socket', {
+    params: { org: slug },
+    headers: {
+      ...headers, connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+      'sec-websocket-key': Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64'),
+    },
+  })
   let organizationId: string | undefined
   try {
+    const signedOut = await handshake()
+    expect(signedOut.status(), await signedOut.text()).toBe(401)
+    expect(await signedOut.json()).toMatchObject({ data: { code: 'UNAUTHORIZED', field: 'session' } })
     await loginAs(owner, origin)
     await loginAs(reader, origin, fixture.id)
     const workspace = await owner.post('/api/auth/organization/create', {
@@ -146,6 +157,9 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     const removed = await inbox(reader)
     expect(removed.status(), await removed.text()).toBe(404)
     expect(await removed.json()).toMatchObject({ data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
+    const noMembership = await handshake()
+    expect(noMembership.status(), await noMembership.text()).toBe(404)
+    expect(await noMembership.json()).toMatchObject({ data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
     const stillSignedIn = await reader.get('/api/auth/get-session')
     expect(stillSignedIn.status(), await stillSignedIn.text()).toBe(200)
     expect(await stillSignedIn.json()).toMatchObject({ session: { id: sessionId }, user: { id: fixture.id } })

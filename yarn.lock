@@ -12558,7 +12558,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"expo-notifications@npm:~58.1.8":
+"expo-notifications@npm:58.1.8":
   version: 58.1.8
   resolution: "expo-notifications@npm:58.1.8"
   dependencies:
@@ -12572,6 +12572,23 @@ __metadata:
     react: "*"
     react-native: "*"
   checksum: 10c0/3248a548c29331bcb6be2314d5f47e938f5fe5c01e624abcf8653ddcbb39d885caf14bc52782935b9cdeb1560cb2d084149fd5af8b3e2ad57e91deb39e1be993
+  languageName: node
+  linkType: hard
+
+"expo-notifications@patch:expo-notifications@npm%3A58.1.8#~/patches/expo-notifications-npm-58.1.8.patch":
+  version: 58.1.8
+  resolution: "expo-notifications@patch:expo-notifications@npm%3A58.1.8#~/patches/expo-notifications-npm-58.1.8.patch::version=58.1.8&hash=85bb18"
+  dependencies:
+    "@expo/image-utils": "npm:^0.12.6"
+    abort-controller: "npm:^3.0.0"
+    badgin: "npm:^1.1.5"
+    expo-application: "npm:~58.1.2"
+    expo-constants: "npm:~58.0.15"
+  peerDependencies:
+    expo: "*"
+    react: "*"
+    react-native: "*"
+  checksum: 10c0/6f160267600c3b3467454335fcdb1bfd86adece76573d7a4e9d6119e2b05ad6598cd5e15a38523ef086f9e5201a1deda0d4fae379069315a60925e706798fa6a
   languageName: node
   linkType: hard
 

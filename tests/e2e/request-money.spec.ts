@@ -9,7 +9,7 @@ import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { localSql } from './test-env'
 
-test('a host requests money for a hand-entered stay from Today, and the guest pays it through Stripe', async ({ page, context, baseURL }, info) => {
+test('a host requests money for a stay, the guest pays through Stripe, and the host refunds and cancels the stay', async ({ page, context, baseURL }, info) => {
   test.setTimeout(240_000)
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(info, tenant.organizationId)
@@ -249,6 +249,10 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
 
     // Paid with Stripe's test card; Stripe's own event for it is delivered as Stripe signs it.
     const invoice = (await stripe.invoices.list({ limit: 20, status: 'open' }, account)).data.find(entry => entry.metadata?.blawby_booking_id === bookingId)!
+    expect(invoice.livemode).toBe(false)
+    const paymentId = invoice.metadata?.blawby_payment_id
+    expect(paymentId).toBeTruthy()
+    const paymentPath = `${dashboard}/bookings/payment/${paymentId}`
     const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: typeof invoice.customer === 'string' ? invoice.customer : invoice.customer!.id }, account)
     await stripe.invoices.pay(invoice.id, { payment_method: method.id }, account)
     let paid: Stripe.Event | undefined
@@ -264,7 +268,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await expect(page.getByText(/^Paid · /)).toBeVisible()
     await picture('reservation-paid')
     await page.getByRole('link', { name: 'Review details', exact: true }).click()
-    await expect(page).toHaveURL(/\/bookings\/payment\//)
+    await expect(page).toHaveURL(url => url.pathname === paymentPath)
     await expect(page.getByText(/15,000/).first()).toBeVisible()
     const { booking } = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
     expect(booking.installments.map(month => month.paid_minor).slice(0, 2)).toEqual([1_000_000, 500_000])
@@ -282,6 +286,40 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await expect(invite.getByRole('link', { name: 'Save your payment method', exact: true })).toBeVisible()
     await expect(invite).not.toContainText('https://')
     await picture('conversation-autopay')
+
+    // The host returns the entire invoice payment before cancelling the reservation.
+    await page.goto(paymentPath)
+    await page.getByTestId(`catalog-${paymentId}-refund`).filter({ visible: true }).click()
+    await page.getByRole('textbox', { name: /^Amount/ }).fill('15000')
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(page.getByText('Send THB 15,000.00?', { exact: true })).toBeVisible()
+    const approval = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/dashboard/payments/refund')
+    await page.getByRole('button', { name: 'Approve and send money', exact: true }).click()
+    const refund = await approval
+    expect(refund.status(), await refund.text()).toBe(200)
+    expect(await refund.json()).toMatchObject({ stripe_refund_id: expect.stringMatching(/^re_/), status: 'succeeded' })
+    await expect(page).toHaveURL(url => url.pathname === `${dashboard}/earnings/refunds`)
+
+    await page.goto(paymentPath)
+    await expect(page.getByText('Refund sent', { exact: true })).toBeVisible()
+    await expect(page.getByTestId(`catalog-${paymentId}-refund`)).toHaveCount(0)
+    await picture('payment-refunded')
+
+    const paidStay = bookingEditorPath(tenant.slug, bookingId)
+    await page.goto(paidStay)
+    await page.getByRole('link', { name: 'Manage reservation', exact: true }).click()
+    await page.getByRole('link', { name: 'Cancel reservation', exact: true }).click()
+    await page.getByRole('button', { name: 'Cancel stay', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === paidStay)
+    await expect(page.getByText('Reservation cancelled', { exact: true })).toBeVisible()
+    const cancelled = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
+    expect(cancelled.status()).toBe(200)
+    expect((await cancelled.json()).booking).toMatchObject({
+      booking_id: bookingId,
+      status: 'cancelled',
+      online_payments: [{ payment_id: paymentId, captured_minor: 1_500_000, refunded_minor: 1_500_000 }],
+    })
+    await picture('reservation-cancelled')
   } finally {
     try {
       await localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${

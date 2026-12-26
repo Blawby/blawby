@@ -22,7 +22,14 @@ const endpoint = (route: string) => {
 }
 const id = (name: string) => `[data-testid=${JSON.stringify(name)}]`
 const byHref = (page: Page, to: string) => page.locator(`a[href=${JSON.stringify(to)}]`).filter({ visible: true }).first()
-type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; editable?: string; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
+type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; markerDocument?: string; editable?: string; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
+
+const conversationLevel = (address: string) => resolveDashboardLevels(address).find(level => level.id === CONVERSATION_LEVEL_ID)
+function composer(to: string) {
+  const level = conversationLevel(to)
+  if (!level) throw new Error(`No conversation for ${to}`)
+  return { to, markerDocument: level.documentPath, marker: '[aria-label^="Write a message"]' }
+}
 
 async function markTap(page: Page, control: Locator, marker: string, editable?: string) {
   await page.evaluate(({ target, editable }) => {
@@ -143,7 +150,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   const todayThread = todayConversation.to
   let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
   for (const address of new Set([todayThread, ...threads])) {
-    const thread = resolveDashboardLevels(address).find(level => level.id === CONVERSATION_LEVEL_ID)?.path
+    const thread = conversationLevel(address)?.path
     if (!thread) continue
     const doc = catalogScreenDocumentSchema.parse(await read(thread)).thread
     const reservation = doc?.reservation_to
@@ -186,12 +193,12 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
     { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
     { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
     { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: '#dashboard-panel-product-agreement-template :is(textarea, [role="textbox"])[aria-label="Write your template"]', editable: ':is(textarea:not([disabled]):not([readonly]), [role="textbox"][contenteditable="true"])[aria-label="Write your template"]' },
-    { name: 'inbox-thread', from: inbox + '?editMode=translations', to: threads[0], control: link(threads[0]), marker: '[aria-label^="Write a message"]' },
+    { name: 'inbox-thread', from: inbox + '?editMode=translations', ...composer(threads[0]), control: link(threads[0]) },
     { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: showReservation, marker: reservationHeading },
     { name: 'nightly-price', from: nights, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
     // The same conversation's Today card can change kind at local midnight.
-    { name: 'today-thread', from: root, to: todayThread,
-      control: page => page.locator(`#root a[data-testid^="today-item:"][href=${JSON.stringify(todayThread)}]`).filter({ visible: true }).first(), marker: '[aria-label^="Write a message"]',
+    { name: 'today-thread', from: root, ...composer(todayThread),
+      control: page => page.locator(`#root a[data-testid^="today-item:"][href=${JSON.stringify(todayThread)}]`).filter({ visible: true }).first(),
       back: async page => { await page.locator('#root').getByRole('link', { name: 'Today', exact: true }).click() } },
     { name: 'inbox-search', from: inbox + '?editMode=translations', to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]',
       back: async page => {
@@ -240,8 +247,11 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
       console.log(`[dashboard tap] ${width}px ${cpu}x ${phase} ${step.name}`)
       const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375 })
       try {
-        const target = endpoint(step.to)
+        // A paired reservation URL still paints the conversation's composer. Hold that same read on both arms.
+        const destination = endpoint(step.to)
+        const target = step.markerDocument ?? destination
         const targets = step.editable && agreementValues ? [target, agreementValues] : [target]
+        if (phase === 'ready' && destination !== target) targets.push(destination)
         await context.addInitScript(({ early, targets }) => {
           const original = window.fetch
           let tapped = false
@@ -334,7 +344,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
             await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 850)))
             const tap = await markTap(page, control, step.marker, step.editable)
             await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 850)))
-            steps.push({ name: step.name, source: endpoint(step.from), target: endpoint(step.to), arrived, tap: origin + tap.start })
+            steps.push({ name: step.name, source: endpoint(step.from), target: step.markerDocument ?? endpoint(step.to), arrived, tap: origin + tap.start })
           }
           expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin)
           walk.push({ pass, steps, requests: requests.slice(first) })

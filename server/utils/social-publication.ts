@@ -535,16 +535,18 @@ async function publishExternal(
     failure = failureOf(error)
   }
   const at = nowIso()
-  await execute(db, `INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id, provider_target_id, state,
+  await executeBatch(db, [{
+    query: `INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id, provider_target_id, state,
       provider_post_id, provider_permalink, payload_hash, initiating_activity_id, error_code, error_message, published_at, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET provider_app_id = excluded.provider_app_id, provider_subject_id = excluded.provider_subject_id, provider_target_id = excluded.provider_target_id,
       state = excluded.state, provider_post_id = excluded.provider_post_id, provider_permalink = excluded.provider_permalink, payload_hash = excluded.payload_hash,
       initiating_activity_id = excluded.initiating_activity_id, error_code = excluded.error_code, error_message = excluded.error_message, published_at = excluded.published_at, updated_at = excluded.updated_at
       WHERE post_publications.state <> 'published' OR excluded.state = 'published'`,
-  [id, organizationId, post.id, target.channel, appId, account.accountId, target.target_id, published ? 'published' : 'failed',
-    published?.providerPostId ?? null, validPermalink(published?.permalink ?? null), payloadHash, activityId,
-    failure?.code ?? null, failure ? failure.message.slice(0, 1000) : null, published?.publishedAt ?? null, at, at])
+    params: [id, organizationId, post.id, target.channel, appId, account.accountId, target.target_id, published ? 'published' : 'failed',
+      published?.providerPostId ?? null, validPermalink(published?.permalink ?? null), payloadHash, activityId,
+      failure?.code ?? null, failure ? failure.message.slice(0, 1000) : null, published?.publishedAt ?? null, at, at],
+  }, ...(published && target.channel !== 'discord' ? [publicResourceCacheInvalidationQuery(organizationId, 'channel-post-published', { query: 'changes() = 1', params: [] })] : [])])
   const base = { channel: target.channel, target_id: target.target_id, publication_id: id }
   if (failure) return { ...base, status: 'failed', ...failure }
   return { ...base, status: 'published', public_url: validPermalink(published!.permalink), ...(published!.detail ? { code: 'details_unavailable', message: published!.detail } : {}) }
@@ -632,7 +634,7 @@ export async function publishPost(
       params: [now, now, now, postId, organizationId, input.expectedUpdatedAt],
     }, organizationEventQuery({ organizationId, locationId: post.location_id, actorId, eventType: 'post.published', entityType: 'post', entityId: postId,
       metadata: { channel: 'organization' }, onlyIfPreviousChangedOneRow: true }),
-    publicResourceCacheInvalidationQuery(organizationId, 'post-publish')])
+    publicResourceCacheInvalidationQuery(organizationId, 'post-publish', { query: 'changes() = 1', params: [] })])
     if (Number(result?.meta.changes ?? 0) === 1) {
       const published = await getPost(db, env, organizationId, postId)
       if (!published) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })

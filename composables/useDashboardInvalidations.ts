@@ -1,5 +1,6 @@
 import type { StayDetail } from '~/server/domain/stays'
 import { computed, inject, onBeforeUnmount, onMounted, provide, ref, shallowRef, toValue, watch, type InjectionKey, type MaybeRefOrGetter, type Ref, type ShallowRef } from 'vue'
+import { readAccountWorkspaces } from '~/composables/useDashboardOrganization'
 import { isDashboardInvalidation, type DashboardInvalidation } from '~/shared/dashboard-invalidations'
 import type { ConversationPage } from '~/shared/messages-contract'
 
@@ -86,11 +87,12 @@ const CONNECT_TIMEOUT_MS = 8_000
 const HEARTBEAT_INTERVAL_MS = 20_000
 const HEARTBEAT_TIMEOUT_MS = 8_000
 
-function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationId: Readonly<Ref<string | null | undefined>>, reader: Readonly<Ref<string | undefined>>): DashboardInvalidationConnection {
+function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationSlug: Readonly<Ref<string | null>>, sessionId: Readonly<Ref<string | undefined>>): DashboardInvalidationConnection {
+  const { organization } = useDashboardOrganization()
   const conversationReads = new Map<string, Promise<ConversationPage | undefined>>()
   const reads = new Map<string, HeldRead>()
   const status = ref<DashboardInvalidationStatus>('closed')
-  const readyForReuse = computed(() => status.value === 'open' && Boolean(reader.value))
+  const readyForReuse = computed(() => status.value === 'open' && Boolean(sessionId.value))
   const held = heldReads(status, reads)
   const savedReservation = shallowRef<SavedReservation | null>(null)
   // `nuxt dev` cannot carry this socket: its dev server answers the upgrade
@@ -113,7 +115,8 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
   let healthTimer: ReturnType<typeof setTimeout> | null = null
   let reconnectAttempt = 0
   let mounted = false
-  let stopped = false
+  let refused = false
+  let checkingAccess: AbortController | null = null
 
   function clearReconnectTimer() {
     if (reconnectTimer) clearTimeout(reconnectTimer)
@@ -125,9 +128,13 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
     healthTimer = null
   }
 
+  function canConnect() {
+    return mounted && !refused && !checkingAccess && !document.hidden && window.navigator.onLine
+  }
+
   function scheduleReconnect() {
-    if (stopped || reconnectTimer || !path.value || !window.navigator.onLine) return
     status.value = 'failed'
+    if (!path.value || !canConnect() || reconnectTimer) return
     const delay = Math.min(10_000, 500 * 2 ** Math.min(reconnectAttempt, 5))
     reconnectAttempt += 1
     reconnectTimer = setTimeout(() => {
@@ -136,13 +143,48 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
     }, delay)
   }
 
+  function endAccess() {
+    refused = true
+    status.value = 'failed'
+    if (receivedAccessChange) return
+    const slug = organizationSlug.value
+    if (slug === null) accessEnded.value++
+    else if (organization.value?.slug === slug) {
+      event.value = { type: 'access.changed', organization_id: organization.value.id, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString() }
+    }
+  }
+
+  function checkHandshakeAccess() {
+    status.value = 'failed'
+    if (!window.navigator.onLine) return
+    // WebSocket hides the upgrade's HTTP status. This read checks the current
+    // Better Auth session without its cookie cache and lists current memberships.
+    const slug = organizationSlug.value
+    const check = checkingAccess = new AbortController()
+    void readAccountWorkspaces(check.signal).then(({ organizations }) => {
+      if (checkingAccess !== check) return
+      checkingAccess = null
+      if (slug === null || organizations.some(workspace => workspace.slug === slug)) scheduleReconnect()
+      else endAccess()
+    }, error => {
+      if (checkingAccess !== check) return
+      checkingAccess = null
+      if (error instanceof ApiClientError && error.statusCode === 401) endAccess()
+      else {
+        globalThis.reportError(error)
+        scheduleReconnect()
+      }
+    })
+  }
+
   function failConnection(activeSocket: WebSocket) {
     if (socket !== activeSocket) return
+    const handshake = status.value === 'connecting'
     clearHealthTimer()
     socket = null
-    status.value = 'failed'
     activeSocket.close(4000, 'Dashboard connection timed out')
-    scheduleReconnect()
+    if (handshake) checkHandshakeAccess()
+    else scheduleReconnect()
   }
 
   function scheduleHeartbeat(activeSocket: WebSocket) {
@@ -156,8 +198,7 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
   }
 
   function connect() {
-    if (!import.meta.client || stopped || !path.value || !window.navigator.onLine) return
-    if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return
+    if (!path.value || !canConnect() || socket) return
 
     clearReconnectTimer()
     clearHealthTimer()
@@ -167,7 +208,7 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
     const nextSocket = new WebSocket(url)
     socket = nextSocket
     status.value = 'connecting'
-    if (!document.hidden) healthTimer = setTimeout(() => failConnection(nextSocket), CONNECT_TIMEOUT_MS)
+    healthTimer = setTimeout(() => failConnection(nextSocket), CONNECT_TIMEOUT_MS)
 
     nextSocket.addEventListener('open', () => {
       if (socket !== nextSocket) return
@@ -212,54 +253,47 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
       if (socket !== nextSocket) return
       clearHealthTimer()
       socket = null
-      status.value = path.value ? 'failed' : 'closed'
-      if (closed.code === 1008 && !receivedAccessChange) {
-        if (organizationId.value) {
-          event.value = { type: 'access.changed', organization_id: organizationId.value, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString() }
-        } else accessEnded.value++
-      }
-      if (stopped || !path.value) return
-      scheduleReconnect()
+      if (closed.code === 1008) endAccess()
+      else if (status.value === 'connecting') checkHandshakeAccess()
+      else scheduleReconnect()
     })
+  }
 
-    nextSocket.addEventListener('error', () => {
-      nextSocket.close()
-    })
+  function disconnect(code?: number, reason?: string) {
+    clearReconnectTimer()
+    clearHealthTimer()
+    const check = checkingAccess
+    checkingAccess = null
+    check?.abort()
+    const activeSocket = socket
+    socket = null
+    activeSocket?.close(code, reason)
   }
 
   function resetConnection() {
-    clearReconnectTimer()
-    clearHealthTimer()
-    const activeSocket = socket
-    socket = null
-    activeSocket?.close(1000, 'Dashboard scope changed')
+    disconnect(1000, 'Dashboard scope changed')
     reconnectAttempt = 0
     opened = false
+    refused = false
     reconnectEpoch.value = 0
     seenEventIds.clear()
     event.value = null
-    status.value = path.value ? 'connecting' : 'closed'
-    if (mounted && path.value) connect()
+    status.value = 'closed'
+    connect()
   }
 
   function handleOffline() {
-    if (stopped) return
-    clearReconnectTimer()
-    clearHealthTimer()
-    const activeSocket = socket
-    socket = null
-    activeSocket?.close()
+    disconnect()
     status.value = path.value ? 'failed' : 'closed'
-  }
-
-  function handleOnline() {
-    if (!stopped && path.value) connect()
   }
 
   function handleVisibilityChange() {
     // Hidden pages can be suspended. Their timers cannot measure socket health.
     clearHealthTimer()
-    if (document.hidden || stopped || !path.value) return
+    if (document.hidden) {
+      clearReconnectTimer()
+      return
+    }
     if (socket?.readyState === WebSocket.OPEN) scheduleHeartbeat(socket)
     else if (socket?.readyState === WebSocket.CONNECTING) {
       const activeSocket = socket
@@ -267,47 +301,49 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
     } else connect()
   }
 
-  watch(path, () => { savedReservation.value = null; resetConnection() }, { flush: 'sync' })
   watch(status, value => {
     if (value !== 'open') reads.clear()
   }, { flush: 'sync' })
-  watch(reader, (next, previous) => {
+  watch([path, sessionId], ([nextPath, nextSession], [previousPath, previousSession]) => {
     reads.clear()
     savedReservation.value = null
-    // Learning the identity of the session already used in the handshake does not change it.
-    if (previous !== undefined && next !== undefined && next !== previous) resetConnection()
+    // Keep the initial handshake when Better Auth identifies its session.
+    if (nextPath === previousPath && previousSession === undefined && nextSession && socket && !refused) return
+    resetConnection()
   }, { flush: 'sync' })
 
   onMounted(() => {
     mounted = true
     window.addEventListener('offline', handleOffline)
-    window.addEventListener('online', handleOnline)
+    window.addEventListener('online', connect)
     document.addEventListener('visibilitychange', handleVisibilityChange)
     connect()
   })
 
   onBeforeUnmount(() => {
-    stopped = true
+    mounted = false
     window.removeEventListener('offline', handleOffline)
-    window.removeEventListener('online', handleOnline)
+    window.removeEventListener('online', connect)
     document.removeEventListener('visibilitychange', handleVisibilityChange)
-    clearReconnectTimer()
-    clearHealthTimer()
-    socket?.close(1000, 'Dashboard closed')
-    socket = null
+    disconnect(1000, 'Dashboard closed')
     status.value = 'closed'
   })
 
   return { status, readyForReuse, event, reconnectEpoch, accessEnded, savedReservation, conversationReads, held }
 }
 
-export function provideDashboardInvalidations(organizationSlug: Readonly<Ref<string | null>>, personal: Readonly<Ref<boolean>>, reader: Readonly<Ref<string | undefined>>, sessionPending: Readonly<Ref<boolean>>): DashboardInvalidationConnection {
+export function provideDashboardInvalidations(organizationSlug: Readonly<Ref<string | null>>, personal: Readonly<Ref<boolean>>, sessionId: Readonly<Ref<string | undefined>>, sessionPending: Readonly<Ref<boolean>>): DashboardInvalidationConnection {
+  // Only the initial session read can overlap an upgrade with no known session.
+  const initialSessionPending = ref(sessionPending.value)
+  watch(sessionPending, pending => {
+    if (!pending) initialSessionPending.value = false
+  }, { flush: 'sync' })
   const path = computed(() => {
-    if (!reader.value && !sessionPending.value) return null
+    if (!sessionId.value && !initialSessionPending.value) return null
     if (organizationSlug.value) return `/api/dashboard/guest-inbox/socket?org=${encodeURIComponent(organizationSlug.value)}`
     return personal.value ? '/api/dashboard/guest-inbox/socket?scope=account' : null
   })
-  const connection = useInvalidationSocket(path, useDashboardOrganization().organizationId, reader)
+  const connection = useInvalidationSocket(path, organizationSlug, sessionId)
   provide(dashboardInvalidationKey, connection)
   return connection
 }

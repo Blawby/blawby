@@ -35,13 +35,8 @@ export function publicCacheRevision(event: H3Event | HTTPEvent, db: DbClient, or
  * shared HTML entry may be read or written for them.
  */
 export async function buildHtmlCacheKey(event: H3Event | HTTPEvent, organizationId: unknown = getEventContext(event).organizationId): Promise<string | null> {
-
   const request = event.req
-  const cfRequest = request
-  const host = cfRequest?.headers.get('host')
-    ?? cfRequest?.headers.get('x-forwarded-host')
-    ?? request.headers.get('host')
-    ?? request.headers.get('x-forwarded-host')
+  const host = request.headers.get('host') ?? request.headers.get('x-forwarded-host')
   if (!host) return null
   const hostname = hostnameOf(host)
   if (isNonProductionHost(hostname) || isNonIndexableHost(hostname)) return null
@@ -52,7 +47,8 @@ export async function buildHtmlCacheKey(event: H3Event | HTTPEvent, organization
   const db = (request.runtime?.cloudflare?.env as { DB?: DbClient } | undefined)?.DB
   if (!db) throw new Error('DB is not bound; the public cache revision cannot be read')
   const revision = await publicCacheRevision(event, db, organizationId)
-  return `html:${host}:${buildId}:${encodeURIComponent(revision ?? '')}:${path}`
+  // A hostname can change tenants while both tenants have no revision yet.
+  return `html:${host}:${buildId}:${encodeURIComponent(organizationId)}:${encodeURIComponent(revision ?? '')}:${path}`
 }
 
 // Account pages render in the visitor's own language, which the cache key does not carry.
@@ -80,32 +76,4 @@ export function cachedHtml(event: H3Event | HTTPEvent, organizationId: string): 
     if (!kv) return null
     return kv.get(key, 'text')
   })
-}
-
-/**
- * Purge all KV-cached HTML entries for the given site hostnames.
- * Called after any mutating MCP tool call so the next browser load gets
- * fresh SSR HTML with the correct /_nuxt/ asset hashes.
- *
- * KV keys are structured as: html:<host>:<build id>:<revision>:<pathname>
- * We list by prefix html:<host>: and delete all matches, so a purge clears the
- * host's entries for every build id.
- */
-export async function purgeOrganizationKvCache(
-  kv: KVNamespace,
-  hostnames: string[],
-): Promise<void> {
-  const deletions: Promise<void>[] = []
-  for (const hostname of hostnames) {
-    const prefix = `html:${hostname}:`
-    let cursor: string | undefined
-    do {
-      const list: KVNamespaceListResult<unknown, string> = await kv.list({ prefix, cursor, limit: 100 })
-      for (const key of list.keys) {
-        deletions.push(kv.delete(key.name))
-      }
-      cursor = list.list_complete ? undefined : list.cursor
-    } while (cursor)
-  }
-  await Promise.all(deletions)
 }

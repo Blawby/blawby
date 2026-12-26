@@ -144,10 +144,9 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
     const { CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS, drainPublicResourceCacheInvalidations } = await import('~/server/utils/public-resource-cache')
     const { RETENTION_HUB, retentionWakeAt } = await import('~/server/domain/due-business-work')
     const { scheduleBusinessWake } = await import('~/server/cloudflare/guest-inbox-events')
-    if (!env.ORGANIZATION_CACHE) throw new Error('ORGANIZATION_CACHE is not bound')
     const now = new Date()
     try {
-      await drainPublicResourceCacheInvalidations(env.DB, env.ORGANIZATION_CACHE, env, {
+      await drainPublicResourceCacheInvalidations(env.DB, env, {
         organizationId: event.organization_id, invalidationId: event.invalidation_id, now,
       })
     } finally {

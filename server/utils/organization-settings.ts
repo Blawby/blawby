@@ -13,7 +13,8 @@ import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { organizationFontOptions, ORGANIZATION_FONT_PRESETS, isOrganizationFontPreset, resolveOrganizationFontPreset } from '~/shared/organization-fonts'
-import { purgeOrganizationCaches, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
 import { integrationSummary, integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
@@ -556,10 +557,11 @@ async function attemptOrganizationUpdate(
     now,
   }))
   const organizationWrites = [
-    organizationUpdate,
+    ...(setParts.length > 0 ? [organizationUpdate] : []),
     ...(guards.length === 0 ? [] : [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'ORGANIZATION_SETTINGS_CHANGED') END" }]),
     ...(socialCardRefresh?.queries ?? []),
     ...mediaWrites,
+    publicResourceCacheInvalidationQuery(organizationId, 'organization-settings'),
   ]
 
   // A guard that matched nothing means the row no longer answers to this
@@ -577,10 +579,8 @@ async function attemptOrganizationUpdate(
   try {
     if (isRename && setParts.length > 0) {
       await createSystemSubdomain(env, db, organizationId, subdomain, { organizationWrites })
-    } else if (setParts.length > 0) {
+    } else if (setParts.length > 0 || mediaWrites.length > 0) {
       await executeBatch(db, organizationWrites, { operation: 'Update organization settings' })
-    } else if (mediaWrites.length > 0) {
-      await executeBatch(db, mediaWrites, { operation: 'Update organization media' })
     }
   } catch (error) {
     if (error instanceof Error && error.message.includes('ORGANIZATION_SETTINGS_CHANGED')) {
@@ -595,21 +595,8 @@ async function attemptOrganizationUpdate(
     if (formQuestionsRevision(saved) !== formQuestionsRevision(inquiryQuestions)) return { status: 409, data: { error: 'The inquiry questions changed before saving. Read them again.', code: 'questions_changed' } }
   }
 
-  // A status change adds or removes this site's indexed content. Typography,
-  // colors, recipe tokens and announcements affect only its public resource and HTML caches.
-  // The inquiry form's questions are part of every public form that renders it.
   if (updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined) {
-    await purgePublicResourceCacheNow(env, organizationId)
-  } else if (
-    updates.lodging_booking !== undefined ||
-    updates.font_preset !== undefined ||
-    updates.palette !== undefined ||
-    updates.announcement !== undefined ||
-    updates.navigation !== undefined ||
-    SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
-  ) {
-    if (!env.ORGANIZATION_CACHE) throw new Error('ORGANIZATION_CACHE is not bound; site caches cannot be purged')
-    await purgeOrganizationCaches(db, env.ORGANIZATION_CACHE, organizationId, env)
+    await publishBusinessInvalidation(env, organizationId)
   }
 
   // Zaraz serves analytics only for tenants that are Live, so taking one to

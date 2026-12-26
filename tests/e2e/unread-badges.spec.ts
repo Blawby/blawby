@@ -73,9 +73,18 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await nav.getByRole('link', { name: 'Calendar', exact: true }).click()
       await expect(listRow).toHaveCount(0)
       const closed = activeSocket.waitForEvent('close')
+      const retried: string[] = []
+      page.on('websocket', next => {
+        const url = new URL(next.url())
+        if (url.pathname === '/api/dashboard/guest-inbox/socket' && url.searchParams.get('org') === slug) retried.push(url.pathname)
+      })
       const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })
       expect(revoked.status(), await revoked.text()).toBe(200)
       await closed
+      await expect(nav.getByTestId('dashboard-nav-unread-unavailable')).toBeVisible()
+      // A return online can restart an interrupted connection, never one that lost access.
+      await page.context().setOffline(true)
+      await page.context().setOffline(false)
 
       const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen' && url.searchParams.get('org') === slug
       const releaseDenied = Promise.withResolvers<undefined>()
@@ -92,6 +101,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
         releaseDenied.resolve(undefined)
         expect((await denied).status()).toBe(404)
         await expect(listRow).toHaveCount(0)
+        expect(retried).toEqual([])
       } finally {
         releaseDenied.resolve(undefined)
       }

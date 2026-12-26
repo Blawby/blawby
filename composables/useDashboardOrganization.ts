@@ -65,6 +65,12 @@ export const isDashboardWorkspaceLink = (value: unknown): value is DashboardWork
   && (value.image_url === null || typeof value.image_url === 'string')
   && workspaceDescriptionSchema.safeParse(value.workspace).success
 
+const isAccountWorkspaces = (value: unknown): value is { organizations: DashboardWorkspaceLink[]; personal_workspace: WorkspaceDescription } => isRecord(value) && Array.isArray(value.organizations)
+  && value.organizations.every(isDashboardWorkspaceLink)
+  && workspaceDescriptionSchema.safeParse(value.personal_workspace).success
+export const readAccountWorkspaces = (signal: AbortSignal) =>
+  applicationFetch('/api/account/organizations', { signal, validate: isAccountWorkspaces })
+
 interface DashboardContextResponse {
   success: boolean
   organization: DashboardOrganization

@@ -135,7 +135,7 @@ export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTe
     const status = responseStatus(record)
     const stack = record ? Reflect.get(record, 'stack') : undefined
     const requestId = record ? Reflect.get(record, 'requestId') ?? Reflect.get(record, 'request_id') : undefined
-    const requestPath = record ? Reflect.get(record, 'requestPath') : undefined
+    const requestPath = record ? Reflect.get(record, 'requestPath') ?? Reflect.get(record, 'request_path') : undefined
     const response = record ? Reflect.get(record, 'response') : undefined
     const rayId = record ? Reflect.get(record, 'ray_id') ?? response?.headers?.get?.('cf-ray') : undefined
     const message = typeof statusMessage === 'string' && statusMessage.length > 0

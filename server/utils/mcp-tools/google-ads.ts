@@ -6,6 +6,7 @@ import { NOT_HANDLED, optionalString, requiredBoolean, requiredString } from './
 import { integrationNotConnected, readIntegration } from '~/server/utils/organization-integrations'
 import { linkedAccountAccessToken } from '~/server/utils/auth'
 import { executeBatch } from '~/server/db'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import {
   addGoogleAdsKeywords,
@@ -742,11 +743,13 @@ async function recordGoogleAdsMutationEvent(
     requestId: string | null
     resourceNames: string[]
     changedFields?: string[]
+    currency?: string | null
   },
 ) {
-  await executeBatch(ctx.organization.db, [organizationEventQuery({
-    organizationId: ctx.organization.organizationId,
-    actorId: ctx.organization.userId,
+  const { db, env, organizationId, userId } = ctx.organization
+  const event = organizationEventQuery({
+    organizationId,
+    actorId: userId,
     eventType: input.eventType,
     entityType: input.entityType,
     entityId: input.entityId,
@@ -755,11 +758,24 @@ async function recordGoogleAdsMutationEvent(
     metadata: {
       provider: 'google_ads',
       customer_id: input.customerId,
+      ...(input.currency !== undefined ? { currency: input.currency } : {}),
       ...(input.changedFields ? { changed_fields: input.changedFields } : {}),
       provider_request_id: input.requestId,
       provider_resource_names: input.resourceNames,
     },
-  })])
+  })
+  try {
+    await executeBatch(db, [event])
+  } catch (cause) {
+    throw new HTTPError({
+      statusCode: 500,
+      message: 'Google Ads saved the change, but Blawby could not record it. Check Google Ads before retrying.',
+      data: { code: 'GOOGLE_ADS_ACTIVITY_WRITE_FAILED', committed: true, organization_id: organizationId },
+      cause,
+    })
+  }
+  // Publish after the activity write and before any provider readback can fail.
+  await publishBusinessInvalidation({ GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS }, organizationId)
 }
 
 /** A read after Google committed a change: its failure names what Google already changed, so the caller does not retry it. */
@@ -819,7 +835,6 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
   }
 
   if (toolName === 'create_google_ads_search_campaign' || toolName === 'update_google_ads_campaign') {
-    const { db, organizationId, userId } = ctx.organization
     const creating = toolName === 'create_google_ads_search_campaign'
     const campaignId = creating ? null : requiredString(args, 'campaign_id')
     const status = (optionalString(args, 'status') ?? (creating ? 'PAUSED' : null)) as 'ENABLED' | 'PAUSED' | null
@@ -881,11 +896,11 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
       resourceNames = updated.resourceNames
       requestId = updated.requestId
     }
-    await executeBatch(db, [organizationEventQuery({
-      organizationId, actorId: userId, eventType: creating ? 'google_ads.campaign_created' : 'google_ads.campaign_updated',
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId, eventType: creating ? 'google_ads.campaign_created' : 'google_ads.campaign_updated',
       entityType: 'google_ads_campaign', entityId: result.campaign_id, beforeState, afterState: requestedState,
-      metadata: { provider: 'google_ads', customer_id: customerId, currency: account.currencyCode, changed_fields: changedFields, provider_request_id: requestId, provider_resource_names: resourceNames },
-    })])
+      currency: account.currencyCode, changedFields, requestId, resourceNames,
+    })
     if (creating) return result
     const connection = { accessToken, developerToken, customerId }
     const [[campaign], bidding] = await readAfterCommit(`Google Ads updated campaign ${campaignId}`, () => Promise.all([readGoogleAdsCampaignBudgets(connection, [campaignId!]), getCampaignBiddingSettings(connection, campaignId!)]))

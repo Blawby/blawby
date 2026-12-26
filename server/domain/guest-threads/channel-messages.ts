@@ -503,6 +503,7 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   const payload = body.payload as Record<string, unknown>
   const threadId = required(payload.message_thread_id, 'payload.message_thread_id')
   if (body.event !== 'message_thread_booking_assigned' && required(payload.property_id, 'payload.property_id') !== propertyId) fail(400, 'INVALID_WEBHOOK', 'Webhook property IDs disagree', 'payload.property_id')
+  const inquiry = body.event === 'inquiry' ? airbnbInquiry(propertyId, payload) : null
   const home = await threadHome(db, env, propertyId, threadId)
   if ('status' in home) return home
   const known = await knownThread(db, home, threadId)
@@ -516,9 +517,7 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   // A thread first seen here is read whole; its webhook's own message is among them.
   const history = known ? null : await mirrorHistory(db, env, propertyId, threadId, address.mapping)
   const conversationId = address.mapping.conversation_id
-  if (body.event === 'inquiry') {
-    if (history) await settleThread(db, env, address, history.hostWrote)
-    const inquiry = airbnbInquiry(propertyId, payload)
+  if (inquiry) {
     // Channex raises a new inquiry event each time the conversation moves (the
     // host's reply raised one a second time), so an inquiry is one per
     // conversation and dates: a later event for the same dates is the same
@@ -540,6 +539,8 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
           adults: inquiry.adults, children: inquiry.children, infants: inquiry.infants, pets: inquiry.pets, respond_by: inquiry.respondBy }), conversationId],
       }], { operation: 'Record channel inquiry' })
     }
+    if (history) await settleThread(db, env, address, history.hostWrote)
+    else await publishConversationEvent(env, db, { conversationId, type: 'MESSAGE_UPDATE' })
     await notifyAirbnbInquiry(env, db, { threadId: conversationId, messageId: message.id, inquiry })
     return { status: 'mirrored' as const, conversation_id: conversationId, messages: 0 }
   }

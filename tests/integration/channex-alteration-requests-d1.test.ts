@@ -209,7 +209,7 @@ const denied = async (response: Response, status: number, code: string) => {
 }
 
 test('a guest change request lands once in the stay conversation, survives a reload, and accepting resolves it on Channex and lands Airbnb’s revision', { timeout: 120_000 }, async () => {
-  const { runtime, db, env, reservation, answer, today } = await boot()
+  const { runtime, db, env, reservation, answer, today, failNextPublication } = await boot()
   const channex = new FakeChannex(), realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
   try {
@@ -257,8 +257,8 @@ test('a guest change request lands once in the stay conversation, survives a rel
     assert.deepEqual((await reservation(stay.id)).booking.pending_changes?.map(change => change.id), [request!.id])
     assert.deepEqual(channex.resolutions, [])
 
-    const accepted = await answer(stay.id, request!.id, 'accept_change')
-    assert.equal(accepted.status, 204, await accepted.text())
+    failNextPublication()
+    await denied(await answer(stay.id, request!.id, 'accept_change'), 503, 'STAY_CHANGE_INCOMPLETE')
     assert.deepEqual(channex.resolutions, [{ id: 'alt-1', body: { resolution: { accept: 'accept' } } }])
     assert.deepEqual(await decision(db, request!.id), { event_name: 'booking_change.accepted', author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, author_user_id: OWNER, body: 'Accepted the guest’s change on Airbnb.' })
     // The stay waits for Airbnb's confirmed revision, which arrives as its own booking webhook.

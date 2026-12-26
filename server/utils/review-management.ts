@@ -13,7 +13,6 @@ import { providerInstant } from '~/server/domain/guest-threads/presentation'
 import { bookingOperationsScope, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { platformText } from '~/shared/platform-locales'
 import { getSourceLocale } from '~/server/utils/organization-locales'
-import { organizationEventQuery } from '~/server/utils/organization-events'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -358,14 +357,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, pr
     if (!(error instanceof ChannexError) || error.providerStatus !== 404) throw error
     reportReviewFailure(result, 'Airbnb could not find the review.')
   }
-  if (result.could_not_import) {
-    await executeBatch(db, [organizationEventQuery({
-      organizationId: home.organization_id, eventType: 'review.import_failed', entityType: 'product', entityId: home.product_id,
-      metadata: { ...result, channex_review_id: ref.data.id },
-    })])
-    // The review cannot be imported as Channex holds it: Channex does not send a 4xx again.
-    throw reviewError(422, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
-  }
+  if (result.could_not_import) throw reviewError(422, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
   return { status: 'mirrored', review_sync: result }
 }
 

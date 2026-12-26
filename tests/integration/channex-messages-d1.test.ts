@@ -256,7 +256,7 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 1)
     assert.equal(await db.prepare('SELECT count(*) FROM media_assets').first('count(*)'), 1)
     // A message Channex cannot serve yet fails as Channex's answer, so the event comes back.
-    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), { providerStatus: 404 })
+    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), { status: 502, providerStatus: 404, data: { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response' } })
     provider.propertyId = 'another-property'
     await assert.rejects(mirrorChannexThread(db, env, 'thread', 'property'), code('INVALID_PROVIDER_RESPONSE'))
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
@@ -264,6 +264,21 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     // Channex moves a recorded message's updated_at; its id still names the message the conversation has.
     provider.messages[0]!.attributes.updated_at = '2026-12-01T00:00:00.000000'
     await mirrorChannexThread(db, env, 'thread', 'property')
+    assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
+
+    // The inquiry webhook supplies the dates shown in the inbox, even on an already-known conversation.
+    const inquiry = { event: 'inquiry', property_id: 'property', payload: {
+      property_id: 'property', message_thread_id: 'thread', live_feed_event_id: 'inquiry',
+      booking_details: { checkin_date: '2027-01-10', checkout_date: '2027-01-13', nights: 3,
+        number_of_adults: 2, number_of_children: 0, number_of_infants: 0, number_of_pets: 0,
+        guest_name: 'Guest', non_response_at: '2027-01-09T12:00:00Z' },
+    } }
+    await mirrorChannexMessageEvent(db, env, inquiry)
+    await mirrorChannexMessageEvent(db, env, inquiry)
+    const updated = await getGuestRequest(db, thread.id, ORG)
+    assert(updated?.kind === 'booking')
+    assert.deepEqual(updated.payload.inquiry, { live_feed_event_id: 'inquiry', check_in_date: '2027-01-10', check_out_date: '2027-01-13',
+      nights: 3, adults: 2, children: 0, infants: 0, pets: 0, respond_by: '2027-01-09T12:00:00.000Z' })
     assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
@@ -936,9 +951,9 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.equal(await unchanged(), unchangedAt)
     assert.equal(await invalidations(), cacheBefore)
     assert.equal(requests.length, 17)
-    // A review that cannot be imported answers 422, which Channex does not send again, and is recorded once.
+    // An invalid rating is terminal and never becomes a stored review.
     await assert.rejects(mirrorChannexGuestReview(db, env, 'property', { id: 'odd-score' }, new Date()), { status: 422, data: { code: 'REVIEW_NOT_IMPORTED', field: 'payload.id' } })
-    assert.equal(await db.prepare("SELECT count(*) AS count FROM activity_entries WHERE event_name = 'review.import_failed'").first('count'), 1)
+    assert.equal(await db.prepare("SELECT id FROM reviews WHERE id = 'channex:odd-score'").first(), null)
 
     // Insights counts what the site shows: an imported review awaiting approval is in neither.
     const awaiting = await readQuality()

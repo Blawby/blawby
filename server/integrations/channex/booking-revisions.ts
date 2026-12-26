@@ -97,7 +97,7 @@ export async function applyBookingRevision(db: DbClient, env: ChannexEnv & Guest
     if (await connection.finishHostedProperty(mapping.product_id, VRBO_CHANNEL)) mapping.enabled = 1
   }
   if (!mapping || mapping.enabled !== 1) {
-    if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw new ChannexDataError('Booking property is not ready during account transition')
+    if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw new Error('Booking property is not ready during account transition')
     // D-G: a home nobody connected, or one disconnected, takes nothing; the revision is acknowledged.
     await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
     return { status: 'ignored_disconnected' }

@@ -7,8 +7,8 @@ import { CHANNEX_WEBHOOK_CALLER } from '~/server/utils/internal-secret'
  * Channex POSTs these events to /api/integrations/channex/webhook with the
  * environment's CHANNEX_WEBHOOK_SECRET in x-channex-webhook-secret, and with
  * send_data so a booking event names its revision. A webhook is global (every
- * property in the account) or belongs to one property; for the same property
- * Channex delivers only to the property's own.
+ * property in the account) or belongs to one property. Channex's endpoint
+ * reference describes deduplication when both use the same callback URL.
  */
 
 /**
@@ -30,14 +30,6 @@ export const CHANNEL_WEBHOOK_EVENTS = ['activate_channel', 'deactivate_channel',
  */
 export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
   ...CHANNEL_WEBHOOK_EVENTS] as const
-
-const PROVIDER_IDS = ['id', 'live_feed_event_id', 'booking_id', 'booking_revision_id', 'revision_id', 'message_thread_id', 'channel_id', 'listing_id']
-
-/** The provider ids an event's payload carries, for its log line: never a guest's name or words. */
-export function webhookIds(payload: unknown): Record<string, string> {
-  const record = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : {}
-  return Object.fromEntries(PROVIDER_IDS.filter(key => typeof record[key] === 'string' && record[key]).map(key => [key, record[key] as string]))
-}
 
 export interface WebhookTarget {
   /** The environment's origin; the callback is its Channex webhook route. */
@@ -78,7 +70,7 @@ function differences(webhook: Resource, want: ReturnType<typeof desired>): strin
   if (headers[CHANNEX_WEBHOOK_CALLER.header] !== want.headers[CHANNEX_WEBHOOK_CALLER.header]) found.push(`${CHANNEX_WEBHOOK_CALLER.header} does not match CHANNEX_WEBHOOK_SECRET`)
   const extra = Object.keys(headers).filter(name => name !== CHANNEX_WEBHOOK_CALLER.header)
   if (extra.length) found.push(`sends other headers: ${extra.join(', ')}`)
-  if (has.request_params !== null && Object.keys(object(has.request_params, 'webhook.request_params')).length) found.push(`adds request_params ${JSON.stringify(has.request_params)}`)
+  if (has.request_params !== null && Object.keys(object(has.request_params, 'webhook.request_params')).length) found.push('adds request_params')
   if (has.is_active !== true) found.push('is not active')
   if (has.send_data !== true) found.push('does not send event data')
   return found

@@ -14,7 +14,8 @@
  *
  * --env staging: staging shares its Channex account with production, so each
  * property connected in staging's database (product_channel_mappings) has its
- * own webhook, which Channex delivers to instead of the global one.
+ * own webhook. Channex documents deduplication for registrations that use
+ * the same callback URL. Staging and production use different callbacks.
  *
  * The key and secret are read from the process environment: Cloudflare
  * secrets cannot be read back, and the secret must be the one the Worker holds.
@@ -24,7 +25,7 @@
 import { execFileSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { unstable_readConfig } from 'wrangler'
-import { TRANSFER_CHANNEX_BASE_URL } from '../server/integrations/channex/client.ts'
+import { ChannexError, TRANSFER_CHANNEX_BASE_URL } from '../server/integrations/channex/client.ts'
 import { ensureChannexWebhook } from '../server/integrations/channex/webhooks.ts'
 
 const { values } = parseArgs({ options: {
@@ -66,7 +67,9 @@ for (const propertyId of scopes) {
     console.log(`${baseUrl} ${propertyId ?? 'global'} → ${origin}: ${result.action}${result.id ? ` ${result.id}` : ''}`)
     for (const difference of result.differences) console.log(`  ${difference}`)
   } catch (error) {
-    failed.push(`${propertyId ?? 'global'}: ${error instanceof Error ? error.message : String(error)}`)
+    const reason = error instanceof ChannexError ? `${error.data.code} (Channex HTTP ${error.providerStatus})`
+      : error instanceof Error ? error.message : String(error)
+    failed.push(`${propertyId ?? 'global'}: ${reason}`)
   }
 }
 for (const failure of failed) console.error(`failed ${failure}`)

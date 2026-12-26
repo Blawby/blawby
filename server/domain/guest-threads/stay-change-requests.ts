@@ -210,7 +210,16 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
   }
   const { outcome } = z.object({ outcome: z.enum(['accepted', 'declined', 'withdrawn']) }).parse(JSON.parse(decision.payload_json || '{}'))
   // An accepted change reaches the stay as Airbnb's confirmed revision, through its own `booking` webhook.
-  await publishConversationEvent(env, db, { conversationId: entry.conversation_id, type: 'MESSAGE_CREATE', message: { id: decision.id, sequence: decision.sequence } })
+  try {
+    await publishConversationEvent(env, db, { conversationId: entry.conversation_id, type: 'MESSAGE_CREATE', message: { id: decision.id, sequence: decision.sequence } })
+  } catch (cause) {
+    throw new HTTPError({
+      statusCode: 503,
+      message: `Airbnb recorded the change request as ${outcome}. Retry to refresh the conversation.`,
+      data: { code: 'STAY_CHANGE_INCOMPLETE', field: 'message_id', committed: true, message_id: entry.id, outcome },
+      cause,
+    })
+  }
   if (outcome !== wanted) throw new HTTPError({ statusCode: 409, message: `This change request was already ${outcome} on Airbnb.`, data: { code: 'CHANGE_REQUEST_RESOLVED', field: 'decision', outcome } })
 }
 

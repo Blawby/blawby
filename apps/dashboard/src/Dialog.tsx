@@ -27,12 +27,12 @@ export const dialogSurface = (ink: { card: string; border: string }) => ({
  * presented by that one, so it does not wait.
  */
 type Scope = { parent?: Scope }
-type Turn = { scope: Scope | undefined; handed: boolean }
-const line: Turn[] = []
+const line: object[] = []
+const presented = new Set<Scope>()
 const watchers = new Set<() => void>()
 const changed = () => { for (const watcher of watchers) watcher() }
 const watch = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher) } }
-const leave = (turn: Turn) => {
+const leave = (turn: object) => {
   const at = line.indexOf(turn)
   if (at < 0) return
   line.splice(at, 1)
@@ -46,9 +46,10 @@ export const useDialogOpen = () => useSyncExternalStore(watch, dialogOpen)
 /** A scoped dialog keeps its pane and route mounted until iOS finishes dismissing it. */
 export const ModalScope = createContext<Scope | undefined>(undefined)
 export const useScopeModalShown = (scope: Scope) => useSyncExternalStore(watch, () => {
-  const first = line[0]
-  for (let owner = first?.handed ? first.scope : undefined; owner; owner = owner.parent) {
-    if (owner === scope) return true
+  for (const presentation of presented) {
+    for (let owner = presentation.parent; owner; owner = owner.parent) {
+      if (owner === scope) return true
+    }
   }
   return false
 })
@@ -57,19 +58,23 @@ export const useScopeModalShown = (scope: Scope) => useSyncExternalStore(watch, 
 export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {
   const hidden = useContext(DialogsHidden)
   const scope = useContext(ModalScope)
+  const presentation = useMemo(() => ({ parent: scope }), [scope])
+  const childPresented = useScopeModalShown(presentation)
   const nested = useContext(InModal) === 'dialog'
   const waits = takesTurns && !nested
   const wants = requested && !hidden
   const self = useRef({}).current
-  const turn = useRef<Turn>(undefined)
+  const turn = useRef<object>(undefined)
   // The turn handed to iOS: it holds the slot until iOS reports that presentation dismissed.
-  const handed = useRef<Turn>(undefined)
+  const handed = useRef<object>(undefined)
   const first = useSyncExternalStore(watch, () => line[0])
-  const visible = wants && (!waits || (turn.current !== undefined && first === turn.current))
+  const draws = wants && (!waits || (turn.current !== undefined && first === turn.current))
+  // UIKit dismisses a controller together with anything it presents. Keep the parent up until its child reports dismissal.
+  const visible = draws || childPresented
   useLayoutEffect(() => {
     if (!waits) return
     if (wants && !turn.current) {
-      turn.current = { scope, handed: false }
+      turn.current = {}
       line.push(turn.current)
       changed()
     } else if (!wants && turn.current) {
@@ -77,18 +82,20 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
       turn.current = undefined
       if (stopped !== handed.current) leave(stopped)
     }
-  }, [scope, wants, waits])
+  }, [wants, waits])
   useLayoutEffect(() => {
-    if (!visible || !turn.current || turn.current.handed) return
-    turn.current.handed = true
+    if (!takesTurns || !draws || presented.has(presentation)) return
+    presented.add(presentation)
     handed.current = turn.current
     changed()
-  }, [visible])
+  }, [draws, presentation])
   useEffect(() => () => {
+    const detached = presented.delete(presentation)
     for (const held of [turn.current, handed.current]) if (held) leave(held)
     turn.current = undefined
     handed.current = undefined
-  }, [])
+    if (detached) changed()
+  }, [presentation])
   // While it leaves, the modal keeps drawing what it held, so a dialog its owner has emptied still animates out with its content.
   // Each opening is a new instance of the content, so a modal opened again starts fresh. It is built only while the modal is on screen: one
   // reopened while its last opening is still leaving keeps drawing the old instance until its own turn comes.
@@ -96,7 +103,7 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
   if (wants && !opening.current.wanted) opening.current.count++
   opening.current.wanted = wants
   const kept = useRef<ReactNode>(null)
-  if (visible) kept.current = <React.Fragment key={opening.current.count}>{typeof children === 'function' ? children() : children}</React.Fragment>
+  if (draws) kept.current = <React.Fragment key={opening.current.count}>{typeof children === 'function' ? children() : children}</React.Fragment>
   const opener = useRef<{ element: HTMLElement | null; pane: string | undefined }>(undefined)
   const cancelRestore = useRef<() => void>(undefined)
   useLayoutEffect(() => {
@@ -161,12 +168,15 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
     onDismiss={() => {
       const done = handed.current
       handed.current = undefined
+      const dismissed = presented.delete(presentation)
       // Dismissed while still wanted (a swipe): nothing of it is on screen, so its turn ends as soon as its owner closes it.
-      if (done && done === turn.current) done.handed = false
-      else if (done) leave(done)
+      if (done && done !== turn.current) leave(done)
+      else if (dismissed) changed()
       restore()
       onDismiss?.()
     }}>
-    <InModal.Provider value="dialog"><KeyboardSpace pageSheet={props.presentationStyle === 'pageSheet'}>{kept.current}</KeyboardSpace></InModal.Provider>
+    <ModalScope.Provider value={presentation}><DialogsHidden.Provider value={hidden || takesTurns && !wants}>
+      <InModal.Provider value="dialog"><KeyboardSpace pageSheet={props.presentationStyle === 'pageSheet'}>{kept.current}</KeyboardSpace></InModal.Provider>
+    </DialogsHidden.Provider></ModalScope.Provider>
   </NativeModal>
 }

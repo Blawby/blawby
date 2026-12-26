@@ -311,41 +311,61 @@ export interface OrganizationNotificationMember {
   phone: string | null
   /** An owner or admin; anyone else receives an alert because it names them. */
   organizationWide: boolean
+  conversation_id: string | null
   booking_id: string | null
 }
 
 export async function listOrganizationNotificationMembers(
   env: CloudflareEnv,
   organizationId: string,
-  options: { /** Explicit previous/new provider notices. */ includeMemberIds?: readonly string[]; /** Operational notices about an assigned booking or location. */ requestId?: string; guestMessage?: boolean } = {},
+  options: {
+    /** Explicit previous/new provider notices. */
+    includeMemberIds?: readonly string[]
+    /** Operational notices about an assigned booking or location. */
+    requestId?: string
+    guestMessage?: boolean
+    schedule?: { conversation_id: string; booking_id: string }
+  } = {},
 ): Promise<OrganizationNotificationMember[]> {
   const members = await listOrganizationMembers(env.DB, organizationId)
   // Keyed by user, not by member row: a duplicated membership must not become
   // a duplicated alert.
   const workspaceRoles = options.requestId ? workspaceOperationsRoles : workspaceManagementRoles
   const isWorkspaceRecipient = (role: string) => role.split(',').some(value => workspaceRoles.some(allowed => allowed === value.trim()))
-  const byUserId = new Map<string, { id: string; email: string; organizationWide: boolean; booking_id: string | null }>()
+  const byUserId = new Map<string, Omit<OrganizationNotificationMember, 'userId' | 'phone'>>()
   const included = new Set(options.guestMessage ? [] : options.includeMemberIds)
-  const reservations = new Map<string, string>()
-  if (options.requestId) {
+  const destinations = new Map<string, Pick<OrganizationNotificationMember, 'conversation_id' | 'booking_id'>>()
+  const conversationId = options.schedule?.conversation_id ?? options.requestId
+  if (conversationId) {
     const scope = assignedGuestThreadScope('c', { column: 'm.userId' })
     const canReadThread = guestConversationMemberSql('c', 'm')
-    const recipients = await queryAll<{ id: string; included: number; booking_id: string | null }>(env.DB, `
-      SELECT m.id, ${options.guestMessage ? canReadThread : scope.sql} AS included,
-        CASE WHEN c.kind = 'booking' AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} AND ${canReadThread}
+    const recipients = await queryAll<{ id: string; included: number; conversation_id: string | null; booking_id: string | null }>(env.DB, `
+      SELECT m.id, ${options.guestMessage ? canReadThread : options.requestId ? scope.sql : '0'} AS included,
+        CASE WHEN ${canReadThread} THEN c.id END AS conversation_id,
+        CASE WHEN c.kind = 'booking' AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')}
+          ${options.schedule ? '' : `AND ${canReadThread}`}
           AND ${conversationBookingDetailsSql('b', 'm.id', 'm.role')} THEN b.id END AS booking_id
       FROM conversations c JOIN member m ON m.organizationId = c.organization_id
       LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
-      WHERE c.organization_id = ? AND c.id = ?`, [organizationId, options.requestId])
+      WHERE c.organization_id = ? AND c.id = ?
+        ${options.schedule ? "AND c.kind = 'booking' AND b.id = ?" : ''}`,
+    [organizationId, conversationId, ...options.schedule ? [options.schedule.booking_id] : []])
+    if (options.schedule && members.length && !recipients.length) {
+      throw new Error(`Booking ${options.schedule.booking_id} has no notification conversation ${conversationId}`)
+    }
     for (const recipient of recipients) {
       if (recipient.included) included.add(recipient.id)
-      if (recipient.booking_id) reservations.set(recipient.id, recipient.booking_id)
+      destinations.set(recipient.id, recipient)
     }
   } else if (options.guestMessage) throw new Error('Guest message notifications require a conversation')
   for (const member of members) {
     if (!included.has(member.id) && (options.guestMessage || !isWorkspaceRecipient(member.role))) continue
     const organizationWide = isWorkspaceRecipient(member.role) || byUserId.get(member.user.id)?.organizationWide === true
-    byUserId.set(member.user.id, { id: member.user.id, email: member.user.email, organizationWide, booking_id: reservations.get(member.id) ?? byUserId.get(member.user.id)?.booking_id ?? null })
+    const destination = destinations.get(member.id)
+    const previous = byUserId.get(member.user.id)
+    byUserId.set(member.user.id, { email: member.user.email, organizationWide,
+      conversation_id: destination?.conversation_id ?? previous?.conversation_id ?? null,
+      booking_id: destination?.booking_id ?? previous?.booking_id ?? null })
   }
   if (byUserId.size === 0) return []
 
@@ -368,13 +388,7 @@ export async function listOrganizationNotificationMembers(
   return ids.map(id => {
     const user = usersById.get(id)
     if (!user) throw new Error(`Better Auth user ${id} is missing for an organization notification member`)
-    return {
-      userId: id,
-      email: byUserId.get(id)!.email,
-      organizationWide: byUserId.get(id)!.organizationWide,
-      booking_id: byUserId.get(id)!.booking_id,
-      phone: user.phoneNumber && user.phoneNumberVerified ? user.phoneNumber : null,
-    }
+    return { userId: id, ...byUserId.get(id)!, phone: user.phoneNumber && user.phoneNumberVerified ? user.phoneNumber : null }
   })
 }
 

@@ -204,11 +204,16 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     channex.revise('rev-2', { ...booking, id: 'bk-2', arrival: '2027-02-02', departure: '2027-02-04' }, '2026-10-15T02:00:00Z')
     channex.beforeAck = async revisionId => {
       if (revisionId !== 'rev-2') return
-      assert.deepEqual((await db.prepare(`SELECT d.status FROM guest_thread_deliveries d
+      const delivery = await db.prepare(`SELECT d.status, d.email_json, c.id AS conversation_id, c.booking_id FROM guest_thread_deliveries d
         JOIN activity_entries a ON a.id = d.activity_entry_id
+        JOIN conversations c ON c.organization_id = a.organization_id AND c.booking_id = json_extract(a.payload_json, '$.entityId') AND c.kind = 'booking'
         WHERE a.organization_id = ? AND a.dedupe_key LIKE '%:rev-2'
           AND json_extract(a.payload_json, '$.metadata.template') = 'channel_stay.overlap'
-          AND d.channel = 'email'`).bind(ORG).all()).results, [{ status: 'sent' }])
+          AND d.channel = 'email'`).bind(ORG).all<{ status: string; email_json: string; conversation_id: string; booking_id: string }>()
+      assert.deepEqual(delivery.results.map(row => ({ status: row.status })), [{ status: 'sent' }])
+      const [ownerAlert] = delivery.results
+      assert(JSON.parse(ownerAlert!.email_json).message.html.includes(
+        `/dashboard/org/messages/${ownerAlert!.conversation_id}/reservation/${ownerAlert!.booking_id}?pane=beside"`))
     }
     const overlap = await applyBookingRevision(db, env, 'rev-2')
     assert.deepEqual([overlap.status, (overlap as { overbooked: boolean }).overbooked], ['acknowledged', true])

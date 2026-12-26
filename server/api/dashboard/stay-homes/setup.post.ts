@@ -1,6 +1,4 @@
 import { offeringReturnTo } from '~/shared/offering-setup'
-import { assertDemoOrganizationWriteAccess, hasPlatformEventPermission } from '~/server/utils/platform-admin-users'
-import { isDemoOrganization } from '~/shared/demo'
 import { defineHandler, HTTPError } from 'nitro'
 import { queryFirst } from '~/server/db'
 import { createStayHome, placeStayHomePhotosFirst, readStayHome, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
@@ -22,8 +20,7 @@ import { stayHomeSetupAddressDefaults, stayHomeStreet, type StayHomeSetupLocatio
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { creationDedupeKey, readCreationRecord } from '~/server/utils/organization-events'
-import { isLodgingConfirmationMode, stayConfirmationMode } from '~/shared/lodging-booking'
-import { stayHomeSetupWorkspaceQuery } from '~/server/utils/stay-home-setup-draft'
+import { isLodgingConfirmationMode } from '~/shared/lodging-booking'
 
 const steps = stayHomeSetupSteps()
 const roomStep = steps.find(step => step.id === 'rooms')!
@@ -50,8 +47,7 @@ export default defineHandler(async (event) => {
     return { main, address }
   }
 
-  const workspaceQuery = stayHomeSetupWorkspaceQuery('?', [organization.id])
-  const workspace = await queryFirst<{ timezone: string | null; default_currency: string; confirmation_mode: unknown }>(db, workspaceQuery.query, workspaceQuery.params)
+  const workspace = await queryFirst<{ default_currency: string }>(db, 'SELECT default_currency FROM organization WHERE id = ?', [organization.id])
   if (!isCurrencyCode(workspace?.default_currency)) throw new Error('Workspace is missing its pricing currency')
   const currency = workspace.default_currency
   const current = await readStayHomeSetupDraft(db, organization)
@@ -144,13 +140,7 @@ export default defineHandler(async (event) => {
   if (typeof minNights !== 'number' || !Number.isInteger(minNights) || minNights < bookingStep.counts[0]!.min || minNights > bookingStep.counts[0]!.max) return invalid('min_nights', 'Enter a valid minimum stay')
   const confirmationMode = answers.confirmation_mode
   if (confirmationMode !== undefined && !isLodgingConfirmationMode(confirmationMode)) return invalid('confirmation_mode', 'Choose Instant Book or Approve requests')
-  const defaultMode = stayConfirmationMode(workspace.confirmation_mode ?? 'instant')
-  if (step.id === 'booking') {
-    if (isDemoOrganization(organization) && confirmationMode !== undefined && confirmationMode !== defaultMode) {
-      assertDemoOrganizationWriteAccess(organization, await hasPlatformEventPermission(event, env, { platform: ['access'] }), 'confirmation_mode')
-    }
-    return next()
-  }
+  if (step.id === 'booking') return next()
   const base = answers.base_price
   const adjustment = answers.weekend_adjustment ?? 0
   if (typeof base !== 'string') return invalid('base_price', 'Enter a base price')
@@ -189,12 +179,9 @@ export default defineHandler(async (event) => {
       && (['city', 'state', 'country', 'zip_code', 'timezone'] as const).every(key => (address[key] ?? '') === original[key])) locationId = main.id
   }
   const existing = completedHome ? await readStayHome(db, access, completedHome.entityId) : null
-  const demoMode = existing?.confirmation_mode ?? defaultMode
-  const mode = isDemoOrganization(organization) && confirmationMode !== demoMode
-    && !await hasPlatformEventPermission(event, env, { platform: ['access'] }) ? demoMode : confirmationMode
   const home = stayHomeInput({
     ...address, name: answers.name, internal_name: answers.name, max_guests: answers.max_guests,
-    min_nights: minNights, confirmation_mode: mode, base_price_minor: rates.basePrice,
+    min_nights: minNights, confirmation_mode: confirmationMode, base_price_minor: rates.basePrice,
     calendar_rules: { ...(adjustment === 0 ? {} : { weekend_adjustment_percent: adjustment }), ...(pricingRules.length ? { pricing_rules: pricingRules } : {}) },
     assigned_member_id: organization.memberId,
   })

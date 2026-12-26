@@ -346,7 +346,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         throw new HTTPError({ statusCode: 404, message: 'Product not found at this location', data: { code: 'PRODUCT_LOCATION_NOT_FOUND', field: 'location_id' } })
       }
       const [hydrated] = await hydrateProductMedia(db, organizationId, [product], media.read(rows.slice(0, mediaEnd), organizationId))
-      const { publicUrl, publicUrls, customLinkUrl, listing_status } = await links.read(rows.slice(mediaEnd, linksEnd), db, env, product, organization.default_currency)
+      const { publicUrl, publicUrls, customLinkUrl, listing_status } = await links.read(rows.slice(mediaEnd, linksEnd), db, env, product)
       const details = await navigation?.read(rows.slice(linksEnd, navigationEnd), hydrated!, locationId, context, { publicUrl, publicUrls, listing_status })
       const hostProfilePublished = product.stay ? rows[navigationEnd]!.results.length > 0 : null
       const previewToken = editor && canPreview && isOrganizationWideRole(organization.role) && ['dish', 'experience', 'service', 'item'].includes(product.kind)

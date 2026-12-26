@@ -531,15 +531,17 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
         WHERE l.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND pl.product_id = ? AND p.kind = 'dish' AND l.status = 'active' AND pl.published = 1`,
       params: [...(typeof organization === 'string' ? [organization] : []), productId],
     }, bookingScheduleScopesQuery(organization, { query: 'SELECT ?', params: [productId] }),
-    checkoutSellerQuery(typeof organization === 'string' ? { query: '?', params: [organization] } : { query: organization.sql, params: [] }), listingOrganizationQuery(organization), ...pagePlan.queries],
-    async read([published, originRow, locations, schedules, seller, organizationRow, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product, organizationCurrency?: string | null) {
+    checkoutSellerQuery(typeof organization === 'string' ? { query: '?', params: [organization] } : { query: organization.sql, params: [] }), ...pagePlan.queries],
+    async read([published, originRow, locations, schedules, sellerRows, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product) {
       const organizationId = product.organization_id
       const siteProduct = hasSiteProductPage(product.kind)
       const path = siteProduct ? presentationForProduct(product).productPath('', product.slug) : product.page?.path ?? null
+      const seller = checkoutSellerFromRows(sellerRows!.results) ?? notFound('Organization not found')
+      let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
       const booking = {
         env, scheduledScopes: scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]).get(productId) ?? new Set<string | null>(),
-        paymentSetup: () => readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results)),
-        currency: needsBookingReadiness(product) ? organizationCurrency === undefined ? await organizationDefaultCurrency(db, organizationId) : checkedOrganizationCurrency(organizationId, organizationCurrency) : undefined,
+        paymentSetup: () => setup ??= readStripeCheckoutSetup(db, organizationId, env, seller),
+        currency: needsBookingReadiness(product) ? checkedOrganizationCurrency(organizationId, seller.default_currency) : undefined,
       }
       const readiness = needsBookingReadiness(product) ? await productBookingReadiness(db, organizationId, product, booking) : null
       const page = !siteProduct && product.page ? pagePlan.read(pageRows, organizationId, product.page.path) : null
@@ -551,7 +553,7 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
       if (origin && product.kind === 'dish') for (const location of locations!.results as { id: string; slug: string }[]) {
         publicUrls[location.id] = new URL(presentationForProduct(product).productPath(location.slug, product.slug), origin).toString()
       }
-      return { readiness, listing_status: await offeringListingStatus(db, product, organizationRow!, booking), publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
+      return { readiness, listing_status: await offeringListingStatus(db, product, seller.status, booking), publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
         customLinkUrl: product.kind === 'stay' && siteOrigin && path ? new URL(path, siteOrigin).toString() : null }
     },
   }
@@ -560,15 +562,11 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
 /** Whether a guest books the offering, so what is stored for its booking decides whether they can. */
 const needsBookingReadiness = (product: Pick<Product, 'kind' | 'booking'>) => product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking)
 
-const listingOrganizationQuery = (organization: string | { sql: string }): BatchQuery => ({
-  query: `SELECT o.status, o.default_currency FROM organization o WHERE o.id = ${typeof organization === 'string' ? '?' : organization.sql}`, params: typeof organization === 'string' ? [organization] : [],
-})
-
 /** An offering is listed when the business's website is live, it is published and, if guests book it, can be booked; a home's status also reads its channels and is stored with it. */
-async function offeringListingStatus(db: DbClient, product: Product, organization: D1Result, booking: Pick<NonNullable<Parameters<typeof productBookingReadiness>[3]>, 'env' | 'paymentSetup' | 'currency' | 'scheduledScopes'>): Promise<ListingStatus> {
+async function offeringListingStatus(db: DbClient, product: Product, status: string, booking: Pick<NonNullable<Parameters<typeof productBookingReadiness>[3]>, 'env' | 'paymentSetup' | 'currency' | 'scheduledScopes'>): Promise<ListingStatus> {
   if (product.stay) return product.stay.listing_status
   const organizationId = product.organization_id
-  const published = (organization.results[0] as { status: string }).status === 'active' && product.publications.some(publication => publication.organization_id === organizationId && publication.published)
+  const published = status === 'active' && product.publications.some(publication => publication.organization_id === organizationId && publication.published)
   return listingStatus(published && (!needsBookingReadiness(product) || (await productBookingReadiness(db, organizationId, product, { ...booking, requireActive: true })).ready), null)
 }
 
@@ -580,16 +578,15 @@ export function prepareListingStatuses(organizationId: string | { sql: string },
     queries: [
       bookingScheduleScopesQuery(organizationId, ids),
       checkoutSellerQuery({ query: org, params }),
-      listingOrganizationQuery(organizationId),
     ],
-    async read([schedules, seller, organization]: D1Result[], db: DbClient, env: CloudflareEnv, owner: string, products: Product[]): Promise<Map<string, ListingStatus>> {
+    async read([schedules, sellerRows]: D1Result[], db: DbClient, env: CloudflareEnv, owner: string, products: Product[]): Promise<Map<string, ListingStatus>> {
       if (!products.length) return new Map()
+      const seller = checkoutSellerFromRows(sellerRows!.results) ?? notFound('Organization not found')
       const scheduledScopes = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[])
-      const currency = products.some(needsBookingReadiness)
-        ? checkedOrganizationCurrency(owner, (organization!.results[0] as { default_currency: string | null }).default_currency) : undefined
+      const currency = products.some(needsBookingReadiness) ? checkedOrganizationCurrency(owner, seller.default_currency) : undefined
       let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
-      const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, owner, env, checkoutSellerFromRows(seller!.results))
-      return new Map(await Promise.all(products.map(async product => [product.id, await offeringListingStatus(db, product, organization!, {
+      const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, owner, env, seller)
+      return new Map(await Promise.all(products.map(async product => [product.id, await offeringListingStatus(db, product, seller.status, {
         env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(),
       })] as const)))
     },

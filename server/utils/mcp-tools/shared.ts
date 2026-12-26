@@ -745,10 +745,6 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   record_booking_deposit: { ...D, idempotentHint: true },
   delete_booking_deposit_entry: D,
   get_stay_calendar: R,
-  list_connected_calendars: R,
-  add_connected_calendar: { ...W, openWorldHint: true, idempotentHint: false },
-  remove_connected_calendar: { ...D, openWorldHint: true },
-  replace_stay_calendar_address: { ...D, openWorldHint: true, idempotentHint: false },
   // Overwrites the stay's paid amount and payment status.
   record_stay_payment: { ...D, idempotentHint: true },
   // Messages the guest a page to pay on, closing an unpaid request before it.

@@ -31,10 +31,6 @@ export function isPreviewRequest(url: URL, cookies: string): boolean {
   return url.searchParams.has(PREVIEW_TOKEN_QUERY) || cookies.includes(`${PREVIEW_COOKIE_NAME}=`)
 }
 
-export function hasAuthSessionCookie(cookies: string): boolean {
-  return cookies.includes('better-auth.session_token')
-}
-
 function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subdomain: string | undefined) {
   return oncePerRequest(event, `html-cache-entry:${organizationId}`, async () => {
     const { req } = event
@@ -50,7 +46,7 @@ function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subd
       || isNonProductionHost(host) || isNonIndexableHost(hostnameOf(host))
       || isDemoOrganization({ subdomain }) || req.url.includes('?') || isUnsharedHtmlPath(url.pathname)) return null
     const cookies = req.headers.get('cookie') ?? ''
-    if (hasAuthSessionCookie(cookies) || isPreviewRequest(url, cookies)) return null
+    if (cookies.includes('better-auth.session_token') || isPreviewRequest(url, cookies)) return null
 
     // The active Worker build owns the assets named by the document. The committed
     // tenant revision makes old documents unreachable as soon as a site edit commits.

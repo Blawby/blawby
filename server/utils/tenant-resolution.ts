@@ -302,11 +302,14 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
       organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
       results: shellResults,
     } satisfies PublicDocumentShell
-    if (location && locationRequest) event.context.publicLocationDocument = {
-      ...locationRequest, organizationId: tenant.id, plan: location,
-      location: shellResults[plan.indexes.locations]!.results.find(row => row.slug === locationRequest.slug) as PublicLocationDocument['location'],
-      results: results.slice(locationStart, authoredStart),
-    } satisfies PublicLocationDocument
+    if (location && locationRequest) {
+      const locations = shellResults[plan.indexes.locations]!.results as NonNullable<PublicLocationDocument['location']>[]
+      event.context.publicLocationDocument = {
+        ...locationRequest, organizationId: tenant.id, plan: location,
+        location: locations.find(row => row.slug === locationRequest.slug),
+        results: results.slice(locationStart, authoredStart),
+      } satisfies PublicLocationDocument
+    }
   }
   if (localizations.length) event.context.publicDocumentLocalizations = {
     organizationId: tenant.id, locale: documentLocale,

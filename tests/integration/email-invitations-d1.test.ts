@@ -283,8 +283,14 @@ test('invitation and team links verify only their recorded mailbox and require c
     assert.deepEqual(await readRecovery(reference, recovered.token), absent)
     assert.equal((await readThread(recovered.token)).status, 404)
     const attempts = mail.length
-    const revoked = await post('/email-otp/send-verification-otp', wrongAccount, { delivery_ref: reference })
-    assert.deepEqual([revoked.status, revoked.body, mail.length], [200, { success: true }, attempts])
+    const previousDeliveryMode = env.EMAIL_DELIVERY_MODE
+    env.EMAIL_DELIVERY_MODE = 'provider'
+    try {
+      const revoked = await post('/email-otp/send-verification-otp', wrongAccount, { delivery_ref: reference })
+      assert.deepEqual([revoked.status, revoked.body, mail.length], [200, { success: true }, attempts])
+    } finally {
+      env.EMAIL_DELIVERY_MODE = previousDeliveryMode
+    }
 
     // Once answered, a business of their own is theirs to start.
     const created = await createBusiness(token, 'cleaner-co')

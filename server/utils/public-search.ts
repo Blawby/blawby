@@ -50,7 +50,7 @@ interface PlatformKnowledgeDocument {
   id: string
   type: PlatformKnowledgeResultType
   title: string
-  path: string
+  path: string | (() => string)
   snippet: string
   section: string
   icon: string
@@ -135,7 +135,7 @@ async function buildTenantBlogDocuments(db: DbClient, organizationId: string): P
     if (!isArticleCollection(post.collection)) throw new Error(`Article ${post.id} has no valid collection`)
     const collection = post.collection
     const canonicalBody = contentBodies.get(post.id) ?? ''
-    const snippet = truncateSnippet(post.excerpt || canonicalBody || post.title)
+    const snippet = post.excerpt || canonicalBody || post.title
     const body = [
       post.title,
       post.category ?? '',
@@ -293,12 +293,12 @@ async function buildWorkspaceDocuments(rows: D1Result[], organization: Dashboard
   const bodies = await readScopedBodies(blockRows, organization.id, platformOrganizationId)
   const base = () => `/dashboard/${organization.slug}`
   const collectionSection = productCollectionSection(organization.vertical)
-  const doc = (type: PlatformKnowledgeResultType, id: string, fields: { title: string; path: string; snippet: string; section: string; icon: string; body: string }): PlatformKnowledgeDocument => ({
+  const doc = (type: PlatformKnowledgeResultType, id: string, fields: Pick<PlatformKnowledgeDocument, 'title' | 'path' | 'snippet' | 'section' | 'icon' | 'body'>): PlatformKnowledgeDocument => ({
     id: `dashboard:${type}:${organization.id}:${id}`,
     type,
     title: fields.title,
     path: fields.path,
-    snippet: truncateSnippet(fields.snippet || fields.title),
+    snippet: fields.snippet || fields.title,
     section: fields.section,
     icon: fields.icon,
     body: fields.body,
@@ -352,11 +352,11 @@ async function buildWorkspaceDocuments(rows: D1Result[], organization: Dashboard
     const title = row.title?.trim()
     if (!title) throw new Error(`Conversation ${row.id} has no participant label`)
     const about = row.product_name ?? row.location_title ?? ''
-    const path = row.booking_id
-      ? bookingConversationOrRecordPath(organization.slug, row.booking_id, row.can_read_thread ? row.id : null)
-      : guestConversationPath(organization.slug, row.id)
     records.push(doc('thread', row.id, {
-      title, path, snippet: row.guest_words || about,
+      title, snippet: row.guest_words || about,
+      path: () => row.booking_id
+        ? bookingConversationOrRecordPath(organization.slug, row.booking_id, row.can_read_thread ? row.id : null)
+        : guestConversationPath(organization.slug, row.id),
       section: 'Messages', icon: 'message-circle', body: joinWords(title, row.guest_name, row.guest_email, row.kind, about, row.guest_words),
     }))
   }
@@ -424,7 +424,7 @@ async function buildPlatformKnowledgeDocuments([identity, articles, blocks]: D1R
   const docRecords: PlatformKnowledgeDocument[] = posts.filter(post => post.collection === 'docs').map((doc) => {
     const path = collectionArticlePath('docs', doc.slug)
     const canonicalBody = contentBodies.get(doc.id) ?? ''
-    const snippet = truncateSnippet(doc.excerpt || canonicalBody || doc.title)
+    const snippet = doc.excerpt || canonicalBody || doc.title
     const body = [
       doc.title,
       doc.seo_keywords ?? '',
@@ -447,7 +447,7 @@ async function buildPlatformKnowledgeDocuments([identity, articles, blocks]: D1R
   const blogRecords: PlatformKnowledgeDocument[] = posts.filter(post => post.collection === 'blog').map((post) => {
     const path = tenantBlogPostPath(post.slug)
     const canonicalBody = contentBodies.get(post.id) ?? ''
-    const snippet = truncateSnippet(post.excerpt || canonicalBody || post.title)
+    const snippet = post.excerpt || canonicalBody || post.title
     const body = [
       post.title,
       post.category ?? '',
@@ -473,7 +473,7 @@ async function buildPlatformKnowledgeDocuments([identity, articles, blocks]: D1R
     type: 'faq',
     title: faq.title,
     path: '/help',
-    snippet: truncateSnippet(faq.answer),
+    snippet: faq.answer,
     section: 'Support',
     icon: 'circle-help',
     body: `${faq.answer}\n\nKeywords: ${faq.keywords.join(', ')}`,
@@ -549,26 +549,38 @@ function computeLexicalBoost(query: string, result: Pick<PublicSearchResult, 'ti
   return boost
 }
 
-function dedupeByPath(results: PublicSearchResult[]) {
-  const deduped: PublicSearchResult[] = []
+interface RankedSearchDocument {
+  document: PlatformKnowledgeDocument
+  score: number
+  matched: string[]
+}
+
+function documentPath({ path }: PlatformKnowledgeDocument) {
+  return typeof path === 'string' ? path : path()
+}
+
+function dedupeByPath(results: RankedSearchDocument[]) {
+  const deduped: RankedSearchDocument[] = []
   const indexByPath = new Map<string, number>()
 
   for (const result of results) {
-    if (!PATH_DEDUP_TYPES.has(result.type)) {
+    const { document } = result
+    if (!PATH_DEDUP_TYPES.has(document.type)) {
       deduped.push(result)
       continue
     }
 
-    const existingIndex = indexByPath.get(result.path)
+    const path = documentPath(document)
+    const existingIndex = indexByPath.get(path)
     if (existingIndex === undefined) {
-      indexByPath.set(result.path, deduped.length)
+      indexByPath.set(path, deduped.length)
       deduped.push(result)
       continue
     }
 
     const current = deduped[existingIndex]!
-    const currentRank = TYPE_RICHNESS[current.type] ?? 0
-    const nextRank = TYPE_RICHNESS[result.type] ?? 0
+    const currentRank = TYPE_RICHNESS[current.document.type] ?? 0
+    const nextRank = TYPE_RICHNESS[document.type] ?? 0
     if (nextRank > currentRank || (nextRank === currentRank && result.score > current.score)) {
       deduped[existingIndex] = result
     }
@@ -582,9 +594,9 @@ function dedupeByPath(results: PublicSearchResult[]) {
 // broad query like "google" can't come back as all static pages/links when matching
 // docs or articles exist, but a query that genuinely only matches nav destinations still
 // returns them instead of an artificially short list.
-function balanceResultTypes(results: PublicSearchResult[], limit: number) {
-  const content = results.filter(result => !STATIC_NAV_TYPES.has(result.type))
-  const nav = results.filter(result => STATIC_NAV_TYPES.has(result.type))
+function balanceResultTypes(results: RankedSearchDocument[], limit: number) {
+  const content = results.filter(result => !STATIC_NAV_TYPES.has(result.document.type))
+  const nav = results.filter(result => STATIC_NAV_TYPES.has(result.document.type))
   const navSlots = Math.max(0, limit - Math.min(content.length, Math.ceil(limit / 2)))
   const cappedNav = nav
     .sort((a, b) => b.score - a.score)
@@ -643,33 +655,42 @@ export function prepareDashboardSearch(query: string) {
   }
 }
 
-function rankSearchDocuments(documents: PlatformKnowledgeDocument[], normalized: string, terms: string[], options: Omit<SearchOptions, 'surface'> & { surface?: PlatformKnowledgeSurface }) {
+function rankSearchDocuments(documents: PlatformKnowledgeDocument[], normalized: string, terms: string[], options: Omit<SearchOptions, 'surface'> & { surface?: PlatformKnowledgeSurface }): PublicSearchResult[] {
   const surface = options.surface ?? 'public'
-  const candidates: PublicSearchResult[] = []
-  for (const { surfaces, body, ...result } of documents) {
-    if (!surfaces.includes(surface) || (options.type && options.type !== 'all' && result.type !== options.type)) continue
+  const candidates: RankedSearchDocument[] = []
+  for (const document of documents) {
+    if (!document.surfaces.includes(surface) || (options.type && options.type !== 'all' && document.type !== options.type)) continue
 
-    const title = searchText(result.title)
-    const content = searchText(body)
-    const section = searchText(result.section)
+    const title = searchText(document.title)
+    const content = searchText(document.body)
+    const section = searchText(document.section)
     const matched = terms.filter(term => title.includes(term) || content.includes(term) || section.includes(term))
     const phrase = title.includes(normalized) || content.includes(normalized) || section.includes(normalized)
     if (!phrase && (!matched.length || (surface === 'tenant_blog' && matched.length < terms.length))) continue
 
     const titleMatches = matched.filter(term => title.includes(term)).length
     const score = (phrase ? 1 : 0) + (matched.length + titleMatches) / Math.max(terms.length, 1)
-      + computeLexicalBoost(normalized, result)
-    const snippet = surface === 'help'
-      ? helpSearchExcerpt(body, matched, result.snippet)
-      : result.snippet
-    candidates.push({ ...result, surface, score, snippet })
+      + computeLexicalBoost(normalized, document)
+    candidates.push({ document, score, matched })
   }
 
   const limit = Math.max(1, Math.min(options.limit ?? 8, 20))
-  candidates.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+  const byRelevance = (a: RankedSearchDocument, b: RankedSearchDocument) =>
+    b.score - a.score || a.document.title.localeCompare(b.document.title)
+  candidates.sort(byRelevance)
+  // Only selected hits need snippets. Deduplication reads paths only for the types it collapses.
   return balanceResultTypes(dedupeByPath(candidates), limit)
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+    .sort(byRelevance)
     .slice(0, limit)
+    .map(({ document, score, matched }) => {
+      const { id, type, title, section, icon, body } = document
+      const snippet = STATIC_NAV_TYPES.has(type) ? document.snippet : truncateSnippet(document.snippet)
+      return {
+        id, type, title, path: documentPath(document),
+        snippet: surface === 'help' ? helpSearchExcerpt(body, matched, snippet) : snippet,
+        section, icon, surface, score,
+      }
+    })
 }
 
 function helpSearchExcerpt(body: string, terms: string[], snippet: string) {

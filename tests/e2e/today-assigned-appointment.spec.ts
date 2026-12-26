@@ -217,6 +217,15 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(memberPage).toHaveURL(reservationUrl)
     await expect(thread).toBeHidden()
     await expect(detail.getByRole('heading', { name: 'Consultation', level: 1, exact: true })).toBeVisible()
+
+    // Browser Back restores the paired visit and shows the client's conversation at phone width.
+    await memberPage.goBack()
+    await expect(memberPage).toHaveURL(conversationWithReservationUrl)
+    await expect(thread.getByTestId('conversation-header')).toBeVisible()
+    await expect(detail).toBeHidden()
+    await memberPage.goForward()
+    await expect(memberPage).toHaveURL(reservationUrl)
+
     // The record leads with the client's full name, then the day and its times as one range, the practice area booked and its state.
     await expect(detail.getByRole('heading', { name: guestName, level: 2, exact: true })).toBeVisible()
     const at = (instant: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: session.timezone }).format(new Date(instant)).replace(/[\u00a0\u202f]/g, ' ')

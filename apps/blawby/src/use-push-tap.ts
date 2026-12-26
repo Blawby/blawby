@@ -48,10 +48,20 @@ export function usePushTap(userId: string | undefined, ready: boolean) {
     const { identifier } = response.notification.request
     if (handled.current === identifier) return
     const destination = tapDestination(response, userId)
+    function settle(accepted: boolean) {
+      // A dismissed tap must not replay at the next sign-in. A fresh tap on that notification is still eligible.
+      if (accepted) handled.current = identifier
+      if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) Notifications.clearLastNotificationResponse()
+    }
     // A dashboard tap waits for the dashboard if an invitation is in front of it.
-    if (destination && 'path' in destination && !followWarmDashboardLink(destination.path)) return
-    handled.current = identifier
-    if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) Notifications.clearLastNotificationResponse()
+    if (destination && 'path' in destination) {
+      const opened = followWarmDashboardLink(destination.path)
+      if (!opened) return
+      setResponse(current => current === response ? null : current)
+      void opened.then(settle).catch(setDefect)
+      return
+    }
+    settle(true)
     if (destination && 'url' in destination) void Linking.openURL(destination.url).catch(setDefect)
   }, [navigationKey, pathname, ready, response, userId])
 }

@@ -48,22 +48,33 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
       'has_sessions', (${catalog} AND ${places.offerings}), 'has_places', (${places.locations} OR ${places.offerings})) AS calendar_json
     ${scope}`, params: scopeParams }
   const homesDefault: BatchQuery = { query: `SELECT 1 ${scope} AND ${defaultsToHomes}`, params: scopeParams }
-  return { query, homesDefault, read(result: D1Result) { return decode((result.results[0] as { calendar_json: string } | undefined)?.calendar_json) }, decode }
+  return { query, homesDefault, read(result: D1Result) { return decode((result.results[0] as { calendar_json: string } | undefined)?.calendar_json) },
+    decode, readDefaultMode(json: unknown) { return defaultMode(readRow(json)) } }
+
+  function readRow(json: unknown) {
+    if (typeof json !== 'string') throw new HTTPError({ statusCode: 404, message: 'Calendar workspace not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'calendar' } })
+    return JSON.parse(json) as { can_open: number; manages: number; defaults_to_homes: number; has_homes: number; has_sessions: number; has_places: number }
+  }
+
+  function defaultMode(row: ReturnType<typeof readRow>): CalendarCapabilities['default_mode'] {
+    if (row.can_open !== 1) return null
+    return row.defaults_to_homes === 1 ? 'all_homes' : 'bookings'
+  }
 
   function decode(json: unknown): CalendarCapabilities {
-    if (typeof json !== 'string') throw new HTTPError({ statusCode: 404, message: 'Calendar workspace not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'calendar' } })
-    const row = JSON.parse(json) as { can_open: number; manages: number; defaults_to_homes: number; has_homes: number; has_sessions: number; has_places: number }
+    const row = readRow(json)
+    const default_mode = defaultMode(row)
     const modes: CalendarCapabilities['modes'] = []
-    if (row.can_open === 1) {
+    if (default_mode) {
       const text = (key: string) => platformText(locale, key)
       modes.push({ id: 'bookings', label: text('cms_metadata.stay.bookings'), symbol: 'calendar', search_prompt: text('cms.search_bookings') })
       if (row.has_sessions === 1) modes.push({ id: 'availability', label: text('cms.availability'), symbol: 'calendar.badge.clock', search_prompt: text('cms.search_bookings') })
-      if (row.defaults_to_homes === 1) modes.push(
+      if (default_mode === 'all_homes') modes.push(
         { id: 'all_homes', label: text('cms.all_homes'), symbol: 'calendar.day.timeline.leading', search_prompt: text('cms.search_listings') },
         { id: 'homes', label: text('cms.homes'), symbol: 'list.bullet', search_prompt: text('cms.search_homes_or_bookings') },
       )
     }
-    return { modes, default_mode: modes.some(mode => mode.id === 'all_homes') ? 'all_homes' : modes.length ? 'bookings' : null,
+    return { modes, default_mode,
       can_create_stay: row.manages === 1 && row.has_homes === 1, has_homes: row.has_homes === 1, has_places: row.has_places === 1 }
   }
 }
@@ -93,30 +104,34 @@ const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN
  */
 export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, full: boolean, locale: string, now: Date) {
   const user = typeof userId === 'string' ? '?' : userId.sql
-  const calendar = prepareCalendarCapabilities({ query: typeof organizationId === 'string' ? '?' : organizationId.sql, params: typeof organizationId === 'string' ? [organizationId] : [] }, userId, locale)
   const plan = full ? prepareOrganizationPlan(organizationId) : null
   const locations = full ? prepareDashboardLocations(organizationId, undefined, false, true) : null
-  // Each workspace's Calendar tab opens the view its calendar defaults to, so the tab reads that view alone.
-  const listed = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' }, locale)
+  const capabilities = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' }, locale)
   const work = prepareTodayWork({ query: `worker.userId = ${user}`, params: typeof userId === 'string' ? [userId] : [] }, now)
   return {
     queries: [
       hasUnreadQuery(organizationId, userId, now),
       // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
       { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url,
-          (${listed.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id = m.organizationId
+          (${capabilities.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id = m.organizationId
         WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
-      calendar.query, work.query,
+      work.query,
       ...(plan && locations ? [plan.query, organizationFeaturesQuery(organizationId), ...locations.queries] : []),
     ],
-    read([unread, workspaces, calendarRow, workRows, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string) {
+    read([unread, workspaceRows, workRows, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string) {
       const working = work.read(workRows!)
+      const rows = workspaceRows!.results as Array<Omit<DashboardWorkspaceLink, 'workspace' | 'has_today_work'> & { vertical: string | null; role: string; calendar_json: string }>
+      const active = rows.find(row => row.id === resolvedId)
+      const calendar = capabilities.decode(active?.calendar_json)
+      const workspace = describeWorkspace(active!, locale, calendar.default_mode)
       return {
-        calendar: calendar.read(calendarRow!),
+        calendar,
+        workspace,
         has_unread: presentHasUnread(unread!),
-        workspaces: (workspaces!.results as Array<Omit<DashboardWorkspaceLink, 'workspace' | 'has_today_work'> & { vertical: string; role: string; calendar_json: string }>)
-          .map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({ ...link, has_today_work: working.has(link.id),
-            workspace: describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale, listed.decode(calendar_json).default_mode) })),
+        workspaces: rows.map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({
+          ...link, has_today_work: working.has(link.id),
+          workspace: link.id === resolvedId ? workspace : describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale, capabilities.readDefaultMode(calendar_json)),
+        })),
         full: plan && locations ? {
           effective_plan: plan.read(subscription!, resolvedId),
           features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]),
@@ -153,7 +168,7 @@ export async function loadDashboardContext(
 /** A dashboard page carries what its shell draws; `/api/dashboard/context` adds the plan, features, media and locations. */
 export function presentDashboardContext(
   organization: DashboardOrganizationRow,
-  { calendar, has_unread, workspaces, full }: Awaited<ReturnType<typeof readDashboardWorkspaceAccess>>,
+  { calendar, workspace, has_unread, workspaces, full }: Awaited<ReturnType<typeof readDashboardWorkspaceAccess>>,
   locale: string,
 ) {
   const { memberId, ...business } = organization
@@ -161,7 +176,7 @@ export function presentDashboardContext(
     success: true as const,
     personal_workspace: personalWorkspace(locale),
     organization: { ...business, ...full && { effective_plan: full.effective_plan, media: full.media, features: full.features }, calendar,
-      workspace: describeWorkspace(business, locale, calendar.default_mode), member_id: memberId },
+      workspace, member_id: memberId },
     ...full && { locations: full.locations },
     has_unread,
     workspaces,

@@ -90,10 +90,17 @@ function NativeRoute() {
   useLayoutEffect(() => {
     if (covered) return
     let focused = true
-    const unlisten = handleDashboardLinks(to => {
-      if (screenAddress(url) === screenAddress(to)) return
+    const unlisten = handleDashboardLinks(async to => {
+      if (screenAddress(url) === screenAddress(to)) return true
       // A push keeps this visit in history, so Expo Router's removal guard does not run.
-      void writing.leaves(to, () => { if (focused) router.push(to as Href) }).catch((cause: unknown) => setLinkFailure({ cause }))
+      try {
+        if (!await writing.leaves(to) || !focused) return false
+        router.push(to as Href)
+        return true
+      } catch (cause) {
+        setLinkFailure({ cause })
+        return false
+      }
     })
     return () => { focused = false; unlisten() }
   }, [covered, url, writing])

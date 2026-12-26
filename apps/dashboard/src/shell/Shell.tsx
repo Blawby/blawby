@@ -117,6 +117,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     store.open(level?.documentPath, Boolean(startsRead))
+    if (web && level?.id === 'product-agreement-template') {
+      void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
+    }
     await host.openRoute(action)
   }, [host, store, web])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
@@ -210,7 +213,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
         return value
       }),
-      preloadScreen(level.screen),
+      preloadScreen(level.screen, undefined, level.id),
     ])
     if (!draw || signal.aborted || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
     if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {

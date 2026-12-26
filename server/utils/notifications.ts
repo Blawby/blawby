@@ -72,7 +72,8 @@ import { PLATFORM_CONTACT_EMAIL } from '~/utils/site-routing'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { indexStoredPublicLocalizations, type ExactPublicLocalization, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
-import { platformLocale } from '~/shared/platform-locales'
+import { platformLocale, platformText } from '~/shared/platform-locales'
+import { workspaceAgendaFilters } from '~/server/utils/agenda-layout'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveLocationContact } from '~/server/utils/contact-resolution'
 import { formatMinorAmount } from '~/shared/prices'
@@ -349,6 +350,7 @@ export interface NotificationRecipient {
   pushDevices: UserDevice[]
   /** An owner or admin, who reads the whole event; anyone else reads it as the event projects for them. */
   organizationWide: boolean
+  formerAssignee: boolean
   conversation_id: string | null
   booking_id: string | null
 }
@@ -378,6 +380,7 @@ async function resolveOwnerRecipients(
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
     memberIds?: string[]
+    formerAssigneeMemberId?: string
     requestId?: string
     guestMessage?: boolean
     schedule?: { conversation_id: string; booking_id: string }
@@ -386,7 +389,11 @@ async function resolveOwnerRecipients(
   },
 ): Promise<NotificationRecipient[]> {
   const [listed, messagingEnabled, muted] = await Promise.all([
-    listOrganizationNotificationMembers(env, opts.organizationId, { includeMemberIds: [...(opts.assignedMemberId ? [opts.assignedMemberId] : []), ...(opts.memberIds ?? [])], requestId: opts.requestId, guestMessage: opts.guestMessage, schedule: opts.schedule }),
+    listOrganizationNotificationMembers(env, opts.organizationId, {
+      includeMemberIds: [...(opts.assignedMemberId ? [opts.assignedMemberId] : []), ...(opts.memberIds ?? [])],
+      formerAssigneeMemberId: opts.formerAssigneeMemberId,
+      requestId: opts.requestId, guestMessage: opts.guestMessage, schedule: opts.schedule,
+    }),
     hasOrganizationEntitlement(env, opts.organizationId, 'messaging'),
     opts.messageConversationId ? queryAll<{ user_id: string }>(db, 'SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND organization_id = ? AND muted_at IS NOT NULL',
       [opts.messageConversationId, opts.organizationId]) : Promise.resolve([]),
@@ -407,6 +414,7 @@ async function resolveOwnerRecipients(
       unsubscribeOneClickUrl: unsubscribe?.oneClickUrl ?? null,
       pushDevices,
       organizationWide: member.organizationWide,
+      formerAssignee: member.formerAssignee,
       conversation_id: member.conversation_id,
       booking_id: member.booking_id,
     }
@@ -893,6 +901,8 @@ export async function notifyOwner(
     surfaceDeliveryFailures?: boolean
     /** Explicit assignment audience from the event snapshot. When supplied, no later assignee is inferred. */
     memberIds?: string[]
+    /** The former assignee from an accepted change's snapshot. */
+    formerAssigneeMemberId?: string
     /** Blawby operator addresses copied on operational mail: routing, not a person's preference, so no opt-out link. */
     operatorEmails?: string[]
     /** A conversation whose responsible members are recipients, without the event being a fact on it. */
@@ -941,6 +951,7 @@ export async function notifyOwner(
     criticalEmail: opts.criticalEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
+    formerAssigneeMemberId: opts.formerAssigneeMemberId,
     requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
     guestMessage: opts.message.category === 'messages',
     schedule,
@@ -958,7 +969,26 @@ export async function notifyOwner(
     const { conversation_id, booking_id } = recipient
     const path = schedule && (conversation_id ? guestConversationPath(schedule.slug, conversation_id)
       : booking_id ? bookingEditorPath(schedule.slug, booking_id) : undefined)
-    if (schedule && !path) return []
+    if (schedule && !path) {
+      if (!recipient.formerAssignee) return []
+      const locale = 'en'
+      const upcoming = workspaceAgendaFilters(schedule.slug, locale).find(filter => filter.value === 'upcoming')!
+      const url = new URL(upcoming.to, platformOrigin(env)).href
+      const title = platformText(locale, 'booking.change_accepted')
+      const detail = 'You’re no longer assigned. Check your upcoming schedule for your current assignments.'
+      const template = 'booking_assignment_ended'
+      return memberNotificationSends(env, db, recipient, {
+        organizationId: opts.organizationId, context: deliveryContext,
+        template, pushTemplate: template, whatsappTemplate: null, payload: {},
+        target: { kind: 'link', url },
+        message: {
+          subject: title, title, preheader: detail, intro: detail, hero: null, facts: [],
+          locale, category: 'reservations_bookings', emailPurpose: 'transactional',
+          emailReason: 'You received this email because you were previously assigned.',
+          primaryAction: { url, label: upcoming.label },
+        },
+      })
+    }
     const read = linkMessage(!recipient.organizationWide && opts.memberAlert ? opts.memberAlert.message : opts.message, path)
     return memberNotificationSends(env, db, recipient, {
       ...opts, message: read,
@@ -1785,6 +1815,7 @@ export async function notifyBookingChangeOwner(
     FROM bookings b JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id WHERE b.organization_id = ? AND b.id = ? AND b.product_id = ?`, [opts.organizationId, opts.stay.id, opts.stay.product_id]) : null
   if (opts.stay && !stay) throw new HTTPError({ statusCode: 500, message: 'The changed stay is not at its home', data: { code: 'STAY_REQUIRED', field: 'stay', conversation_id: opts.threadId } })
   const audience = stay ? await stayTurnoverAudience(env, db, opts.organizationId, stay, stay.check_in_time) : null
+  const assignment = opts.assignment
   await notifyOwner(env, db, {
     organizationId: opts.organizationId, organizationName: opts.organizationName, locationId: opts.locationId,
     ...(submissionType === 'stay' ? {} : { submissionType, submissionId: opts.submissionId }),
@@ -1801,8 +1832,10 @@ export async function notifyBookingChangeOwner(
     source: { conversationId: opts.threadId, messageId: opts.messageId },
     message: ownerMessage,
     memberIds: audience ? audience.memberIds
-      : opts.assignment ? [...new Set([opts.assignment.beforeMemberId, ...(change.status === 'accepted' ? [opts.assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
+      : assignment ? [...new Set([assignment.beforeMemberId, ...(change.status === 'accepted' ? [assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
         : submissionType === 'booking' ? [] : undefined,
+    formerAssigneeMemberId: submissionType === 'booking' && change.status === 'accepted' && assignment?.beforeMemberId
+      && assignment.beforeMemberId !== assignment.afterMemberId ? assignment.beforeMemberId : undefined,
     memberAlert: audience && opts.stay ? { message: bookingChangeMessage(bookingChangeWithoutMoney(input, audience.stayUrl, memberGuestName({ name: change.guestName }))), stayId: opts.stay.id } : undefined,
     whatsappTemplate: 'booking_change_update',
   })

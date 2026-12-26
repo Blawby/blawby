@@ -1,6 +1,6 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
-import React, { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import React, { Activity, createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRead } from '../catalog/ink'
 import { BackHandler, Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
@@ -664,7 +664,21 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: native?.top ?? 0, left: 0, right: 0, zIndex: 11, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
   </>
-  // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
+  // Keep a native pane's state after it first appears. Activity pauses its effects while the width hides it.
+  const retained = useRef<ReadonlySet<string>>(new Set())
+  const mounted = new Set<string>()
+  const panes = levels.map((level, index) => {
+    if (!native) return pane(index)
+    const key = keyOf(level)
+    const shown = index === end || !native.overOpener && arrangement.inline.includes(index)
+    if (!shown && (native.overOpener || !retained.current.has(key))) return null
+    mounted.add(key)
+    return <Activity key={key} mode={shown ? 'visible' : 'hidden'}>
+      <DialogsHidden.Provider value={hidden || !shown}>{pane(index)}</DialogsHidden.Provider>
+    </Activity>
+  })
+  useLayoutEffect(() => { retained.current = mounted }, [mounted])
+
   const exit = lastLeaf ? exitOf(end) : null
   const hardwareBack = native && !hidden && (dialog || levels[end]?.aside || native.initial)
     ? sheetHead?.stale ? exit : stepOf(sheetHead, exit) ?? exit : null
@@ -687,7 +701,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at('lg', 'column', 'row'),
     ...native && { paddingTop: native.top + native.before, paddingBottom: native.bottom + native.after } }}>
     {Title && !covered ? <Title title={dashboardTabTitle(activeHead?.title, scope)} /> : null}
-    {levels.map((_, index) => native && index !== end && (native.overOpener || !arrangement.inline.includes(index)) ? null : pane(index))}
+    {panes}
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: over ? 'flex' : at('lg', 'flex', 'none') }}>
       <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
     </View> : null}

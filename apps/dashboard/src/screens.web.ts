@@ -39,6 +39,7 @@ const screenFrom = <M, P extends object>(loader: () => Promise<M>, component: (m
     : code.then(module => ({ default: component(module) }))
 })
 const screen = <P extends object>(loader: () => Promise<ComponentType<P>>) => screenFrom(loader, component => component)
+const loadTokenText = () => import('./catalog/TokenText.dom')
 
 export const Screen = screenFrom(loaders.today, module => module.Screen)
 export const AllHomesScreen = screen(loaders.all_homes)
@@ -47,6 +48,7 @@ export const PlacesScreen = screen(loaders.places)
 export const FormSheet = screenFrom(loaders.catalog, module => module.FormSheet)
 export const CatalogScreen = screenFrom(loaders.catalog, module => module.CatalogScreen)
 export const CatalogDocumentView = screenFrom(loaders.catalog, module => module.CatalogDocumentView)
+export const TokenText = screenFrom(loadTokenText, module => module.default)
 export const InsightsScreen = screen(loaders.insights)
 export const AgreementPrepareScreen = screen(loaders.agreement_prepare)
 export const SearchScreen = screen(loaders.search)
@@ -54,11 +56,12 @@ export const PreviewScreen = screen(loaders.preview)
 export const AgreementSignScreen = screen(loaders.agreement_sign)
 
 /** Downloads a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
-export function preloadScreen(kind: string, document?: unknown): Promise<unknown> {
+export function preloadScreen(kind: string, document?: unknown, routeId?: string): Promise<unknown> {
   if ((kind === 'today' || kind === 'layout') && document === undefined) {
     return (load(loaders.today) as ReturnType<typeof loaders.today>).then(module => module.loadLayoutReader())
   }
   const code = load(loaders[kind as keyof typeof loaders] ?? loaders.today)
+  if (routeId === 'product-agreement-template') return Promise.all([code, load(loadTokenText)])
   return kind === 'business_calendar' && document !== undefined
     ? Promise.all([code, ...calendarDocumentRenderers(document).map(renderer => load(loaders[renderer]))]) : code
 }

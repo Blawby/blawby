@@ -311,6 +311,7 @@ export interface OrganizationNotificationMember {
   phone: string | null
   /** An owner or admin; anyone else receives an alert because it names them. */
   organizationWide: boolean
+  formerAssignee: boolean
   conversation_id: string | null
   booking_id: string | null
 }
@@ -321,13 +322,14 @@ export async function listOrganizationNotificationMembers(
   options: {
     /** Explicit previous/new provider notices. */
     includeMemberIds?: readonly string[]
+    formerAssigneeMemberId?: string
     /** Operational notices about an assigned booking or location. */
     requestId?: string
     guestMessage?: boolean
     schedule?: { conversation_id: string; booking_id: string }
   } = {},
 ): Promise<OrganizationNotificationMember[]> {
-  const members = await listOrganizationMembers(env.DB, organizationId)
+  const queries = [organizationMembersQuery({ query: '?', params: [organizationId] })]
   // Keyed by user, not by member row: a duplicated membership must not become
   // a duplicated alert.
   const workspaceRoles = options.requestId ? workspaceOperationsRoles : workspaceManagementRoles
@@ -339,31 +341,38 @@ export async function listOrganizationNotificationMembers(
   if (conversationId) {
     const scope = assignedGuestThreadScope('c', { column: 'm.userId' })
     const canReadThread = guestConversationMemberSql('c', 'm')
-    const recipients = await queryAll<{ id: string; included: number; conversation_id: string | null; booking_id: string | null }>(env.DB, `
+    queries.push({ query: `
       SELECT m.id, ${options.guestMessage ? canReadThread : options.requestId ? scope.sql : '0'} AS included,
         CASE WHEN ${canReadThread} THEN c.id END AS conversation_id,
         CASE WHEN c.kind = 'booking' AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')}
           ${options.schedule ? '' : `AND ${canReadThread}`}
           AND ${conversationBookingDetailsSql('b', 'm.id', 'm.role')} THEN b.id END AS booking_id
-      FROM conversations c JOIN member m ON m.organizationId = c.organization_id
+      FROM conversations c LEFT JOIN member m ON m.organizationId = c.organization_id
       LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
       WHERE c.organization_id = ? AND c.id = ?
         ${options.schedule ? "AND c.kind = 'booking' AND b.id = ?" : ''}`,
-    [organizationId, conversationId, ...options.schedule ? [options.schedule.booking_id] : []])
-    if (options.schedule && members.length && !recipients.length) {
-      throw new Error(`Booking ${options.schedule.booking_id} has no notification conversation ${conversationId}`)
-    }
+      params: [organizationId, conversationId, ...options.schedule ? [options.schedule.booking_id] : []],
+    })
+  } else if (options.guestMessage) throw new Error('Guest message notifications require a conversation')
+  const [membersResult, conversationResult] = await executeBatch(env.DB, queries, { operation: 'Read notification recipients' })
+  if (options.schedule && !conversationResult?.results.length) {
+    throw new Error(`Booking ${options.schedule.booking_id} has no notification conversation ${conversationId}`)
+  }
+  if (conversationResult) {
+    const recipients = conversationResult.results as Array<{ id: string | null; included: number | null; conversation_id: string | null; booking_id: string | null }>
     for (const recipient of recipients) {
+      if (recipient.id === null) continue
       if (recipient.included) included.add(recipient.id)
       destinations.set(recipient.id, recipient)
     }
-  } else if (options.guestMessage) throw new Error('Guest message notifications require a conversation')
-  for (const member of members) {
+  }
+  for (const member of organizationMembersFrom(membersResult!)) {
     if (!included.has(member.id) && (options.guestMessage || !isWorkspaceRecipient(member.role))) continue
-    const organizationWide = isWorkspaceRecipient(member.role) || byUserId.get(member.user.id)?.organizationWide === true
-    const destination = destinations.get(member.id)
     const previous = byUserId.get(member.user.id)
-    byUserId.set(member.user.id, { email: member.user.email, organizationWide,
+    const destination = destinations.get(member.id)
+    byUserId.set(member.user.id, { email: member.user.email,
+      organizationWide: isWorkspaceRecipient(member.role) || previous?.organizationWide === true,
+      formerAssignee: member.id === options.formerAssigneeMemberId || previous?.formerAssignee === true,
       conversation_id: destination?.conversation_id ?? previous?.conversation_id ?? null,
       booking_id: destination?.booking_id ?? previous?.booking_id ?? null })
   }

@@ -717,7 +717,22 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
-  const reset = () => { setSheetDraft(null); touched.current.clear(); setFocused(undefined); setFileNames({}); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setPhotoDraft(null); setFailure(''); setRefused({}); setChecked(new Set()) }
+  const reset = () => {
+    const { doc } = synced.current
+    touched.current.clear()
+    startedFrom.current = new Map(doc.fields.map(field => [field.key, field.value]))
+    setConflict(false)
+    setSheetDraft(null)
+    setFocused(undefined)
+    setFileNames({})
+    setDraft(initial(doc))
+    resetDateFields(doc)
+    setLists(initialLists(doc))
+    setPhotoDraft(null)
+    setFailure('')
+    setRefused({})
+    setChecked(new Set())
+  }
   async function pickPhotos() {
     if (!photoPath || !photoParts || !host.photos || busy) return
     const remaining = photoParts.max_files - pendingPhotos.length

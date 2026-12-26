@@ -37,8 +37,6 @@ export default defineHandler(async (event) => {
   // on a 401. Nothing on these paths reads the resolved tenant; the one shared
   // helper, resolvePublicOrigin, answers the platform origin without it.
   if (tenantPath === '/api/integrations/social-connections' || SESSION_SCOPED_API_PREFIXES.some(prefix => tenantPath === prefix || tenantPath.startsWith(`${prefix}/`))) return;
-  // The export token identifies the home without a tenant lookup.
-  if (tenantPath.startsWith('/api/calendar/export/')) return;
   // `/api/public/**` used to be skipped here because each of those routes
   // carried its own site id in the path. That id was a second answer to "which
   // tenant", arriving beside the host that already knew — and a route reachable

@@ -28,18 +28,18 @@ const ADDITIONS: Record<string, [string, string | null]> = {
 const INTRODUCTIONS: Partial<Record<BillingLeaf, OfferId>> = { 'payments': 'payments', 'managed-ads': 'managed_ads', 'strategy': 'strategy' }
 
 /** Plan and billing: the subscription Better Auth Stripe keeps and the agreements Blawby stores, in one document per screen. Cards, invoices and the schedule are Stripe's portal. */
-export function billingScreenPane(event: H3Event, slug: string, leaf: BillingLeaf): MemberPane<CatalogScreenDocument> {
+export function billingScreenPane(event: H3Event, slug: string, leaf: BillingLeaf, firstPaint: boolean): MemberPane<CatalogScreenDocument> {
   const plan = prepareBillingDocument()
-  return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources), resources.organization.timezone),
+  return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources), resources.organization.timezone, firstPaint),
     // The plan screen opens a change or an upgrade beside it, chosen by its rows: every leaf reads the same rows.
-    ...leaf === 'index' ? { opens: () => ({ slug, statements: plan.queries, read: async (resources, at) => {
+    ...firstPaint && leaf === 'index' ? { opens: () => ({ slug, statements: plan.queries, read: async (resources, at) => {
       const opened = BILLING_LEAVES.find(entry => entry === new URL(at!, 'https://dashboard.local').searchParams.get('leaf'))
       if (!opened) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-      return billingScreen(event, slug, opened, await plan.read(resources), resources.organization.timezone)
+      return billingScreen(event, slug, opened, await plan.read(resources), resources.organization.timezone, firstPaint)
     } }) } : {} }
 }
 
-function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document: Awaited<ReturnType<ReturnType<typeof prepareBillingDocument>['read']>>, timezone: string): CatalogScreenDocument {
+function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document: Awaited<ReturnType<ReturnType<typeof prepareBillingDocument>['read']>>, timezone: string, firstPaint: boolean): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const { status: billing, homes, agreements, owner_name: owner, can_update: canUpdate, google_ads, features, vertical, payments } = document
@@ -198,9 +198,8 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const continuation = pricingChange === 'upgrade' && pricingPlan && actions.changes.some(entry => entry.plan === pricingPlan && entry.timing === 'immediate')
     ? { redirect_to: link('upgrade', { continue_checkout: pricingPlan }).to }
     : auto ? { auto_action: auto } : {}
-  const openedPlan = !changeAtPeriodEnd && 'to' in change ? change.to : undefined
   return { title: t('cms.plan_and_billing'), presentation: dashboardPresentation, fields: [], ...continuation,
-    auto_open: canUpdate && !params.checkout ? openedPlan : undefined,
+    auto_open: firstPaint && canUpdate && !params.checkout && !params.success && !params.canceled && actions.changes.some(change => change.timing === 'immediate') ? link('upgrade').to : undefined,
     cards: [planCard, ...serviceCards],
     groups: [{ id: 'notice', label: '' }, { id: 'billing', label: '' }],
     rows: [...owners, ...returned, ...homesRow,

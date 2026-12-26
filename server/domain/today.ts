@@ -181,7 +181,10 @@ async function presentToday(
     if (day === today(timezone)) return platformText(locale, 'cms_metadata.today.due_today')
     return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
   }
-  const recordPath = (bookingId: string, conversationId: string | null, seated: number) => bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null)
+  const legacy = native || event && releasedApp(event)
+  const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => seated && conversationId && (legacy || !readable)
+    ? guestConversationPath(viewer.slug, conversationId)
+    : readable ? bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null) : null
   const first = (name: string | null) => name?.trim().split(/\s+/)[0] || null
   // Who booked, in the business's word: a home's guests, a law firm's client or clients.
   // A law firm's cards are about a client and a consultation, everyone else's about a guest and a reservation.
@@ -220,7 +223,7 @@ async function presentToday(
     const place = record.unit === 'nights' ? record.product_name : [record.product_kind === 'table' ? null : record.product_name, record.location_id === null ? platformText(locale, 'cms.online') : record.location_title].filter(Boolean).join(' · ') || null
     const bookingMoneyLine = administration ? money(record, locale, now) : null
     const line = [place, bookingMoneyLine].filter(Boolean).join(' · ') || null
-    const to = recordPath(record.id, record.conversation_id, record.viewer_seated)
+    const to = recordPath(record.id, record.conversation_id, record.viewer_seated, record.viewer_can_read_details)
     const opens = record.conversation_id && record.viewer_seated
     const welcome = record.conversation_id && opens ? welcomeOf(record.conversation_id) : undefined
     const named = !guest
@@ -336,7 +339,7 @@ async function presentToday(
     const listed = range === 'today' ? isTodaysWork(work, now) : day !== null && shows(day, work.timezone)
     const guest = first(work.guest_name)
     const group = work.party_size === null ? guestGroup(null, 1, locale, legal) : guestGroup(work.guest_name, work.party_size, locale, legal)
-    const to = work.booking_id ? recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated) : null
+    const to = work.booking_id ? recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated, work.viewer_can_read_booking) : null
     const facts = { manage, service: legal, assignee: work.assigned_member_id === null ? null : { name: work.assignee_name, you: work.assigned_to_viewer === 1 } }
     if (work.kind === 'custom') {
       // A task someone added: the viewer's, or nobody's for an owner or admin; closed in one tap from its card.
@@ -515,7 +518,7 @@ async function presentToday(
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, work.guest_image_url), icon: 'i-lucide-credit-card', headline,
       line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, due.findLast(entry => entry.reason === 'rent')!.period_end!, locale) : amount].filter(Boolean).join(' · '),
       action: { ...opens && guest ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : opened, ...(rentPeriod ? { detail: toCollect(amount) } : {}) },
-      to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null, ...collect })
+      to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated, work.viewer_can_read_booking), draft: null, ...collect })
   }
 
   let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS

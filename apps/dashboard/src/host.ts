@@ -3,7 +3,7 @@ import type { DeviceNotificationState } from '../../../shared/device-notificatio
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { dashboardAppWords } from '../../../shared/dashboard-app-words'
-import type { DashboardLevel } from '../../../shared/dashboard-route'
+import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
 import { responseRefusal } from './catalog/ink'
@@ -251,8 +251,11 @@ const atDestination = (route: string, destination: string) => route === destinat
 export function handRouteDraft(to: string, draft: string | undefined) {
   handed = null
   if (!draft) return
-  for (const receive of receivers) if (receive(pathOf(to), draft)) return
-  handed = { path: pathOf(to), draft }
+  const levels = resolveDashboardLevels(to)
+  const thread = levels.at(-2)
+  const path = levels.at(-1)?.thirdPane && (thread?.id === CONVERSATION_LEVEL_ID || thread?.id === 'account-message') ? thread.path : pathOf(to)
+  for (const receive of receivers) if (receive(path, draft)) return
+  handed = { path, draft }
 }
 /** A conversation on screen at `route` takes the draft handed to its path, now or while it stays there. Returns the unsubscribe. */
 export function receiveRouteDraft(route: string | undefined, take: (draft: string) => void) {

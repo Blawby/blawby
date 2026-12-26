@@ -123,20 +123,29 @@ export function prepareOrganizationBillingStatus(organizationId: string | { sql:
     const usage = usageRows!.results[0] as { used: number } | undefined
     if (!usage) throw new Error('Billing usage could not be read')
     const subscriptions = terms.read(subscriptionRows!)
-    const current = subscriptions.filter(row => row.status !== 'canceled' && row.status !== 'incomplete_expired'
-      && (row.status !== 'incomplete' || row.stripeSubscriptionId))
-    if (current.length > 1) throw new Error('Organization has multiple current subscriptions')
-    const subscription = current[0]
-    const plan = planFromSubscriptions(resolvedId, subscriptions)
+    const { subscription, status } = organizationPlanStatus(resolvedId, subscriptions)
+    const { plan } = status
     const customerId = organization.stripeCustomerId ?? undefined
     if (subscription?.stripeCustomerId && subscription.stripeCustomerId !== customerId) throw new Error('Subscription customer does not match its organization')
-    return { plan, stripeCustomerId: customerId, stripeSubscriptionId: subscription?.stripeSubscriptionId ?? undefined,
-      status: subscription?.status, periodEnd: subscription?.periodEnd?.toISOString(), cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd, cancelAt: subscription?.cancelAt?.toISOString(),
-      stripeScheduleId: subscription?.stripeScheduleId ?? undefined, trialEnd: subscription?.status === 'trialing' ? subscription.trialEnd?.toISOString() : undefined, billingInterval: billingInterval(subscription?.billingInterval ?? undefined),
+    return { ...status, stripeCustomerId: customerId, periodEnd: subscription?.periodEnd?.toISOString(),
+      trialEnd: subscription?.status === 'trialing' ? subscription.trialEnd?.toISOString() : undefined, billingInterval: billingInterval(subscription?.billingInterval ?? undefined),
       usage: { plan, homes: usage.used }, entitlements: getPlanEntitlements(plan) }
   } }
 }
 
+
+export function organizationPlanStatus(organizationId: string, subscriptions: OrganizationSubscriptionTerms[], now = new Date()) {
+  const current = subscriptions.filter(row => row.status !== 'canceled' && row.status !== 'incomplete_expired'
+    && (row.status !== 'incomplete' || row.stripeSubscriptionId))
+  if (current.length > 1) throw new Error('Organization has multiple current subscriptions')
+  const subscription = current[0]
+  return { subscription, status: {
+    plan: planFromSubscriptions(organizationId, subscriptions, now),
+    stripeSubscriptionId: subscription?.stripeSubscriptionId ?? undefined, status: subscription?.status,
+    cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd, cancelAt: subscription?.cancelAt?.toISOString(),
+    stripeScheduleId: subscription?.stripeScheduleId ?? undefined,
+  } }
+}
 
 /** Explicit dashboard price read: the plan item's own charge, as Stripe bills it. */
 export async function getOrganizationSubscriptionPrice(

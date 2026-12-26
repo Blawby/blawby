@@ -4,7 +4,9 @@ import { ARTICLE_COLLECTIONS, collectionArticlePath, isArticleCollection } from 
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
 import { executeBatch, presentProductSql, queryAll, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { platformOrganizationQuery, type PlatformTenantIdentity } from '~/server/utils/platform-organization'
-import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { BATCH_VIEWER, conversationBookingDetailsSql } from '~/server/utils/member-access'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql } from '~/server/domain/conversations'
+import { bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { ALL_VERTICALS } from '~/utils/vertical-copy'
 import type { DashboardOrganizationRow } from '~/server/utils/dashboard-context'
@@ -200,6 +202,9 @@ function workspaceSearchStatements(terms: string[]): BatchQuery[] {
   const collections = candidates(['c.name', 'c.description'], productSections)
   const members = candidates(['u.name', 'u.email', 'm.role'], ['Team'])
   const media = candidates(['ma.file_name', 'ma.kind', 'ma.category', 'ma.id'], ['Photos'])
+  const canReadThread = guestConversationMemberSql('r', 'm')
+  const canReadBooking = `(r.kind = 'booking' AND b.id IS NOT NULL AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('r')}
+    AND ${conversationBookingDetailsSql('b', 'm.id', 'm.role')})`
   return [
     { query: `
       SELECT bl.id, bl.slug, bl.title, bl.description, bl.short_description, bl.address
@@ -235,11 +240,15 @@ function workspaceSearchStatements(terms: string[]): BatchQuery[] {
       ORDER BY cb.document_id, cb.position
     ` },
     { query: `
-      SELECT r.id, r.kind, r.payload_json, bl.title AS location_title,
-        (SELECT p.name FROM bookings b JOIN products p ON p.id = b.product_id WHERE b.id = r.booking_id LIMIT 1) AS product_name
+      SELECT r.id, r.kind, r.payload_json, bl.title AS location_title, p.name AS product_name,
+        ${canReadThread} AS can_read_thread, CASE WHEN ${canReadBooking} THEN b.id END AS booking_id
       FROM conversations r
-      LEFT JOIN business_locations bl ON bl.id = r.location_id
+      JOIN member m ON m.id = ${BATCH_VIEWER.member} AND m.organizationId = r.organization_id
+      LEFT JOIN business_locations bl ON bl.id = r.location_id AND bl.organization_id = r.organization_id
+      LEFT JOIN bookings b ON b.id = r.booking_id AND b.organization_id = r.organization_id
+      LEFT JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
       WHERE r.kind IN ('contact', 'booking') AND r.organization_id = ${WORKSPACE_ORGANIZATION_ID}
+        AND (${canReadThread} OR ${canReadBooking})
     ` },
     { query: `
       SELECT m.id, m.role, u.name, u.email
@@ -263,7 +272,7 @@ async function buildWorkspaceDocuments(rows: D1Result[], organization: Dashboard
     collections: { id: string; name: string; description: string | null; location_id: string | null; member_count: number; bookable_count: number }[],
     documents: { id: string; kind: string; title: string | null; summary: string | null; category: string | null; location_id: string | null; product_id: string | null }[],
     blockRows: ScopedContentBlockRow[],
-    threads: { id: string; kind: string; payload_json: string; location_title: string | null; product_name: string | null }[],
+    threads: { id: string; kind: string; payload_json: string; location_title: string | null; product_name: string | null; booking_id: string | null; can_read_thread: number }[],
     members: { id: string; role: string; name: string | null; email: string }[],
     media: { id: string; file_name: string | null; category: string | null; kind: string; location_slug: string | null }[],
   ]
@@ -334,8 +343,11 @@ async function buildWorkspaceDocuments(rows: D1Result[], organization: Dashboard
     if (!label?.trim()) throw new HTTPError({ statusCode: 500, message: `Conversation ${row.id} has no participant label`, data: { code: 'REQUEST_PARTICIPANT_INVALID', field: 'guest.name', request_id: row.id } })
     const words = row.kind === 'contact' ? payload.message ?? '' : payload.notes ?? ''
     const about = row.product_name ?? row.location_title ?? ''
+    const thread = guestConversationPath(organization.slug, row.id)
+    const path = !row.can_read_thread && row.booking_id ? bookingEditorPath(organization.slug, row.booking_id)
+      : conversationDestination(thread, row.booking_id ? conversationReservationPath(thread, row.booking_id) : undefined)
     records.push(doc('thread', row.id, {
-      title: label.trim(), path: `${base()}/messages/${row.id}`, snippet: words || about,
+      title: label.trim(), path, snippet: words || about,
       // Name and email find the thread.
       section: 'Messages', icon: 'message-circle', body: joinWords(label, guest.name, guest.email, row.kind, about, words),
     }))

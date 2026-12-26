@@ -59,7 +59,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, dashboardOrigin, destinationUnavailable, getPlatformDomain, platformOrigin, resolveDashboardSlugs } from '~/server/utils/dashboard-notification-links'
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath, bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
 import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
 import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
@@ -349,6 +349,7 @@ export interface NotificationRecipient {
   pushDevices: UserDevice[]
   /** An owner or admin, who reads the whole event; anyone else reads it as the event projects for them. */
   organizationWide: boolean
+  reservation: { conversation_id: string; booking_id: string } | null
 }
 
 /**
@@ -404,6 +405,7 @@ async function resolveOwnerRecipients(
       unsubscribeOneClickUrl: unsubscribe?.oneClickUrl ?? null,
       pushDevices,
       organizationWide: member.organizationWide,
+      reservation: opts.requestId && member.booking_id ? { conversation_id: opts.requestId, booking_id: member.booking_id } : null,
     }
   }))
   return recipients
@@ -652,8 +654,15 @@ function memberNotificationSends(
   },
 ): Array<Promise<unknown>> {
   const devices = recipient.pushDevices
-  // The app opens `path`; the installed frozen apps still read the target's kind and record id.
-  const path = devices.some(device => device.kind !== 'web') ? targetPath(env, db, input.organizationId, input.target) : undefined
+  const { reservation } = recipient
+  const primary = new URL(input.message.primaryAction.url, platformOrigin(env))
+  const thread = input.target.kind === 'guest' && reservation?.conversation_id === input.target.conversation_id
+    && primary.origin === platformOrigin(env) && primary.pathname.endsWith('/messages/' + encodeURIComponent(reservation.conversation_id))
+  const destination = thread && reservation ? conversationDestination(primary.pathname + primary.search, conversationReservationPath(primary.pathname, reservation.booking_id))
+    : primary.origin === platformOrigin(env) && primary.searchParams.get('pane') === 'beside' ? primary.pathname + primary.search : undefined
+  const message = destination ? { ...input.message, primaryAction: { ...input.message.primaryAction, url: new URL(destination, primary).href } } : input.message
+  // Frozen apps still read the target's kind and record id.
+  const path = devices.some(device => device.kind !== 'web') ? destination ?? targetPath(env, db, input.organizationId, input.target) : undefined
   const pushSends = devices.map(async device => {
     const destination = device.kind === 'web' ? undefined : await path
     return sendPushThreadNotification(env, db, {
@@ -662,7 +671,7 @@ function memberNotificationSends(
       alert: {
         title: input.message.title, body: input.message.preheader,
         image: input.message.quote?.photos[0]?.imageUrl ?? null,
-        url: async () => input.message.primaryAction.url,
+        url: async () => message.primaryAction.url,
         threadId: input.target.kind === 'guest' || input.target.kind === 'team' ? input.target.conversation_id : null,
         data: { organization_id: input.organizationId, user_id: recipient.userId, ...input.target, ...(destination && { path: destination }) },
       },
@@ -676,14 +685,14 @@ function memberNotificationSends(
     : pushSends
   const email = async (to: string) => {
     const delivery = threadDelivery(input.context, 'owner_alert', 'email', input.template, to, input.eventKey)
-    const message = input.target.kind === 'team' ? {
-      ...input.message,
+    const emailMessage = input.target.kind === 'team' ? {
+      ...message,
       primaryAction: {
-        ...input.message.primaryAction,
+        ...message.primaryAction,
         url: `${platformOrigin(env)}/auth/team-notification/${await teamNotificationReference(env.BETTER_AUTH_SECRET, delivery.idempotencyKey, recipient.userId)}`,
       },
-    } : input.message
-    const rendered = await (await loadEmailRender()).renderNotificationEmail(message, {
+    } : message
+    const rendered = await (await loadEmailRender()).renderNotificationEmail(emailMessage, {
       platformDomain: getPlatformDomain(env),
       preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
       unsubscribeUrl: recipient.unsubscribeUrl,
@@ -708,7 +717,7 @@ function memberNotificationSends(
         send: () => {
           let vars: Record<string, string>
           try {
-            vars = toWhatsAppVars(input.message, template).vars
+            vars = toWhatsAppVars(message, template).vars
           } catch (error) {
             if (!(error instanceof WhatsAppTemplateRefusal)) throw error
             return Promise.resolve({ success: false as const, status: 'failed' as const, error: error.message })
@@ -940,15 +949,17 @@ export async function notifyOwner(
 
   // The owner reads mail sent for their business, framed by its own mark.
   const organizationLogoUrl = await organizationLogo(db, opts.organizationId)
-  const linkMessage = (message: MemberAlertMessage, readableConversationId: string | null): MemberAlertMessage => {
+  const linkMessage = (message: MemberAlertMessage, readableConversationId: string | null, bookingReadable: boolean): MemberAlertMessage => {
     if (!schedule) return { ...message, organizationLogoUrl }
-    const url = new URL(bookingConversationOrRecordPath(schedule.slug, schedule.bookingId, readableConversationId), platformOrigin(env)).href
+    const path = readableConversationId && !bookingReadable ? guestConversationPath(schedule.slug, readableConversationId)
+      : bookingConversationOrRecordPath(schedule.slug, schedule.bookingId, readableConversationId)
+    const url = new URL(path, platformOrigin(env)).href
     return { ...message, organizationLogoUrl, primaryAction: { ...message.primaryAction, url } }
   }
 
   const results = await Promise.allSettled(recipients.flatMap(recipient => {
     const readableConversationId = schedule?.seats.has(recipient.userId) ? conversationId : null
-    const read = linkMessage(!recipient.organizationWide && opts.memberAlert ? opts.memberAlert.message : opts.message, readableConversationId)
+    const read = linkMessage(!recipient.organizationWide && opts.memberAlert ? opts.memberAlert.message : opts.message, readableConversationId, recipient.reservation?.booking_id === schedule?.bookingId)
     return memberNotificationSends(env, db, recipient, {
       ...opts, message: read,
       context: deliveryContext,

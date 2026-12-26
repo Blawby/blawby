@@ -9,7 +9,7 @@ import { oncePerRequest } from '~/server/utils/request-scope'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publishAccessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
-import { guestConversationMemberSql } from '~/server/domain/conversations'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import type { CloudflareEnv, organizationOptions } from '~/server/utils/auth'
 import type { OrganizationPermissions } from '~/utils/organization-access'
@@ -311,6 +311,7 @@ export interface OrganizationNotificationMember {
   phone: string | null
   /** An owner or admin; anyone else receives an alert because it names them. */
   organizationWide: boolean
+  booking_id: string | null
 }
 
 export async function listOrganizationNotificationMembers(
@@ -323,25 +324,28 @@ export async function listOrganizationNotificationMembers(
   // a duplicated alert.
   const workspaceRoles = options.requestId ? workspaceOperationsRoles : workspaceManagementRoles
   const isWorkspaceRecipient = (role: string) => role.split(',').some(value => workspaceRoles.some(allowed => allowed === value.trim()))
-  const byUserId = new Map<string, { id: string; email: string; organizationWide: boolean }>()
-  const included = new Set(options.includeMemberIds)
-  if (options.guestMessage) {
-    if (!options.requestId) throw new Error('Guest message notifications require a conversation')
-    const recipients = await queryAll<{ id: string }>(env.DB, `SELECT m.id FROM conversations c
-      JOIN member m ON m.organizationId = c.organization_id
-      WHERE c.organization_id = ? AND c.id = ? AND ${guestConversationMemberSql('c', 'm')}`, [organizationId, options.requestId])
-    included.clear()
-    for (const recipient of recipients) included.add(recipient.id)
-  } else if (options.requestId) {
-    const scope = assignedGuestThreadScope('r', { column: 'recipient.userId' })
-    const responsible = await queryAll<{ id: string }>(env.DB, `SELECT recipient.id FROM member recipient JOIN conversations r ON r.organization_id = recipient.organizationId
-      WHERE recipient.organizationId = ? AND r.id = ? AND ${scope.sql}`, [organizationId, options.requestId])
-    for (const member of responsible) included.add(member.id)
-  }
+  const byUserId = new Map<string, { id: string; email: string; organizationWide: boolean; booking_id: string | null }>()
+  const included = new Set(options.guestMessage ? [] : options.includeMemberIds)
+  const reservations = new Map<string, string>()
+  if (options.requestId) {
+    const scope = assignedGuestThreadScope('c', { column: 'm.userId' })
+    const canReadThread = guestConversationMemberSql('c', 'm')
+    const recipients = await queryAll<{ id: string; included: number; booking_id: string | null }>(env.DB, `
+      SELECT m.id, ${options.guestMessage ? canReadThread : scope.sql} AS included,
+        CASE WHEN c.kind = 'booking' AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} AND ${canReadThread}
+          AND ${conversationBookingDetailsSql('b', 'm.id', 'm.role')} THEN b.id END AS booking_id
+      FROM conversations c JOIN member m ON m.organizationId = c.organization_id
+      LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
+      WHERE c.organization_id = ? AND c.id = ?`, [organizationId, options.requestId])
+    for (const recipient of recipients) {
+      if (recipient.included) included.add(recipient.id)
+      if (recipient.booking_id) reservations.set(recipient.id, recipient.booking_id)
+    }
+  } else if (options.guestMessage) throw new Error('Guest message notifications require a conversation')
   for (const member of members) {
     if (!included.has(member.id) && (options.guestMessage || !isWorkspaceRecipient(member.role))) continue
     const organizationWide = isWorkspaceRecipient(member.role) || byUserId.get(member.user.id)?.organizationWide === true
-    byUserId.set(member.user.id, { id: member.user.id, email: member.user.email, organizationWide })
+    byUserId.set(member.user.id, { id: member.user.id, email: member.user.email, organizationWide, booking_id: reservations.get(member.id) ?? byUserId.get(member.user.id)?.booking_id ?? null })
   }
   if (byUserId.size === 0) return []
 
@@ -368,6 +372,7 @@ export async function listOrganizationNotificationMembers(
       userId: id,
       email: byUserId.get(id)!.email,
       organizationWide: byUserId.get(id)!.organizationWide,
+      booking_id: byUserId.get(id)!.booking_id,
       phone: user.phoneNumber && user.phoneNumberVerified ? user.phoneNumber : null,
     }
   })
@@ -580,6 +585,16 @@ export function bookingListingScopeSql(organization: string, product: string, me
   return `((${roleMatchesSql(role, assignedOperationsRoles)} AND EXISTS (SELECT 1 FROM product_booking_configs cfg
     WHERE cfg.organization_id = ${organization} AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}))
     OR ${listingGrantSql(organization, product, member, action, role)})`
+}
+
+/** The reservation a seated workspace member may read in their conversation. */
+export function conversationBookingDetailsSql(booking: string, member: string, role: string) {
+  return `(${roleMatchesSql(role, workspaceOperationsRoles)} OR ${bookingListingScopeSql(`${booking}.organization_id`, `${booking}.product_id`, member, role, 'details')})`
+}
+
+/** The account record belongs to the buyer of both the booking and its conversation. */
+export function ownConversationBookingSql(conversation: string, booking: string, user: string) {
+  return `${booking}.owner = 'app' AND ${booking}.user_id = ${user} AND ${conversation}.user_id = ${user}`
 }
 
 export async function assertCanOperateBookingProduct(db: DbClient, principal: MemberAccessPrincipal, productId: string) {

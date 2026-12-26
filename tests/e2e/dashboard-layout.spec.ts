@@ -24,7 +24,6 @@ import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights-contract'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
-import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 import { resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -1291,16 +1290,18 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expectDashboardFont(staying.getByText('All day', { exact: true }))
     await staying.scrollIntoViewIfNeeded()
     await captureWholePage(page, testInfo.outputPath(`stay-host-parity-today-${width}.png`))
-    const thread = await staying.getAttribute('href')
-    expect(thread).toMatch(new RegExp(`^${root}/messages/[^/?]+$`))
+    const address = await staying.getAttribute('href')
+    expect(address).toMatch(new RegExp(`^${root}/messages/[^/?]+/reservation/[^/?]+\\?pane=beside$`))
+    const [thread, booking] = address!.split('?')[0]!.split('/reservation/')
+    if (!thread || !booking) throw new Error('Today must name both the conversation and its reservation')
+    reservationPath = `${thread}/reservation/${booking}`
     const journeyRequests: string[] = []
     const observeJourney = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname.startsWith('/api/')) journeyRequests.push(new URL(request.url()).pathname + new URL(request.url()).search) }
     page.on('request', observeJourney)
     await staying.click()
-    await expect(page).toHaveURL(url => url.pathname === thread || (width === 1280 && url.pathname === reservationPath))
-    conversation = thread!.split('/').at(-1)!
-    // On desktop the same conversation can restore the reservation pane opened on the previous visit.
-    if (new URL(page.url()).pathname === thread) {
+    await expect(page).toHaveURL(address!)
+    conversation = thread.split('/').at(-1)!
+    if (width === 375) {
       await page.getByRole('button', { name: 'Details', exact: true }).click()
       const today = tenant.seedDay
       const booked = await page.request.get('/api/dashboard/bookings/calendar', { params: {
@@ -1322,10 +1323,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
       expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
       // On a wide screen the Messages list and the reservation sit beside the thread, so the screens they declare are background reads too.
-      const listResponse = await page.request.get(resolveDashboardLevels(`${root}/messages`).at(-1)!.documentPath)
-      expect(listResponse.status()).toBe(200)
-      const { screen: list } = layoutDocumentSchema.parse(await listResponse.json())
-      const ahead = [...declared, ...width === 375 ? [] : [...reservationAhead, ...list.read_ahead ?? []]].map(to => resolveDashboardRoute(to)!.documentPath)
+      const ahead = [declared[0]!, ...reservationAhead].map(to => resolveDashboardRoute(to)!.documentPath)
       // Complete the visible panes' background reads before counting the requests caused by this tap.
       await page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
@@ -1343,13 +1341,11 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       await expect(page).toHaveURL(new RegExp(`${thread}/reservation/[^/?]+$`))
       reservationPath = new URL(page.url()).pathname
       await expect(page.locator('#dashboard-panel-booking-details').getByText(left, { exact: true })).toBeVisible()
-      const reservation = resolveDashboardRoute(reservationPath)!.documentPath
-      // The third pane on wide screens has already read the reservation beside the thread.
-      const expected = width === 375 ? ['/api/analytics/interactions', reservation, ...reservationAhead.map(to => resolveDashboardRoute(to)!.documentPath)] : []
-      await expect.poll(() => reservationReads.slice().sort()).toEqual(expected.sort())
+      // Showing the addressed reservation on its own reuses the document already read with the thread.
+      await expect.poll(() => reservationReads.slice()).toEqual(['/api/analytics/interactions'])
       page.off('request', countReservationRead)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(width === 375 ? 3 : 0)
+      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(0)
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText(left, { exact: true })).toBeVisible()
@@ -1491,7 +1487,9 @@ test('Upcoming opens the guest composer with the complete editable welcome draft
   const action = card?.action
   if (!card || action?.kind !== 'route' || !action.draft) throw new Error('Upcoming has no welcome draft for the seeded stay')
   expect(action.draft.length).toBeGreaterThan(800)
-  const messagesPath = '/api/messages/' + new URL(action.to, baseURL).pathname.split('/').at(-1)
+  const thread = resolveDashboardLevels(action.to).find(level => level.id === 'organization-messages-thread')
+  expect(thread?.documentPath).toMatch(/^\/api\/messages\/[^/]+\/screen\?/)
+  const messagesPath = new URL(thread!.documentPath, baseURL).pathname.replace(/\/screen$/, '')
   const replies: string[] = []
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === messagesPath) replies.push(request.url())
@@ -1585,7 +1583,7 @@ test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in ret
   } })
   expect(inventory.status()).toBe(200)
   const stay = homeCalendarWindowSchema.parse(await inventory.json()).bookings.find(booking => booking.conversation_id)
-  if (!stay?.conversation_id) throw new Error('The lodging fixture requires a booked conversation')
+  if (!stay?.conversation_id || !stay.guest_name) throw new Error('The lodging fixture requires a booked conversation with a named guest')
   const conversation = `/dashboard/${tenant.slug}/messages/${stay.conversation_id}`
   const paths = [
     '/dashboard/missing-e2e-workspace',
@@ -4515,7 +4513,7 @@ test.describe('dashboard pane hierarchy', () => {
       } })
       expect(inventory.status()).toBe(200)
       const stay = homeCalendarWindowSchema.parse(await inventory.json()).bookings.find(booking => booking.conversation_id)
-      if (!stay?.conversation_id) throw new Error('The lodging fixture requires a booked conversation')
+      if (!stay?.conversation_id || !stay.guest_name) throw new Error('The lodging fixture requires a booked conversation with a named guest')
       const conversation = `${messages}/${stay.conversation_id}`
       await open(page, conversation)
       await expect(page.getByRole('button', { name: 'Attach', exact: true })).toBeInViewport({ ratio: 1 })
@@ -4562,7 +4560,28 @@ test.describe('dashboard pane hierarchy', () => {
         await open(page, `${messages}/past/${stay.conversation_id}`)
         await expect(page).toHaveURL(`${messages}/past/${stay.conversation_id}/reservation/${stay.booking_id}`)
         await expectPanes(page, ['messages-past', 'organization-messages-thread', 'booking-details'])
+        const record = page.locator('#dashboard-panel-booking-details')
+        await expect(record.getByRole('heading', { name: 'Reservation', exact: true })).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath('messages-past-thread-reservation-1440.png') })
+
+        const pastFilters = new URLSearchParams({ kind: 'guests', q: stay.guest_name, search: '1' })
+        const past = `${messages}/past?${pastFilters}`
+        const addressed = `${messages}/past/${stay.conversation_id}/reservation/${stay.booking_id}?${new URLSearchParams([...pastFilters, ['pane', 'beside']])}`
+        for (const [width, panes] of [
+          [375, ['organization-messages-thread']],
+          [1100, ['organization-messages-thread', 'booking-details']],
+          [1440, ['messages-past', 'organization-messages-thread', 'booking-details']],
+        ] as const) {
+          await page.setViewportSize({ width, height: 900 })
+          await open(page, past)
+          const row = page.getByTestId(`inbox-open:${stay.conversation_id}`)
+          await expect(row).toHaveAttribute('href', addressed)
+          await row.click()
+          await expect(page).toHaveURL(addressed)
+          await expectPanes(page, [...panes])
+          await page.goBack()
+          await expect(page).toHaveURL(past)
+        }
         await open(page, `${messages}/blocked`)
         await expect(page.locator('#dashboard-panel-messages-blocked')).toBeVisible()
         await page.screenshot({ path: testInfo.outputPath('messages-blocked-1440.png') })

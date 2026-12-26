@@ -4,6 +4,7 @@ import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
+import { screenAddress } from '../../../../shared/dashboard-route'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { newRequestId } from '../requestId'
 import { FormSheet } from './CatalogScreen'
@@ -416,7 +417,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
   const headerPeople = conversation.kind === 'team' || airbnbSupport ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
-  const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
+  const open = (to: string) => void host.openRoute({ to: to === reservationTo ? screenAddress(to, query, ['pane']) : to, presentation: 'page' })
   // The conversation is gone from this reader's list: the list reads again, then it opens.
   // Leaving returns to the mailbox the conversation was opened from.
   const left = () => { host.changed?.(); void host.openRoute({ to: data.path.slice(0, data.path.lastIndexOf('/')), presentation: 'page' }) }

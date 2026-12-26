@@ -109,6 +109,8 @@ export interface LevelFlags {
   query?: readonly string[]
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
   thirdPane?: true
+  /** A conversation entry shows its thread alone below the pane width. */
+  beside?: true
   /** The kind of screen the level is, which sets its share of a pair (`dashboardPaneSplit`); a pair is halved otherwise. */
   pane?: DashboardPaneKind
   /** A flow with no tabs: one that creates the organization the tabs would belong to. */
@@ -165,7 +167,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
     [`${root}/:conversation_id/quick-replies/manage`, { id: 'conversation-quick-replies-manage', index: true, frame: true }],
     [`${root}/:conversation_id/quick-replies/manage/:template_id`, { id: 'conversation-quick-reply', index: true, frame: true }],
     [`${root}/:conversation_id/scheduled`, { id: 'conversation-outbox', index: false, aside: true, query: ['offset'] }],
-    [`${root}/:conversation_id`, { id: CONVERSATION_LEVEL_ID, index: true, tab: 'messages', autoOpenOnce: true }],
+    [`${root}/:conversation_id`, { id: CONVERSATION_LEVEL_ID, index: true, tab: 'messages' }],
   ] satisfies Array<[string, SpecialFlags]>)),
   calendar: { id: 'org-calendar', index: true, tab: 'calendar', query: BUSINESS_CALENDAR_QUERY },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
@@ -377,7 +379,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(context.path.replace(/\/[^/]+$/, ''), query, entry.query)
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
-      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query) } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })
+      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query, ['pane']) } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)
@@ -401,7 +403,7 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     if (rest === '/') return { route: { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }, flags: { id: 'account-today', index: false, tab: 'today' } }
     if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages' } }
     const thread = /^\/messages\/([^/]+)$/.exec(rest)
-    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages', autoOpenOnce: true } }
+    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages' } }
     // A booked conversation's reservation is the account's own record of it, beside the conversation; its activity id is the conversation's.
     const reservation = /^\/messages\/([^/]+)\/reservation(\/agreement\/sign)?$/.exec(rest)
     if (reservation) {
@@ -486,7 +488,8 @@ function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardL
     const { route, flags, under, over } = resolved
     // A screen whose path ends in optional params is one level at every length of it.
     if (levels[0]?.id === flags.id) continue
-    levels.unshift({ ...route, ...flags, path, ...over !== undefined && { over } })
+    const beside = length === segments.length && (flags.thirdPane || flags.id === 'organization-upgrade') && target.searchParams.get('pane') === 'beside'
+    levels.unshift({ ...route, ...flags, path, ...beside && { index: true, beside: true as const, query: [...flags.query ?? [], 'pane'] }, ...over !== undefined && { over } })
     if (over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)
@@ -519,6 +522,10 @@ export const isLeafLevel = (levels: readonly DashboardLevel[], at: number) => at
  */
 export function shownLevels(levels: readonly DashboardLevel[], lg: boolean, wide = lg): { modes: Array<'index' | 'pair' | 'yield'>; inline: number[]; sheet: number } {
   const end = levels.length - 1
+  if (!lg && end > 0 && levels[end]!.beside) {
+    const thread = shownLevels(levels.slice(0, end), lg, wide)
+    return { ...thread, modes: [...thread.modes, 'yield'] }
+  }
   if (end > 0 && levels[end]!.sheet) {
     const under = shownLevels(levels.slice(0, end), lg, wide)
     return { modes: [...under.modes, 'index'], inline: under.inline, sheet: end }

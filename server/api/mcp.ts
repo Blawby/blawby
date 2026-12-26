@@ -184,13 +184,10 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     const executionContext = event.context.mcpExecutionContext as { organizationId: string } | undefined;
     const resolvedOrganizationId = executionContext?.organizationId ?? null;
 
-    // After any mutating tool call the site's caches are cleared before the
-    // response: its public resource entries and the SSR HTML for every active
-    // hostname and its subdomain, all through purgeOrganizationCaches. Awaited,
-    // so a client that reads right after the mutation cannot see what it
-    // replaced. A missing binding reaches the helper and fails there.
+    // Google Ads publishes dashboard updates at its provider write boundary.
+    // Site changes advance the public cache revision before the response.
     let purgeFailure: string | null = null;
-    if (isMcpMutatingTool(toolDef) && resolvedOrganizationId) {
+    if (toolDef.domain !== "google_ads" && isMcpMutatingTool(toolDef) && resolvedOrganizationId) {
       const env = cloudflareEnv(event);
       const cacheStartedAt = performance.now();
       // A refresh failure turns a successful write into a failed tool result.
@@ -198,10 +195,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
       try {
         await purgePublicResourceCacheNow({
           DB: env.db,
-          ORGANIZATION_CACHE: env.ORGANIZATION_CACHE,
           GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS,
-          NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN,
-          NUXT_PUBLIC_PLATFORM_DOMAIN: env.NUXT_PUBLIC_PLATFORM_DOMAIN,
         }, resolvedOrganizationId);
       } catch (purgeError) {
         console.error({ event: "mcp_public_cache_purge_failed", tool: toolName, organization_id: resolvedOrganizationId, request_id: requestId, error: describeErrorForTelemetry(purgeError) });

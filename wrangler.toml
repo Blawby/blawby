@@ -206,6 +206,7 @@ enabled = true
 
 [observability.traces]
 enabled = true
+head_sampling_rate = 0.05
 
 # Stable staging environment — uses dedicated non-production data/resources.
 # Tenant aliases stay at the first subdomain level (for example,

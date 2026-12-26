@@ -1,6 +1,6 @@
 // KV-based SSR HTML cache — globally replicated, ~4ms read latency from any edge.
 //
-// Cache key: html:<host>:<build id>:<revision>:<pathname>
+// Cache key: html:<host>:<build id>:<organization id>:<revision>:<pathname>
 // Stored in ORGANIZATION_CACHE KV namespace with CACHE_TTL_SECONDS TTL.
 // Tenant resolution runs first and has already read the cached HTML (cachedHtml), so a
 // hit cost the host row and no page statements. On a miss: falls through to SSR;

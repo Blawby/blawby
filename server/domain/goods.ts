@@ -5,6 +5,7 @@
  * stock and opens its fulfilment task, before Stripe captures the charge.
  */
 import { HTTPError } from 'nitro'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent } from '~/server/events'
@@ -59,6 +60,7 @@ export async function setInventoryLevels(db: DbClient, input: { organizationId: 
         ON CONFLICT (product_variant_id, location_id) DO UPDATE SET available = excluded.available, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
       params: [input.organizationId, level.product_variant_id, level.location_id, level.available, now, input.actorId] })
   }
+  queries.push(publicResourceCacheInvalidationQuery(input.organizationId, 'inventory'))
   try { await executeBatch(db, queries, { operation: 'Set stock' }) }
   catch (error) {
     if (error instanceof Error && /BOOKING_WRITE_REFUSED/.test(error.message)) fail(409, 'INVENTORY_TARGET_INVALID', 'Stock is counted for a physical item\'s variants at locations that offer it')

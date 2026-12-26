@@ -197,6 +197,7 @@ export async function setMediaPlacements(db: DbClient, input: {
       metadata: { operation: input.append ? 'append' : 'set', slot: input.placement.slot, changed_fields: [`media.${input.placement.slot}`] },
       afterState: { asset_ids: after, presentation } }),
     ...(input.placement.owner_type === 'product' && ['image', 'gallery'].includes(input.placement.slot) ? [pruneStayPhotoRoomMembershipsQuery(input.organizationId, input.placement.owner_id), ...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.placement.owner_id })] : []),
+    publicResourceCacheInvalidationQuery(input.organizationId, 'media-placement'),
   ]).catch((error: unknown) => { throw stayAccessibilityEvidenceWriteError(error) })
   await refreshSocialCardForPlacement(db, input)
   return canonicalPlacementState(db, input)

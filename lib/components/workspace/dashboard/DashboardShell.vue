@@ -121,8 +121,7 @@ import DashboardTopNav from '~/lib/components/workspace/dashboard/DashboardTopNa
 import DashboardMenuSlideover from '~/lib/components/workspace/dashboard/DashboardMenuSlideover.vue'
 import type { DashboardScopeHeaderModel } from '~/lib/components/workspace/dashboard/DashboardScopeHeader.vue'
 import { dashboardPersonalWorkspaceKey, dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
-import { isDashboardWorkspaceLink, type DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
-import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
+import { readAccountWorkspaces, type DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
 import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 import { authClient } from '~/lib/auth-client'
 import { reconcileAnalyticsConsent } from '~/composables/useAnalyticsConsentReconciliation'
@@ -183,14 +182,11 @@ onMounted(() => {
 const dashboard = useDashboardOrganization()
 const userId = computed(() => sessionData.value?.user.id)
 const accountScope = computed(() => dashboard.scope.value === null)
-const isAccountWorkspaces = (value: unknown): value is { organizations: DashboardWorkspaceLink[]; personal_workspace: WorkspaceDescription } => isRecord(value) && Array.isArray(value.organizations)
-  && value.organizations.every(isDashboardWorkspaceLink)
-  && workspaceDescriptionSchema.safeParse(value.personal_workspace).success
 const accountWorkspaces = useAsyncData('dashboard:account-workspaces', async (_app, { signal }) => {
   const reader = userId.value
   if (!reader || !accountScope.value) return null
   // The account's organizations with their marks: the same read the Organizations list and the iOS switcher use.
-  const result = await applicationFetch('/api/account/organizations', { signal, validate: isAccountWorkspaces })
+  const result = await readAccountWorkspaces(signal)
   return { user_id: reader, personal_workspace: result.personal_workspace, workspaces: result.organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })) }
 }, { immediate: false, server: false })
 if (import.meta.client) {
@@ -287,7 +283,7 @@ const realtimeOrganizationSlug = computed(() => {
 })
 const realtimePersonal = computed(() => !stoppingImpersonation.value && !realtimeOrganizationSlug.value
   && /^\/dashboard\/account\/(messages|activity)(\/|$)/.test(router.currentRoute.value.path))
-const realtime = provideDashboardInvalidations(realtimeOrganizationSlug, realtimePersonal, computed(() => sessionData.value?.user.id), computed(() => session.value.isPending))
+const realtime = provideDashboardInvalidations(realtimeOrganizationSlug, realtimePersonal, computed(() => sessionData.value?.session.id), computed(() => session.value.isPending))
 
 // A failed shell read is actionable; socket recovery happens in the background.
 const banner = computed((): { color: 'error'; icon: string; title: string; action: () => void } | null => {

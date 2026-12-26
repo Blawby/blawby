@@ -3479,7 +3479,9 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(start).toHaveText(cell!)
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
     const nightsEndpoint = '/api/dashboard/stay-homes/nights'
-    const savedPrice = formatMinorAmount(price * 10 ** digits, home.currency, 'en', 'compact')
+    const savedMinor = price * 10 ** digits
+    const savedPrice = formatMinorAmount(savedMinor, home.currency, 'en', 'compact')
+    const refreshPath = `${summaryDocument}&include_calendar=true`
     const requests: string[] = []
     const seen = (request: import('@playwright/test').Request) => {
       const url = new URL(request.url())
@@ -3490,10 +3492,23 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     page.on('request', seen)
     try {
       const saved = page.waitForResponse(response => new URL(response.url()).pathname === nightsEndpoint && response.request().method() === 'POST')
+      const refreshed = page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith(refreshPath))
       await setting.getByRole('button', { name: 'Save', exact: true }).click()
       const receipt = await saved
       expect(receipt.status()).toBe(200)
       expect(await receipt.json()).toEqual({ airbnb_unsynced: [], homes: ids.map(product_id => ({ product_id, channel_push: null })) })
+      const refresh = await refreshed
+      expect(refresh.status()).toBe(200)
+      expect(refresh.headers()['x-d1-round-trip-count']).toBe('1')
+      expect(refresh.headers()['x-d1-batch-count']).toBe('1')
+      const { documents, refusals } = await refresh.json()
+      expect(refusals).toEqual({})
+      expect(Object.keys(documents).sort()).toEqual([summaryDocument, gridDocument].sort())
+      const operation = catalogScreenDocumentSchema.parse(documents[gridDocument!]).business_calendar?.operation
+      const refreshedHomes = operation?.scope?.all_homes_window.homes
+      expect(ids.map(id => refreshedHomes?.find(row => row.home.product_id === id)?.nights.find(row => row.date === night.date)?.price_minor))
+        .toEqual(ids.map(() => savedMinor))
+      expect(catalogScreenDocumentSchema.parse(documents[summaryDocument!]).rows.find(row => row.id === 'night-price')?.value).toBe(savedPrice)
       await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights`)
       await expect(start).toContainText(String(price))
       for (const cell of cells) await expect(cell.getByText(savedPrice, { exact: true })).toBeVisible()
@@ -3507,9 +3522,9 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     }
     expect(requests.sort()).toEqual([
       `POST ${nightsEndpoint}?${new URLSearchParams({ org: tenant.slug })}`,
-      `GET ${summaryDocument}`,
-      `GET ${gridDocument}`,
+      `GET ${refreshPath}`,
     ].sort())
+    await page.screenshot({ path: testInfo.outputPath('calendar-selected-nights-saved.png') })
     const updatedPrice = minorAmountToMajor(price * 10 ** digits, home.currency)
     expect(originalPrice).not.toBe(updatedPrice)
     await earlierCard.click()

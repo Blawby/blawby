@@ -68,14 +68,14 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   }, [endpoint, say, visit])
   const saved = useCallback(async (change?: DocumentChange) => { const after = ++marks.current; currentHost.current.changed?.(change); await reload(after) }, [reload])
   /** A saved change this screen closes on: what it was reading may no longer exist, so it stops waiting for it. */
-  const left = (change?: DocumentChange) => {
+  const left = (change?: DocumentChange, returnTo?: string) => {
     latest.current++
     visit.abort()
     reading.current = undefined
     const resume = () => {
       if (mountedVisit.current === visit) renew(number => number + 1)
     }
-    try { host.changed?.(change) } catch (cause) { resume(); throw cause }
+    try { host.changed?.(change, returnTo) } catch (cause) { resume(); throw cause }
     return resume
   }
   const edit = (update: (document: CatalogScreenDocument) => CatalogScreenDocument) => {

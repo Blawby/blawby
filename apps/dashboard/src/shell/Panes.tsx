@@ -243,11 +243,14 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
     closed: () => {
       if (current.current.leaf && current.current.exit) host.dismiss(current.current.exit).catch(report)
     },
-    changed: extra => {
-      host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer })
+    changed: (extra, returnTo) => {
+      host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer }, returnTo)
     },
     subscribeRefresh: listener => {
-      const stop = host.subscribeRefresh(listener, level.tab === 'messages')
+      const stop = host.subscribeRefresh(reason => {
+        store.refreshed(documentPath)
+        listener(reason)
+      }, level.tab === 'messages')
       const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },

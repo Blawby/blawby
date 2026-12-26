@@ -1,14 +1,18 @@
 import { createContext } from 'react'
 import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
-import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean; read: number }
 interface Reading { navigation: number; promise: Promise<unknown>; controller: AbortController; discard(): void; waiting: number }
-const changes = new Set<(scope: DocumentChange) => void>()
-export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
-export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
+interface SelectedNightsRefresh { origin: symbol; summary: string; grid: string }
+type ChangeListener = (scope: DocumentChange, paired?: SelectedNightsRefresh) => void
+const changes = new Set<ChangeListener>()
+export function changeDocuments(scope: DocumentChange, paired?: SelectedNightsRefresh) {
+  for (const listener of changes) listener(scope, paired)
+}
+export function subscribeChanges(listener: ChangeListener) { changes.add(listener); return () => { changes.delete(listener) } }
 
 const lists = new Map<string, string>()
 const conversationLists = new Set(['organization-messages', 'messages-past'])
@@ -31,6 +35,7 @@ export const DashboardDocuments = createContext<ReturnType<typeof createDocument
 
 /** Retain foreground and read-ahead documents for the lifetime of this workspace. */
 export function createDocuments(request: () => DashboardHost['request'], report: () => DashboardHost['reportError']) {
+  const origin = Symbol()
   const held = new Map<string, Held>()
   const reading = new Map<string, Reading>()
   const generations = new Map<string, number>()
@@ -39,7 +44,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   let visit = 0
   let navigation = 0
   let changed = 0
-  let opening: { path: string; controller: AbortController; take(): Promise<unknown> } | undefined
+  let opening: { path: string; grid?: string; controller: AbortController; take(): Promise<unknown> } | undefined
   const generation = (path: string) => generations.get(path) ?? 0
   function forget(path: string) {
     held.delete(path)
@@ -63,7 +68,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     return document
   }
 
-  function flightFor(path: string, low: boolean): Reading {
+  function flightFor(path: string, low: boolean, read?: (signal: AbortSignal) => Promise<unknown>): Reading {
     const existing = reading.get(path)
     if (existing) return existing
     const controller = new AbortController()
@@ -72,7 +77,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     const flight: Reading = {
       navigation, controller, waiting: 0, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
-        request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
+        read ? read(controller.signal) : request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
       ]).then(value => {
         if (value === discarded || reading.get(path) !== flight) return discarded
@@ -91,6 +96,38 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     }
     reading.set(path, flight)
     return flight
+  }
+
+  function selectedNightsRefresh(scope: DocumentChange, returnTo?: string): SelectedNightsRefresh | undefined {
+    const source = scope.documents[0]
+    if (scope.kind !== 'stay-nights' || !scope.writer || !source) return
+    const summary = returnTo ? resolveDashboardRoute(returnTo) : undefined
+    if (returnTo && summary?.id !== 'stay-nights') return
+    const summaryPath = summary?.documentPath ?? source
+    const url = new URL(summaryPath, 'https://dashboard.local')
+    if (url.searchParams.has('concern')) return
+    const calendar = url.searchParams.get('calendar')
+    const grid = calendar && resolveDashboardRoute(calendar)
+    if (!grid || !scope.documents.includes(grid.documentPath) || ![...listeners].some(listener => listener.path === grid.documentPath)) return
+    return { origin, summary: summaryPath, grid: grid.documentPath }
+  }
+
+  function refreshSelectedNights({ summary, grid }: SelectedNightsRefresh) {
+    const controller = new AbortController()
+    const response = request()(summary + '&include_calendar=true', undefined, undefined, controller.signal)
+    let readers = 2
+    for (const path of [summary, grid]) {
+      flightFor(path, false, async signal => {
+        signal.addEventListener('abort', () => { if (!--readers) controller.abort() }, { once: true })
+        const value = await response as { documents: Record<string, unknown>; refusals?: Record<string, { status: number; message: string }> }
+        const refusal = value.refusals?.[path]
+        if (refusal) throw Object.assign(new Error(refusal.message), { statusCode: refusal.status })
+        if (value.documents[path] === undefined) throw new Error('The selected nights refresh did not return its document')
+        return value.documents[path]
+      })
+    }
+    // The mounted grid refreshes now. Use the ordinary opening read for the summary, even if it arrives before navigation.
+    store.open(summary, true, grid)
   }
 
   /** A request on the wire is finished when its callers leave: its answer is held as if they were still there, so a screen that closes or
@@ -137,21 +174,45 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   let connections = 0
   let disconnect: (() => void) | undefined
   const store = {
+    refreshed(path: string) {
+      // A newer live update to the grid also supersedes a summary waiting behind a save notice.
+      if (opening?.grid === path) {
+        const summary = opening.path
+        closeOpening()
+        const flight = reading.get(summary)
+        reading.delete(summary)
+        forget(summary)
+        flight?.discard()
+      }
+    },
+    changed(scope: DocumentChange, returnTo?: string) {
+      const paired = selectedNightsRefresh(scope, returnTo)
+      const change = paired && !scope.documents.includes(paired.summary) ? { ...scope, documents: [...scope.documents, paired.summary] } : scope
+      changeDocuments(change, paired)
+      return change
+    },
     connect() {
-      if (!connections++) disconnect = subscribeChanges(scope => { store.invalidate(scope); store.refresh(scope) })
+      if (!connections++) disconnect = subscribeChanges((scope, paired) => {
+        store.invalidate(scope)
+        if (paired?.origin === origin) refreshSelectedNights(paired)
+        store.refresh(scope)
+      })
       return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpening() } }
     },
     finishNavigation(path?: string, foreground?: string) {
       navigation++
       if (opening && opening.path !== path && opening.path !== foreground) closeOpening()
     },
-    open(path?: string, eager = true) {
-      if (path && opening?.path === path) return
+    open(path?: string, eager = true, grid?: string) {
+      if (path && opening?.path === path) {
+        const prepared = opening
+        return prepared.grid ? () => { if (opening === prepared) closeOpening() } : undefined
+      }
       closeOpening()
       if (!path || held.has(path) || (!eager && !reading.has(path))) return
       const controller = new AbortController()
       const result = currentRead(path, controller.signal).then(value => ({ value }), error => ({ error }))
-      opening = { path, controller, async take() {
+      opening = { path, grid, controller, async take() {
         const outcome = await result
         if ('error' in outcome) throw outcome.error
         return outcome.value

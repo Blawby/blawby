@@ -18,7 +18,7 @@ import { CloseLabel, LinkOrigin } from '../catalog/link'
 import { ShellNav } from './Nav'
 import { data, useAt, useBreakpoints, widthNow } from './breakpoints'
 import { Panes } from './Panes'
-import { changeDocuments, createDocuments, DashboardDocuments, subscribeChanges } from './documents'
+import { createDocuments, DashboardDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
 import { EmptyDateLabel } from '../FormControls'
@@ -135,9 +135,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       void preloadScreen(level.screen).catch(error => host.reportError(error, 'Dashboard screen'))
     }
     await open(action)
-  }, changed(scope) {
-    if (scope) changeDocuments(scope)
-    host.changed?.(scope)
+  }, changed(scope, returnTo) {
+    const change = scope && store.changed(scope, returnTo)
+    host.changed?.(change)
   } }), [host, open, store, web])
   // A flow that creates an organization has no tabs.
   const tabs = useMemo(() => dashboardTabs(workspace, levels, scopeKnown), [workspace, levels, scopeKnown])

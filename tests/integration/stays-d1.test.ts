@@ -51,6 +51,7 @@ import saveStayNightsRoute from '../../server/api/dashboard/stay-homes/nights.po
 import selectStayNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
 import { catalogListField, catalogRequestBody } from '../../shared/catalog-form-request.ts'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen.ts'
+import { resolveDashboardLevels } from '../../shared/dashboard-route.ts'
 import { bookingScreenEndpoint, earningsScreenEndpoint, purchaseScreenEndpoint } from '../../shared/catalog-routes.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
@@ -2979,6 +2980,26 @@ test('standing stay restrictions survive a calendar save and use the home’s we
     const nightly = guestQuote.total_minor / 3
     const shown = (minor: number) => formatMinorAmount(minor, 'USD', 'en', 'compact')
     assert.deepEqual(await nightPrice(), { value: shown(nightly), struck_value: undefined })
+    // A selection can be refused without taking its still-readable calendar away.
+    for (const id of [cabin.id, 'unavailable-home']) {
+      const route = `/dashboard/${ORG}/calendar/nights?` + new URLSearchParams({ view: 'homes', product_ids: JSON.stringify([id]), from: monday, to: tuesday })
+      const [grid, selection] = resolveDashboardLevels(route).map(level => level.documentPath)
+      const refresh = await call(selection + '&include_calendar=true')
+      assert.equal(refresh.status, 200, await refresh.clone().text())
+      const metrics = getRequestDataMetrics(requestEvent!)
+      assert.deepEqual([metrics.batchRoundTrips, metrics.singleStatementRoundTrips], [1, 0])
+      const { documents, refusals } = await refresh.json() as { documents: Record<string, unknown>; refusals: Record<string, { status: number }> }
+      const operation = catalogScreenDocumentSchema.parse(documents[grid!]).business_calendar?.operation
+      assert.equal(operation?.kind, 'inventory')
+      assert.ok(operation.scope?.all_homes_window.homes.some(row => row.home.product_id === cabin.id))
+      if (id === cabin.id) {
+        assert.deepEqual(refusals, {})
+        assert.equal(catalogScreenDocumentSchema.parse(documents[selection!]).rows.find(row => row.id === 'night-price')?.value, shown(nightly))
+      } else {
+        assert.equal(documents[selection!], undefined)
+        assert.equal(refusals[selection!]?.status, 404)
+      }
+    }
     await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { pricing_rules: [{ rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 3, price_change: 10 }] } })
     assert.deepEqual(await nightPrice(), { value: shown(nightly * 0.9), struck_value: shown(nightly) })
     // Nights either side of the discount's reach have one saved price and two a guest pays.

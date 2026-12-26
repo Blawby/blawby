@@ -229,7 +229,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   }
   /** What a saved change leaves to do before opening `to`: this document is read again when it is still open there, or `to` opens outside the dashboard. One being left may no longer exist, as a cancelled stay's Cancel. */
   const savedBefore = async (to: string | undefined, change?: DocumentChange) => {
-    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) return left(change)
+    if (to?.startsWith('/dashboard/') && !resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) return left(change, to)
     await saved(change)
   }
   const openSaved = async (action: Parameters<DashboardHost['openRoute']>[0], resume?: () => void) => {
@@ -577,7 +577,7 @@ function FormSheetBody({ host, endpoint, colorScheme, close, refresh, ink, title
   useLayoutEffect(() => { titled(head) }, [head])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined }, [])
   const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: next => { setHead(next); host.titled?.(next) }, closed: dismiss,
-    changed: change => { saved.current = true; host.changed?.(change) },
+    changed: (change, returnTo) => { saved.current = true; host.changed?.(change, returnTo) },
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
       sending.current++

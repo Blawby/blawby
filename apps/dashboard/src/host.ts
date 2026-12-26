@@ -90,8 +90,8 @@ export interface DashboardHost {
   printItinerary?(itinerary: CatalogItinerary): void
   /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread' | 'has_today_work'>): void
-  /** A write invalidates the named documents. The shell supplies a pane's scope. */
-  changed?(scope?: DocumentChange): void
+  /** A write invalidates the named documents. The shell supplies the pane's scope and can prepare the document the save returns to. */
+  changed?(scope?: DocumentChange, returnTo?: string): void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
   /** The form's Save in the pane's header; a form that publishes adds Publish beside it as the primary action. */

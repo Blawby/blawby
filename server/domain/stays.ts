@@ -4815,9 +4815,10 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       if (last?.[1] === night) last[1] = addLocalDays(night, 1)
       else ranges.push([night, addLocalDays(night, 1)])
     }
-    // The final statement queues every connected target, including any affected sibling homes.
+    // The last statement queues connected targets. Availability edits also notify sibling calendars without a channel.
     const queued = touchesChannel && results.at(-1)!.meta.changes > 0
-    const channelPush = queued ? await pushNights(db, env, access, home.product_id, ranges, 'saved', reset || patch.closed !== undefined) : null
+    const shareUnit = reset || patch.closed !== undefined
+    const channelPush = queued || shareUnit ? await pushNights(db, env, access, home.product_id, ranges, 'saved', shareUnit) : null
     const result = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
       return buildResult({ product_id: home.product_id, from, to })

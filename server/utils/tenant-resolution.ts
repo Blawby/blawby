@@ -13,7 +13,7 @@ import {
   usesTenantHeader,
 } from "../utils/tenant-hosts";
 import { clearPreviewAuthorization, previewSecretOf, PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY, PUBLIC_WEBSITE_QUERY, resolvePreviewAuthorization } from "../utils/preview-token";
-import { PLATFORM_THEME_IDS, resolvePublicSite } from "~/utils/site-routing";
+import { hasPublicLocationPages, PLATFORM_THEME_IDS, resolvePublicSite } from "~/utils/site-routing";
 import { organizationSocialMediaFromJson } from '~/server/utils/public-social-image'
 import { resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
@@ -33,7 +33,7 @@ import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { preparePublicLocationDocument } from '~/server/utils/public-route'
+import { preparePublicLocationDocument, type PublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
@@ -238,13 +238,12 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const sourcePath = (requestedLocale ? routing.sourcePath : path).replace(/\/$/, '') || '/'
   const collectionKind = publicDocumentCollectionKind(sourcePath)
   const includeReviews = sourcePath === '/reviews'
-  const locationRoute = /^\/locations\/([a-z0-9_-]+)\/(menu|reviews)$/.exec(sourcePath)
   const privateCheckout = /^\/(?:pay\/[^/]+|bookings\/(?:confirmed|stay))$/.test(sourcePath)
   const authoredApi = path === '/api/public/pages'
   const apiPath = authoredApi ? event.url.searchParams.get('path') : null
   const authoredPath = authoredApi ? apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizeTenantPagePath(apiPath) : null
     : path.startsWith('/api/') ? null : normalizeTenantPagePath(sourcePath)
-  if (!collectionKind && !includeReviews && !locationRoute && !privateCheckout && !authoredPath) {
+  if (!collectionKind && !includeReviews && !privateCheckout && !authoredPath) {
     return queryFirst<TenantRow>(db, host.query, host.params)
   }
 
@@ -276,12 +275,14 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const locale = { sql: `(SELECT locale FROM organization_locales WHERE organization_id = ${organization.sql} AND is_source = 1)` }
   const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale) : null
   const hasPage = Boolean(presence?.results.length)
-  const supportingDocument = collectionKind || includeReviews || locationRoute || privateCheckout
+  const locationRoute = /^\/locations\/([a-z0-9_-]+)(?:\/(menu|reviews))?$/.exec(sourcePath)
+  const locationRequest = locationRoute && hasPublicLocationPages(tenant.vertical) ? {
+    slug: locationRoute[1]!, page: locationRoute[2] ?? 'location', locale: requestedLocale || source[0]!.locale,
+  } : null
+  const supportingDocument = collectionKind || includeReviews || locationRequest || privateCheckout
   const plan = authoredApi || (!hasPage && !supportingDocument) ? null : preparePublicShellRows(organization, requestedLocale || locale, { collectionKind, includeReviews, previewMenu: false })
   const localizations = documentLocale && (hasPage || supportingDocument) ? [publicLocalizationsQuery(organization, documentLocale)] : []
-  const location = locationRoute ? preparePublicLocationDocument(organization, {
-    slug: locationRoute[1]!, page: locationRoute[2]!, locale: requestedLocale || undefined,
-  }) : null
+  const location = locationRequest ? preparePublicLocationDocument(organization, locationRequest, source[0]!.locale) : null
   const inquiry = hasPage && !authoredApi && authoredPath === '/contact' ? preparePublicInquiryForm(organization, documentLocale || locale) : null
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
@@ -295,15 +296,22 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const shellLength = plan?.queries.length ?? 0
   const locationStart = shellLength + localizations.length
   const authoredStart = locationStart + (location?.queries.length ?? 0)
-  if (plan) event.context.publicDocumentShell = {
-    organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
-    results: results.slice(0, shellLength),
-  } satisfies PublicDocumentShell
+  if (plan) {
+    const shellResults = results.slice(0, shellLength)
+    event.context.publicDocumentShell = {
+      organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
+      results: shellResults,
+    } satisfies PublicDocumentShell
+    if (location && locationRequest) event.context.publicLocationDocument = {
+      ...locationRequest, organizationId: tenant.id, plan: location,
+      location: shellResults[plan.indexes.locations]!.results.find(row => row.slug === locationRequest.slug) as PublicLocationDocument['location'],
+      results: results.slice(locationStart, authoredStart),
+    } satisfies PublicLocationDocument
+  }
   if (localizations.length) event.context.publicDocumentLocalizations = {
     organizationId: tenant.id, locale: documentLocale,
     rows: results[shellLength]!.results as StoredPublicLocalizationRow[],
   }
-  if (location) event.context.publicLocationDocument = location.read(results.slice(locationStart, authoredStart), tenant.id)
   if (authored) event.context.publicAuthoredPage = {
     organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, exists: hasPage, plan: authored,
     rows: hasPage ? results.slice(authoredStart, authoredStart + authored.queries.length) : [],

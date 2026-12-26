@@ -1,12 +1,11 @@
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
-import { HTTPError } from 'nitro'
 import { ARTICLE_COLLECTIONS, collectionArticlePath, isArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
 import { executeBatch, presentProductSql, queryAll, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { platformOrganizationQuery, type PlatformTenantIdentity } from '~/server/utils/platform-organization'
 import { BATCH_VIEWER, conversationBookingDetailsSql } from '~/server/utils/member-access'
-import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql } from '~/server/domain/conversations'
-import { bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, GUEST_NOTE_EVENT, SUBMISSION_EVENT, guestConversationMemberSql } from '~/server/domain/conversations'
+import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared/messages-contract'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { ALL_VERTICALS } from '~/utils/vertical-copy'
 import type { DashboardOrganizationRow } from '~/server/utils/dashboard-context'
@@ -240,15 +239,28 @@ function workspaceSearchStatements(terms: string[]): BatchQuery[] {
       ORDER BY cb.document_id, cb.position
     ` },
     { query: `
-      SELECT r.id, r.kind, r.payload_json, bl.title AS location_title, p.name AS product_name,
-        ${canReadThread} AS can_read_thread, CASE WHEN ${canReadBooking} THEN b.id END AS booking_id
-      FROM conversations r
-      JOIN member m ON m.id = ${BATCH_VIEWER.member} AND m.organizationId = r.organization_id
-      LEFT JOIN business_locations bl ON bl.id = r.location_id AND bl.organization_id = r.organization_id
-      LEFT JOIN bookings b ON b.id = r.booking_id AND b.organization_id = r.organization_id
-      LEFT JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
-      WHERE r.kind IN ('contact', 'booking') AND r.organization_id = ${WORKSPACE_ORGANIZATION_ID}
-        AND (${canReadThread} OR ${canReadBooking})
+      WITH candidates AS MATERIALIZED (
+        SELECT r.id, r.organization_id, r.kind, bl.title AS location_title, p.name AS product_name,
+          r.payload_json ->> '$.guest.name' AS guest_name, r.payload_json ->> '$.guest.email' AS guest_email,
+          COALESCE(r.payload_json ->> '$.participant.title', r.payload_json ->> '$.guest.name') AS title,
+          ${canReadThread} AS can_read_thread, CASE WHEN ${canReadBooking} THEN b.id END AS booking_id
+        FROM conversations r
+        JOIN member m ON m.id = ${BATCH_VIEWER.member} AND m.organizationId = r.organization_id
+        LEFT JOIN business_locations bl ON bl.id = r.location_id AND bl.organization_id = r.organization_id
+        LEFT JOIN bookings b ON b.id = r.booking_id AND b.organization_id = r.organization_id
+        LEFT JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+        WHERE r.kind IN ('contact', 'booking') AND r.organization_id = ${WORKSPACE_ORGANIZATION_ID}
+      )
+      SELECT id, kind, guest_name, guest_email, title, location_title, product_name, booking_id, can_read_thread,
+        CASE WHEN can_read_thread THEN (
+          SELECT message.body FROM messages message
+          WHERE message.organization_id = candidates.organization_id AND message.conversation_id = candidates.id
+            AND message.author_kind = 'guest'
+            AND message.event_name = CASE candidates.kind WHEN 'contact' THEN '${SUBMISSION_EVENT}' ELSE '${GUEST_NOTE_EVENT}' END
+          ORDER BY message.sequence LIMIT 1
+        ) END AS guest_words
+      FROM candidates
+      WHERE can_read_thread OR booking_id IS NOT NULL
     ` },
     { query: `
       SELECT m.id, m.role, u.name, u.email
@@ -257,8 +269,9 @@ function workspaceSearchStatements(terms: string[]): BatchQuery[] {
     `, params: members.params },
     { query: `
       SELECT ma.id, ma.file_name, ma.category, ma.kind,
-        (SELECT bl.slug FROM media_placements mp JOIN business_locations bl ON bl.id = mp.owner_id
-          WHERE mp.asset_id = ma.id AND mp.owner_type = 'business_location' AND mp.status = 'active' LIMIT 1) AS location_slug
+        (SELECT bl.slug FROM media_placements mp JOIN business_locations bl ON bl.id = mp.owner_id AND bl.organization_id = mp.organization_id
+          WHERE mp.organization_id = ma.organization_id AND mp.asset_id = ma.id AND mp.owner_type = 'business_location'
+            AND mp.status = 'active' LIMIT 1) AS location_slug
       FROM media_assets ma
       WHERE ma.status = 'active' AND ma.organization_id = ${WORKSPACE_ORGANIZATION_ID} ${media.sql}
     `, params: media.params },
@@ -272,7 +285,8 @@ async function buildWorkspaceDocuments(rows: D1Result[], organization: Dashboard
     collections: { id: string; name: string; description: string | null; location_id: string | null; member_count: number; bookable_count: number }[],
     documents: { id: string; kind: string; title: string | null; summary: string | null; category: string | null; location_id: string | null; product_id: string | null }[],
     blockRows: ScopedContentBlockRow[],
-    threads: { id: string; kind: string; payload_json: string; location_title: string | null; product_name: string | null; booking_id: string | null; can_read_thread: number }[],
+    threads: { id: string; kind: string; title: string | null; guest_name: string | null; guest_email: string | null; location_title: string | null;
+      product_name: string | null; booking_id: string | null; can_read_thread: number; guest_words: string | null }[],
     members: { id: string; role: string; name: string | null; email: string }[],
     media: { id: string; file_name: string | null; category: string | null; kind: string; location_slug: string | null }[],
   ]
@@ -335,21 +349,15 @@ async function buildWorkspaceDocuments(rows: D1Result[], organization: Dashboard
   }
 
   for (const row of threads) {
-    const payload = JSON.parse(row.payload_json) as { participant?: { kind: 'channel'; title: string }; guest: { name: string | null; email: string | null }; message?: string; notes?: string | null }
-    const guest = payload.guest
-    // conversations_guest_payload_check: a contact-backed conversation has its guest's
-    // name; a channel conversation is labelled by its provider title.
-    const label = payload.participant ? payload.participant.title : guest.name
-    if (!label?.trim()) throw new HTTPError({ statusCode: 500, message: `Conversation ${row.id} has no participant label`, data: { code: 'REQUEST_PARTICIPANT_INVALID', field: 'guest.name', request_id: row.id } })
-    const words = row.kind === 'contact' ? payload.message ?? '' : payload.notes ?? ''
+    const title = row.title?.trim()
+    if (!title) throw new Error(`Conversation ${row.id} has no participant label`)
     const about = row.product_name ?? row.location_title ?? ''
-    const thread = guestConversationPath(organization.slug, row.id)
-    const path = !row.can_read_thread && row.booking_id ? bookingEditorPath(organization.slug, row.booking_id)
-      : conversationDestination(thread, row.booking_id ? conversationReservationPath(thread, row.booking_id) : undefined)
+    const path = row.booking_id
+      ? bookingConversationOrRecordPath(organization.slug, row.booking_id, row.can_read_thread ? row.id : null)
+      : guestConversationPath(organization.slug, row.id)
     records.push(doc('thread', row.id, {
-      title: label.trim(), path, snippet: words || about,
-      // Name and email find the thread.
-      section: 'Messages', icon: 'message-circle', body: joinWords(label, guest.name, guest.email, row.kind, about, words),
+      title, path, snippet: row.guest_words || about,
+      section: 'Messages', icon: 'message-circle', body: joinWords(title, row.guest_name, row.guest_email, row.kind, about, row.guest_words),
     }))
   }
 
@@ -614,7 +622,7 @@ export async function searchPublicResources(
   } else {
     documents = (await buildPlatformKnowledgeDocuments(await executeBatch(db, platformSearchStatements()))).documents
   }
-  return rankSearchDocuments(documents, normalized, options)
+  return rankSearchDocuments(documents, normalized, searchTerms(normalized), options)
 }
 
 function productCollectionSection(vertical: string | null) {
@@ -624,19 +632,19 @@ function productCollectionSection(vertical: string | null) {
 const dashboardPlatformStatements = platformSearchStatements(true)
 export function prepareDashboardSearch(query: string) {
   const normalized = searchText(query.trim().slice(0, 512))
+  const terms = searchTerms(normalized)
   return {
-    statements: [...dashboardPlatformStatements, ...workspaceSearchStatements(searchTerms(normalized))],
+    statements: [...dashboardPlatformStatements, ...workspaceSearchStatements(terms)],
     async read(rows: D1Result[], organization: DashboardOrganizationRow) {
       const { documents, platformOrganizationId } = await buildPlatformKnowledgeDocuments(rows)
       const workspace = await buildWorkspaceDocuments(rows.slice(dashboardPlatformStatements.length), organization, platformOrganizationId)
-      return rankSearchDocuments([...documents, ...workspace], normalized, { surface: 'dashboard', limit: 10 })
+      return rankSearchDocuments([...documents, ...workspace], normalized, terms, { surface: 'dashboard', limit: 10 })
     },
   }
 }
 
-function rankSearchDocuments(documents: PlatformKnowledgeDocument[], normalized: string, options: Omit<SearchOptions, 'surface'> & { surface?: PlatformKnowledgeSurface }) {
+function rankSearchDocuments(documents: PlatformKnowledgeDocument[], normalized: string, terms: string[], options: Omit<SearchOptions, 'surface'> & { surface?: PlatformKnowledgeSurface }) {
   const surface = options.surface ?? 'public'
-  const terms = searchTerms(normalized)
   const candidates: PublicSearchResult[] = []
   for (const { surfaces, body, ...result } of documents) {
     if (!surfaces.includes(surface) || (options.type && options.type !== 'all' && result.type !== options.type)) continue

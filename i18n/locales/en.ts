@@ -6053,7 +6053,6 @@ export default {
     "invitation_declined_description": "You won't join this workspace. Ask the person who invited you if you change your mind.",
     "choose_an_invitation": "Choose an invitation",
     "file_size_limit": "Choose a file that is {mb} MB or smaller.",
-    "invitation_unavailable": "Invitation unavailable",
     "invitation_accept_failed_period": "The invitation could not be accepted.",
     "invitation_decline_failed": "The invitation could not be declined.",
     "calculate_rate": "Calculate Your Rate",

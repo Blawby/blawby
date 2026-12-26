@@ -6,6 +6,7 @@ export const enDashboardApp = {
   },
   "app_failure_detail": "Try reopening this screen to continue.",
   "back": "Back",
+  "invitation_unavailable": "Invitation unavailable",
   "today": "Today",
   "page_could_not_be_loaded": "Page could not be loaded",
   "try_again": "Try again",

@@ -61,6 +61,10 @@ function goBack() {
   else void platform.land(Platform.OS === 'web' ? buildPostLoginUrl() : '/')
 }
 
+export function InvitationUnavailableScreen({ title }: { title: string }) {
+  return <StateScreen testID="invitation-unavailable" title={title} label={appWords().back} action={goBack} />
+}
+
 /**
  * The dashboard route's boundary. A screen's document read the server refused (already reported where it was read) opens its status's screen,
  * with no Try again: 401 opens sign-in, 403 explains the scope refused, and 404 opens not found.

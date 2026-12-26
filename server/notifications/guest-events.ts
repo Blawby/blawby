@@ -53,16 +53,18 @@ export function verifyEmailMessage(input: { verificationUrl: string }): Notifica
   }
 }
 
-export function signInCodeMessage(input: { otp: string; locale: string }): NotificationMessage {
+export function signInCodeMessage(input: { otp: string; locale: string; recovery: boolean }): NotificationMessage {
   const text = (key: string) => platformText(input.locale, `cms.${key}`)
+  const reason = text(input.recovery ? 'notification_code_reason' : 'invitation_code_reason')
   return {
     subject: text('invitation_code_subject'),
     title: text('verification_code'),
-    preheader: text('invitation_code_reason'),
+    preheader: reason,
+    hero: null,
     intro: input.otp,
     facts: [],
     emailPurpose: 'transactional',
-    emailReason: text('invitation_code_reason'),
+    emailReason: reason,
     category: 'account_security',
   }
 }

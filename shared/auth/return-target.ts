@@ -45,3 +45,14 @@ export function resolveDashboardAppTarget(orgDestination: string, appPath: strin
   return `${orgDestination}/${remainder}`
 }
 
+
+
+export function teamThreadReturnTarget(value: unknown): string | undefined {
+  const path = validatedInternalPath(value)
+  return path && /^\/dashboard\/(?!account\/)[^/?#]+\/messages\/[^/?#]+\/?(?:[?#]|$)/.test(path) ? path : undefined
+}
+
+export function teamThreadAccountSwitchUrl(value: unknown): string | undefined {
+  const redirect = teamThreadReturnTarget(value)
+  return redirect ? buildLoginUrl({ redirect }) + '&switch_account=1' : undefined
+}

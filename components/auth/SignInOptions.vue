@@ -1,9 +1,11 @@
 <template>
   <!-- One sign-in block for /login and /oauth/login: providers, email, the policy notice and email verification. -->
   <div class="space-y-3">
-    <AuthGoogleButton :label="$t('cms.sign_in_with_google')" :loading="providerLoading" :last-used="lastUsed === 'google'" @activate="emit('google')" />
-    <AuthAppleButton :label="$t('cms.sign_in_with_apple')" :loading="providerLoading" :last-used="lastUsed === 'apple'" @activate="emit('apple')" />
-    <USeparator :label="$t('cms.or')" />
+    <template v-if="!emailOnly">
+      <AuthGoogleButton :label="$t('cms.sign_in_with_google')" :loading="providerLoading" :last-used="lastUsed === 'google'" @activate="emit('google')" />
+      <AuthAppleButton :label="$t('cms.sign_in_with_apple')" :loading="providerLoading" :last-used="lastUsed === 'apple'" @activate="emit('apple')" />
+      <USeparator :label="$t('cms.or')" />
+    </template>
     <AuthEmailSignInForm :key="initialEmail" :callback-url="callbackUrl" :initial-email="initialEmail" :last-used="lastUsed === 'email'" @verification-required="email => emit('verificationRequired', email)" />
     <TermsNotice scope="platform" />
 
@@ -19,6 +21,7 @@
 withDefaults(defineProps<{
   callbackUrl: string
   initialEmail?: string
+  emailOnly?: boolean
   /** Better Auth's lastLoginMethod: a method name only, never an identity. */
   lastUsed?: string | null
   providerLoading: boolean

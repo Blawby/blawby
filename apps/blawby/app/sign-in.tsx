@@ -167,8 +167,8 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   </SafeAreaView>
 }
 
-/** The invitation remains open when Better Auth replaces a different account's session. */
-export function InvitationSignIn({ id, screen, refresh }: { id: string; screen: InvitationScreen; refresh: () => Promise<void> }) {
+/** The link remains open when Better Auth replaces a different account's session. */
+export function InvitationSignIn({ id, deliveryRef, screen, refresh }: { id?: string; deliveryRef?: string; screen: InvitationScreen; refresh: () => Promise<void> }) {
   const dark = useColorScheme() === 'dark'
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -195,6 +195,7 @@ export function InvitationSignIn({ id, screen, refresh }: { id: string; screen: 
 
   function answer(accept: boolean, failure: string, destination: string) {
     return run(failure, async () => {
+      if (!id) throw new Error(failure)
       const result = accept
         ? await authClient.organization.acceptInvitation({ invitationId: id })
         : await authClient.organization.rejectInvitation({ invitationId: id })
@@ -208,7 +209,7 @@ export function InvitationSignIn({ id, screen, refresh }: { id: string; screen: 
     return run(failure, async () => {
       const result = await authClient.$fetch(verify ? '/sign-in/email-otp' : '/email-otp/send-verification-otp', {
         method: 'POST',
-        body: verify ? { invitation_id: id, otp } : { invitation_id: id },
+        body: { ...deliveryRef ? { delivery_ref: deliveryRef } : { invitation_id: id }, ...verify && { otp } },
       })
       if (result.error?.status === 404) {
         await refresh()
@@ -216,8 +217,10 @@ export function InvitationSignIn({ id, screen, refresh }: { id: string; screen: 
       }
       if (result.error) throw new Error(failure)
       setOtp('')
-      if (verify) await refresh()
-      else setSent(true)
+      if (verify) {
+        await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
+        await refresh()
+      } else setSent(true)
     })
   }
 

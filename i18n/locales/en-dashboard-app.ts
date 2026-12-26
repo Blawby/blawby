@@ -11,6 +11,7 @@ export const enDashboardApp = {
   "try_again": "Try again",
   "blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby couldn’t be reached. Check your connection, then try again.",
   "dashboard_write_failed": "That didn’t save. Try again.",
+  "sign_in_with_a_different_account": "Sign in with a different account",
   "page_not_found": "Page not found",
   "page_not_found_detail": "This page is unavailable or you don’t have access to it.",
   "your_businesses": "Your businesses",

@@ -1,7 +1,12 @@
 import * as z from 'zod/mini'
 import { catalogScreenDocumentSchema } from '../catalog-screen'
 
+export function isTeamNotificationReference(id: unknown): id is string {
+  return typeof id === 'string' && /^(?:[a-f0-9]{2}){41,512}$/.test(id)
+}
+
 export const invitationScreenSchema = z.extend(catalogScreenDocumentSchema, {
+  return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))),
   organization_name: z.optional(z.string()),
   verification: z.optional(z.object({
     lead: z.string(),

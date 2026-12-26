@@ -1,6 +1,6 @@
 <template>
   <div>
-    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('cms.sign_in') }}</h1>
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t(switchingAccount ? 'cms.sign_in_with_a_different_account' : 'cms.sign_in') }}</h1>
 
     <UAlert v-if="notice" color="success" variant="soft" :description="notice" class="mt-4" />
     <UAlert v-if="operationError" color="error" variant="soft" :description="operationError" class="mt-4" />
@@ -9,6 +9,7 @@
       class="mt-6"
       :callback-url="postLoginUrl"
       :initial-email="queryEmail"
+      :email-only="switchingAccount"
       :last-used="lastUsedMethod"
       :provider-loading="googleLoading"
       :verification-email="verificationEmail"
@@ -19,13 +20,13 @@
       @resend="resendVerification"
     />
 
-    <p class="mt-6 text-center text-sm text-muted"><i18n-t keypath="cms.don_t_have_an_account_content_1" scope="global"><template #content_1><NuxtLink :to="signupUrl" class="font-semibold text-primary">{{ $t('cms.sign_up') }}</NuxtLink></template></i18n-t></p>
+    <p v-if="!switchingAccount" class="mt-6 text-center text-sm text-muted"><i18n-t keypath="cms.don_t_have_an_account_content_1" scope="global"><template #content_1><NuxtLink :to="signupUrl" class="font-semibold text-primary">{{ $t('cms.sign_up') }}</NuxtLink></template></i18n-t></p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
-import { buildPostLoginUrl, validatedInternalPath } from '~/shared/auth/return-target'
+import { buildPostLoginUrl, teamThreadReturnTarget, validatedInternalPath } from '~/shared/auth/return-target'
 const { t } = useI18n()
 
 
@@ -45,6 +46,11 @@ useSocialMetadata({
 const route = useRoute()
 const queryEmail = typeof route.query.email === 'string' ? route.query.email : ''
 const redirect = computed(() => validatedInternalPath(route.query.redirect))
+const switchingAccount = route.query.switch_account === '1' && teamThreadReturnTarget(redirect.value) !== undefined
+if (switchingAccount) {
+  useResponseHeader('cache-control').value = 'private, no-store'
+  useResponseHeader('referrer-policy').value = 'no-referrer'
+}
 const postLoginUrl = computed(() => buildPostLoginUrl({ redirect: redirect.value }))
 const signupUrl = computed(() => redirect.value ? { path: '/signup', query: { redirect: redirect.value } } : '/signup')
 // Which button they pressed last, from Better Auth's lastLoginMethod plugin.
@@ -67,7 +73,7 @@ else if (route.query.reset === 'success') notice.value = 'Your password was upda
 
 // Use Better Auth in the current Worker request during SSR. A dashboard deep
 // link can reach this page before the browser has its own session.
-const session = await readSession()
+const session = switchingAccount ? null : await readSession()
 
 async function readSession() {
   if (import.meta.server) {
@@ -95,6 +101,7 @@ function verificationCallback() {
   const url = new URL('/login', window.location.origin)
   url.searchParams.set('verified', '1')
   if (redirect.value) url.searchParams.set('redirect', redirect.value)
+  if (switchingAccount) url.searchParams.set('switch_account', '1')
   return url.toString()
 }
 

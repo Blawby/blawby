@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6">
+  <div v-if="!screen.return_to" class="space-y-6">
     <template v-if="joined">
       <div>
         <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ joined.title }}</h1>
@@ -25,7 +25,7 @@
           {{ screen.verification.resend_label }}
         </UButton>
       </form>
-      <UButton :to="appUrl" external color="neutral" variant="link" block>{{ t('cms.open_app_invitation') }}</UButton>
+      <UButton :to="appUrl" external color="neutral" variant="link" block>{{ t(recovery ? 'cms.open_app_notification' : 'cms.open_app_invitation') }}</UButton>
     </template>
 
     <template v-else-if="screen.joined && !declined">
@@ -52,20 +52,24 @@
 import { authClient } from '~/lib/auth-client'
 import { invitationScreenSchema, type InvitationScreen } from '~/shared/auth/invitation'
 
-definePageMeta({ layout: 'access', auth: false })
+definePageMeta({ layout: 'access', auth: false, alias: ['/auth/team-notification/:invitation_id'] })
 useResponseHeader('cache-control').value = 'private, no-store'
 useResponseHeader('referrer-policy').value = 'no-referrer'
 
 const route = useRoute()
 const { t } = useI18n()
-useSeoMeta({ title: () => t('cms.accept_invitation_page_title'), robots: 'noindex, nofollow' })
+const recovery = route.path.startsWith('/auth/team-notification/')
+useSeoMeta({ title: () => t(recovery ? 'cms.sign_in' : 'cms.accept_invitation_page_title'), robots: 'noindex, nofollow' })
 const invitationId = String(route.params.invitation_id || '')
-const invitationPath = '/accept-invitation/' + encodeURIComponent(invitationId)
-const appUrl = 'krabiclaw://invitation?id=' + encodeURIComponent(invitationId)
+const id = encodeURIComponent(invitationId)
+const invitationPath = recovery ? '/auth/team-notification/' + id : '/accept-invitation/' + id
+const reference = recovery ? { delivery_ref: invitationId } : { invitation_id: invitationId }
+const appUrl = 'krabiclaw://invitation?' + new URLSearchParams(recovery ? { delivery_ref: invitationId } : { id: invitationId }).toString()
 const screen = await applicationFetch<InvitationScreen>('/api/account/invitation', {
-  query: { id: invitationId },
+  query: recovery ? { delivery_ref: invitationId } : { id: invitationId },
   validate: (value): value is InvitationScreen => invitationScreenSchema.safeParse(value).success,
 })
+if (screen.return_to) await navigateTo(screen.return_to, { external: true, replace: true, redirectCode: 302 })
 
 const ready = ref(false)
 onMounted(() => { ready.value = true })
@@ -92,7 +96,7 @@ async function step(operation: () => Promise<void>) {
 }
 
 const sendCode = () => step(async () => {
-  const result = await authClient.$fetch('/email-otp/send-verification-otp', { method: 'POST', body: { invitation_id: invitationId } })
+  const result = await authClient.$fetch('/email-otp/send-verification-otp', { method: 'POST', body: reference })
   if (result.error) throw new Error(t(result.error.status === 404 ? 'cms.invitation_unavailable' : 'cms.invitation_code_send_failed'))
   otp.value = ''
   sent.value = true
@@ -100,7 +104,7 @@ const sendCode = () => step(async () => {
 
 const confirmCode = () => step(async () => {
   if (!validCode.value) return
-  const result = await authClient.$fetch('/sign-in/email-otp', { method: 'POST', body: { invitation_id: invitationId, otp: otp.value } })
+  const result = await authClient.$fetch('/sign-in/email-otp', { method: 'POST', body: { ...reference, otp: otp.value } })
   if (result.error) throw new Error(t(result.error.status === 404 ? 'cms.invitation_unavailable' : 'cms.invitation_code_confirm_failed'))
   await navigateTo(invitationPath, { external: true, replace: true })
 })

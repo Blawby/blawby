@@ -1,5 +1,5 @@
 import type { RenderedNotificationEmail } from '~/server/emails/render'
-import { sendEmail, hashEmail, isLogOnlyEmailProviderId } from '~/server/utils/email-delivery'
+import { sendEmail, isLogOnlyEmailProviderId } from '~/server/utils/email-delivery'
 import { resetPasswordMessage, signInCodeMessage, verifyEmailMessage } from '~/server/notifications/guest-events'
 
 // Modules only some paths use, loaded by the path that needs one.
@@ -30,7 +30,6 @@ async function sendAuthEmail(
     throw new Error(`Auth email ${result.status}: ${result.code}`)
   }
   console.info(isLogOnlyEmailProviderId(result.messageId) ?'auth_email_log_only' : 'auth_email_provider_accepted', {
-    recipientHash: hashEmail(opts.to),
     subject: opts.subject,
     providerMessageId: result.messageId,
   })
@@ -56,7 +55,7 @@ export async function sendVerificationEmail(
   await sendAuthEmail(env, { to: opts.email, ...email })
 }
 
-export async function sendSignInCode(env: AuthEmailEnv, opts: { email: string; otp: string; locale: string }) {
+export async function sendSignInCode(env: AuthEmailEnv, opts: { email: string; otp: string; locale: string; recovery: boolean }) {
   const email = await (await loadEmailRender()).renderNotificationEmail(signInCodeMessage(opts), { platformDomain: platformDomain(env) })
   await sendAuthEmail(env, { to: opts.email, ...email })
 }

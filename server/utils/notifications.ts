@@ -54,6 +54,7 @@ import { orderPlacedMessage, orderCancelledMessage,
   ownerWelcomeMessage,
   REPLY_NOTE } from '~/server/notifications/events'
 import type { MemberAlertMessage, NotificationMessage } from '~/server/notifications/messages'
+import { teamNotificationReference } from '~/server/utils/team-notification-link'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, dashboardOrigin, destinationUnavailable, getPlatformDomain, platformOrigin, resolveDashboardSlugs } from '~/server/utils/dashboard-notification-links'
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
@@ -674,7 +675,15 @@ function memberNotificationSends(
     ? pushSends.filter((_, index) => devices[index]?.kind === 'web')
     : pushSends
   const email = async (to: string) => {
-    const rendered = await (await loadEmailRender()).renderNotificationEmail(input.message, {
+    const delivery = threadDelivery(input.context, 'owner_alert', 'email', input.template, to, input.eventKey)
+    const message = input.target.kind === 'team' ? {
+      ...input.message,
+      primaryAction: {
+        ...input.message.primaryAction,
+        url: `${platformOrigin(env)}/auth/team-notification/${await teamNotificationReference(env.BETTER_AUTH_SECRET, delivery.idempotencyKey, recipient.userId)}`,
+      },
+    } : input.message
+    const rendered = await (await loadEmailRender()).renderNotificationEmail(message, {
       platformDomain: getPlatformDomain(env),
       preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
       unsubscribeUrl: recipient.unsubscribeUrl,
@@ -685,7 +694,7 @@ function memberNotificationSends(
       ...(input.message.finePrint === REPLY_NOTE ? { replyAs: { kind: 'member' as const, userId: recipient.userId } } : {}),
       email: rendered,
       unsubscribeOneClickUrl: recipient.unsubscribeOneClickUrl,
-      delivery: threadDelivery(input.context, 'owner_alert', 'email', input.template, to, input.eventKey),
+      delivery,
     })
   }
   const fallback = (async () => {

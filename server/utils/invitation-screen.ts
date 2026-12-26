@@ -3,6 +3,10 @@ import { HTTPError, type H3Event } from 'nitro'
 import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth, getAuthSession } from '~/server/utils/auth'
+import { organizationAdapter, roleAllows } from '~/server/utils/member-access'
+import { teamNotificationRecipient } from '~/server/utils/team-notification-link'
+import { taskFormReturnPath } from '~/shared/task-form'
+import { guestConversationPath } from '~/shared/messages-contract'
 import { pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
 import { applicationLocale } from '~/server/utils/localization'
 import { accountAvailabilityPath, ACCOUNT_WORKSPACE_PICKER } from '~/shared/account-screen'
@@ -11,6 +15,32 @@ import { platformText } from '~/shared/platform-locales'
 import type { InvitationScreen } from '~/shared/auth/invitation'
 import { isOrganizationWideRole, organizationRoleLabel } from '~/utils/organization-access'
 import { formatTimestamp } from '~/utils/timezone'
+
+function verificationScreen(t: (key: string, values?: Record<string, string>) => string, lead: string, sent: string) {
+  return {
+    lead, sent,
+    code_label: t('verification_code'),
+    continue_label: t('continue'),
+    resend_label: t('resend'),
+    send_failed: t('invitation_code_send_failed'),
+    confirm_failed: t('invitation_code_confirm_failed'),
+  }
+}
+
+export async function readTeamNotificationScreen(event: H3Event, reference: unknown): Promise<InvitationScreen> {
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const env = cloudflareEnv(event)
+  const base = { title: t('sign_in'), presentation: dashboardPresentation, fields: [], rows: [] }
+  const session = await getAuthSession(event, env, { authoritative: true })
+  if (session?.user.emailVerified) {
+    const recipient = await teamNotificationRecipient(env.DB, reference, env.BETTER_AUTH_SECRET)
+    if (recipient?.user_id === session.user.id && recipient.email === session.user.email.toLowerCase()) {
+      return { ...base, return_to: guestConversationPath(recipient.organization_slug, recipient.conversation_id) }
+    }
+  }
+  return { ...base, verification: verificationScreen(t, t('notification_code_offer'), t('notification_code_sent')) }
+}
 
 /** A workspace invitation as Better Auth reads it for its recipient, and its two answers, which Better Auth's own endpoints take. */
 export async function readInvitationScreen(event: H3Event, invitationId?: string): Promise<InvitationScreen> {
@@ -21,7 +51,7 @@ export async function readInvitationScreen(event: H3Event, invitationId?: string
   const auth = createAuth(env)
   const base = { presentation: dashboardPresentation, fields: [], back_to: ACCOUNT_WORKSPACE_PICKER.to }
   const [email, session] = await Promise.all([
-    auth.$context.then(context => pendingInvitationRecipient(context, invitationId)),
+    organizationAdapter(env).then(adapter => pendingInvitationRecipient(adapter, invitationId)),
     getAuthSession(event, env, { authoritative: true }),
   ])
   if (!email) return { ...base, title: t('invitation_unavailable'), rows: [] }
@@ -34,15 +64,7 @@ export async function readInvitationScreen(event: H3Event, invitationId?: string
       title: t('join_workspace'),
       lead,
       rows: [{ id: 'verify-invitation', label: t('continue'), external_url: url }],
-      verification: {
-        lead,
-        sent: t('invitation_code_sent', { email: masked }),
-        code_label: t('verification_code'),
-        continue_label: t('continue'),
-        resend_label: t('resend'),
-        send_failed: t('invitation_code_send_failed'),
-        confirm_failed: t('invitation_code_confirm_failed'),
-      },
+      verification: verificationScreen(t, lead, t('invitation_code_sent', { email: masked })),
     }
   }
   const invitation = await auth.api.getInvitation({ headers: event.req.headers, query: { id: invitationId } }).catch((error: unknown) => {
@@ -57,8 +79,12 @@ export async function readInvitationScreen(event: H3Event, invitationId?: string
   if (!business) throw new Error('The invitation organization is missing')
   const role = organizationRoleLabel(invitation.role, locale, business.vertical)
   const expires = formatTimestamp(new Date(invitation.expiresAt).toISOString(), locale, business.timezone, { month: 'long', day: 'numeric', year: 'numeric' })
-  // Someone who runs the workspace opens it; a team member opens their own hours for it.
-  const destination = isOrganizationWideRole(invitation.role) ? `/dashboard/${encodeURIComponent(invitation.organizationSlug)}` : accountAvailabilityPath(invitation.organizationId)
+  const managesWorkspace = isOrganizationWideRole(invitation.role)
+  const editsAvailability = !managesWorkspace && await roleAllows({
+    organizationId: invitation.organizationId, role: invitation.role, permissions: { scheduling: ['own'] },
+  })
+  const destination = editsAvailability ? accountAvailabilityPath(invitation.organizationId)
+    : taskFormReturnPath(invitation.organizationSlug, managesWorkspace ? 'today' : 'upcoming')
   const answer = (id: 'accept' | 'decline', label: string, path: string, return_to: string) =>
     ({ id, label, action: { kind: 'request' as const, label, requests: [{ path, method: 'POST' as const, body: { invitationId } }], return_to } })
   return {

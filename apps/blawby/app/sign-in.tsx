@@ -139,7 +139,7 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
           </View>
           <View style={styles.field}>
             <Text style={ink}>{screen.password}</Text>
-            <TextInput ref={passwordField} style={[styles.input, ink]} value={password} onChangeText={setPassword} placeholder="••••••••"
+            <TextInput ref={passwordField} style={[styles.input, ink]} value={password} onChangeText={setPassword}
               secureTextEntry autoComplete={signUp ? 'new-password' : 'current-password'} editable={!busy}
               returnKeyType="go" onSubmitEditing={submit} onFocus={focused} onBlur={blurred} />
           </View>

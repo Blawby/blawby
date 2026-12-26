@@ -220,8 +220,6 @@ export function expandMcpDocumentationBlocks<T extends DocumentationBlock>(block
     : block)
 }
 
-let deployedReference: Promise<string> | undefined
-
 export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock>(db: DbClient, documentId: string, blocks: T[]): Promise<T[]> {
   if (!hasMcpToolReference(blocks)) return blocks
   const scope = await queryFirst<{ organization_id: string; kind: string; collection: string | null }>(db, `
@@ -238,7 +236,6 @@ export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock
 
 export async function expandDeployedMcpDocumentationBlocks<T extends DocumentationBlock>(blocks: T[], scope: McpDocumentationScope): Promise<T[]> {
   if (!hasMcpToolReference(blocks)) return blocks
-  // Import only when the public directive is used: tool executors themselves import content writers.
-  deployedReference ??= import('./mcp-tools/index').then(({ MCP_PUBLIC_TOOLS }) => renderMcpToolReference(MCP_PUBLIC_TOOLS))
-  return expandMcpDocumentationBlocks(blocks, scope, await deployedReference)
+  const { loadMcpToolReference } = await import('~/build/mcp-tool-reference')
+  return expandMcpDocumentationBlocks(blocks, scope, await loadMcpToolReference())
 }

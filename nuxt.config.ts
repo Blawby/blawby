@@ -1,7 +1,9 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { getIcons } from '@iconify/utils'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { DOCS_CATEGORY_ART } from './utils/docs-category-art'
@@ -310,6 +312,19 @@ export default defineNuxtConfig({
       )
       mkdirSync(dirname(claimedRoutesModulePath), { recursive: true })
       writeFileSync(claimedRoutesModulePath, `export const CLAIMED_PUBLIC_ROUTES = ${JSON.stringify(claimed)}\n`)
+    },
+    async 'nitro:build:before'(nitro) {
+      if (nitro.options.dev) return
+      // Run with the catalog check's Node resolver, isolated from Nuxt's build process.
+      const { stdout } = await promisify(execFile)(process.execPath, [
+        '--import', './tests/unit/support/register-aliases.mjs',
+        '--input-type=module', '--eval',
+        `import { loadMcpToolReference } from './build/mcp-tool-reference.ts'
+         process.stdout.write(JSON.stringify(await loadMcpToolReference()))`,
+      ], { cwd: nitro.options.rootDir, maxBuffer: Infinity })
+      // Replace the resolved source module before Nitro follows its executor import.
+      nitro.options.virtual[resolve(nitro.options.rootDir, 'build/mcp-tool-reference.ts')] =
+        `export const loadMcpToolReference = async () => ${JSON.stringify(JSON.parse(stdout))}\n`
     },
     'vite:extendConfig'(viteConfig, { isClient }) {
       if (analyzeBundle && isClient) {

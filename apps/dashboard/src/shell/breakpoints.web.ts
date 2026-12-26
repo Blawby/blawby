@@ -36,20 +36,12 @@ export const useAt = (): At => at
 /** Whether the window is at least `from` wide now: for a choice made as something opens, never for what is drawn. */
 export const widthNow = (from: DashboardWidth) => matchMedia(dashboardWidthQueries[from]).matches
 
-/**
- * Whether the leaf `opened` names is a sheet over its index now: below `lg`. The page's CSS draws it as one; this is only for what CSS cannot
- * say, that it is a modal dialog (its role, the panes it makes inert, Escape and focus).
- */
-export function useSheet(opened: string | undefined): boolean {
-  return !useBreakpoints().lg && opened !== undefined
-}
-
 /** A pane hidden by the width: `whenShown` is undefined while it shows, or settles as it shows again. */
 export type WhenShown = () => Promise<void> | undefined
 
 /**
- * Whether a pane draws its screen, and when its reads may go out. The deepest pane draws at once, any other once the page's CSS shows it, and
- * keeps its screen and state from then on. While the width hides it, its reads wait (`whenShown`), so its refreshes go out once it shows again.
+ * Active panes draw and read at once. Other panes start when the page's CSS shows them and keep their state from then on. While hidden, those
+ * panes' reads wait (`whenShown`), so their refreshes go out once they show again.
  */
 export function useShown(frame: RefObject<unknown>, active: boolean): [drawn: boolean, whenShown: WhenShown] {
   const [drawn, setDrawn] = useState(false)

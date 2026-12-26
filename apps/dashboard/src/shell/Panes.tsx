@@ -1,11 +1,11 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRead } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { Modal, dialogOpen } from '../Dialog'
+import { DialogsHidden, Modal, dialogOpen } from '../Dialog'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
@@ -16,10 +16,10 @@ import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
-import { data, useAt, useSheet, useShown, widthNow } from './breakpoints'
+import { data, useAt, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { FailureCard, NotFound } from '../FailureCard'
-import { SurfaceBack, SurfaceFit, SurfaceInset } from '../SaveBar'
+import { SurfaceBack, SurfaceFit, SurfaceInset, SurfacePath } from '../SaveBar'
 import { OutlineButton } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { BlockToolbar, EditorBar } from '../EditorBar'
@@ -108,8 +108,10 @@ interface PaneProps {
   aside: boolean
   /** Its place for the width: shown or not, its share of the row and its edge (Panes). A pane the width hides stays mounted, and reads nothing until shown. */
   frame: ViewStyle
-  /** The deepest level, which draws its screen at every width. */
-  deepest: boolean
+  /** The last level of the URL, which may name a pane hidden at this width. */
+  addressed: boolean
+  foreground: boolean
+  interactive: boolean
   /** Whether Back is drawn: on the first pane on screen, and on every pane below the pane width. A pane beside it is reached from that one. */
   backShown: ViewStyle['display']
   /** Where Back leads, and where dismissing this level leads. */
@@ -144,14 +146,15 @@ function OpensBeside({ host, to, open }: { host: DashboardHost; to: string; open
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addressed, foreground, interactive, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, openSearch }: PaneProps) {
   const say = useMessage()
   const at = useAt()
   const frameRef = useRef<React.ComponentRef<typeof View>>(null)
   const sheetable = sheet !== 'none'
   /** A style's value as a sheet and as a pane: the page's CSS chooses where the pane is a sheet only below the pane width. */
   const asSheet = <T,>(yes: T, no: T, unitless?: boolean): T => sheet === 'flex' ? yes : sheet === 'none' ? no : at('lg', yes, no, unitless)
-  const [drawn, whenShown] = useShown(frameRef, deepest || sheetable)
+  // Keep an addressed side pane warm for its explicit open while the thread occupies the phone's frame.
+  const [drawn, whenShown] = useShown(frameRef, foreground || addressed && level.beside === true)
   // A hidden pane's reads (its refreshes, and the intervals its screen keeps) wait until it shows, then go out once per address.
   const held = useRef(new Map<string, Promise<unknown>>())
   const [failure, setFailure] = useState('')
@@ -260,7 +263,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   const create = head && reported.current && !head.stale ? head.create_open : undefined
   const target = create ?? (head && reported.current && !head.stale && dashboardAutoOpens(level, url) ? head.auto_open : undefined)
   const been = useRef(false)
-  if (!deepest) been.current = true
+  if (!addressed) been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
   const openTarget = (target: string) => {
     if (query.has('editMode') || level.autoOpenOnce && been.current) return
@@ -279,12 +282,12 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
   useEffect(() => { if (Platform.OS === 'web' && (aside || dialog)) focusTitle() }, [aside, dialog])
   const escape = (aside || dialog) && exit && Platform.OS === 'web' ? { onKeyDown: (event: { nativeEvent: { key: string } }) => { if (event.nativeEvent.key === 'Escape' && !dialogOpen()) host.dismiss(exit).catch(report) } } : {}
   // Focus comes back to a level when what it opened closes, wherever that was drawn.
-  const previous = useRef(deepest)
+  const previous = useRef(foreground)
   useEffect(() => {
     const before = previous.current
-    previous.current = deepest
-    if (Platform.OS === 'web' && deepest && !before) focusTitle()
-  }, [deepest])
+    previous.current = foreground
+    if (Platform.OS === 'web' && foreground && !before) focusTitle()
+  }, [foreground])
 
   const ownsHeader = level.screen === 'today' || level.screen === 'layout' || head?.owns_header === true
   const fill = ownsHeader || level.screen === 'insights' || level.screen === 'agreement_sign' || level.screen === 'agreement_prepare'
@@ -475,7 +478,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     </View>
   }
   return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data(dialog ? { shellPane: mode, shell: 'sheet' } : { shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} {...dialog && { role: 'dialog' as const, 'aria-modal': true, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
-    {target && deepest ? <OpensBeside host={host} to={target} open={openTarget} /> : null}
+    {target && addressed && interactive ? <OpensBeside host={host} to={target} open={openTarget} /> : null}
     {sheetable && !level.sheet ? <SheetHandle ink={ink} display={sheet} compact={head?.compact_sheet} /> : null}
     {header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
@@ -486,7 +489,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         {/* Everything here reads through the pane's request, which tags a refusal with this address. */}
-        <DocumentReadAddress.Provider value={documentPath}>
+        <DocumentReadAddress.Provider value={documentPath}><SurfacePath.Provider value={interactive ? level.path : undefined}>
         {drawn ? <ScreenBoundary address={documentPath} failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
           <SurfaceBack.Provider value={stepBack ?? close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
@@ -494,7 +497,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
         </View> : null}
-        </DocumentReadAddress.Provider>
+        </SurfacePath.Provider></DocumentReadAddress.Provider>
       </View>
     </View>
   </View>
@@ -514,10 +517,12 @@ const stepOf = (head: Pick<Head, 'back_to'> | undefined, exit: string | null) =>
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export const Panes = memo(function Panes({ host, url, levels, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
+export const Panes = memo(function Panes({ host, url, levels, arrangement, foreground, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
+  arrangement: ReturnType<typeof shownLevels>
+  foreground: number
   ink: Ink
   labels?: PaneLabels
   colorScheme: 'light' | 'dark'
@@ -534,6 +539,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
 }) {
   const say = useMessage()
   const at = useAt()
+  const hidden = useContext(DialogsHidden)
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
   useLayoutEffect(() => {
@@ -578,7 +584,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     return row && opensRow(levels[at - 1]!, row) ? screenAddress(row, new URLSearchParams(search), levels[at]!.query) : upOf(at)
   }
   const end = levels.length - 1
-  const active = levels.at(-1)
+  const active = levels[foreground]
   const activeHead = active && headFor(active)
   const scope = active?.org ? organizationName : undefined
   const tabTitle = dashboardTabTitle(activeHead?.title, scope)
@@ -589,10 +595,9 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
   // Below the pane width a leaf is a sheet over its index. On the web the page's CSS draws it as one, so a leaf opened wide becomes a sheet as the
   // window narrows and a pane again as it widens; `dialog` is only what CSS cannot say, that the sheet is modal. The apps draw it in a Modal.
   const web = Platform.OS === 'web'
-  const narrow = useSheet(lastLeaf ? keyOf(levels[end]!) : undefined)
   // A level that is a sheet at every width fills a phone and stands centred over the page from the pane width.
   const over = Boolean(levels[end]?.sheet)
-  const dialog = narrow || over
+  const dialog = arrangement.sheet >= 0
   const sheetLevel = !web && dialog ? end : -1
   const sheetHead = lastLeaf ? headFor(levels[end]!) : undefined
   const sheetFrame: ViewStyle = { display: 'flex', position: 'fixed' as 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, borderRightWidth: 0,
@@ -634,7 +639,8 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
     const earlier = served === undefined ? store.held(level.documentPath) : undefined
     const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
     return <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
-      frame={modal ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } } : frameOf(index)} deepest={index === end}
+      frame={modal ? { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } } : frameOf(index)} addressed={index === end} foreground={index === foreground}
+      interactive={!hidden && (dialog ? index === arrangement.sheet : arrangement.inline.includes(index))}
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? levels[end]!.over ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}

@@ -16,7 +16,7 @@ import { settleRouteDraft, type DashboardHost, type ShellProps } from '../host'
 import { CircleAlert, X } from '../Glyphs'
 import { CloseLabel, LinkOrigin } from '../catalog/link'
 import { ShellNav } from './Nav'
-import { data, useAt, widthNow } from './breakpoints'
+import { data, useAt, useBreakpoints, widthNow } from './breakpoints'
 import { Panes } from './Panes'
 import { changeDocuments, createDocuments, DashboardDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
@@ -69,7 +69,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const [stopping, setStopping] = useState(false)
   const [stopError, setStopError] = useState('')
   const [navigationError, setNavigationError] = useState('')
-  useEffect(() => settleRouteDraft(url), [url])
+  useEffect(() => { if (!covered) settleRouteDraft(url) }, [url, covered])
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
   const failureWords = useMemo(() => ({ unreachable: chrome?.unreachable_label ?? words.unreachable, write: chrome?.write_failure_label ?? words.write_failed,
@@ -86,6 +86,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
   if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   const preparedNight = useRef<{ path: string; generation: number; preview: unknown; shown?: true }>(undefined)
+  const { lg, wide } = useBreakpoints()
+  const arrangement = useMemo(() => shownLevels(levels, lg, wide), [levels, lg, wide])
+  const foreground = arrangement.sheet >= 0 ? arrangement.sheet : arrangement.inline.at(-1) ?? -1
+  const foregroundDocument = levels[foreground]?.documentPath
   const destinationDocument = levels.at(-1)?.documentPath
   useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
   const shown = useRef(levels)
@@ -219,11 +223,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
   }
   useEffect(() => {
-    if (!destinationDocument || covered || offline || failure) return
+    if (!destinationDocument || !foregroundDocument || covered || offline || failure) return
     const controller = new AbortController()
-    const sources = new Set([destinationDocument])
-    if (web && widthNow('lg')) {
-      for (const index of shownLevels(levels, true, widthNow('wide')).inline) sources.add(levels[index]!.documentPath)
+    const sources = new Set([foregroundDocument, destinationDocument])
+    if (web && lg) {
+      for (const index of arrangement.inline) sources.add(levels[index]!.documentPath)
     }
     const scheduled = new Map<string, string>()
     const queued = new Map<string, string[]>()
@@ -275,7 +279,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       cancelAnimationFrame(frame)
       if (idle && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle)
     }
-  }, [store, url, destinationDocument, covered, offline, failure])
+  }, [store, url, destinationDocument, foregroundDocument, arrangement, lg, covered, offline, failure])
   useEffect(() => {
     if (!tabDocuments.size || covered || offline || failure) return
     const controller = new AbortController()
@@ -358,7 +362,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     {/* The panes stack over the bar, so a leaf's sheet covers the bottom tab bar as a dialog does; the shell's own notices stack over both. */}
     <View style={{ flex: 1, minHeight: 0, zIndex: 1, display: hideContent ? 'none' : 'flex' }}>
-      <PaneSpace>{levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
+      <PaneSpace>{levels.length ? <Panes host={paneHost} url={url} levels={levels} arrangement={arrangement} foreground={foreground} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} pendingDocument={pending} store={store}
         arrivingDocument={store.arriving} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}</PaneSpace>
     </View>

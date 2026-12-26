@@ -9,6 +9,8 @@ type Ink = DashboardPresentation['light']
  * page's CSS value for the width. */
 export const SurfaceInset = createContext<DimensionValue>(0)
 export const SurfaceBack = createContext<React.ReactNode>(null)
+/** The path of an interactive pane, absent while the pane is hidden or covered. */
+export const SurfacePath = createContext<string | undefined>(undefined)
 /** A sheet as tall as its content: the styles its screen's column and scroll take, where the pane is that sheet. */
 export const SurfaceFit = createContext<{ column: ViewStyle; scroll: ViewStyle } | undefined>(undefined)
 

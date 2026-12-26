@@ -39,7 +39,7 @@ upstream_protocol = "http"
 [triggers]
 # Every expression is dispatched through Nitro's cloudflare:scheduled hook.
 # Keep this list in sync with SCHEDULED_TASKS in server/scheduled-tasks.ts.
-crons = ["0 0 * * SUN", "0 */3 * * *", "* * * * *"]
+crons = ["0 0 * * SUN", "* * * * *"]
 
 # Retired *.krabiclaw.com sites redirect to their successors from
 # organization_domains. A krabiclaw.com zone rule redirects the apex itself.

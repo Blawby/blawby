@@ -305,7 +305,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     if (location && locationRequest) {
       const locations = shellResults[plan.indexes.locations]!.results as NonNullable<PublicLocationDocument['location']>[]
       event.context.publicLocationDocument = {
-        ...locationRequest, organizationId: tenant.id, plan: location,
+        ...locationRequest, organization_id: tenant.id, plan: location,
         location: locations.find(row => row.slug === locationRequest.slug),
         results: results.slice(locationStart, authoredStart),
       } satisfies PublicLocationDocument

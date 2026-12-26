@@ -474,7 +474,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     if (window) reread(window)
     void reload!().then(() => startTransition(() => setPull('grid')))
   }
-  const gridRead = !data.rereading && !data.loading
+  const gridRead = !gliding && !data.rereading && !data.loading
   useEffect(() => { if (pull === 'grid' && gridRead) setPull(undefined) }, [pull, gridRead])
   const { subscribeRefresh } = host
   useEffect(() => reload && subscribeRefresh(() => {

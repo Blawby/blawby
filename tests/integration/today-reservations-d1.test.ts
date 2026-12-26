@@ -218,6 +218,8 @@ test('MCP Ads writes refresh the dashboard without advancing the public site rev
   const error = JSON.parse(refreshFailed.content[0].text)
   assert.equal(error.code, 'DASHBOARD_PUBLICATION_FAILED')
   assert.equal(error.committed, true)
+  assert.equal(error.organization_id, 'studio')
+  assert.equal(error.message, 'The change was saved, but open dashboards could not be updated. Reload before retrying.')
   assert.equal(await auditCount(), 2)
 
   await db.prepare("CREATE TRIGGER reject_ads_audit BEFORE INSERT ON activity_entries WHEN NEW.event_name = 'google_ads.ad_group_updated' BEGIN SELECT RAISE(ABORT, 'reject audit'); END").run()

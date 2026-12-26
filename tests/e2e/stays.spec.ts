@@ -478,19 +478,24 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
       VALUES ('${airbnb}', '${organization}', '${product}', '${airbnb}', 'complete', 1, 1, 'sync_all', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`)
     for (const [state, change, title, label, tone] of [
       ['green', '', 'Listed', 'Listed', 'success'],
-      ['red', `UPDATE product_airbnb_listings SET has_availability = 0 WHERE ${airbnbRows}`, 'Unlisted', 'Unlisted', 'error'],
+      ['red', `UPDATE product_airbnb_listings SET has_availability = 0 WHERE ${airbnbRows}`, 'Listing status', 'Unlisted', 'error'],
       ['amber', `UPDATE product_airbnb_listings SET has_availability = 1, import_stage = 'mapping', enabled = 0 WHERE ${airbnbRows};
         INSERT INTO airbnb_sync_jobs (id, organization_id, listing_id, product_id, action, state, created_at, updated_at)
-        VALUES ('${airbnb}', '${organization}', '${airbnb}', '${product}', 'sync', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`, 'Unlisted', 'In progress', 'warning'],
+        VALUES ('${airbnb}', '${organization}', '${airbnb}', '${product}', 'sync', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`, 'Listing status', 'In progress', 'warning'],
     ] as const) {
       if (change) await localSql(baseURL!, change)
       await page.goto(publicationPath)
       await expect(statusCard.getByText(title, { exact: true })).toBeVisible()
+      await expect(statusCard.getByTestId('catalog-channel-website')).toHaveAccessibleName('Your website, Listed')
+      await expect(statusCard.getByTestId('catalog-channel-website').getByTestId('status-dot-success')).toBeVisible()
       await expect(statusCard.getByTestId('catalog-channel-airbnb')).toHaveAccessibleName(`Airbnb, ${label}`)
+      await expect(statusCard.getByTestId('catalog-channel-airbnb').getByTestId(`status-dot-${tone}`)).toBeVisible()
+      await expect(statusCard.getByTestId(`status-dot-${tone}`)).toHaveCount(2)
       await page.screenshot({ path: testInfo.outputPath(`listing-editor-status-airbnb-${state}-375.png`), animations: 'disabled' })
       await page.goto(`/dashboard/${slug}/products`)
       const tile = page.getByTestId(`selector-item-${productId}`).filter({ visible: true })
       await expect(tile.getByTestId(`status-dot-${tone}`)).toBeVisible()
+      if (state !== 'green') await expect(tile).toHaveAccessibleName(new RegExp(`Your website, Listed\\. Airbnb, ${label}$`))
       await page.screenshot({ path: testInfo.outputPath(`listing-editor-catalog-airbnb-${state}-375.png`), animations: 'disabled' })
     }
   } finally {

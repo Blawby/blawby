@@ -37,7 +37,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const bodyText = { color: ink.secondary, fontSize: doc.presentation.body_size }
   const inlineLink = { color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline' as const, fontWeight: '500' as const }
   if (row.status_rows) {
-    const title = <Text style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{row.label}</Text>
+    const title = <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      <Text style={{ color: ink.text, fontSize: 18, fontWeight: '600', flexShrink: 1 }}>{row.label}</Text>
+      {row.badge ? <StatusDot booking tone={row.badge.tone} ink={ink} /> : null}
+    </View>
     return <View testID={testID ?? `catalog-${row.id}`} style={{ backgroundColor: ink.muted, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 16 }}>
       {row.to ? <Pressable {...link(row.to, () => press(row))}
         style={{ minHeight: 44, justifyContent: 'center' }}>{title}</Pressable> : title}

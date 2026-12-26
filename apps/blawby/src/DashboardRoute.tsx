@@ -15,7 +15,7 @@ import { isUnreachable, message } from '@blawby/dashboard/host'
 import type { DashboardPage } from '../../../shared/dashboard-first-paint'
 import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from './AppStateScreen'
 import { authClient } from './auth'
-import { createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress } from './host'
+import { accountMenuOpener, createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress } from './host'
 import { platform } from './platform'
 import { readTodayWork, useWorkspace } from './workspace'
 
@@ -129,7 +129,10 @@ function DashboardContent({ url, activeScope, covered = false, state, writing, v
   // the next screen's opens.
   const modalScope = useRef({}).current
   const modalShown = useScopeModalShown(modalScope)
-  if (covered && scope !== activeScope && !modalShown) return null
+  if (covered && scope !== activeScope && !modalShown) {
+    const menu = activeScope === 'account' ? state.routes[accountMenuOpener(state)] : undefined
+    if (!menu || menu.key !== visit) return null
+  }
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.
   if (org && ready && !business) return <BusinessUnavailableScreen />

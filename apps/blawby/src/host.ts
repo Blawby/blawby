@@ -5,6 +5,7 @@ import { router } from 'expo-router/build/imperative-api'
 import { resolveHref } from 'expo-router/build/link/href'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { shownDashboardLevels } from '@blawby/dashboard/native'
+import { ACCOUNT_SETTINGS_DESTINATION } from '../../../shared/account-screen'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
@@ -136,6 +137,18 @@ type StackRoute = NavigationState['routes'][number]
 export function dashboardVisitAddress(route: Pick<StackRoute, 'name' | 'params'> | undefined) {
   return route?.name.startsWith('[scope]/') ? dashboardAddress(route.name, { ...route.params }) : undefined
 }
+
+/** The Menu immediately below the native Account settings flow. */
+export function accountMenuOpener({ index, routes }: NavigationState) {
+  const profile = ACCOUNT_SETTINGS_DESTINATION.to
+  for (let at = index; at > 0; at--) {
+    const path = dashboardVisitAddress(routes[at])?.split('?')[0]
+    if (path !== profile && !path?.startsWith(profile + '/')) break
+    if (routes[at - 1]?.name === '[scope]/menu') return at - 1
+  }
+  return -1
+}
+
 /** The place in `under`, the screens under a record, of the one it was opened over; its own forms are not it. */
 function openedOver(under: readonly StackRoute[], record: string) {
   const at = under.findLastIndex(route => { const path = dashboardVisitAddress(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
@@ -223,7 +236,12 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       return answer
     },
     useNavigating: useIsNavigating,
-    async dismiss(to, record) { if (await context.writing.leaves(to)) dismiss(context.stack.current, to, record) },
+    async dismiss(to, record) {
+      const state = context.stack.current
+      const opener = record === undefined && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : -1
+      const target = opener < 0 ? to : dashboardVisitAddress(state.routes[opener])!
+      if (await context.writing.leaves(target)) dismiss(context.stack.current, target, record)
+    },
     async openRoute(action) {
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)

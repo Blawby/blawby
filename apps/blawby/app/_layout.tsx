@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-na
 import { Stack } from 'expo-router/stack'
 import { Slot } from 'expo-router/build/views/Navigator'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { useLocales } from 'expo-localization'
 import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { createDocuments, DashboardDocuments } from '@blawby/dashboard/native'
 import { api, useUpdateRequired } from '../src/api'
@@ -13,6 +14,7 @@ import { authClient } from '../src/auth'
 import { platform } from '../src/platform'
 import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
+import { readWorkspaces } from '../src/workspace'
 import { isUnreachable } from '@blawby/dashboard/host'
 import { OfflineScreen, UpdateRequiredScreen } from '../src/AppStateScreen'
 import { dashboardPageUnavailable } from '../src/web/dashboard-page'
@@ -51,7 +53,15 @@ export default function Layout() {
 
 function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean; dark: boolean; sessionId?: string; userId?: string }) {
   const scope = usePathname().split('/')[2]
-  const documents = useMemo(() => createDocuments(() => api, () => reportExpoError), [scope, sessionId, userId])
+  // Android can change the app language without restarting. The server translates both the tabs and their documents.
+  const languages = useLocales().map(locale => locale.languageTag).join(',')
+  const previousLanguages = useRef(languages)
+  useEffect(() => {
+    if (previousLanguages.current === languages) return
+    previousLanguages.current = languages
+    if (sessionId) void readWorkspaces()
+  }, [languages, sessionId])
+  const documents = useMemo(() => createDocuments(() => api, () => reportExpoError), [scope, sessionId, userId, languages])
   // The connection ends with the session, and behind the update screen, which takes this stack away.
   useEffect(() => signedIn ? () => { void platform.ended(buildLoginUrl()) } : undefined, [signedIn])
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.

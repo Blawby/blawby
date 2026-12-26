@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { ReadFailure } from '../ReadFailure'
@@ -28,12 +28,8 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   const search = new URLSearchParams(query)
   const open = control !== undefined && search.get('editMode') === 'translations'
   const locale = open ? search.get('locale') ?? '' : ''
-  const [languages, setLanguages] = useState<Language[]>()
-  const [draft, setDraft] = useState<Values>({})
-  const [baseline, setBaseline] = useState<Values>({})
-  const [revision, setRevision] = useState<string>()
-  const [loading, setLoading] = useState(false)
-  const [loaded, setLoaded] = useState(false)
+  const [choices, setChoices] = useState<{ organization: string; languages: Language[] }>()
+  const [translation, setTranslation] = useState<{ url: string; draft: Values; baseline: Values; revision?: string }>()
   const [saving, setSaving] = useState(false)
   const [languageFailure, setLanguageFailure] = useState('')
   const [languagesAttempt, setLanguagesAttempt] = useState(0)
@@ -41,7 +37,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   const [failure, setFailure] = useState('')
   // The text a save was refused for: the refusal is said until it has a value.
   const [missing, setMissing] = useState<string>()
-  const latest = useRef(0)
+  const [valuesAttempt, setValuesAttempt] = useState(0)
   const labels = control?.labels
   const mode = useCallback((next: Record<string, string | undefined>, replace = false) => {
     const target = new URLSearchParams(query)
@@ -49,44 +45,55 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
     for (const [key, value] of Object.entries(next)) if (value) target.set(key, value)
     return host.openRoute({ to: path + (target.size ? `?${target}` : ''), presentation: 'page', replace })
   }, [host, path, query])
-  const request = useCallback((extra: Record<string, string>) => `${control!.endpoint!}&${new URLSearchParams({ resource_type: control!.page ? 'page' : control!.resource_type, resource_id: control!.resource_id, locale: extra.locale!,
-    fields: JSON.stringify(control!.fields.map(({ key, kind }) => ({ key, kind }))) })}`, [control])
+  // Changing the app language replaces the labels and host. The draft belongs to the requested record and translation language.
+  const organization = open ? control?.organization_id : undefined
+  const languages = choices?.organization === organization ? choices?.languages : undefined
+  const request = useEffectEvent((url: string) => host.request(url))
+  const languageError = useEffectEvent((cause: unknown) => say(cause, 'read', labels?.failed_languages))
   useEffect(() => {
-    if (!open || !control) return
+    if (!organization) { setChoices(undefined); return }
     let current = true
-    setLanguages(undefined); setLanguageFailure('')
-    host.request(`/api/editor/organizations/${control.organization_id}/locales`).then(value => {
+    setLanguageFailure('')
+    request(`/api/editor/organizations/${organization}/locales`).then(value => {
       if (!isLanguages(value)) throw new Error('Invalid translation languages')
       const sources = value.languages.filter(item => Boolean(item.is_source) && item.status === 'published')
       if (sources.length !== 1 || !sources[0]!.label || value.languages.some(item => !item.is_source && !item.label)) throw new Error('Invalid translation languages')
-      if (current) setLanguages(value.languages)
-    }).catch(cause => { if (current) setLanguageFailure(say(cause, 'read', labels?.failed_languages)) })
+      if (current) setChoices({ organization, languages: value.languages })
+    }).catch(cause => { if (current) setLanguageFailure(languageError(cause)) })
     return () => { current = false }
-  }, [open, host, control, labels, languagesAttempt, say])
-  const load = useCallback(async () => {
-    const read = ++latest.current
-    setLoaded(false); setValuesFailure('')
-    if (!locale || !control || !languages) return
-    if (!languages.some(item => !item.is_source && item.locale === locale)) { setValuesFailure(labels!.failed_load!); return }
-    setLoading(true)
-    try {
-      const response = await host.request(request({ locale }))
+  }, [organization, languagesAttempt])
+  const target = useMemo(() => locale && control ? `${control.endpoint!}&${new URLSearchParams({
+    resource_type: control.page ? 'page' : control.resource_type, resource_id: control.resource_id, locale,
+    fields: JSON.stringify(control.fields.map(({ key, kind }) => ({ key, kind }))),
+  })}` : undefined, [control, locale])
+  const readValues = useEffectEvent((url: string) => {
+    let current = true
+    request(url).then(response => {
       if (!isValues(response)) throw new Error('Invalid translation values')
-      if (read !== latest.current) return
-      const values = Object.fromEntries(control.fields.map(field => [field.key, field.kind === 'string-list' ? response.values[field.key] ?? [] : response.values[field.key] ?? '']))
-      setDraft(values); setBaseline(values); setRevision(response.revision); setLoaded(true)
-    } catch (cause) { if (read === latest.current) setValuesFailure(say(cause, 'read', labels?.failed_load)) } finally { if (read === latest.current) setLoading(false) }
-  }, [locale, languages, control, host, request, labels, say])
-  useEffect(() => { void load() }, [load])
+      if (!current) return
+      const values = Object.fromEntries(control!.fields.map(field => [field.key, field.kind === 'string-list' ? response.values[field.key] ?? [] : response.values[field.key] ?? '']))
+      setTranslation({ url, draft: values, baseline: values, revision: response.revision })
+    }).catch(cause => { if (current) setValuesFailure(say(cause, 'read', labels?.failed_load)) })
+    return () => { current = false }
+  })
+  const allowed = languages?.some(item => !item.is_source && item.locale === locale)
+  const loaded = target && translation?.url === target ? translation : undefined
+  useEffect(() => {
+    setValuesFailure('')
+    if (!target) { setTranslation(undefined); return }
+    if (allowed && !loaded) return readValues(target)
+  }, [target, allowed, loaded, valuesAttempt])
   if (!control) return null
   const source = languages?.find(item => item.is_source)?.label ?? ''
   const options = languages?.filter(item => !item.is_source) ?? []
-  const dirty = control.fields.some(field => show(draft[field.key]) !== show(baseline[field.key]))
+  const draft = loaded?.draft ?? {}
+  const dirty = loaded && control.fields.some(field => show(draft[field.key]) !== show(loaded.baseline[field.key]))
   const close = () => { if (!saving) void mode({}, true).catch(cause => setFailure(say(cause))) }
   async function save() {
+    if (!loaded || !allowed) return
     setSaving(true); setFailure(''); setMissing(undefined)
     try {
-      await host.request(control!.endpoint!, 'PUT', { resource_type: control!.page ? 'page' : control!.resource_type, resource_id: control!.resource_id, locale, revision,
+      await host.request(control!.endpoint!, 'PUT', { resource_type: control!.page ? 'page' : control!.resource_type, resource_id: control!.resource_id, locale, revision: loaded.revision,
         fields: control!.fields.map(({ key, kind }) => ({ key, kind })), values: draft }, undefined)
       host.changed?.()
       await mode({}, true)
@@ -99,7 +106,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
     <DocumentSheet visible={Boolean(open && labels)} sheet={labels && { id: 'translation-sheet', accessibility_label: title, close_label: labels.close!, compact_below: 768, max_width: 720, corner_radius: 20 }}
       ink={ink} busy={saving} dismiss={close} footer={() => <View style={{ paddingHorizontal: 24 }}>
         {failure && !(missing && show(draft[missing]).trim()) ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingVertical: 12 }}>{failure}</Text> : null}
-        <SaveBar ink={ink} save={<Button ink={ink} primary testID="localize-save" label={labels!.save!} busy={saving} disabled={!locale || loading || !loaded || !dirty || saving} onPress={() => void save()} />}>
+        <SaveBar ink={ink} save={<Button ink={ink} primary testID="localize-save" label={labels!.save!} busy={saving} disabled={!allowed || !dirty || saving} onPress={() => void save()} />}>
           <TextStep ink={ink} label={labels!.cancel!} disabled={saving} onPress={close} />
         </SaveBar>
       </View>}>
@@ -117,16 +124,17 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
             void host.openRoute({ to: control.settings_path, presentation: 'page', replace: true }).catch(cause => setFailure(say(cause)))
           }}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{words.manage}</Text></Pressable> : null}
           {options.find(item => item.locale === locale)?.status === 'disabled' ? <Text style={{ color: ink.secondary }}>{words.private}</Text> : null}
-          {loading ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{words.loading}</Text></View> : null}
-          {loaded ? control.fields.map(field => <View key={field.key} style={{ gap: 6 }}>
+          {target && allowed && !loaded && !valuesFailure ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{words.loading}</Text></View> : null}
+          {loaded && allowed ? control.fields.map(field => <View key={field.key} style={{ gap: 6 }}>
             <Text style={{ color: ink.text, fontWeight: '600' }}>{field.label}</Text>
             <TextInput accessibilityLabel={field.label} testID={`localize-field-${field.key}`} editable={!saving} value={show(draft[field.key])} multiline={Boolean(field.multiline) || field.kind === 'string-list'}
               placeholder={field.kind === 'string-list' ? words.list_hint : undefined} placeholderTextColor={ink.secondary}
-              onChangeText={text => setDraft(current => ({ ...current, [field.key]: field.kind === 'string-list' ? text.split('\n') : text }))}
+              onChangeText={text => setTranslation(current => current?.url === loaded.url
+                ? { ...current, draft: { ...current.draft, [field.key]: field.kind === 'string-list' ? text.split('\n') : text } } : current)}
               style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12, minHeight: field.multiline ? 96 : undefined }} />
             <Text style={{ color: ink.secondary }}>{words.view_source!.replace('{language}', source)}: {Array.isArray(field.source) ? field.source.join('\n') : field.source?.trim() ? field.source : '—'}</Text>
           </View>) : null}
-          {valuesFailure ? <ReadFailure message={valuesFailure} retry={() => void load()} color={ink.accent} label={words.reload} /> : null}
+          {valuesFailure || (target && allowed === false) ? <ReadFailure message={valuesFailure || words.failed_load!} retry={() => allowed ? setValuesAttempt(count => count + 1) : setLanguagesAttempt(count => count + 1)} color={ink.accent} label={words.reload} /> : null}
         </View>
       }}
     </DocumentSheet>

@@ -963,6 +963,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
       open={booking => { if (booking.to) void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
+        setGliding(false)
         setColumn(liveColumn.current)
         setLayout({ width: box.width, height: box.height })
       }

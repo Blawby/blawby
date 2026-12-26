@@ -7,8 +7,8 @@ import { CHANNEX_WEBHOOK_CALLER } from '~/server/utils/internal-secret'
  * Channex POSTs these events to /api/integrations/channex/webhook with the
  * environment's CHANNEX_WEBHOOK_SECRET in x-channex-webhook-secret, and with
  * send_data so a booking event names its revision. A webhook is global (every
- * property in the account) or belongs to one property; for the same property
- * Channex delivers only to the property's own.
+ * property in the account) or belongs to one property. Channex's endpoint
+ * reference describes deduplication when both use the same callback URL.
  */
 
 /**
@@ -18,8 +18,18 @@ import { CHANNEX_WEBHOOK_CALLER } from '~/server/utils/internal-secret'
  */
 export const CHANNEL_WEBHOOK_EVENTS = ['activate_channel', 'deactivate_channel', 'channel_removal_warning'] as const
 
-/** The events the webhook handler takes; every other event is answered `ignored`. */
-export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review', ...CHANNEL_WEBHOOK_EVENTS] as const
+/**
+ * Every event the webhook subscribes to: each one's handler changes what a
+ * screen shows. Not subscribed: booking_new, booking_modification and
+ * booking_cancellation (`booking` delivers the same revision), and the events
+ * no handler applies to anything a screen reads (ari, reservation_request,
+ * accepted_reservation, declined_reservation, published_review,
+ * booking_invalid_guarantee, airbnb_notification, message_sent,
+ * message_failed, message_updated, sync_error, sync_warning, rate_error,
+ * booking_unmapped_room, booking_unmapped_rate, property_removal_warning).
+ */
+export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
+  ...CHANNEL_WEBHOOK_EVENTS] as const
 
 export interface WebhookTarget {
   /** The environment's origin; the callback is its Channex webhook route. */
@@ -60,7 +70,7 @@ function differences(webhook: Resource, want: ReturnType<typeof desired>): strin
   if (headers[CHANNEX_WEBHOOK_CALLER.header] !== want.headers[CHANNEX_WEBHOOK_CALLER.header]) found.push(`${CHANNEX_WEBHOOK_CALLER.header} does not match CHANNEX_WEBHOOK_SECRET`)
   const extra = Object.keys(headers).filter(name => name !== CHANNEX_WEBHOOK_CALLER.header)
   if (extra.length) found.push(`sends other headers: ${extra.join(', ')}`)
-  if (has.request_params !== null && Object.keys(object(has.request_params, 'webhook.request_params')).length) found.push(`adds request_params ${JSON.stringify(has.request_params)}`)
+  if (has.request_params !== null && Object.keys(object(has.request_params, 'webhook.request_params')).length) found.push('adds request_params')
   if (has.is_active !== true) found.push('is not active')
   if (has.send_data !== true) found.push('does not send event data')
   return found
@@ -70,10 +80,10 @@ function differences(webhook: Resource, want: ReturnType<typeof desired>): strin
  * Reconcile one property or global webhook. Two candidates in the same scope
  * are refused.
  */
-export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarget, apply: boolean): Promise<WebhookResult> {
+export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarget, apply: boolean, registered: Resource[]): Promise<WebhookResult> {
   const want = desired(target)
-  const find = async () => {
-    const matches = (await channexList(env, '/webhooks', 'webhook'))
+  const find = (webhooks: Resource[]) => {
+    const matches = webhooks
       .filter(webhook => webhook.attributes.callback_url === want.callback_url
         && propertyOf(webhook) === target.propertyId
         && (webhook.attributes.is_global === true) === want.is_global)
@@ -82,11 +92,11 @@ export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarge
   }
   /** A write is done when Channex's own list shows the webhook Blawby needs. */
   const confirm = async (id: string) => {
-    const written = await find()
+    const written = find(await channexList(env, '/webhooks', 'webhook'))
     const left = written ? differences(written, want) : ['no webhook']
     if (written?.id !== id || left.length) throw new ChannexDataError(`Channex accepted webhook ${id} but lists ${written?.id ?? 'none'} for ${want.callback_url}: ${left.join('; ')}`)
   }
-  const existing = await find()
+  const existing = find(registered)
   if (!existing) {
     if (!apply) return { action: 'would_create', id: null, differences: ['no webhook'] }
     const created = resource((await channexRequest(env, '/webhooks', 'POST', { webhook: want })).data, 'webhook')

@@ -522,7 +522,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const listing = `${base}/${encodeURIComponent(home.product_id)}`, filter = kind === 'stay' ? '?kind=stay' : ''
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
         image: home.photos[0]?.url ?? null, image_fit: 'cover', to: listing + filter, native: 'stay', query: { product_id: home.product_id },
-        badge: listingBadge(t(status.status), status.tone) }
+        badge: listingBadge(status, locale) }
     }
     const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {
@@ -531,7 +531,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const product = offerings.find(entry => entry.product.id === row.id)?.product
       const status = product && statusOf(product)
       return { ...row, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}),
-        ...(status ? { badge: listingBadge(t(status.status), status.tone) } : {}) }
+        ...(status ? { badge: listingBadge(status, locale) } : {}) }
     })
     if (listings) {
       const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
@@ -613,7 +613,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const row = item(entry.product, inScope)
       const status = statusOf(entry.product)
       const unavailable = entry.product.kind !== 'stay' && !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
-      return { ...row, badge: listingBadge(t(status.status), status.tone), ...(unavailable ? { summary: [t('unavailable'), row.summary].filter(Boolean).join(' · ') } : {}),
+      return { ...row, badge: listingBadge(status, locale), ...(unavailable ? { summary: [t('unavailable'), row.summary].filter(Boolean).join(' · ') } : {}),
         image: mediaStillUrl(entry.image), image_fit: 'cover' }
     }
     if (query.view === 'menu') {

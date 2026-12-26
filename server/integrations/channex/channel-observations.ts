@@ -138,7 +138,7 @@ export function answeredChannelQueries(home: Home, channel: Resource, at: string
 
 /**
  * A Channex channel event (activate_channel, deactivate_channel, channel_removal_warning, each documented with `channel_id`):
- * that channel, read again, is stored. What can never succeed answers 4xx, which Channex does not retry (it retries 5xx only).
+ * that channel, read again, is stored.
  */
 export async function recordChannelWebhook(env: CloudflareEnv, propertyId: unknown, payload: unknown) {
   if (typeof propertyId !== 'string' || !propertyId) throw new HTTPError({ statusCode: 400, message: 'The channel update names no property.' })
@@ -148,11 +148,7 @@ export async function recordChannelWebhook(env: CloudflareEnv, propertyId: unkno
   const channelId = payload !== null && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>).channel_id : undefined
   if (typeof channelId !== 'string' || !channelId) throw new HTTPError({ statusCode: 400, message: 'The channel update names no channel.' })
   const at = new Date().toISOString()
-  const read = await readChannel(env, channelId, propertyId).catch((error: unknown) => {
-    // A channel Channex describes in a shape we cannot read fails the same way on every retry.
-    if (error instanceof ChannexDataError) throw new HTTPError({ statusCode: 422, message: error.message })
-    throw error
-  })
+  const read = await readChannel(env, channelId, propertyId)
   await executeBatch(env.DB, channelQueries(row, [read], at), { operation: 'Apply Channex channel event' })
   await publishBusinessInvalidation(env, row.organization_id)
   return { status: 'recorded' }

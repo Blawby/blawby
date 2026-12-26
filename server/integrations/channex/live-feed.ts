@@ -1,5 +1,5 @@
-import { channexList, channexRequest, type ChannexEnv } from './client'
-import { ChannexDataError, integer, nullableString, object, resource, string, type Resource } from './data'
+import { channexRequest, type ChannexEnv } from './client'
+import { ChannexDataError, integer, nullableString, object, resource, string, type JsonRecord, type Resource } from './data'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 
 /**
@@ -65,9 +65,8 @@ export function alterationRequest(event: Resource): AlterationRequest {
 /**
  * An Airbnb guest asking about dates before booking: a live feed `inquiry`
  * event whose `payload.booking_details` states the dates, party, listing and
- * the time Airbnb counts as the host's response deadline. Read as Channex
- * served it on 2026-11-01 (docs.channex.io Webhook Collection lists the event
- * and its payload; the field formats are not documented).
+ * the time Airbnb counts as the host's response deadline. The Messages
+ * Collection documents the corresponding system message and its metadata.
  */
 export interface AirbnbInquiry {
   id: string
@@ -85,17 +84,17 @@ export interface AirbnbInquiry {
   respondBy: string
 }
 
-export function airbnbInquiry(event: Resource): AirbnbInquiry {
-  const attributes = event.attributes
-  if (attributes.event !== 'inquiry') throw new ChannexDataError(`live feed event ${event.id} is ${String(attributes.event)}, not an inquiry`)
-  const payload = object(attributes.payload, 'inquiry.payload')
-  const details = object(payload.booking_details, 'inquiry.payload.booking_details')
+/** The metadata of the inquiry system message listed under the event's thread. */
+export function airbnbInquiry(propertyId: string, messageThreadId: string, meta: JsonRecord): AirbnbInquiry {
+  const id = string(meta.live_feed_event_id, 'inquiry.meta.live_feed_event_id')
+  const details = object(meta.booking_details, 'inquiry.meta.booking_details')
+  if (details.property_id !== propertyId) throw new ChannexDataError(`inquiry ${id} names another property`)
   const respondBy = string(details.non_response_at, 'booking_details.non_response_at')
-  if (Number.isNaN(Date.parse(respondBy))) throw new ChannexDataError(`inquiry ${event.id} has an unreadable non_response_at`)
+  if (Number.isNaN(Date.parse(respondBy))) throw new ChannexDataError(`inquiry ${id} has an unreadable non_response_at`)
   return {
-    id: event.id,
-    propertyId: string(attributes.property_id, 'inquiry.property_id'),
-    messageThreadId: string(payload.message_thread_id, 'inquiry.payload.message_thread_id'),
+    id,
+    propertyId,
+    messageThreadId,
     guestName: string(details.guest_name, 'booking_details.guest_name'),
     checkInDate: string(details.checkin_date, 'booking_details.checkin_date'),
     checkOutDate: string(details.checkout_date, 'booking_details.checkout_date'),
@@ -108,20 +107,9 @@ export function airbnbInquiry(event: Resource): AirbnbInquiry {
   }
 }
 
-export async function readAirbnbInquiry(env: ChannexEnv, id: string): Promise<AirbnbInquiry> {
-  const body = await channexRequest(env, `/live_feed/${encodeURIComponent(id)}`)
-  return airbnbInquiry(resource(body.data, 'live_feed_event'))
-}
-
 export async function readAlterationRequest(env: ChannexEnv, id: string): Promise<AlterationRequest> {
   const body = await channexRequest(env, `/live_feed/${encodeURIComponent(id)}`)
   return alterationRequest(resource(body.data, 'live_feed_event'))
-}
-
-/** The alteration requests of one property, or of the whole account, newest first, as Channex lists them. */
-export async function listAlterationRequests(env: ChannexEnv, propertyId?: string): Promise<AlterationRequest[]> {
-  const filter = { 'filter[event]': 'alteration_request', ...(propertyId ? { 'filter[property_id]': propertyId } : {}) }
-  return (await channexList(env, '/live_feed', 'live_feed_event', filter)).map(alterationRequest)
 }
 
 /**

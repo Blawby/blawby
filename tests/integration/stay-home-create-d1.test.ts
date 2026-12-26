@@ -330,12 +330,9 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const photo_ids = ['guided-1', 'guided-2', 'guided-3', 'guided-4', 'guided-5']
     await db.batch(photo_ids.map(id => db.prepare("INSERT INTO media_assets (id, organization_id, kind, provider, source, public_url, mime_type, status) VALUES (?, ?, 'image', 'cloudflare_r2', 'uploaded', ?, 'image/jpeg', 'active')").bind(id, ORG, `https://media.example.test/${id}.jpg`)))
     await db.prepare("UPDATE organization SET subdomain = 'demo' WHERE id = ?").bind(ORG).run()
-    assert.equal((await guided({ step: 'booking', answers: { ...answers, confirmation_mode: 'instant' } })).status, 200)
-    const demoChange = await guided({ step: 'booking', answers })
-    assert.deepEqual(refusal(demoChange), { status: 403, code: 'DEMO_ORGANIZATION_READ_ONLY', field: 'confirmation_mode' })
-    assert.equal(demoChange.body.message, 'Demo organization is read-only')
-    assert.equal((await guided({ step: 'pricing', answers: { ...answers, confirmation_mode: 'instant' } })).status, 200)
-    await db.prepare("UPDATE organization SET subdomain = 'org' WHERE id = ?").bind(ORG).run()
+    assert.partialDeepStrictEqual((await guided({})).body.defaults, { confirmation_mode: 'instant' })
+    assert.deepEqual(await guided({ step: 'booking', answers }), { status: 200, body: { next: 'pricing' } })
+    assert.equal((await guided({ step: 'pricing', answers })).status, 200)
     assert.equal((await guided({ action: 'exit', step: 'disclosures', answers, idempotency_key: key })).status, 200)
     const initial = (await guided({})).body.draft as { revision: string }
     const beforeRefusal = [await count('business_locations'), await count('products')]
@@ -358,6 +355,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // Read back through the placements the home's pages draw (the cover, then the gallery), not the setup's own response.
     assert.deepEqual((await db.prepare("SELECT asset_id FROM media_placements WHERE owner_type = 'product' AND owner_id = ? AND slot IN ('image', 'gallery') AND status = 'active' ORDER BY slot = 'image' DESC, sort_order").bind(newHome.id).all<{ asset_id: string }>()).results.map(row => row.asset_id), photo_ids)
     assert.equal((await guided({})).body.draft, null)
+    await db.prepare("UPDATE organization SET subdomain = 'org' WHERE id = ?").bind(ORG).run()
 
     // The same address keeps the starting location, sent apart by the web form or as one text by a released app; another unit is another place.
     await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, address) VALUES ('main', ?, 'main', 'Main', ?, ?)").bind(ORG, cabin.timezone, JSON.stringify(started)).run()

@@ -700,7 +700,21 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const eveClean = (await taskRow(`turnover:${eve.id}`))!
     assert.equal(eveClean.assigned_member_id, 'm-cara', 'a new clean goes to the first cleaner')
     assert.equal((await getTask(db, ownerViewer, eveClean.id)).confirmation?.label, 'Not confirmed yet')
-    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:30'))
+    const upcomingAt = at(day(5), '10:30')
+    await runOrganizationJobs(queue, env, db, ORG, upcomingAt)
+    // Each end of a multi-day clean keeps its own date and time across Tasks, Today and the assignment post.
+    const localDay = (instant: Date) => new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(instant)
+    const startDate = localDay(at(day(22), '10:00'))
+    const deadline = `${localDay(at(day(23), '15:00'))}, 3:00 PM MT`
+    const window = `10:00 AM MT · Due ${deadline}`
+    const future = await listTasks(db, cara, { range: 'upcoming', assignee: 'me' }, upcomingAt)
+    const task = future.sections.find(section => section.id === day(22))?.tasks.find(task => task.id === eveClean.id)
+    assert.deepEqual([task?.sheet.date, task?.sheet.checkout?.time, task?.sheet.checkin?.time, task?.when], [startDate, '10:00 AM MT', deadline, window])
+    const eveThread = (await teamThreads(cara.principal)).find(item => item.booking_id === eve.id)!
+    const upcoming = (await readToday({ slug: ORG, userId: cara.principal.userId, range: 'upcoming', now: upcomingAt })).cards.find(card => card.id === `task:${eveClean.id}`)
+    assert.deepEqual([upcoming?.when, upcoming?.to], [`${startDate} · ${window}`, `/dashboard/${ORG}/messages/${eveThread.id}`])
+    const assignmentPost = (await conversationPageFor(db, env, cara.principal, eveThread.id)).entries.find(entry => entry.type === 'message' && entry.job)
+    assert.equal(assignmentPost?.type === 'message' && assignmentPost.body, `Clean Cabin after Eve checks out, ${startDate}, 10:00 AM MT. Due ${deadline}.`)
     await declineTask(db, cara, eveClean.id, { version: eveClean.version, reason: 'Away that week' })
     assert.equal((await taskRow(`turnover:${eve.id}`))!.assigned_member_id, 'm-dot')
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))

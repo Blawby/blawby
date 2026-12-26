@@ -113,6 +113,8 @@ export interface LevelFlags {
   pane?: DashboardPaneKind
   /** A flow with no tabs: one that creates the organization the tabs would belong to. */
   tabs?: false
+  /** The level opens its document's default child on arrival only, not again once the reader has been in one. */
+  autoOpenOnce?: true
   /** The level has a preview of what it edits, drawn over it, and over any leaf open beside it, while the URL's `editMode` is `preview`. */
   preview?: true
   /** The screen's name, as the workspace description's `screen_names` key it: what its pane says could not be loaded. */
@@ -163,7 +165,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
     [`${root}/:conversation_id/quick-replies/manage`, { id: 'conversation-quick-replies-manage', index: true, frame: true }],
     [`${root}/:conversation_id/quick-replies/manage/:template_id`, { id: 'conversation-quick-reply', index: true, frame: true }],
     [`${root}/:conversation_id/scheduled`, { id: 'conversation-outbox', index: false, aside: true, query: ['offset'] }],
-    [`${root}/:conversation_id`, { id: CONVERSATION_LEVEL_ID, index: true, tab: 'messages' }],
+    [`${root}/:conversation_id`, { id: CONVERSATION_LEVEL_ID, index: true, tab: 'messages', autoOpenOnce: true }],
   ] satisfies Array<[string, SpecialFlags]>)),
   calendar: { id: 'org-calendar', index: true, tab: 'calendar', query: BUSINESS_CALENDAR_QUERY },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
@@ -399,7 +401,7 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     if (rest === '/') return { route: { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }, flags: { id: 'account-today', index: false, tab: 'today' } }
     if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages' } }
     const thread = /^\/messages\/([^/]+)$/.exec(rest)
-    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages' } }
+    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages', autoOpenOnce: true } }
     // A booked conversation's reservation is the account's own record of it, beside the conversation; its activity id is the conversation's.
     const reservation = /^\/messages\/([^/]+)\/reservation(\/agreement\/sign)?$/.exec(rest)
     if (reservation) {

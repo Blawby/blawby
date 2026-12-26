@@ -6,7 +6,6 @@ import { preloadScreen } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
-import { dashboardWidthQueries } from '../../../shared/dashboard-web-css'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
@@ -84,12 +83,6 @@ if (calendarFrame?.hasAttribute('data-calendar-frame')) {
 }
 const paintSession = (paint?.session as { session?: { id?: string } } | null | undefined)?.session?.id
 let arrived = -1
-// The rows the page's screens open on arrival are opened before the app first reads the address, where the screen is wide enough to show them
-// beside their list (a section being made is only offered there), so the app starts at the whole address and nothing moves after it draws.
-if (paint?.opened.length && location.pathname + location.search === paint.url && matchMedia(dashboardWidthQueries.lg).matches) {
-  history.replaceState(history.state, '', paint.opened.at(-1)!)
-  arrived = arrival.length - 2
-}
 function arrive(url: string, sessionId: string | undefined) {
   if (!documents) return undefined
   if (url !== arrival[arrived]) {

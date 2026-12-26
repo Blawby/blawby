@@ -39,13 +39,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   let visit = 0
   let navigation = 0
   let changed = 0
-  /** The reads a navigation started for the screens it opens, each taken by the first of those screens to read its document. */
-  const openings = new Map<string, { controller: AbortController; outcome: Promise<{ value: unknown } | { error: unknown }>; failed?: unknown }>()
-  const take = async (outcome: Promise<{ value: unknown } | { error: unknown }>) => {
-    const answer = await outcome
-    if ('error' in answer) throw answer.error
-    return answer.value
-  }
+  let opening: { path: string; controller: AbortController; take(): Promise<unknown> } | undefined
   const generation = (path: string) => generations.get(path) ?? 0
   function forget(path: string) {
     held.delete(path)
@@ -128,21 +122,16 @@ export function createDocuments(request: () => DashboardHost['request'], report:
 
   async function currentRead(path: string, signal?: AbortSignal): Promise<unknown> {
     if (signal?.aborted) throw aborted(signal)
-    const prepared = signal ? undefined : openings.get(path)
-    if (prepared) {
-      openings.delete(path)
-      return take(prepared.outcome)
+    if (!signal && opening?.path === path) {
+      const prepared = opening
+      opening = undefined
+      return prepared.take()
     }
     return join(path, signal, false, flightFor(path, false))
   }
-  function closeOpenings(keep: readonly string[] = []) {
-    for (const [path, opening] of openings) {
-      if (keep.includes(path)) continue
-      openings.delete(path)
-      // A read that failed before any screen took it is reported here; one still on the wire is cancelled, as nobody will draw it.
-      if ('failed' in opening) void report()(opening.failed, 'Dashboard background refresh')
-      else opening.controller.abort()
-    }
+  function closeOpening() {
+    opening?.controller.abort()
+    opening = undefined
   }
 
   let connections = 0
@@ -150,35 +139,36 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   const store = {
     connect() {
       if (!connections++) disconnect = subscribeChanges(scope => { store.invalidate(scope); store.refresh(scope) })
-      return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpenings() } }
+      return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpening() } }
     },
-    /** The address now on screen reads `paths`: a read started for any other screen is no longer anyone's. */
-    finishNavigation(paths: readonly string[]) {
+    finishNavigation(path?: string) {
       navigation++
-      closeOpenings(paths)
+      if (opening?.path !== path) closeOpening()
     },
-    /** Starts the read of a screen a navigation opens, unless its document is held, and returns how it ends; the screen that takes it shows a failure. Without `eager`, only a read already on the wire is taken. */
-    open(path: string, eager = true): Promise<{ value: unknown } | { error: unknown }> | undefined {
-      const started = openings.get(path)
-      if (started) return started.outcome
-      if (held.has(path) || (!eager && !reading.has(path))) return undefined
+    open(path?: string, eager = true) {
+      if (path && opening?.path === path) return
+      closeOpening()
+      if (!path || held.has(path) || (!eager && !reading.has(path))) return
       const controller = new AbortController()
-      const opening: { controller: AbortController; outcome: Promise<{ value: unknown } | { error: unknown }>; failed?: unknown } = {
-        controller,
-        outcome: currentRead(path, controller.signal).then(value => ({ value }), (error: unknown) => {
-          if (!controller.signal.aborted) opening.failed = error
-          return { error }
-        }),
-      }
-      openings.set(path, opening)
-      return opening.outcome
+      const result = currentRead(path, controller.signal).then(value => ({ value }), error => ({ error }))
+      opening = { path, controller, async take() {
+        const outcome = await result
+        if ('error' in outcome) throw outcome.error
+        return outcome.value
+      } }
+    },
+    /** A screen opens the row its document names beside it, which was read ahead with it: that answer is the row's own read. One from an earlier address is checked again. */
+    openBeside(path: string) {
+      const entry = held.get(path)
+      if (entry?.read !== navigation) return
+      closeOpening()
+      opening = { path, controller: new AbortController(), take: () => Promise.resolve(entry.value) }
     },
     invalidate(scope: DocumentChange) {
       for (const path of new Set([...held.keys(), ...reading.keys(), ...[...listeners].map(item => item.path)])) {
         if (!affectedDocument(scope, path)) continue
         generations.set(path, ++changed)
-        openings.get(path)?.controller.abort()
-        openings.delete(path)
+        if (opening?.path === path) closeOpening()
         const outdated = reading.get(path)
         reading.delete(path)
         held.delete(path)
@@ -222,7 +212,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     read: currentRead,
     held: (path: string) => held.get(path)?.value,
     arriving(path: string): Promise<unknown> | undefined {
-      if (openings.has(path) || reading.has(path)) return currentRead(path)
+      if (opening?.path === path || reading.has(path)) return currentRead(path)
     },
     prefetch(path: string, signal?: AbortSignal): Promise<unknown> {
       if (signal?.aborted) throw aborted(signal)

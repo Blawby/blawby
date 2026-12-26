@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9c760479-d5cb-4cfc-a817-876f018072c2",
+  "id": "9e9f141c-1ef5-4cc2-a8c8-ebdc1702c574",
   "prevId": "10a532f9-dbcc-41ab-bf99-d11b3ea8c65a",
   "tables": {
     "account": {
@@ -12527,13 +12527,6 @@
         },
         "hosted_channels": {
           "name": "hosted_channels",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "vrbo_setup_at": {
-          "name": "vrbo_setup_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

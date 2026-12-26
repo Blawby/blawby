@@ -28,7 +28,7 @@ export default defineHandler(async (event) => {
     const secondary = await validateInternalRequest(event, { CHANNEX_WEBHOOK_SECRET: production.webhook_secret }, CHANNEX_WEBHOOK_CALLER)
     if (!secondary.ok) return jsonResponse({ error: secondary.error }, { status: secondary.status })
   }
-  const body = await readBody<{ event?: unknown; timestamp?: unknown; property_id?: unknown; payload?: { revision_id?: unknown; booking_revision_id?: unknown } }>(event)
+  const body = await readBody<{ event?: unknown; property_id?: unknown; payload?: { revision_id?: unknown; booking_revision_id?: unknown } }>(event)
   const propertyId = body?.property_id
   if (production && typeof propertyId === 'string' && production.transfers.some(transfer => transfer.property_ids.includes(propertyId)) === primary.ok) {
     return jsonResponse({ error: 'Webhook property belongs to a different account' }, { status: 403 })
@@ -43,8 +43,7 @@ export default defineHandler(async (event) => {
   })
   // The events registered for this webhook (CHANNEX_WEBHOOK_EVENTS); anything else is ignored.
   if (!CHANNEX_WEBHOOK_EVENTS.some(name => name === body?.event)) return jsonResponse({ status: 'ignored', reason: 'unsupported_event' })
-  const channelEvent = CHANNEL_WEBHOOK_EVENTS.find(name => name === body?.event)
-  if (channelEvent) return jsonResponse(await recordChannelWebhook(env, channelEvent, propertyId, body?.payload, body?.timestamp))
+  if (CHANNEL_WEBHOOK_EVENTS.some(name => name === body?.event)) return jsonResponse(await recordChannelWebhook(env, propertyId, body?.payload))
   if (body?.event === 'review' || body?.event === 'updated_review') {
     return jsonResponse(await mirrorChannexGuestReview(env.DB, env, body.event, body.property_id, body.payload, requestNow(event)))
   }

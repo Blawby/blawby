@@ -11,9 +11,12 @@ import { CHANNEX_WEBHOOK_CALLER } from '~/server/utils/internal-secret'
  * Channex delivers only to the property's own.
  */
 
-/** The channel events whose channel, read again, is what a home's booking status shows. */
-export const CHANNEL_WEBHOOK_EVENTS = ['new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel',
-  'disconnect_channel', 'disconnect_listing', 'channel_removal_warning'] as const
+/**
+ * The channel events whose channel, read again, is what a home's booking status shows: the ones Channex documents with a `channel_id`
+ * (docs.channex.io webhook-collection). new_channel, updated_channel, disconnect_channel and disconnect_listing have no documented
+ * payload and none appears in the staging account's live feed, so nothing could be read from them.
+ */
+export const CHANNEL_WEBHOOK_EVENTS = ['activate_channel', 'deactivate_channel', 'channel_removal_warning'] as const
 
 /** The events the webhook handler takes; every other event is answered `ignored`. */
 export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review', ...CHANNEL_WEBHOOK_EVENTS] as const

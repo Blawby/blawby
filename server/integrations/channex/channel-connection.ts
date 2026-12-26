@@ -828,6 +828,7 @@ export class ChannexConnection {
           params: [this.organizationId, productId, listingId],
         }, ...observations], { operation: 'Enable an imported Airbnb listing', action: 'sync it with Airbnb' })
         if (!enabled?.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
+        await publishBusinessInvalidation(this.env, this.organizationId)
         Object.assign(mapping, { import_stage: 'reservations', enabled: 1 })
         break
       }
@@ -947,7 +948,7 @@ export class ChannexConnection {
     return [
       { query: 'DELETE FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ?', params: [this.organizationId, productId] },
       { query: "DELETE FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex'", params: [productId] },
-      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channels = NULL, vrbo_setup_at = NULL, enabled = 0, updated_at = ?
+      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channels = NULL, enabled = 0, updated_at = ?
         WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex')`,
       params: [now(), this.organizationId, productId] },
       { query: `DELETE FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
@@ -1458,13 +1459,14 @@ export class ChannexConnection {
     const at = now()
     const channels = await propertyChannels(this.env, mapping.property_id, channelCode)
     const observations = await hostedChannelQueries(this.env, { organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id }, channels, mapping.hosted_channels, at, channelCode)
-    if (!channelCode) observations.push({ query: "UPDATE product_channel_mappings SET vrbo_setup_at = NULL WHERE organization_id = ? AND product_id = ? AND provider = 'channex'",
-      params: [this.organizationId, productId] })
     const active = Number(channels.some(channel => mapsActiveRate(channel, mapping.rate_plan_id)))
     const airbnbEnabled = !active && await queryFirst(this.db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND enabled = 1', [this.organizationId, productId])
     if (airbnbEnabled || (channelCode && !active) || mapping.enabled === active) {
-      await executeBatch(this.db, observations, { operation: 'Record hosted channel mappings' })
-      await publishBusinessInvalidation(this.env, this.organizationId)
+      // Nothing to record when Channex reports no channel of the setup's kind and none was stored.
+      if (observations.length) {
+        await executeBatch(this.db, observations, { operation: 'Record hosted channel mappings' })
+        await publishBusinessInvalidation(this.env, this.organizationId)
+      }
       return Boolean(active || airbnbEnabled && !channelCode)
     }
     const [changed] = await executeWithinCapacity(this.env, this.db, this.organizationId, [{

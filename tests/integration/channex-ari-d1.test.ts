@@ -76,6 +76,7 @@ class FakeChannex {
   minimums = new Map(['1', '2', '3'].map(id => [`listing-${id}`, 2]))
   channelSettings: Record<string, unknown> = { min_stay_type: 'Arrival', token_invalid: false }
   missingMapping: string | null = null
+  channelActive = true
   ratePlanReads: string[] = []
   properties = new Map(['1', '2', '3'].map(id => [`prop-${id}`, { settings: { min_stay_type: 'arrival' } }]))
   ratePlans = new Map<string, Record<string, unknown>>(['1', '2', '3'].map(id => [`rate-${id}`, { min_stay_arrival: 2, options: [{ occupancy: 4, is_primary: true, rate: id === '1' ? '150.00' : id === '2' ? '0.00' : '90.00' }] }]))
@@ -108,7 +109,7 @@ class FakeChannex {
       }) } } })
     }
     if ((init.method ?? 'GET') === 'GET' && ['/channels', '/channels/chan-1'].includes(path)) {
-      const channel = { id: 'chan-1', type: 'channel', attributes: { channel: 'AirBNB', is_active: true,
+      const channel = { id: 'chan-1', type: 'channel', attributes: { channel: 'AirBNB', is_active: this.channelActive,
         properties: ['prop-1', 'prop-2', 'prop-3'], settings: this.channelSettings,
         rate_plans: ['1', '2', '3'].filter(listing => listing !== this.missingMapping).map(listing => ({ id: `map-${listing}`, rate_plan_id: `rate-${listing}`, settings: { listing_id: `listing-${listing}` } })) } }
       return Response.json(path === '/channels' as string ? { data: [channel], meta: { total: 1 } } : { data: channel })
@@ -717,34 +718,33 @@ test('the booking status is what Channex said: its webhooks and its answer to th
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
-  const channelState = async () => (await readStayHome(db, manager, connected)).listing_status.channels.find(row => row.channel === 'AirBNB')
-  const unlisted = { channel: 'AirBNB', status: 'unlisted' }
+  const channelState = async () => (await readStayHome(db, manager, connected)).listing_status.channels.find(row => row.channel === 'airbnb')
+  const unlisted = { channel: 'airbnb', status: 'unlisted' }
   try {
     // Nothing Channex has said yet: the dot is red, and the day's delivery reads no listing status.
     await deliverPendingChannelNights(env, ORG, Date.now())
     assert.deepEqual(await channelState(), unlisted)
-    // Channex reports the channel active and mapped; Airbnb has not yet said the listing takes bookings.
-    await recordChannelWebhook(env, 'activate_channel', 'prop-1', { channel_id: 'chan-1' }, new Date().toISOString())
+    // Channex reports the channel active and mapped (activate_channel's documented payload); Airbnb has not yet said the listing takes bookings.
+    const activated = { title: 'Airbnb', channel_id: 'chan-1', ota_name: 'Airbnb' }
+    assert.deepEqual(await recordChannelWebhook(env, 'prop-1', activated), { status: 'recorded' })
     assert.deepEqual(await channelState(), unlisted)
     // The host lists it on Airbnb: Airbnb's answer is stored, and the dot is green on every read.
     await db.prepare("UPDATE subscription SET plan = 'business' WHERE id = 'sub-org'").run()
     assert.deepEqual(await new ChannexConnection(db, env, ORG, OWNER).publishListing('listing-1'), { listing_id: 'listing-1', listed: true })
-    assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'listed' })
-    assert.deepEqual((await getProduct(db, ORG, connected)).stay?.listing_status?.channels.find(row => row.channel === 'AirBNB'), await channelState())
-    // A new local day changes nothing: there is no re-read to wait for.
+    assert.deepEqual(await channelState(), { channel: 'airbnb', status: 'listed' })
+    assert.deepEqual((await getProduct(db, ORG, connected)).stay.listing_status.channels.find(row => row.channel === 'airbnb'), await channelState())
+    // A new local day changes nothing: no status depends on the time.
     mock.timers.setTime(nextRoll() + 60_000)
-    assert.deepEqual(await channelState(), { channel: 'AirBNB', status: 'listed' })
-    // Airbnb disconnects the listing: Channex stops mapping it, and the event's own channel, read again, says so.
-    channex.missingMapping = '1'
-    await recordChannelWebhook(env, 'disconnect_listing', 'prop-1', { channel_id: 'chan-1', listing_id: 'listing-1' }, new Date().toISOString())
+    assert.deepEqual(await channelState(), { channel: 'airbnb', status: 'listed' })
+    // Channex deactivates the channel: the event's own channel, read again, is inactive, and the dot is red.
+    channex.channelActive = false
+    assert.deepEqual(await recordChannelWebhook(env, 'prop-1', { ...activated }), { status: 'recorded' })
     assert.deepEqual(await channelState(), unlisted)
     assert.equal(await db.prepare('SELECT has_availability FROM product_airbnb_listings WHERE organization_id = ? AND listing_id = ?').bind(ORG, 'listing-1').first('has_availability'), 1,
-      'the listing keeps what Airbnb last said of it; the unmapped channel makes the dot red')
-    channex.missingMapping = null
-    // An event that names no channel is refused rather than widened into reading the property.
-    await assert.rejects(recordChannelWebhook(env, 'updated_channel', 'prop-1', {}, new Date().toISOString()), /names no channel/)
-    const receipts = await db.prepare("SELECT json_extract(payload_json, '$.metadata.event') AS event FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.channel_observed' ORDER BY rowid").bind(ORG).all()
-    assert.deepEqual(receipts.results.map(row => row.event), ['activate_channel', 'disconnect_listing'])
+      'the listing keeps what Airbnb last said of it; the inactive channel makes the dot red')
+    channex.channelActive = true
+    // An event that names no channel can never succeed, so it answers 400, which Channex does not retry.
+    await assert.rejects(recordChannelWebhook(env, 'prop-1', {}), (error: { statusCode?: number }) => error.statusCode === 400)
   } finally {
     mock.timers.setTime(NOW)
     globalThis.fetch = realFetch

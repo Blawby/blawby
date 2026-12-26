@@ -485,7 +485,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
       if (change) await localSql(baseURL!, change)
       await page.goto(publicationPath)
       await expect(statusCard.getByText(title, { exact: true })).toBeVisible()
-      await expect(statusCard.getByTestId('catalog-channel-AirBNB')).toHaveAccessibleName(`Airbnb, ${label}`)
+      await expect(statusCard.getByTestId('catalog-channel-airbnb')).toHaveAccessibleName(`Airbnb, ${label}`)
       await page.screenshot({ path: testInfo.outputPath(`listing-editor-status-airbnb-${state}-375.png`), animations: 'disabled' })
       await page.goto(`/dashboard/${slug}/products`)
       const tile = page.getByTestId(`selector-item-${productId}`).filter({ visible: true })

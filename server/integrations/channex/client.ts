@@ -1,3 +1,4 @@
+import type { StayChannel } from '~/shared/stay-channels'
 import { inflateRawSync } from 'node:zlib'
 import { Buffer } from 'node:buffer'
 import { z } from 'zod'
@@ -188,6 +189,8 @@ export async function channexList(env: ChannexEnv, path: string, type: string, f
 }
 
 export const VRBO_CHANNEL = 'VRBO'
+/** The Channex channel adapters Blawby takes bookings from, by the booking channel each is (shared/stay-channels). */
+export const CHANNEX_ADAPTERS = { AirBNB: 'airbnb', VRBO: 'vrbo', BookingCom: 'booking_com' } as const satisfies Record<string, StayChannel>
 export const VRBO_IFRAME_CHANNEL = 'VRB'
 
 export async function propertyChannels(env: ChannexEnv, propertyId: string, channelCode?: string) {

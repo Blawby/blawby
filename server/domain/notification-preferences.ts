@@ -5,11 +5,11 @@ import {
   NOTIFICATION_CATEGORY_DEFAULTS,
   isMandatoryEmailCategory,
   isNotificationCategory,
-  notificationCategoryLabels,
   type NotificationCategory,
   type NotificationCategorySetting,
   type NotificationChannel,
 } from '~/shared/notification-categories'
+import { notificationCategoryLabels } from '~/shared/platform-locales'
 import { syncProductNewsContact, type ProductNewsEnv } from '~/server/domain/product-news-contacts'
 
 interface PreferenceRow {

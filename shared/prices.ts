@@ -280,6 +280,22 @@ export function majorAmountToMinor(value: string, currency: CurrencyCode): numbe
   return minor
 }
 
+/** A weekend amount follows the base price. */
+export function stayWeekendPrice(base: number | null, adjustment: number | undefined, currency: CurrencyCode): number | null {
+  if (base === null || adjustment === undefined) return base
+  const unit = 10n ** BigInt(currencyFractionDigits(currency))
+  const numerator = BigInt(base) * (10_000n + BigInt(Math.round(adjustment * 100)))
+  const denominator = 10_000n * unit
+  return Number(((numerator + denominator / 2n) / denominator) * unit)
+}
+
+/** A night's price moved by a whole percent, rounded to its minor unit: the nights write and its read-back agree on this. */
+export function changeNightPrice(priceMinor: number, percent: number): number {
+  // Exact integers, half up: floating point loses minor units on large amounts.
+  const scaled = BigInt(priceMinor) * BigInt(100 + percent)
+  return Number(scaled / 100n + (scaled % 100n >= 50n ? 1n : 0n))
+}
+
 // One formatter per locale, currency and precision: building one loads ICU's locale data on every amount otherwise. The locale is the caller's spelling, so at most 500 are kept.
 const amountFormats = new Map<string, Intl.NumberFormat>()
 

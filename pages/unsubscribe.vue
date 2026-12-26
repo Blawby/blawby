@@ -14,7 +14,8 @@
 </template>
 
 <script setup lang="ts">
-import { notificationCategoryLabels, isNotificationCategory } from '~/shared/notification-categories'
+import { isNotificationCategory } from '~/shared/notification-categories'
+import { notificationCategoryLabels } from '~/shared/platform-locales'
 const { t } = useI18n()
 
 

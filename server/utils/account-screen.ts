@@ -22,7 +22,7 @@ import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 import { presentProductSql, type BatchQuery } from '~/server/db'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
-import { describeNotificationSetting, isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS } from '~/shared/notification-categories'
+import { isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS, type NotificationCategorySetting } from '~/shared/notification-categories'
 import { prepareBuyerMemberships } from '~/server/domain/memberships'
 import { prepareAccountBookingScreen } from '~/server/utils/account-booking-screen'
 import { preparePurchaseDetails, type DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -215,6 +215,14 @@ const NOTIFICATION_SYMBOLS = {
 const PAYMENT_ART = '/images/empty-states/payments.webp'
 const CHANNELS = ['email', 'whatsapp', 'push'] as const
 
+/** The state a settings row previews, without restating the channel names twice. */
+function describeNotificationSetting(setting: NotificationCategorySetting, locale = 'en'): string {
+  const channels = ([['email', setting.email], ['whatsapp', setting.whatsapp], ['push', setting.push]] as const)
+    .filter(([, enabled]) => enabled)
+    .map(([channel]) => platformText(locale, `cms_metadata.notifications.channel_${channel}`))
+  return channels.length ? new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(channels)
+    : platformText(locale, 'cms_metadata.notifications.off')
+}
 
 /** The installed Better Auth adapter owns the session and linked account reads. */
 export async function readLoginMethods(event: H3Event, current: string, timezone: string | undefined, includeProviders: boolean) {

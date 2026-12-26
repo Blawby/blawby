@@ -26,7 +26,6 @@ import { cloudflareEnv } from '~/server/utils/api-response'
 import { insightsPane } from '~/server/domain/insights'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
 import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
-import { isAirbnbSupport } from '~/shared/messages-contract'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { isRecord } from '~/server/utils/type-guards'
 import { personalWorkspace } from '~/server/utils/workspace-description'
@@ -366,11 +365,11 @@ export function prepareAccountPage(event: H3Event, url: string) {
 
 function directConversationReservation(level: DashboardLevel, document: unknown, at: string) {
   const personal = level.id === ACCOUNT_CONVERSATION_LEVEL_ID
-  if (!personal && level.id !== CONVERSATION_LEVEL_ID || !dashboardAutoOpens(level, at)) return undefined
+  if ((!personal && level.id !== CONVERSATION_LEVEL_ID) || !dashboardAutoOpens(level, at)) return undefined
   const address = new URL(at, 'https://dashboard.local')
   if (personal && address.searchParams.get('intent') === 'booking-change') return undefined
   const thread = (document as CatalogScreenDocument | undefined)?.thread
-  if (!thread?.reservation_to || thread.page.conversation.kind !== 'guest' || isAirbnbSupport(thread.page.conversation)) return undefined
+  if (!thread?.reservation_to || thread.page.conversation.kind !== 'guest') return undefined
   return thread.reservation_to + address.search
 }
 

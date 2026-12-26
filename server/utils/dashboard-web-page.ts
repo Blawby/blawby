@@ -12,8 +12,8 @@ import { dashboardNavCss } from '~/shared/dashboard-web-nav'
 import { dashboardNavSymbols, writeDashboardStaticFrame } from './dashboard-static-frame'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 
-/** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
-interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; route: string[]; screens: Record<string, string[]> }
+/** Scripts for the two shared layouts, the active Expo route and the document screens (scripts/build-expo-web.mjs). */
+interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; layouts: string[]; routes: Record<string, string[]>; screens: Record<string, string[]> }
 let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string; beforeEntry: string; fromEntry: string }> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
@@ -75,7 +75,9 @@ if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) {
     return level.screen === 'business_calendar'
       ? [...scripts, ...calendarDocumentRenderers(payload.paint?.documents[level.documentPath]).flatMap(renderer => expo.screens[renderer]!)] : scripts
   })
-  const screenScripts = [...new Set([...expo.route, ...paneScripts])].filter(src => !expo.bootstrap.includes(src))
+  const leaf = url.pathname.replace(/\/+$/, '').split('/').slice(3).join('/') || 'index'
+  const route = Object.hasOwn(expo.routes, leaf) ? expo.routes[leaf]! : expo.routes['[...path]']!
+  const screenScripts = [...new Set([...expo.layouts, ...route, ...paneScripts])].filter(src => !expo.bootstrap.includes(src))
   const homes = level?.screen === 'business_calendar' && calendarHomesOperation(document)
   const status = 'status' in answer ? answer.status : 'notFound' in answer ? 404 : 200
   const headers = new Headers({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' })

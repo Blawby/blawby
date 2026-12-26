@@ -4,10 +4,10 @@ import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
 import { router } from 'expo-router/build/imperative-api'
 import { resolveHref } from 'expo-router/build/link/href'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
-import { shownDashboardLevels } from '@blawby/dashboard/native'
+import { shownDashboardLevels, widthNow } from '@blawby/dashboard/native'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
-import { resolveDashboardLevels, screenAddress as paneAddress, type DashboardLevel } from '../../../shared/dashboard-route'
+import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, screenAddress as paneAddress, type DashboardLevel } from '../../../shared/dashboard-route'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -159,6 +159,23 @@ export function sheetOpener(previous: Pick<StackRoute, 'name' | 'params'> | unde
   return backdrop && screenAddress(backdrop) === screenAddress(to) ? 'step' : undefined
 }
 
+/** An inbox panel replaces the selected conversation. Restore its exact visit, including filters and any paired reservation. */
+function inboxOpener({ index, routes }: NavigationState, to: string) {
+  const active = dashboardVisitAddress(routes[index])
+  if (!active || !widthNow('lg')) return -1
+  const levels = resolveDashboardLevels(active)
+  if (!levels.at(-1)?.aside || levels.at(-2)?.id !== 'organization-messages' || sheetBackdrop(active) !== to) return -1
+  for (let at = index - 1; at >= 0; at--) {
+    if (sheetOpener(routes[at], active) === 'step') continue
+    const before = dashboardVisitAddress(routes[at])
+    if (!before || sheetBackdrop(before)) break
+    const { search } = new URL(before, 'https://blawby.invalid')
+    const [inbox, thread] = resolveDashboardLevels(before)
+    return inbox && thread?.id === CONVERSATION_LEVEL_ID && matchesVisit(inbox.path + search, to) ? at : -1
+  }
+  return -1
+}
+
 /** The Menu immediately below the native Account settings flow. */
 export function accountMenuOpener({ index, routes }: Pick<NavigationState, 'index' | 'routes'>) {
   for (let at = index; at > 0; at--) {
@@ -197,7 +214,7 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
   const { index, routes } = state
   const under = routes.slice(0, index)
   const opener = record !== undefined ? openedOver(under, record)
-    : System.OS !== 'web' && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : -1
+    : System.OS !== 'web' && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : inboxOpener(state, to)
   const destination = opener >= 0 ? opener : under.findLastIndex(route => {
     const address = dashboardVisitAddress(route)
     return address !== undefined && matchesVisit(address, to)

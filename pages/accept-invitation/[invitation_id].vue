@@ -25,7 +25,6 @@
           {{ screen.verification.resend_label }}
         </UButton>
       </form>
-      <UButton :to="appUrl" external color="neutral" variant="link" block>{{ t(recovery ? 'cms.open_app_notification' : 'cms.open_app_invitation') }}</UButton>
     </template>
 
     <template v-else-if="screen.joined && !declined">
@@ -35,7 +34,6 @@
       </div>
       <UButton block size="lg" :loading="busy" :disabled="!ready" @click="accept">{{ t('cms.accept_invitation') }}</UButton>
       <UButton block size="lg" color="neutral" variant="ghost" :disabled="busy || !ready" @click="decline">{{ t('cms.decline') }}</UButton>
-      <UButton :to="appUrl" external color="neutral" variant="link" block>{{ t('cms.open_app_invitation') }}</UButton>
     </template>
 
     <div v-else-if="declined">
@@ -64,7 +62,6 @@ const invitationId = String(route.params.invitation_id || '')
 const id = encodeURIComponent(invitationId)
 const invitationPath = recovery ? '/auth/team-notification/' + id : '/accept-invitation/' + id
 const reference = recovery ? { delivery_ref: invitationId } : { invitation_id: invitationId }
-const appUrl = 'krabiclaw://invitation?' + new URLSearchParams(recovery ? { delivery_ref: invitationId } : { id: invitationId }).toString()
 const screen = await applicationFetch<InvitationScreen>('/api/account/invitation', {
   query: recovery ? { delivery_ref: invitationId } : { id: invitationId },
   validate: (value): value is InvitationScreen => invitationScreenSchema.safeParse(value).success,

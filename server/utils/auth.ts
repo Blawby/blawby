@@ -645,8 +645,9 @@ function buildAuth(env: CloudflareEnv) {
           if (Object.keys(ctx.body ?? {}).some(field => !fields.includes(field))) {
             throw new APIError('BAD_REQUEST', { code: 'INVALID_LINK_VERIFICATION', message: 'Open the link from your email to request a code.' })
           }
-          const email = recovery ? (await teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET))?.email
+          const recipient = recovery ? await teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET)
             : await pendingInvitationRecipient(getOrgAdapter(ctx.context, configuredOrganizationOptions), ctx.body?.invitation_id)
+          const email = recipient?.email
           if (!email) {
             if (!recovery) throw new APIError('NOT_FOUND', { code: 'INVITATION_UNAVAILABLE', message: 'Invitation unavailable' })
             if (sending) return ctx.json({ success: true })

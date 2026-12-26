@@ -3,7 +3,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth, getAuthSession } from '~/server/utils/auth'
-import { organizationAdapter, roleAllows } from '~/server/utils/member-access'
+import { organizationAdapter, organizationById, roleAllows } from '~/server/utils/member-access'
 import { teamNotificationRecipient } from '~/server/utils/team-notification-link'
 import { taskFormReturnPath } from '~/shared/task-form'
 import { guestConversationPath } from '~/shared/messages-contract'
@@ -48,26 +48,33 @@ export async function readInvitationScreen(event: H3Event, invitationId?: string
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   if (!invitationId) return { title: t('choose_an_invitation'), presentation: dashboardPresentation, fields: [], rows: [] }
   const env = cloudflareEnv(event)
-  const auth = createAuth(env)
   const base = { presentation: dashboardPresentation, fields: [], back_to: ACCOUNT_WORKSPACE_PICKER.to }
-  const [email, session] = await Promise.all([
+  const [recipient, session] = await Promise.all([
     organizationAdapter(env).then(adapter => pendingInvitationRecipient(adapter, invitationId)),
     getAuthSession(event, env, { authoritative: true }),
   ])
-  if (!email) return { ...base, title: t('invitation_unavailable'), rows: [] }
+  if (!recipient) return { ...base, title: t('invitation_unavailable'), rows: [] }
+  const { email, inviter_name: inviter } = recipient
+  const heading = (organization: string) => {
+    if (!inviter.trim() || !organization.trim()) throw new Error('The invitation requires an inviter name and workspace name')
+    return t('invitation_join_organization', { inviter, organization })
+  }
   if (!session?.user.emailVerified || session.user.email.toLowerCase() !== email) {
+    const organization = await organizationById(env, recipient.organization_id, event)
+    if (!organization) return { ...base, title: t('invitation_unavailable'), rows: [] }
     const masked = `${email[0]}•••@•••`
     const url = new URL('/accept-invitation/' + encodeURIComponent(invitationId), env.BETTER_AUTH_URL).href
     const lead = t('invitation_code_offer', { email: masked })
     return {
       ...base,
-      title: t('join_workspace'),
+      title: heading(organization.name),
+      organization_name: organization.name,
       lead,
       rows: [{ id: 'verify-invitation', label: t('continue'), external_url: url }],
       verification: verificationScreen(t, lead, t('invitation_code_sent', { email: masked })),
     }
   }
-  const invitation = await auth.api.getInvitation({ headers: event.req.headers, query: { id: invitationId } }).catch((error: unknown) => {
+  const invitation = await createAuth(env).api.getInvitation({ headers: event.req.headers, query: { id: invitationId } }).catch((error: unknown) => {
     if (!isAPIError(error)) throw error
     if (error.body?.code === 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION'
       || error.body?.code === 'INVITER_IS_NO_LONGER_A_MEMBER_OF_THE_ORGANIZATION'
@@ -89,9 +96,9 @@ export async function readInvitationScreen(event: H3Event, invitationId?: string
     ({ id, label, action: { kind: 'request' as const, label, requests: [{ path, method: 'POST' as const, body: { invitationId } }], return_to } })
   return {
     ...base,
-    title: t('invitation_join_organization', { organization: invitation.organizationName }),
+    title: heading(invitation.organizationName),
     organization_name: invitation.organizationName,
-    lead: t('invitation_details', { organization: invitation.organizationName, role, email: invitation.email, expires }),
+    lead: t('invitation_details', { role, email: invitation.email, expires }),
     rows: [
       answer('accept', t('accept_invitation'), '/api/auth/organization/accept-invitation', destination),
       answer('decline', t('decline'), '/api/auth/organization/reject-invitation', ACCOUNT_WORKSPACE_PICKER.to),

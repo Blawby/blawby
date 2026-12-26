@@ -152,9 +152,13 @@ test('invitation and team links verify only their recorded mailbox and require c
     const unsigned = await readScreen(invitationId)
     assert.deepEqual(await readScreen(invitationId, wrongAccount), unsigned)
     assert.equal(unsigned.verification?.lead, 'Continue to send a sign-in code to c•••@•••.')
-    assert.equal(unsigned.organization_name, undefined)
+    assert.equal(unsigned.title, 'owner invited you to join Strut Stays')
+    assert.equal(unsigned.organization_name, 'Strut Stays')
+    assert.equal(JSON.stringify(unsigned).includes(INVITEE), false)
     assert.equal(unsigned.joined, undefined)
-    assert.equal((await readScreen(String(original.body.id))).verification, undefined)
+    const expiredScreen = await readScreen(String(original.body.id))
+    assert.equal(expiredScreen.verification, undefined)
+    assert.equal(expiredScreen.organization_name, undefined)
     const expired = await post('/email-otp/send-verification-otp', null, { invitation_id: original.body.id })
     assert.deepEqual([expired.status, expired.body.code], [404, 'INVITATION_UNAVAILABLE'])
     const spoofed = await post('/email-otp/send-verification-otp', wrongAccount, { invitation_id: invitationId, email: 'other@example.test' })
@@ -207,7 +211,8 @@ test('invitation and team links verify only their recorded mailbox and require c
     const join = screen.rows.find(row => row.id === 'accept')?.action
     assert.equal(join?.kind === 'request' && join.return_to, '/dashboard/strut?range=upcoming')
     const detailExpiry = formatTimestamp(String(resent.body.expiresAt), 'en', 'America/Denver', { month: 'long', day: 'numeric', year: 'numeric' })
-    assert.equal(screen.lead, `You've been invited to join Strut Stays on Blawby as Cleaner. The invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
+    assert.equal(screen.title, unsigned.title)
+    assert.equal(screen.lead, `Your role will be Cleaner. This invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
     assert.equal(await db.prepare('SELECT role FROM member WHERE "organizationId" = ? AND "userId" = ?').bind(ORG, 'invitee').first(), null)
 
     // While the invitation is open, the invitee cannot start a business of their own.

@@ -11,13 +11,14 @@ import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
 import { teamScreenEndpoint } from '../../shared/catalog-routes.ts'
 import { applySchema } from './support/schema.ts'
+import { invitationScreenSchema } from '../../shared/auth/invitation.ts'
 
 const BASE = 'https://invitation-proof.example'
 const PASSWORD = 'InvitationProof123!'
 const ORG = 'org'
 const INVITEE = 'cleaner@invitation-proof.example'
 
-test('an email invitation is private, uses normal sign-in, and creates a membership only when accepted', { timeout: 120_000 }, async (t) => {
+test('an invitation verifies its own mailbox, switches the session and requires explicit acceptance', { timeout: 120_000 }, async (t) => {
   const deliveries = t.mock.method(console, 'info')
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'invitation-proof', compatibilityDate: '2024-11-01',
@@ -116,16 +117,46 @@ test('an email invitation is private, uses normal sign-in, and creates a members
     assert.deepEqual([wrongAnswer.status, wrongAnswer.body.code], [403, 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION'])
     const wrongRead = await getInvitation(wrongAccount)
     assert.deepEqual([wrongRead.status, wrongRead.body.code], [403, 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION'], JSON.stringify(wrongRead.body))
-    const token = await signIn(INVITEE)
+    const readScreen = async (id: string, token?: string) => {
+      const url = new URL('/api/account/invitation', BASE)
+      url.searchParams.set('id', id)
+      const response = await app.request(Object.assign(new Request(url, { headers: token ? { authorization: `Bearer ${token}` } : {} }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200)
+      return invitationScreenSchema.parse(await response.json())
+    }
+    const unsigned = await readScreen(invitationId)
+    assert.deepEqual(await readScreen(invitationId, wrongAccount), unsigned)
+    assert.equal(unsigned.verification?.lead, 'Continue to send a sign-in code to c•••@•••.')
+    assert.equal(unsigned.organization_name, undefined)
+    assert.equal(unsigned.joined, undefined)
+    assert.equal((await readScreen(String(original.body.id))).verification, undefined)
+    const expired = await post('/email-otp/send-verification-otp', null, { invitation_id: original.body.id })
+    assert.deepEqual([expired.status, expired.body.code], [404, 'INVITATION_UNAVAILABLE'])
+    const spoofed = await post('/email-otp/send-verification-otp', wrongAccount, { invitation_id: invitationId, email: 'other@example.test' })
+    assert.equal(spoofed.status, 400)
+    const cancelled = await post('/organization/cancel-invitation', ownerToken, { invitationId: unsent.body.id })
+    assert.equal(cancelled.status, 200)
+    assert.equal((await readScreen(String(unsent.body.id))).verification, undefined)
+
+    // Use Better Auth's server-only operation to obtain a code without delivering mail.
+    const otp = await auth.api.createVerificationOTP({ body: { email: INVITEE, type: 'sign-in' } })
+    const invalid = await post('/sign-in/email-otp', wrongAccount, { invitation_id: invitationId, otp: 'wrong-code' })
+    assert.deepEqual([invalid.status, invalid.body.code, invalid.token], [400, 'INVALID_OTP', null])
+    const switched = await post('/sign-in/email-otp', wrongAccount, { invitation_id: invitationId, otp })
+    assert.equal(switched.status, 200)
+    assert.ok(switched.token)
+    const token = switched.token
+    const consumed = await post('/sign-in/email-otp', wrongAccount, { invitation_id: invitationId, otp })
+    assert.deepEqual([consumed.status, consumed.body.code, consumed.token], [400, 'INVALID_OTP', null])
     const invitation = await getInvitation(token)
     assert.equal(invitation.status, 200)
     assert.equal(invitation.body.email, INVITEE)
     assert.equal(invitation.body.organizationName, 'Strut Stays')
     assert.equal(invitation.body.role, 'member')
-    const screen = await app.request(Object.assign(new Request(`${BASE}/api/account/invitation?id=${invitationId}`, { headers: { authorization: `Bearer ${token}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-    assert.equal(screen.status, 200, await screen.clone().text())
+    const screen = await readScreen(invitationId, token)
+    assert.equal(screen.verification, undefined)
     const detailExpiry = formatTimestamp(String(resent.body.expiresAt), 'en', 'America/Denver', { month: 'long', day: 'numeric', year: 'numeric' })
-    assert.equal(catalogScreenDocumentSchema.parse(await screen.json()).lead, `You've been invited to join Strut Stays on Blawby as General Staff. The invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
+    assert.equal(screen.lead, `You've been invited to join Strut Stays on Blawby as General Staff. The invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
     assert.equal(await db.prepare('SELECT role FROM member WHERE "organizationId" = ? AND "userId" = ?').bind(ORG, 'invitee').first(), null)
 
     // While the invitation is open, the invitee cannot start a business of their own.

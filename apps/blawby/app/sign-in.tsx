@@ -5,11 +5,15 @@ import { Text, TextInput } from '@blawby/dashboard/typography'
 import Svg, { Path } from 'react-native-svg'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
+import type { Href } from 'expo-router'
+import { router } from 'expo-router/build/imperative-api'
+import type { InvitationScreen } from '../../../shared/auth/invitation'
 import { authClient } from '../src/auth'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { appWords, OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'
+import { readWorkspaces } from '../src/workspace'
 
 interface SignInScreen {
   presentation: DashboardPresentation
@@ -158,6 +162,107 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
             <Text style={[styles.link, { color: theme.accent }]}>{screen.support.label}</Text>
           </Pressable>
         </Pressable>
+      </ScrollView>
+    </KeyboardSpace>
+  </SafeAreaView>
+}
+
+/** The invitation remains open when Better Auth replaces a different account's session. */
+export function InvitationSignIn({ id, screen, refresh }: { id: string; screen: InvitationScreen; refresh: () => Promise<void> }) {
+  const dark = useColorScheme() === 'dark'
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [otp, setOtp] = useState('')
+  const [joined, setJoined] = useState<NonNullable<InvitationScreen['joined']> & { destination: string }>()
+  const verification = screen.verification
+  const validCode = /^\d{6}$/.test(otp)
+  const theme = inkOf(screen.presentation, dark ? 'dark' : 'light')
+  const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
+
+  async function run(failure: string, operation: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await operation()
+    } catch {
+      setError(failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function answer(accept: boolean, failure: string, destination: string) {
+    return run(failure, async () => {
+      const result = accept
+        ? await authClient.organization.acceptInvitation({ invitationId: id })
+        : await authClient.organization.rejectInvitation({ invitationId: id })
+      if (result.error) throw new Error(failure)
+      if (accept && screen.joined) setJoined({ ...screen.joined, destination })
+      else router.replace(destination as Href)
+    })
+  }
+
+  function requestCode(verify: boolean, failure: string) {
+    return run(failure, async () => {
+      const result = await authClient.$fetch(verify ? '/sign-in/email-otp' : '/email-otp/send-verification-otp', {
+        method: 'POST',
+        body: verify ? { invitation_id: id, otp } : { invitation_id: id },
+      })
+      if (result.error?.status === 404) {
+        await refresh()
+        return
+      }
+      if (result.error) throw new Error(failure)
+      setOtp('')
+      if (verify) await refresh()
+      else setSent(true)
+    })
+  }
+
+  function continueTo(destination: string, failure: string) {
+    return run(failure, async () => {
+      await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
+      await readWorkspaces(true)
+      router.replace(destination as Href)
+    })
+  }
+
+  function button(label: string, onPress: () => void, { secondary = false, disabled = false } = {}) {
+    return <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
+      style={[styles.button, { backgroundColor: secondary ? theme.background : theme.accent, borderRadius: screen.presentation.corner_radius }]}>
+      <Text style={[styles.buttonText, { color: secondary ? theme.accent : theme.on_accent, opacity: busy || disabled ? 0.55 : 1 }]}>{label}</Text>
+    </Pressable>
+  }
+
+  return <SafeAreaView style={[styles.page, ink]}>
+    <KeyboardSpace>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.form}>
+          <Text accessibilityRole="header" style={[styles.title, ink]}>{joined?.title ?? screen.title}</Text>
+          {joined ? <>
+            <Text style={ink}>{joined.link_hint}</Text>
+            {button(joined.link_label, () => router.push('/dashboard/account/profile/login' as Href))}
+            {button(joined.later_label, () => void continueTo(joined.destination, joined.open_failed), { secondary: true })}
+          </> : verification ? <>
+            <Text style={ink}>{sent ? verification.sent : verification.lead}</Text>
+            {sent && <TextInput accessibilityLabel={verification.code_label} style={[styles.input, ink]} value={otp} onChangeText={setOtp}
+              placeholder={verification.code_label} autoComplete="one-time-code" inputMode="numeric" maxLength={6} editable={!busy} />}
+            {button(verification.continue_label, () => void requestCode(sent, sent ? verification.confirm_failed : verification.send_failed), { disabled: sent && !validCode })}
+            {sent && button(verification.resend_label, () => void requestCode(false, verification.send_failed), { secondary: true })}
+          </> : <>
+            {screen.lead && <Text style={ink}>{screen.lead}</Text>}
+            {screen.rows.map(row => {
+              const destination = row.action?.kind === 'request' ? row.action.return_to : undefined
+              const accept = row.id === 'accept'
+              const failure = accept ? screen.joined?.join_failed : screen.joined?.decline_failed
+              return destination && failure ? <React.Fragment key={row.id}>{button(row.label,
+                () => void answer(accept, failure, destination), { secondary: !accept })}</React.Fragment> : null
+            })}
+          </>}
+          {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
+        </View>
       </ScrollView>
     </KeyboardSpace>
   </SafeAreaView>

@@ -1,6 +1,6 @@
 import type { NotificationFact, NotificationMessage } from './messages'
 import type { ProductKind } from '~/shared/product-details'
-import { platformLocale } from '~/shared/platform-locales'
+import { platformLocale, platformText } from '~/shared/platform-locales'
 import { formatPhone } from '~/utils/phone'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { bookedPolicyTerms, type StayBookedPolicy } from '~/shared/stay-cancellation'
@@ -49,6 +49,20 @@ export function verifyEmailMessage(input: { verificationUrl: string }): Notifica
     finePrint: 'If you did not create this account, you can ignore this email.',
     emailPurpose: 'transactional',
     emailReason: 'You received this email because this address was used to create a Blawby account.',
+    category: 'account_security',
+  }
+}
+
+export function signInCodeMessage(input: { otp: string; locale: string }): NotificationMessage {
+  const text = (key: string) => platformText(input.locale, `cms.${key}`)
+  return {
+    subject: text('invitation_code_subject'),
+    title: text('verification_code'),
+    preheader: text('invitation_code_reason'),
+    intro: input.otp,
+    facts: [],
+    emailPurpose: 'transactional',
+    emailReason: text('invitation_code_reason'),
     category: 'account_security',
   }
 }

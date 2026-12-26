@@ -1,46 +1,36 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Platform } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
-import { router } from 'expo-router/build/imperative-api'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { isUnreachable, message } from '@blawby/dashboard/host'
-import { catalogScreenDocumentSchema } from '../../../shared/catalog-screen'
+import { invitationScreenSchema, type InvitationScreen } from '../../../shared/auth/invitation'
 import { appWords, OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'
-import { authClient } from '../src/auth'
-import { nativeInvitationRoute, validInvitationId } from './+native-intent'
-import SignIn from './sign-in'
-
-const native = Platform.OS !== 'web'
-
-function ChooseInvitation() {
-  const [title, setTitle] = useState<string>()
-  const [failure, setFailure] = useState<{ cause: unknown }>()
-  const load = useCallback(() => {
-    setFailure(undefined)
-    api('/api/account/invitation').then(value => setTitle(catalogScreenDocumentSchema.parse(value).title))
-      .catch((cause: unknown) => setFailure({ cause }))
-  }, [])
-  useEffect(load, [load])
-  if (isUnreachable(failure?.cause)) return <OfflineScreen retry={load} />
-  if (failure) return <Text accessibilityRole="alert">{message(failure.cause, appWords().unreachable)}</Text>
-  return title ? <Text accessibilityRole="alert">{title}</Text> : <ActivityIndicator />
-}
+import { validInvitationId } from './+native-intent'
+import { InvitationSignIn } from './sign-in'
 
 export default function Invitation() {
   const { id } = useLocalSearchParams()
-  const signedIn = Boolean(authClient.useSession().data)
-  const invitationId = validInvitationId(id) ? id : null
+  if (Platform.OS === 'web') return null
+  const invitationId = validInvitationId(id) ? id : undefined
+  return <InvitationLink key={invitationId} id={invitationId} />
+}
 
-  useEffect(() => {
-    if (!native || !signedIn || !invitationId) return
-    router.replace({ pathname: '/dashboard/[...path]', params: { path: ['account', 'invitations', invitationId] } })
-  }, [invitationId, signedIn])
-
-  if (!native) return null
-  if (!invitationId) return <ChooseInvitation />
-  if (signedIn) return <ActivityIndicator />
-  return <SignIn key={invitationId} callbackURL={nativeInvitationRoute(invitationId)} />
+function InvitationLink({ id }: { id?: string }) {
+  const [screen, setScreen] = useState<InvitationScreen>()
+  const [failure, setFailure] = useState<{ cause: unknown }>()
+  const read = useCallback(async () => invitationScreenSchema.parse(await api(
+    id ? '/api/account/invitation?id=' + encodeURIComponent(id) : '/api/account/invitation',
+  )), [id])
+  const load = useCallback(() => {
+    setFailure(undefined)
+    void read().then(setScreen, (cause: unknown) => setFailure({ cause }))
+  }, [read])
+  useEffect(load, [load])
+  if (isUnreachable(failure?.cause)) return <OfflineScreen retry={load} />
+  if (failure) return <Text accessibilityRole="alert">{message(failure.cause, appWords().unreachable)}</Text>
+  if (!screen) return <ActivityIndicator />
+  return id ? <InvitationSignIn id={id} screen={screen} refresh={async () => setScreen(await read())} /> : <Text accessibilityRole="header">{screen.title}</Text>
 }
 
 export { FailureScreen as ErrorBoundary } from '../src/AppStateScreen'

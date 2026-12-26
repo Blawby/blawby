@@ -6,7 +6,7 @@ import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type 
 import { shownDashboardLevels } from '@blawby/dashboard/native'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
-import { isLeafLevel, resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
+import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -86,10 +86,13 @@ export function dashboardAddress(params: Readonly<Record<string, unknown>>) {
   const query = Object.entries(rest).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
   return '/dashboard/' + [path].flat().filter((part): part is string => typeof part === 'string').map(encodeURIComponent).join('/') + (query.length ? '?' + new URLSearchParams(query) : '')
 }
-/** Whether the screen at `address` is the one `to` names. It may hold more than `to` says, such as the words its list was searched for, but not an editor open in it. */
-const isScreen = (address: string, to: string) => {
-  const shown = new URL(address, 'https://blawby.invalid'), asked = new URL(to, 'https://blawby.invalid')
-  return shown.pathname === asked.pathname && shown.searchParams.get('editMode') === asked.searchParams.get('editMode') && [...asked.searchParams].every(([key, value]) => shown.searchParams.get(key) === value)
+/**
+ * The address Expo Router uses to identify a dashboard screen.
+ */
+export function screenId(_name: string, params: Readonly<Record<string, unknown>>) {
+  const url = new URL(dashboardAddress(params), 'https://blawby.invalid')
+  url.searchParams.sort()
+  return url.pathname + url.search
 }
 /** What is written on a screen and not saved. The screen gives `settle`, asked before anything takes the reader from it; the router gives `release`, which lets it go. */
 export function createWriting() {
@@ -120,30 +123,7 @@ export function createWriting() {
 type StackRoute = { key: string; name: string; params?: object; state?: object }
 type StackState = { key: string; index: number; routes: readonly StackRoute[] }
 /** The navigation a dashboard screen draws in: the apps' stack of screens, and the browser's visits, whose one screen stands above their navigator. */
-type StackAction = { type: 'POP'; payload: { count: number }; target: string; source: string } | { type: 'REPLACE_PARAMS'; payload: { params: object }; target: string; source: string }
-interface Stack { getState(): StackState | undefined; dispatch(action: StackAction): void }
-
-/** The panes of an address without the sheet that ends it, and whether one does. */
-function underSheet(address: string) {
-  const levels = resolveDashboardLevels(address)
-  const end = levels.length - 1
-  const sheet = end >= 0 && (isLeafLevel(levels, end) || levels[end]!.sheet === true)
-  return { panes: sheet ? levels.slice(0, -1) : levels, sheet }
-}
-/**
- * Whether `to` only opens, changes or closes the sheet over the screen at `from`. The apps then draw it on this screen, as the browser does:
- * the screen under the sheet stays the one the reader was on, with what it holds, instead of a second copy of it on a pushed screen.
- */
-export function sheetOnly(from: string, to: string) {
-  const before = underSheet(from), after = underSheet(to)
-  return (before.sheet || after.sheet) && before.panes.length === after.panes.length
-    && before.panes.every((pane, at) => pane.path === after.panes[at]!.path && pane.documentPath === after.panes[at]!.documentPath)
-}
-/** The route params of a dashboard address, as `dashboardAddress` reads them back. */
-const paramsOf = (to: string) => {
-  const url = new URL(to, 'https://blawby.invalid')
-  return { path: url.pathname.split('/').slice(2).filter(Boolean).map(decodeURIComponent), ...Object.fromEntries(url.searchParams) }
-}
+interface Stack { getState(): StackState | undefined; dispatch(action: { type: 'POP'; payload: { count: number }; target: string; source: string }): void }
 
 const addressOf = (route: StackRoute) => route.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined
 function visits(stack: Stack): StackState {
@@ -156,15 +136,6 @@ function visits(stack: Stack): StackState {
 function openedOver(under: readonly StackRoute[], record: string) {
   const at = under.findLastIndex(route => { const path = addressOf(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
   return at >= 0 && addressOf(under[at]!) ? at : -1
-}
-/** Opens, changes or closes the sheet over the screen on top in place, when that is all `to` does. */
-function sheetHere(stack: Stack, to: string) {
-  if (System.OS === 'web') return false
-  const { key, index, routes } = visits(stack)
-  const here = addressOf(routes[index]!)
-  if (here === undefined || !sheetOnly(here, to)) return false
-  stack.dispatch({ type: 'REPLACE_PARAMS', payload: { params: paramsOf(to) }, target: key, source: routes[index]!.key })
-  return true
 }
 /** A standalone record lights the tab of its opener, or its declared tab when it has no opener. */
 export function openerTab(routes: readonly StackRoute[], key: string, levels: readonly DashboardLevel[]): string | undefined {
@@ -182,27 +153,38 @@ export function openerTab(routes: readonly StackRoute[], key: string, levels: re
 }
 
 /**
- * Back and Close, in the browser and the apps, go back to `to` as it was left when the reader came from it, and put it in this screen's place
- * otherwise. Every dashboard address is one route name, so Expo Router's dismissTo cannot tell them apart: it would rewrite this screen in place.
- * A `record` with no list above it in its address goes back to the screen it was opened over, as the device's own Back does; `to` is where it goes when there is none.
+ * Back and Close, in the browser and the apps, go back to `to` as it was left when the reader came from it; the router puts it in this screen's
+ * place otherwise. A `record` with no list above it in its address goes back to the screen it was opened over, as the device's own Back does.
  */
 export function dismiss(stack: Stack, to: string, record?: string) {
   if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
   const { key, index, routes } = visits(stack)
-  if (sheetHere(stack, to)) return
   const under = routes.slice(0, index)
+  const asked = new URL(to, 'https://blawby.invalid')
   const opener = record === undefined ? -1 : openedOver(under, record)
-  const at = opener >= 0 ? opener : under.findLastIndex(route => { const address = addressOf(route); return address !== undefined && isScreen(address, to) })
-  // The browser's screen is in none of its visits, so the visit to leave is named; the router ignores a step back from a route it does not hold.
-  if (at >= 0) stack.dispatch({ type: 'POP', payload: { count: index - at }, target: key, source: routes[index]!.key })
+  const destination = opener >= 0 ? opener : under.findLastIndex(route => {
+    const address = addressOf(route)
+    if (address === undefined) return false
+    const shown = new URL(address, asked.origin)
+    return shown.pathname === asked.pathname && shown.searchParams.get('editMode') === asked.searchParams.get('editMode')
+      && [...asked.searchParams].every(([key, value]) => shown.searchParams.get(key) === value)
+  })
+  if (System.OS !== 'web') {
+    if (opener >= 0 && opener === index - 1) router.back()
+    else router.dismissTo((destination >= 0 ? addressOf(routes[destination]!)! : to) as Href)
+    return
+  }
+  // The web dashboard renders above its navigator. Name the visit to leave so its history moves with it.
+  if (destination >= 0) stack.dispatch({ type: 'POP', payload: { count: index - destination }, target: key, source: routes[index]!.key })
   else router.replace(to as Href)
 }
 
 export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack }; writing: ReturnType<typeof createWriting> }): DashboardHost {
   const open = (to: string, replace = false) => {
-    if (sheetHere(context.stack.current, to)) return
-    if (replace) router.replace(to as Href)
-    else router.push(to as Href)
+    if (!replace) router.push(to as Href)
+    else if (System.OS === 'web') router.replace(to as Href)
+    // A form that returns to a screen in the stack reuses it when it saves.
+    else router.dismissTo(to as Href)
   }
   const organization = () => {
     if (!context.org || !context.organizationId) throw new Error('Organization context is unavailable')

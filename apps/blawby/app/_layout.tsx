@@ -16,6 +16,7 @@ import { usePushTap } from '../src/use-push-tap'
 import { isUnreachable } from '@blawby/dashboard/host'
 import { OfflineScreen, UpdateRequiredScreen } from '../src/AppStateScreen'
 import { useDashboardPageUnavailable, DashboardScreen } from './dashboard/[...path]'
+import { screenId } from '../src/host'
 
 // The browser draws the dashboard inside this layout, so its boundary is the dashboard's.
 export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
@@ -62,7 +63,7 @@ function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean;
   return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="dashboard/[...path]" />
+      <Stack.Screen name="dashboard/[...path]" dangerouslySingular={screenId} />
     </Stack.Protected>
     <Stack.Protected guard={!signedIn}>
       <Stack.Screen name="sign-in" />

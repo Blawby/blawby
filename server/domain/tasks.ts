@@ -1156,7 +1156,9 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     when = null
     error = null
     const status = ct(taskStatusLabelKey(row))
-    status_line = sameDay(row.closed_at!, now.toISOString()) ? ct('task_status_at_time', { status, time: viewerClock(viewer.principal.event, locale)(row.closed_at!, zone) }) : ct('task_status_on_date', { status, date: day(row.closed_at!) })
+    // A time alone is read against the day beside it, so a task closed on a later day than its own says the day it closed.
+    const closedDay = localDateAt(new Date(row.closed_at!), zone)
+    status_line = closedDay === today && (workDay === null || workDay === closedDay) ? ct('task_status_at_time', { status, time: viewerClock(viewer.principal.event, locale)(row.closed_at!, zone) }) : ct('task_status_on_date', { status, date: day(row.closed_at!) })
     detail = null
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.
@@ -1891,8 +1893,8 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const conversationId = thread?.id
   if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
   const assetIds = await uploadMessagePhotos(db, input.env, organizationId, photos, { source: 'uploaded', userId: viewer.principal.userId },
-    MAX_MESSAGE_PHOTOS + itemOrder.length, { normalizeToAvif: true }).catch((error: unknown) => {
-    if (error instanceof MessagePhotoRejection) fail(422, 'INVALID_PHOTO', error.message, 'photos')
+    MAX_MESSAGE_PHOTOS + itemOrder.length, 'cloudflare_r2').catch((error: unknown) => {
+    if (error instanceof MessagePhotoRejection) throw new HTTPError({ statusCode: 422, message: error.message, data: { code: 'INVALID_PHOTO', field: 'photos' }, cause: error })
     throw error
   })
   // The submission names each item's photo by the asset it became.
@@ -1901,7 +1903,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   // The person's own message in the job's conversation, written by the one message writer.
   const message = conversationId ? messageQueries({
     conversationId, authorKind: 'member', authorUserId: viewer.principal.userId,
-    body, dedupeKey: `task-closed:${taskId}:${current.version + 1}`,
+    body, dedupeKey: `task-closed:${taskId}:${current.version + 1}`, occurredAt: now,
     ...(authored ? { payload: { task_outcome: true, ...(submission ? { checklist: submission } : {}), ...(skippedChecklist ? { checklist_skipped: true } : {}) } } : {}),
     guard: participantGuard('c', viewer.principal.userId, 'member'),
   }) : null

@@ -53,7 +53,7 @@ export interface BlockControls {
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type CameraPhotoErrors = { permissionDenied: string; unavailable: string }
-export type HostRoute = Omit<RouteAction, 'kind'> & { pendingDocument?: CatalogScreenDocument }
+export type HostRoute = Omit<RouteAction, 'kind'> & { pendingDocument?: CatalogScreenDocument; onCancelled?: () => void }
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 export type DeviceCommand = 'notificationState' | 'enableNotifications' | 'dismissNotifications' | 'disableNotifications' | 'openSettings'
 export interface DeviceSnapshot {
@@ -76,8 +76,11 @@ export interface DashboardHost {
    * known, and they stay when it resolves false.
    */
   holdWriting?(settle: ((to: string | undefined) => Promise<boolean>) | undefined): void
-  /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
-  dismiss(to: string): Promise<void>
+  /**
+   * Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. `record` is the path of a record
+   * being closed that has no list above it in its address: it closes to the screen it was opened over, where the app has one.
+   */
+  dismiss(to: string, record?: string): Promise<void>
   currentLocation?(): Promise<{ latitude: number; longitude: number } | null>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>

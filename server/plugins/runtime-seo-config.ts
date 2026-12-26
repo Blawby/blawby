@@ -1,7 +1,7 @@
 import { definePlugin } from 'nitro'
 
 import { isPrivateSeoPath, resolveRuntimeSeoConfig } from '~/server/utils/seo-policy'
-import { TENANT_TYPES, type TenantType } from '~/utils/tenant-routing'
+import { TENANT_TYPES, type TenantType } from '~/server/utils/tenant-routing'
 
 export default definePlugin((nitroApp) => {
   nitroApp.hooks.hook('site-config:init', ({ event, siteConfig }) => {

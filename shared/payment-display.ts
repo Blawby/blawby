@@ -1,5 +1,5 @@
 import { platformText } from './platform-locales'
-import {isCurrencyCode} from './currencies'
+import {currencyFractionDigits,isCurrencyCode} from './currencies'
 import {formatMinorAmount} from './prices'
 import { formatTimestamp } from '../utils/timezone'
 import type {CurrencyCode} from './currencies'
@@ -37,6 +37,14 @@ export function paymentMoney(amount:unknown,currency:unknown,locale?:string,prec
  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||!isCurrencyCode(currency))throw new Error('Invalid currency-safe payment amount')
  const value=amount
  return `${value<0?'-':''}${formatMinorAmount(Math.abs(value),currency,locale,precision)}`
+}
+/** Amounts in the host’s sent and requested history. */
+export function paymentHistoryMoney(amount: number, currency: string, locale: string): string {
+  if (!isCurrencyCode(currency)) throw new Error('Invalid payment history currency')
+  const digits = currencyFractionDigits(currency)
+  const value = amount / 10 ** digits
+  if (currency === 'USD') return `${paymentMoney(amount, currency, locale, 'omit_whole_fraction')} ${currency}`
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: 0, maximumFractionDigits: digits }).format(value)
 }
 /** What a reader is told about a payment, in the words the booking screen uses; one place for both the business and the buyer. */
 export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|'refunded_amount'>,locale:string='en'):string {
@@ -92,15 +100,16 @@ export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; ref
   ]
 }
 
-/** Stripe's status, in the words the payout rows use. */
-export function connectStatusPresentation(status: StripeConnectStatus | undefined, locale: string): { label: string; description: string } {
+/** Stripe's status in words, and what the business does next about it: the payout screen, the Menu's card, its introduction and Today all read it here. */
+export function connectStatusPresentation(status: StripeConnectStatus | undefined, locale: string): { label: string; description: string; action: string } {
+  const paid = platformText(locale, 'cms.how_you_get_paid'), proceed = platformText(locale, 'cms.continue_stripe_setup')
   switch (status) {
-    case 'ready': return { label: platformText(locale, 'cms_metadata.stay.ready'), description: platformText(locale, 'cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business') }
-    case 'action_required': return { label: platformText(locale, 'cms.action_required'), description: platformText(locale, 'cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled') }
-    case 'restricted': return { label: platformText(locale, 'cms_metadata.stay.restricted'), description: platformText(locale, 'cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action') }
-    case 'pending_review': return { label: platformText(locale, 'cms_metadata.stay.pending_review'), description: platformText(locale, 'cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information') }
-    case 'creation_failed': return { label: platformText(locale, 'cms_metadata.stay.setup_failed'), description: platformText(locale, 'cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue') }
-    case 'creating': return { label: platformText(locale, 'cms_metadata.stay.setup_started'), description: platformText(locale, 'cms_metadata.stay.the_stripe_account_is_being_created') }
-    default: return { label: platformText(locale, 'cms_metadata.stay.not_started'), description: platformText(locale, 'cms_metadata.stay.set_up_stripe_when_you_re_ready_to_accept_payments_through_your_website') }
+    case 'ready': return { label: platformText(locale, 'cms_metadata.stay.ready'), description: platformText(locale, 'cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business'), action: paid }
+    case 'action_required': return { label: platformText(locale, 'cms.stripe_needs_more_information'), description: platformText(locale, 'cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled'), action: proceed }
+    case 'restricted': return { label: platformText(locale, 'cms_metadata.stay.restricted'), description: platformText(locale, 'cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action'), action: proceed }
+    case 'pending_review': return { label: platformText(locale, 'cms_metadata.stay.pending_review'), description: platformText(locale, 'cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information'), action: paid }
+    case 'creation_failed': return { label: platformText(locale, 'cms_metadata.stay.setup_failed'), description: platformText(locale, 'cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue'), action: platformText(locale, 'cms.retry_stripe_setup') }
+    case 'creating': return { label: platformText(locale, 'cms_metadata.stay.setup_started'), description: platformText(locale, 'cms_metadata.stay.the_stripe_account_is_being_created'), action: proceed }
+    default: return { label: platformText(locale, 'cms_metadata.stay.not_started'), description: platformText(locale, 'cms_metadata.stay.set_up_stripe_when_you_re_ready_to_accept_payments_through_your_website'), action: platformText(locale, 'cms_metadata.today.set_up_payments') }
   }
 }

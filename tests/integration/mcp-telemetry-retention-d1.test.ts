@@ -32,7 +32,7 @@ test('MCP telemetry stores only operational facts and the retention wake deletes
     assert.doesNotMatch(JSON.stringify(telemetry), /Customer Alice|customer@example.com|token-private/)
     await logMcpToolCallEvent(db, prepareMcpToolCallEvent({
       env: { MCP_DIAGNOSTICS_ENABLED: 'true' }, requestId: 'diagnostic-call',
-      method: 'tools/call', toolName: 'set_collection_products', status: 'error', errorCode: -32603,
+      method: 'tools/call', toolName: 'update_collection', status: 'error', errorCode: -32603,
       arguments: { collection_id: 'menu-section', product_ids: ['invalid-product'], token: 'private-diagnostic-token' },
       result: { isError: true, content: [{ type: 'text', text: 'FOREIGN KEY constraint failed' }] },
       errorMessage: 'FOREIGN KEY constraint failed',

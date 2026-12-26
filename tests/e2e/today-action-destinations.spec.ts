@@ -46,9 +46,9 @@ test('a draft whose first save lost its answer goes on as that article, and its 
     await body.fill('The words as they are now.')
     await save.click()
     await expect(page).toHaveURL(`/dashboard/${orgSlug}/website/blog/${articleId}`)
-    type Article = { post: { updated_at: string; status: string; public_path: string; content_blocks: Array<{ data: Record<string, unknown> }> } }
+    type Article = { post: { updated_at: string; status: string; public_path: string; blocks: Array<{ data: Record<string, unknown> }> } }
     const { post: draft } = await call<Article>('get_blog_post', { post_id: articleId })
-    expect(draft).toMatchObject({ status: 'draft', content_blocks: [{ data: { markdown: 'The words as they are now.' } }] })
+    expect(draft).toMatchObject({ status: 'draft', blocks: [{ data: { markdown: 'The words as they are now.' } }] })
     const list = await page.request.get(resolveDashboardRoute(`/dashboard/${orgSlug}/website/blog?collection=blog`)!.documentPath)
     expect(catalogScreenDocumentSchema.parse(await list.json()).rows.filter(row => row.label === title).map(row => row.id)).toEqual([articleId])
     // The first video is the page's header, a gallery's caption is for all its pictures, and a visitor reads both.
@@ -56,11 +56,11 @@ test('a draft whose first save lost its answer goes on as that article, and its 
     const uploaded = await page.request.post(`${editor}/media/upload`, { headers: { origin: new URL(baseURL!).origin }, multipart: { image: { name: 'dining-room.avif', mimeType: 'image/avif', buffer: await readFile('tests/e2e/seed/media/dish.avif') } } })
     expect(uploaded.status(), await uploaded.text()).toBe(200)
     const { asset_id } = await uploaded.json() as { asset_id: string }
-    const { post } = await call<Article>('update_blog_post', { post_id: articleId, updated_at: draft.updated_at, category_id: categories.find(category => category.name === 'Kitchen')!.id, content_blocks: [
+    const { post } = await call<Article>('update_blog_post', { post_id: articleId, updated_at: draft.updated_at, category_id: categories.find(category => category.name === 'Kitchen')!.id, blocks: [
       { type: 'video', data: { url: 'https://youtu.be/abc123DEF45', title: 'The kitchen', caption: 'Filmed before service.' } },
       { type: 'gallery', data: { caption: 'The dining room, set for the evening.' }, media: [{ asset_id, slot: 'gallery' }] },
     ] })
-    await call('publish_blog_post', { post_id: articleId, updated_at: post.updated_at })
+    await call('update_blog_post', { post_id: articleId, updated_at: post.updated_at, status: 'published' })
     const { post: published } = await call<Article>('get_blog_post', { post_id: articleId })
     const anonymous = await browser.newContext()
     try {
@@ -126,8 +126,8 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await expect(page).toHaveURL(`/dashboard/${orgSlug}/website/blog/${articleId}`)
     const draftRead = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
     expect(draftRead.status()).toBe(200)
-    expect(mcpData<{ post: { title: string; status: string; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await draftRead.json()).post)
-      .toMatchObject({ title, status: 'draft', content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
+    expect(mcpData<{ post: { title: string; status: string; blocks: Array<{ type: string; data: { markdown: string } }> } }>(await draftRead.json()).post)
+      .toMatchObject({ title, status: 'draft', blocks: [{ type: 'markdown', data: { markdown: body } }] })
     let refused = false
     await page.route(interceptPublish, async route => {
       if (!refused && route.request().method() === 'POST') {
@@ -168,8 +168,8 @@ test('a new article saves its composed body as a draft, then publishes and retri
     expect(creates).toEqual([`${editor}/blog/posts`])
     const read = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
     expect(read.status()).toBe(200)
-    const article = mcpData<{ post: { title: string; status: string; updated_at: string; public_path: string; category: { id: string; name: string }; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await read.json()).post
-    expect(article).toMatchObject({ title, status: 'published', category: { id: kitchen[0]!.id, name: kitchen[0]!.name }, content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
+    const article = mcpData<{ post: { title: string; status: string; updated_at: string; public_path: string; category: { id: string; name: string }; blocks: Array<{ type: string; data: { markdown: string } }> } }>(await read.json()).post
+    expect(article).toMatchObject({ title, status: 'published', category: { id: kitchen[0]!.id, name: kitchen[0]!.name }, blocks: [{ type: 'markdown', data: { markdown: body } }] })
     const listRead = await page.request.get(resolveDashboardRoute(`/dashboard/${orgSlug}/website/blog?collection=blog`)!.documentPath)
     expect(listRead.status(), await listRead.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await listRead.json()).rows.filter(row => row.label === title).map(row => row.id)).toEqual([articleId])
@@ -189,10 +189,10 @@ test('a new article saves its composed body as a draft, then publishes and retri
         return mcpData<T>(await answer.json())
       }
       const text = (markdown: string) => ({ type: 'markdown', data: { markdown, editor_mode: 'rich' } })
-      type Sections = { post: { content_blocks: Array<{ id: string; type: string; data: Record<string, unknown> }> } }
-      const { post: { content_blocks: [first, second] } } = await call<Sections>('update_blog_post', { post_id: articleId, updated_at: article.updated_at, content_blocks: [text(body), text('A second section.')] })
+      type Sections = { post: { blocks: Array<{ id: string; type: string; data: Record<string, unknown> }> } }
+      const { post: { blocks: [first, second] } } = await call<Sections>('update_blog_post', { post_id: articleId, updated_at: article.updated_at, blocks: [text(body), text('A second section.')] })
       await call('put_resource_localization', { resource_type: 'content_document', resource_id: articleId, locale: 'th', values: { title: 'บทความ' },
-        content_blocks: [{ ...text('ส่วนแรก'), source_block_id: first!.id }, { ...text('ส่วนที่สอง'), source_block_id: second!.id }] })
+        blocks: [{ ...text('ส่วนแรก'), source_block_id: first!.id }, { ...text('ส่วนที่สอง'), source_block_id: second!.id }] })
       const translated = new URL(`/th${article.public_path}`, seededSiteURL('restaurant')).toString()
       await openTenantPage(visitor, translated, seededSiteHeaders('restaurant'))
       await expect(visitor.locator('main')).toContainText(/ส่วนแรก[\s\S]*ส่วนที่สอง/)

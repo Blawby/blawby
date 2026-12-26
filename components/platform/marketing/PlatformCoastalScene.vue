@@ -27,7 +27,7 @@ import { blockMedia, blockText as text } from '~/utils/tenant-page-block-data'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage; closing?: boolean; defaultArt?: string; illustration?: string }>()
 const image = computed(() => blockMedia(props.block, 'media')[0])
-const featured = computed(() => blockMedia(props.block, 'featured').find(media => mediaStillUrl(media)))
+const featured = computed(() => blockMedia(props.block, 'gallery').find(media => mediaStillUrl(media)))
 const imageUrl = computed(() => props.illustration ? undefined : image.value ? mediaStillUrl(image.value) : props.defaultArt)
 const label = computed(() => text(props.closing ? props.block.data.label : props.block.data.cta_label))
 const url = computed(() => text(props.closing ? props.block.data.url : props.block.data.cta_url))

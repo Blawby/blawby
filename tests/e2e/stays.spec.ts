@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process'
 import { seededTenant } from './seed/manifest'
 import { SeedClient } from './seed/client'
 import { subscribe } from './seed/seed'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mkdir, readFile } from 'node:fs/promises'
+import sharp from 'sharp'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 import { captureWholePage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
@@ -53,13 +53,15 @@ async function commitListingLeaf(page: Page, status = 200) {
 
 /** The photos a home needs before it is listed. */
 async function addFivePhotos(request: APIRequestContext, baseURL: string, organizationId: string, productId: string) {
+  const assetIds: string[] = []
   for (const name of ['room', 'venue', 'class', 'office', 'dish']) {
     const uploaded = await request.post(`/api/editor/organizations/${organizationId}/media/upload`, { headers: authRequestHeaders(baseURL),
       multipart: { image: { name: `${name}.avif`, mimeType: 'image/avif', buffer: await readFile(`tests/e2e/seed/media/${name}.avif`) } } })
     await expectStatus(uploaded, 200)
-    const attached = await tool(request, baseURL, organizationId, 'attach_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_id: (await uploaded.json() as { asset_id: string }).asset_id })
-    expect(attached.error).toBeNull()
+    assetIds.push((await uploaded.json() as { asset_id: string }).asset_id)
   }
+  const placed = await tool(request, baseURL, organizationId, 'set_media', { placement: { owner_type: 'product', owner_id: productId, slot: 'gallery' }, asset_ids: assetIds })
+  expect(placed.error).toBeNull()
 }
 
 async function createStayHome(page: Page, baseURL: string, options: { selectDifferentLocation?: boolean; internalName?: string; createInForm?: boolean } = {}) {
@@ -139,6 +141,7 @@ async function createStayHome(page: Page, baseURL: string, options: { selectDiff
   expect(productId).toMatch(/^[0-9a-f-]{36}$/)
   const unknownPropertyFacts = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
   const home = await call<{ product: { kind: string; slug: string; unit_label: string; stay: Record<string, unknown> } }>('get_product', { product_id: productId })
+  expect((await call<{ products: Product[] }>('get_product', { product_ids: [productId] })).data!.products.map(product => product.id)).toEqual([productId])
   expect(home.error).toBeNull()
   expect(home.data!.product).toMatchObject({ kind: 'stay', unit_label: 'night', stay: { internal_name: internalName, location_id: location.id, check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, ...unknownPropertyFacts } })
   const api = (path: string) => `${baseURL}/api/dashboard/${path}${path.includes('?') ? '&' : '?'}org=${encodeURIComponent(slug)}`
@@ -272,7 +275,11 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect(sitePages.data!.built_in_pages.map(item => item.path)).toContain('/stays')
   expect(sitePages.data!.built_in_pages.map(item => item.path)).not.toContain('/locations')
   const homePage = sitePages.data!.pages.find(item => item.path === '/')!
-  const locationGrid = await call('append_content_block', { document_id: homePage.id, type: 'location_grid', data: { location_ids: [location.id] } })
+  const { data: homeRead } = await call<{ page: { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number; blocks: unknown[] } }>('get_site_page', { variant_id: homePage.id })
+  const locationGrid = await call('update_site_page', {
+    variant_id: homeRead!.page.id, updated_at: homeRead!.page.updated_at, path: homeRead!.page.path, title: homeRead!.page.title, page_type: homeRead!.page.page_type, recipe: homeRead!.page.recipe, sort_order: homeRead!.page.sort_order,
+    blocks: [...homeRead!.page.blocks, { type: 'location_grid', data: { location_ids: [location.id] } }],
+  })
   expect(JSON.parse(locationGrid.error!)).toMatchObject({ status: 400, message: 'Lodging pages list homes with a product grid; location pages are not available' })
   const { previewLink, previewModal, previewIframe } = previewLocators(page)
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -351,7 +358,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const organization = organizationId.replaceAll("'", "''")
   const channel = `non-refundable-${product}`
   try {
-    localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
+    await localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at)
       VALUES ('${channel}', '${organization}', 'connected', '${channel}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
       INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
       VALUES ('${organization}', '${product}', 'channex', '${channel}-property', '${channel}-room', '${channel}-rate', 'complete', 0);
@@ -361,7 +368,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(airbnbDisclosure).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('listing-editor-non-refundable-375.png'), animations: 'disabled' })
   } finally {
-    localSql(baseURL!, `DELETE FROM product_airbnb_listings WHERE organization_id = '${organization}' AND listing_id = '${channel}';
+    await localSql(baseURL!, `DELETE FROM product_airbnb_listings WHERE organization_id = '${organization}' AND listing_id = '${channel}';
       DELETE FROM product_channel_mappings WHERE organization_id = '${organization}' AND product_id = '${product}' AND provider = 'channex';
       DELETE FROM channex_connections WHERE organization_id = '${organization}' AND id = '${channel}';`)
   }
@@ -1502,7 +1509,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const empty = await call<{ checklist: { revision: string } }>('get_home_turnover_checklist', { product_id: productId })
   expect(empty.error).toBeNull()
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,
-    items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 4, photo_required: false }] })
+    items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 4, photo_required: true }] })
   expect(saved.error).toBeNull()
   const leaving = await call<{ booking_id: string }>('create_product_booking', {
     product_id: productId, idempotency_key: `${slug}-leaving`, check_in_date: localDay(2), check_out_date: localDay(3), adults: 1, guest_name: 'Lena Fischer', total_minor: 10000,
@@ -1543,6 +1550,35 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(sheet.getByText('/ 6', { exact: true })).toBeVisible()
   await expect(sheet.getByTestId('turnover-checklist-arrival')).toHaveText(/^3 guests arriving /)
   await page.screenshot({ path: info.outputPath('turnover-checklist-same-day-375.png') })
+  const selectPhoto = async (button: string, name: string, buffer: Buffer) => {
+    const chooser = page.waitForEvent('filechooser')
+    await sheet.getByRole('button', { name: button, exact: true }).click()
+    await (await chooser).setFiles({ name, mimeType: 'image/jpeg', buffer })
+  }
+  await sheet.getByRole('textbox', { name: 'Bath towels' }).fill('6')
+  await selectPhoto('Add photo', 'unreadable.jpg', Buffer.from('Not a JPEG'))
+  await expect(sheet.getByRole('alert')).toHaveText('unreadable.jpg: The photo could not be read')
+  const advance = sheet.getByTestId('turnover-checklist-continue')
+  const photo = await sharp({ create: { width: 2700, height: 1800, channels: 3, background: '#dbeafe' } })
+    .withMetadata({ orientation: 6 }).jpeg().toBuffer()
+  await selectPhoto('Add photo', 'checklist.jpg', photo)
+  await expect(sheet.getByText('Photo attached', { exact: true })).toBeVisible()
+  await advance.click()
+  await advance.click()
+  await expect(sheet).toBeHidden()
+  await page.getByTestId('turnover-checklist-view').click()
+  const receipt = page.getByTestId('turnover-checklist-detail')
+  const receiptPhoto = receipt.locator('img[src*="/api/media/"]')
+  await expect.poll(() => receiptPhoto.evaluate(image => {
+    const photo = image as HTMLImageElement
+    return [photo.naturalWidth, photo.naturalHeight]
+  })).toEqual([1067, 1600])
+  // The photo was taken at the home's time, as its Done says, whatever zone the reader's browser is in.
+  const submissions = await call<{ submissions: Array<{ task_id: string; submitted_at: string }> }>('list_turnover_submissions', { from: localDay(0), to: localDay(0) })
+  expect(submissions.error).toBeNull()
+  const submittedAt = submissions.data!.submissions.find(submission => submission.task_id === jobId)!.submitted_at
+  await expect(receipt.getByText(/^Taken /)).toHaveText(`Taken ${new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(submittedAt))}`)
+  await page.screenshot({ path: info.outputPath('turnover-checklist-photo-submitted-375.png') })
 })
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
@@ -1808,11 +1844,9 @@ test('calendar settings show the home link and the reason an external calendar c
   // The parser and scheduler are exercised on D1. This fixture supplies their saved
   // failure to the actual settings document and shared renderer.
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-  execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
-    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command',
-    `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
+  await localSql(baseURL!, `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
       VALUES (${quote(crypto.randomUUID())}, ${quote(organizationId)}, ${quote(productId)}, 'Other website',
-        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`], { stdio: 'pipe' })
+        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`)
   await page.reload()
   const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
   // The connected calendars stand over the form, on screen as the sheet opens.

@@ -24,7 +24,7 @@ import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
 import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
-import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
@@ -275,7 +275,9 @@ test('Today shows every booking type as one card for its own business, with the 
         to: `/dashboard/inn/messages/${await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(stay.id).first('id')}` },
     ])
     assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
-    assert.equal(inn.cards[0]!.when, `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).formatRange(new Date(`${inTwoDays}T00:00:00Z`), new Date(`${addLocalDays(inTwoDays, 3)}T00:00:00Z`)).replace(/[\u2009\u202f]/g, ' ')}`)
+    const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    const night = (date: string) => shortDay.format(new Date(`${date}T00:00:00Z`))
+    assert.equal(inn.cards[0]!.when, `${night(inTwoDays)} – ${night(addLocalDays(inTwoDays, 3))}`)
     const readDocument = async (path: string) => {
       const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
         headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example' },
@@ -803,6 +805,13 @@ test('a task due on a date is due at the end of that date where the task is, wha
       const page = async (reader: string) => catalogScreenDocumentSchema.parse(await request(`/api/dashboard/catalog?${new URLSearchParams({ org: 'inn', document: 'true', view: 'tasks', leaf: 'task', task_id: task.id })}`, reader)).rows.find(row => row.id === 'summary')?.summary
       assert.match(String(await page(device)), zone === ZONE ? /Done at \d+:\d\d\s[AP]M PT$/ : /Done at \d+:\d\d\s[AP]M Thailand Time$/)
       assert.match(String(await page(zone)), /Done at \d+:\d\d\s[AP]M$/)
+
+      // Beside its own day, a task done on a later day says the day it was done.
+      const { task: late } = await request('/api/organizations/inn/tasks', device, { title: 'Return the keys', due_at: addLocalDays(day, -1), ...place, idempotency_key: `keys-${zone}` }) as { task: { id: string } }
+      await request(`/api/organizations/inn/tasks/${late.id}/complete`, device, {})
+      const finished = formatTimestamp(new Date().toISOString(), 'en', zone, { weekday: 'short', month: 'short', day: 'numeric' })
+      const lateSummary = catalogScreenDocumentSchema.parse(await request(`/api/dashboard/catalog?${new URLSearchParams({ org: 'inn', document: 'true', view: 'tasks', leaf: 'task', task_id: late.id })}`, zone)).rows.find(row => row.id === 'summary')?.summary
+      assert.equal(String(lateSummary).split('\n').at(-1), `Done ${finished}`)
     }
   } finally { await runtime.dispose() }
 })

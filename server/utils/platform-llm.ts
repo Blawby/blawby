@@ -29,7 +29,7 @@ interface PlatformLlmDocSummary {
 }
 
 interface PlatformLlmDocDetail extends PlatformLlmDocSummary {
-  content_blocks: LlmContentBlock[]
+  blocks: LlmContentBlock[]
 }
 
 interface PlatformLlmBlogSummary {
@@ -44,7 +44,7 @@ interface PlatformLlmBlogSummary {
 }
 
 interface PlatformLlmBlogDetail extends PlatformLlmBlogSummary {
-  content_blocks: LlmContentBlock[]
+  blocks: LlmContentBlock[]
 }
 
 interface LlmContentBlock {
@@ -227,7 +227,7 @@ function docMarkdownPath(path: string) {
 export function renderPlatformDocMarkdown(doc: PlatformLlmDocDetail, origin: string, markdownPath = docMarkdownPath(doc.path)) {
   const path = doc.path
   const canonicalUrl = absoluteUrl(origin, path)
-  const body = renderContentBlocksForLlm(doc.content_blocks)
+  const body = renderContentBlocksForLlm(doc.blocks)
 
   return [
     buildFrontMatter([
@@ -254,7 +254,7 @@ function renderBlogMarkdown(
 ) {
   const { path, markdownPath } = paths
   const canonicalUrl = absoluteUrl(origin, path)
-  const body = renderContentBlocksForLlm(post.content_blocks)
+  const body = renderContentBlocksForLlm(post.blocks)
 
   return [
     buildFrontMatter([
@@ -328,15 +328,15 @@ export async function getPublishedTenantBlogPostBySlug(db: DbClient, organizatio
   const result = await getPublishedBlogPost(db, organizationId, collection, slug, locale ?? await getSourceLocale(db, organizationId), env)
   if (!result || result.visibility !== 'listed') return null
   const post = result as unknown as PublishedArticleDetail
-  if (typeof post.id !== 'string' || typeof post.title !== 'string' || typeof post.slug !== 'string' || !Array.isArray(post.content_blocks)) {
+  if (typeof post.id !== 'string' || typeof post.title !== 'string' || typeof post.slug !== 'string' || !Array.isArray(post.blocks)) {
     throw new HTTPError({ statusCode: 500, statusMessage: 'Published article content is invalid' })
   }
-  const content_blocks = post.content_blocks.map(block => {
+  const blocks = post.blocks.map(block => {
     if (!Array.isArray(block.media)) throw new HTTPError({ statusCode: 500, statusMessage: 'Published article media is invalid' })
     return { ...block, media: block.media }
   })
   return { id: post.id, title: post.title, slug: post.slug, excerpt: post.excerpt, category: post.category?.name ?? null,
-    published_at: post.published_at, updated_at: post.updated_at, content_blocks }
+    published_at: post.published_at, updated_at: post.updated_at, blocks }
 }
 
 export function buildPlatformDocLinkEntries(docs: PlatformLlmDocSummary[], origin: string): PlatformLlmLinkEntry[] {

@@ -21,7 +21,8 @@ import { prepareToday } from '../../server/domain/today.ts'
 import { captureEvents } from './support/events.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
-import { formatCalendarRange, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { formatCalendarRange, formatTimestamp, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { groupConversationEntries, messageTimes } from '../../shared/message-times.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
@@ -78,7 +79,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       }
     } export default { fetch() { return new Response("ok") } }` } } },
     exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
-    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'cleaner-jobs-proof', exportName: 'Hub' } },
+    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, IMAGES: { type: 'images' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'cleaner-jobs-proof', exportName: 'Hub' } },
   } }] })
   try {
     const db = await runtime.getD1Database('DB')
@@ -612,10 +613,11 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const submit = async (body: FormData) => app.request(Object.assign(new Request(`https://proof.example/api/organizations/${ORG}/tasks/${annTurnover.id}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${token}` }, body,
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-    const answers = (withBedPhoto: boolean) => {
+    const phonePhoto = Uint8Array.from(await sharp({ create: { width: 2700, height: 1800, channels: 3, background: '#16a34a' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer())
+    const answers = (withBedPhoto: boolean, source = phonePhoto) => {
       const form = new FormData()
       form.set('checklist', JSON.stringify({ items: [{ id: bed, confirmed: true }, { id: remote, confirmed: true }, { id: towels, counted: 4 }, { id: paper, counted: 1 }] }))
-      if (withBedPhoto) form.append(`photo:${bed}`, new File([pixels], 'bed.avif', { type: 'image/avif' }))
+      if (withBedPhoto) form.append(`photo:${bed}`, new File([source], 'bed.jpg', { type: 'image/jpeg' }))
       return form
     }
     // Cy's card says the home is not cleaned yet, from the stored turnover; once Cy has arrived, the open job is no longer open work.
@@ -633,17 +635,37 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal(refused.status, 422)
     assert.deepEqual((await refused.json() as { data: unknown }).data, { code: 'CHECKLIST_INCOMPLETE', field: 'checklist', missing: [{ id: bed, title: 'Bed made', missing: 'photo' }] })
     assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'open')
+    const invalidPhoto = await submit(answers(true, new TextEncoder().encode('Not a photo')))
+    assert.equal(invalidPhoto.status, 422)
+    assert.partialDeepStrictEqual(await invalidPhoto.json(), { message: 'bed.jpg is not a JPEG, PNG, WebP, GIF or AVIF photo.' })
+    assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'open')
     const accepted = await submit(answers(true))
     assert.equal(accepted.status, 200, await accepted.clone().text())
     assert.equal((await taskRow(`turnover:${ann.id}`))!.status, 'done')
-    const submitted = (await conversationPageFor(db, env, owner, annThread.id)).entries.filter(entry => entry.type === 'message' && !entry.automatic)
+    const submittedPage = await conversationPageFor(db, env, owner, annThread.id)
+    const submitted = submittedPage.entries.filter(entry => entry.type === 'message' && !entry.automatic)
     assert.equal(submitted.length, 1, 'one message carries the whole checklist')
+    // Its photos were taken at the home's time, which a reader in another zone (the dashboard regroups in its own) still reads.
+    const takenAt = formatTimestamp(submitted[0]!.sent_at, 'en', ZONE, { hour: 'numeric', minute: '2-digit' })
+    assert.equal(submitted[0]!.type === 'message' && submitted[0]!.time, takenAt)
+    const readerRows = groupConversationEntries(submittedPage.entries, messageTimes('Asia/Bangkok', new Date(), 'en', { today: 'Today', yesterday: 'Yesterday' }))
+    const readerCard = readerRows.find(entry => entry.type === 'message' && entry.checklist)
+    assert.equal(readerCard?.type === 'message' && readerCard.time, takenAt)
     // The host reads who submitted it, to follow up with them.
     assert.equal(submitted[0]?.type === 'message' && submitted[0].assigned_user_id, cook.userId)
     const submittedCard = submitted[0]!.type === 'message' ? submitted[0]!.checklist! : null
     assert.deepEqual(submittedCard && [submittedCard.summary, submittedCard.items[0]!.id, submittedCard.items[0]!.shortage, submittedCard.items.find(item => item.id === towels)!.required], ['3 of 4 done · 1 short', paper, 1, 4])
     assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Ready · shortage flagged/)
     assert.equal(submittedCard!.items.find(item => item.id === bed)!.photo?.id, submitted[0]!.type === 'message' ? submitted[0]!.photos[0]!.id : null)
+    const checklistPhoto = submittedCard!.items.find(item => item.id === bed)!.photo!
+    const checklistPhotoResponse = await app.request(Object.assign(new Request(checklistPhoto.url), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(checklistPhotoResponse.status, 200)
+    assert.equal(checklistPhotoResponse.headers.get('content-type'), 'image/jpeg')
+    const storedPhoto = await checklistPhotoResponse.arrayBuffer()
+    assert.deepEqual(new Uint8Array(storedPhoto), phonePhoto)
+    const { info } = await sharp(storedPhoto).autoOrient().toBuffer({ resolveWithObject: true })
+    assert.deepEqual([info.width, info.height], [1800, 2700])
+    assert.equal(submitted[0]!.type === 'message' && submitted[0]!.photos[0]!.previewUrl, undefined)
     // A submission keeps its own reference after the editor removes the home's reference.
     for (const homeId of [cabin.id, loft.id]) {
       const editedChecklist = await readHomeChecklist(db, env, manager, homeId)

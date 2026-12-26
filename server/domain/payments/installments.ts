@@ -105,17 +105,17 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
     throw new HTTPError({ statusCode: 409, message: 'This automatic payment authorization has changed.' })
   }
   if (setup.missing.length || !setup.connected?.stripe_account_id || setup.livemode === null) {
-    throw new HTTPError({ statusCode: 409, message: 'Set up Stripe payments to request rent.' })
+    throw new HTTPError({ statusCode: 409, message: 'Set up payments to request rent.' })
   }
   const email = booking.guest_email ?? undefined
   const account = { stripeAccount: setup.connected.stripe_account_id }
   const stripe = paymentsStripe(env, setup.livemode)
   const amount = period.amount_minor - period.paid_minor
   if (authorization && (amount !== authorization.expectedMinor || amount > authorization.maxMinor || (periodStart !== null && period.due_on !== authorization.expectedDate))) {
-    throw new HTTPError({ statusCode: 409, message: 'The rent changed after Stripe authorized this payment.' })
+    throw new HTTPError({ statusCode: 409, message: 'The rent changed after this payment was authorized.' })
   }
   if (chargeableMinor(amount, stay.currency) !== amount) {
-    throw new HTTPError({ statusCode: 409, message: `Stripe cannot charge ${formatMinorAmount(amount, stay.currency, 'en')}. Record this payment when you receive it.` })
+    throw new HTTPError({ statusCode: 409, message: `We can’t charge ${formatMinorAmount(amount, stay.currency, 'en')}. Record this payment when you receive it.` })
   }
   const description = period.period_start === null || period.period_end === null ? `${money.installments ? 'Rent' : 'Balance'} · ${booking.home_name}` : `Rent · ${longDate(period.period_start)} to ${longDate(period.period_end)}`
   const request = input.periodStart === null ? input.request : null
@@ -325,7 +325,7 @@ async function closeRentInvoice(db: DbClient, env: Parameters<typeof paymentsStr
   if (invoice.status === 'draft') await stripe.invoices.del(invoiceId, {}, account)
   else if (invoice.status === 'open' || invoice.status === 'uncollectible') await stripe.invoices.voidInvoice(invoiceId, {}, account)
   else if (invoice.status === 'paid' && change === 'stop') return
-  else if (invoice.status !== 'void') throw new HTTPError({ statusCode: 409, message: 'Stripe is settling this invoice. Reload the reservation before recording a payment.' })
+  else if (invoice.status !== 'void') throw new HTTPError({ statusCode: 409, message: 'This invoice is still settling. Reload the reservation before recording a payment.' })
   await forgetRent(db, organizationId, payment)
 }
 
@@ -799,7 +799,7 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
   const email = booking.guest_email
   if (!email || guestEmailRefusal(env, email)) throw new HTTPError({ statusCode: 422, message: 'Add the tenant’s email address first.' })
   if (setup.missing.length || !setup.connected?.stripe_account_id || setup.livemode === null) {
-    throw new HTTPError({ statusCode: 409, message: 'Set up Stripe payments before inviting the tenant.' })
+    throw new HTTPError({ statusCode: 409, message: 'Set up payments before inviting the tenant.' })
   }
   const today = localDateAt(new Date(), stay.timezone)
   if (settings.rent_schedule?.stopped_on) throw new HTTPError({ statusCode: 409, message: 'Rent collection has ended for this lease.' })
@@ -928,7 +928,7 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   if (amountMinor > ask.owed_minor) refuse(`Request at most ${money(ask.owed_minor)}.`)
   if (amountMinor % ask.step_minor) refuse(`Request a multiple of ${money(ask.step_minor)}.`)
   const gap = ask.gaps.find(entry => amountMinor >= entry.from && amountMinor <= entry.to)
-  if (gap) refuse(`Request ${gap.below ? `up to ${money(gap.below)}, or ` : ''}at least ${money(gap.above)}. Stripe cannot charge what is left otherwise.`)
+  if (gap) refuse(`Request ${gap.below ? `up to ${money(gap.below)}, or ` : ''}at least ${money(gap.above)}. We can’t charge what is left otherwise.`)
   const ledger = stayMoney(stay, stay, now)
   const lease = ask.autopay && amountMinor >= ask.due_minor ? ledger.installments : null
   // What the amount pays, by the ledger's own order: the oldest unpaid month first.

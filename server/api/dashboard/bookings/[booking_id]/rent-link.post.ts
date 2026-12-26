@@ -48,7 +48,7 @@ export default defineHandler(async event => {
     }
     const setup = await readStripeCheckoutSetup(db, organizationId, env)
     if (setup.missing.length || !setup.connected?.stripe_account_id || setup.livemode === null) {
-      throw new HTTPError({ statusCode: 409, message: 'Set up Stripe payments before switching rent collection to Blawby.' })
+      throw new HTTPError({ statusCode: 409, message: 'Set up payments before switching rent collection to Blawby.' })
     }
     await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version, key: 'collection_start', value: period_start })
     return jsonResponse({ collection_start: period_start })

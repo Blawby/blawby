@@ -16,7 +16,7 @@ import {
   SESSION_COOKIE,
 } from '~/server/utils/pageview-tracking'
 import { normalizeLocale } from '~/server/utils/organization-i18n'
-import { TENANT_TYPES } from '~/utils/tenant-routing'
+import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 import { normalizeReferrerHost, sanitizeAttributionParams } from '~/utils/analytics-attribution'
 import { NATIVE_PAGEVIEW_ZARAZ_EVENT } from '~/utils/zaraz-consent'
 import { defineHandler } from 'nitro'

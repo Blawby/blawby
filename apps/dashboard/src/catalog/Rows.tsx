@@ -70,7 +70,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       <Picture name={row.icon} size={30} color={ink.text} />
       {row.status === 'success' ? <View style={{ position: 'absolute', right: -6, bottom: -4, borderRadius: 14, backgroundColor: ink.background, padding: 2 }}><Picture name="i-lucide-circle-check" size={22} color={tones(ink).success} /></View> : null}
     </View>
-    <Text style={{ color: ink.text, fontSize: 36, lineHeight: 44, letterSpacing: -0.9, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
+    <Text style={{ color: ink.text, fontSize: 36, lineHeight: 46, letterSpacing: -0.9, textAlign: 'center', fontWeight: '600' as const }}>{row.label}</Text>
   </View>
   if (row.ledger) return <View testID={`catalog-${row.id}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 6, ...(row.ledger === 'total' ? { marginTop: 10, paddingTop: 16, borderTopWidth: 1, borderColor: ink.border } : {}) }}>
     <View style={{ flexShrink: 1 }}>
@@ -209,7 +209,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={bodyText} /> : <>
-        {shown ? <Text numberOfLines={row.summary_lines} style={bodyText}>{shown}</Text> : null}
+        {shown ? <Text numberOfLines={row.summary_lines} style={bodyText}>{row.summary_style === 'email' && shown === row.summary ? shown.replace(/[@.]/g, '$&\u200B') : shown}</Text> : null}
         {row.note && !foot ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <View aria-hidden style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
           <Text style={bodyText}>{row.note.label}</Text>

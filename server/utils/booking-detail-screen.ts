@@ -1,8 +1,8 @@
 import { moneyRequest, moneyRequested, paidAtCheckout, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
-import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
-import { offerPath, paymentsOffer } from '~/shared/offers'
+import { offersPayments } from '~/shared/offers'
 import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { STAY_PRESENTATION } from '~/utils/product-presentation'
@@ -36,7 +36,7 @@ import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } fro
 import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
 import { formatPostalAddress } from '~/utils/postal-address'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { guestGroup } from '~/shared/dashboard-today'
 import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
@@ -112,11 +112,11 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const setup = await readStripeCheckoutSetup(db, organization.id, env, checkoutSellerFromRows(seller!.results))
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
   const asked = row ? moneyRequested(row, requestNow(event)) : null
-  const offer = refusal === 'payments' ? paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, null, locale) : null
+  const offer = refusal === 'payments' && offersPayments(normalizeVertical(organization.vertical) as OrganizationVertical)
   const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
-      : offer ? { id: 'set-up-payments', label: platformText(locale, 'cms_metadata.today.set_up_payments'), icon: 'i-lucide-credit-card', to: offerPath(offer, `/dashboard/${encodeURIComponent(slug)}`, `bookings/${encodeURIComponent(bookingId)}`) } : null
+      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, `bookings/${encodeURIComponent(bookingId)}`) } : null
   return { row, ask, asked, refusal, action }
 }
 
@@ -355,7 +355,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   // The people and the facts of the reservation.
   const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
-  if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' ? { summary: managed.guest_email ?? t('add_guest_email') } : {}), ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
+  if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' ? managed.guest_email ? { summary: managed.guest_email, summary_style: 'email' as const } : { summary: t('add_guest_email') } : {}), ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: managed ? 'party' : 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
   // Someone who turns the home over messages the people who run the workspace about this stay.
   if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })

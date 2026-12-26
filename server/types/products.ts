@@ -284,17 +284,6 @@ export type UpdateProductInput = Partial<Omit<CreateProductInput, 'source' | 'va
   details?: ProductDetails
 })
 
-export interface SetProductPublicationInput {
-  organization_id: string
-  published: boolean
-}
-
-export interface SetProductLocationInput {
-  location_id: string
-  active?: boolean
-  published?: boolean
-}
-
 export interface CreateCollectionInput {
   location_id?: string | null
   name: string
@@ -316,15 +305,6 @@ export interface SetCollectionProductsInput {
   /** Source removals append to this collection, atomically, under both complete ordered snapshots. */
   move_to?: { collection_id: string; expected_product_ids: string[] }
 }
-
-export interface ReorderCollectionsInput {
-  organization_id: string
-  location_id?: string | null
-  collection_ids: string[]
-  expected_collection_ids?: string[]
-}
-
-
 
 /**
  * The public surfaces a catalog reaches guests through.

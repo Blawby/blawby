@@ -226,8 +226,8 @@ const catalogRowSchema = z.object({
   status: z.optional(z.enum(['success', 'neutral', 'warning', 'error'])), placeholder: z.optional(z.boolean()),
   /** Long words shown to this many lines, with `more` to show the rest, as a host's directions or house manual. */
   clamp: z.optional(z.object({ lines: z.int().check(z.positive()), more: z.string() })),
-  /** The summary is the record's own title, shown at title size. */
-  summary_style: z.optional(z.literal('title')),
+  /** `title`: the summary is the record's own title, shown at title size. `email`: it is an email address, read whole and wrapped after its "@" or a ".", never inside a word. */
+  summary_style: z.optional(z.enum(['title', 'email'])),
   hero: z.optional(z.literal(true)),
   label_lines: z.optional(z.int().check(z.positive())),
   summary_lines: z.optional(z.int().check(z.positive())),
@@ -336,8 +336,6 @@ const catalogFieldSchema = z.object({
   excluded_ranges: z.optional(z.array(z.object({ from: z.int(), to: z.int(), label: z.string() }))),
   /** The least step between two amounts a money field takes, in minor units, with what to enter instead of one between them. */
   amount_step: z.optional(z.object({ minor: z.int().check(z.positive()), label: z.string() })),
-  /** What a money field's amount also does from this many minor units up, said under it only then. */
-  amount_note: z.optional(z.object({ from: z.int(), label: z.string() })),
   /** Needed once the other field has a value, as a size its unit; the label says so under this one. */
   required_with: z.optional(z.object({ field: z.string(), label: z.string() })),
   /** A number no higher than the other field's, as a home's floor in its building. */
@@ -639,7 +637,7 @@ const catalogReviewSchema = z.object({
 })
 
 const catalogStepSchema = z.object({
-  id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
+  id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), back_label: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
   introduction: z.optional(z.object({ title: z.string(), detail: z.string(), image: z.string(), progress: z.optional(z.object({ label: z.string(), position: z.int().check(z.gte(0)), total: z.int().check(z.positive()), segmented: z.optional(z.boolean()) })) })),
   controls: z.optional(z.array(catalogFieldSchema)),
   base: z.optional(formBodySchema),
@@ -779,6 +777,7 @@ const catalogScreenSchema = z.object({
   setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
   setup_progress_label: z.optional(z.string()),
   active_step: z.optional(z.string()),
+  /** Retains the guided form's header and dismissal presentation for installed clients. */
   back_step_label: z.optional(z.string()),
   /** A screen with nothing to show opens this dashboard path in its place. */
   redirect_to: z.optional(z.string().check(z.startsWith('/dashboard/'))),

@@ -4,7 +4,7 @@ import type { McpToolDefinition } from './shared'
 import { pageInfoObject, paginationInputSchema, qaItemObject, organizationTool } from './shared'
 import type { McpExecutorContext } from './execution'
 import { queryAll } from '~/server/db'
-import { listQa, createQa, updateQa, deleteQa, reorderQa, normalizePagePath } from '~/server/utils/location-qa'
+import { listQa, createQa, updateQa, deleteQa, normalizePagePath } from '~/server/utils/location-qa'
 import { paginateMcpCollection } from '~/server/utils/mcp-pagination'
 import { NOT_HANDLED, requiredString, assertDomainSuccess } from './execution'
 
@@ -21,9 +21,8 @@ const qaFields = {
 
 export const QA_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'create_qa', description: 'Create a question and answer for the site, one page or one location. Every call creates another; don’t retry an unclear response.', domain: 'qa', minimumRole: 'admin', inputSchema: { ...qaScope, ...qaFields }, required: ['question'], outputSchema: { type: 'object', properties: { id: { type: 'string' }, created: { type: 'boolean' } }, required: ['id', 'created'] } }),
-  organizationTool({ name: 'update_qa', description: 'Edit an authored question and answer. Google ones can’t be edited here.', domain: 'qa', minimumRole: 'admin', inputSchema: { ...qaScope, ...qaFields, qa_id: { type: 'string' }, anyOf: Object.keys(qaFields).map(field => ({ required: [field] })) }, required: ['qa_id'], outputSchema: { type: 'object', properties: { qa_id: { type: 'string' }, updated: { type: 'boolean' } }, required: ['qa_id', 'updated'] } }),
+  organizationTool({ name: 'update_qa', description: 'Edit an authored question and answer. Google ones can’t be edited here.', domain: 'qa', minimumRole: 'admin', inputSchema: { ...qaScope, ...qaFields, sort_order: { type: 'integer', minimum: 0, description: 'Its place among the authored questions here, 0 first; the others move along.' }, qa_id: { type: 'string' }, anyOf: Object.keys(qaFields).map(field => ({ required: [field] })) }, required: ['qa_id'], outputSchema: { type: 'object', properties: { qa_id: { type: 'string' }, updated: { type: 'boolean' } }, required: ['qa_id', 'updated'] } }),
   organizationTool({ name: 'delete_qa', description: 'Delete an authored question and answer. Imported Google ones can’t be deleted here.', domain: 'qa', minimumRole: 'admin', inputSchema: { ...qaScope, qa_id: { type: 'string' } }, required: ['qa_id'], outputSchema: { type: 'object', properties: { qa_id: { type: 'string' }, deleted: { type: 'boolean' } }, required: ['qa_id', 'deleted'] } }),
-  organizationTool({ name: 'reorder_qa', description: 'Set the order of authored questions within the site, one page or one location.', domain: 'qa', minimumRole: 'admin', inputSchema: { ...qaScope, updates: { type: 'array', minItems: 1, items: { type: 'object', properties: { id: { type: 'string', minLength: 1 }, sort_order: { type: 'integer' } }, required: ['id', 'sort_order'], additionalProperties: false } } }, required: ['updates'], outputSchema: { type: 'object', properties: { updated: { type: 'integer' } }, required: ['updated'] } }),
   organizationTool({
     name: 'list_qa',
     description: 'List questions and answers: the site’s, one location’s (location_id) or one page’s (page_path).',
@@ -45,7 +44,7 @@ export async function handleQaTools(ctx: McpExecutorContext): Promise<unknown> {
     locationId: (args.location_id ?? null) as string | null,
     pagePath: (args.page_path ?? null) as string | null,
   }
-  const authoredWrite = toolName === 'create_qa' || toolName === 'update_qa' || toolName === 'reorder_qa'
+  const authoredWrite = toolName === 'create_qa' || toolName === 'update_qa'
   const actor = authoredWrite ? (await findAuthUsersByIds(organization.env, [organization.userId])).get(organization.userId) ?? null : null
   if (authoredWrite && !actor) throw new HTTPError({ statusCode: 401, statusMessage: 'The authenticated Q&A author was not found' })
   switch (toolName) {
@@ -54,15 +53,17 @@ export async function handleQaTools(ctx: McpExecutorContext): Promise<unknown> {
       assertDomainSuccess(result)
       return result.data
     }
-    case 'update_qa':
-      return await updateQa(organization.db, scope, requiredString(args, 'qa_id'), args, actor)
+    case 'update_qa': {
+      // Its text and its place are one write; sort_order here is a place, the others moving along.
+      const { sort_order: place, ...fields } = args
+      const saved = await updateQa(organization.db, scope, requiredString(args, 'qa_id'), { ...fields, ...(place === undefined ? {} : { place }) }, actor)
+      return saved
+    }
     case 'delete_qa': {
       const result = await deleteQa(organization.db, scope, requiredString(args, 'qa_id'))
       assertDomainSuccess(result)
       return result.data
     }
-    case 'reorder_qa':
-      return await reorderQa(organization.db, scope, args.updates as Array<{ id: string; sort_order: number }>, actor)
     case 'list_qa': {
       const { organizationId, locationId, pagePath } = scope
       const items = await listQa(organization.db, organizationId, locationId, false, pagePath)

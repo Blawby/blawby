@@ -8,6 +8,9 @@ import { addLocalDays, formatCalendarRange, formatTimestamp, localDateAt } from 
 import { productDetailFields, type ProductKind } from '~/shared/product-details'
 import { platformLocale, platformText } from '~/shared/platform-locales'
 import { offerPath, paymentsOffer } from '~/shared/offers'
+import { connectStatus, parseRequirements, type StripeCapabilityStatus, type StripeConnectStatus } from '~/server/utils/stripe-connect'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { UPCOMING_RESERVATION_DAYS, todayIcon, type TodayDestination, type TodayIcon } from '~/shared/dashboard-today'
@@ -59,7 +62,7 @@ export function publishedFirstOfferingQuery(organization: { sql: string; params?
   }
 }
 
-interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; has_offering: number; has_post: number; first_menu_progress: string | null }
+interface OrganizationFacts { slug: string; vertical: string; stripe_status: StripeConnectStatus | null; card_payments_status: StripeCapabilityStatus | null; requirements_json: string | null; stripe_refreshed_at: string | null; has_offering: number; has_post: number; first_menu_progress: string | null }
 
 /**
  * Today's suggestions for the business: its unfinished setup (payments, a
@@ -70,17 +73,16 @@ export async function listOpportunities(db: DbClient, principal: MemberAccessPri
   // Suggestions are the owner's decisions about the business; a member is given the tasks they lead to.
   await assertRoleAllows({ ...principal, permissions: { task: ['assign'] } })
   const now = input.now ?? new Date(), organization = { sql: '?', params: [principal.organizationId] }
-  const [facts, unpriced, improvements, welcomeRows] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }), bookingWelcomesQuery(organization, { now, locationId: input.locationId })])
-  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, { locationId: input.locationId, locale: input.locale,
+  const [facts, unpriced, improvements, plan, welcomeRows] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }), bookingWelcomesQuery(organization, { now, locationId: input.locationId })])
+  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, plan!, { now, locationId: input.locationId, locale: input.locale,
     billing: await roleAllows({ ...principal, permissions: { billing: ['read'] } }) })
   if (!setup) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
   return { opportunities: [...setup.opportunities, ...bookingWelcomeViews(welcomeRows!.results, { now, slug: setup.slug, vertical: setup.vertical, locale: input.locale })] }
 }
 
 /**
- * The setup the business has not finished, as three statements for the caller's
- * batch: the organization's payments and first-offering facts, and each
- * experience without a current price. `organization` is a bound id or a SQL
+ * The setup the business has not finished, including the plan that governs its
+ * payments offer. `organization` is a bound id or a SQL
  * term the batch reads; a term that is NULL reads nothing.
  */
 export function setupQueries(organization: { sql: string; params?: unknown[] }, input: { now: Date; locationId?: string }): BatchQuery[] {
@@ -88,8 +90,9 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
   const menu = firstMenuProgressSql('o.id', locationId)
   const productAt = locationId ? 'AND EXISTS (SELECT 1 FROM product_locations l WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.location_id = ?)' : ''
   const scoped = [...organization.params ?? [], ...(locationId ? [locationId] : [])]
+  const plan = prepareOrganizationPlan(organization, input.now).query
   return [
-    { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status,
+    { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status, s.card_payments_status, s.requirements_json, s.stripe_refreshed_at,
         EXISTS (SELECT 1 FROM products p WHERE p.organization_id = o.id AND p.active = 1 AND p.kind = json_extract(?, '$.' || o.vertical)) AS has_offering,
         EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'social_post' AND d.row_role = 'root') AS has_post,
         ${menu.sql} AS first_menu_progress
@@ -124,11 +127,12 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
           AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = l.organization_id
             AND m.owner_type = 'business_location' AND m.owner_id = l.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
       ) ORDER BY owner_type, name, missing DESC, id`, params: [...scoped, ...scoped, ...organization.params ?? [], ...(locationId ? [locationId] : [])] },
+    { ...plan, params: [...organization.params ?? [], ...plan.params] },
   ]
 }
 
 /** `setupQueries`' rows as suggestions, in order: payments, a first offering, a price for each experience without one, then content improvements. Null when the organization row was not read. */
-export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string; locale?: string; from?: string; billing?: boolean } = {}): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
+export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], planRows: D1Result, input: { now: Date; locationId?: string; locale?: string; from?: string; billing?: boolean }): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
   const locale = input.locale ?? 'en'
   const organization = factRows[0] as (OrganizationFacts & { id: string }) | undefined
   if (!organization) return null
@@ -138,8 +142,11 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
     items.push({ ...(progress ? { progress } : {}), id, status_line: statusLine, title, detail, icon, path, destination: { native, title, query }, product_id: productId, location_id: locationId, conversation_id: null, message: null })
 
   // The offer the Menu makes, for as long as it makes it, opening the same introduction, which a reader without the plan's permission (`billing` false) cannot.
-  const payments = input.billing === false ? null : paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, organization.stripe_status, locale)
-  if (payments) offer(`payments.connect:${organizationId}`, platformText(locale, 'cms.payments'), payments.name, platformText(locale, 'cms_metadata.today.set_up_payments'),
+  const entitled = getPlanEntitlements(prepareOrganizationPlan(organizationId, input.now).read(planRows)).payments === true
+  const stripe = !entitled || organization.stripe_status === null ? null : connectStatus({ status: organization.stripe_status, card_payments_status: organization.card_payments_status,
+    stripe_refreshed_at: organization.stripe_refreshed_at, requirements: parseRequirements(organization.requirements_json!) }) ?? null
+  const payments = input.billing === false ? null : paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, stripe, locale)
+  if (payments) offer(`payments.connect:${organizationId}`, platformText(locale, 'cms.payments'), payments.name, stripe ? payments.line : platformText(locale, 'cms_metadata.today.set_up_payments'),
     offerPath(payments, `/dashboard/${encodeURIComponent(slug)}`, input.from ?? 'today'), 'i-lucide-credit-card', 'payments', {})
   const first = FIRST_OFFERING[organization.vertical as keyof typeof FIRST_OFFERING]
   const menu = firstMenuProgress(organization.first_menu_progress)

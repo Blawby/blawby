@@ -1,5 +1,4 @@
 import { access, readFile, writeFile } from 'node:fs/promises'
-import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
@@ -11,7 +10,7 @@ import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../s
 import { accountAvailabilityPath, ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { daysSinceSeed, seed, seededTenant } from './seed/manifest'
-import { devLoginHeaders, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
+import { devLoginHeaders, localSql, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
 import { addLocalDays, calendarDayOffset, lastYearBoundary, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarScopeSchema, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, formatCalendarRange, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
@@ -1546,6 +1545,31 @@ test('dashboard document 404s render the existing Expo states and return actions
   await saveDashboardFixesEvidence(direct, testInfo, 'dashboard-not-found.png')
   await notFound.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(direct).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
+
+  const practice = seededTenant('legal')
+  const productId = practice.products['family-law']!.id
+  const calendar = `/dashboard/${practice.slug}/calendar`
+  const query = new URLSearchParams({ view: 'month', product_id: productId })
+  const returnTo = `${calendar}?${query}`
+  const staleOffice = '00000000-0000-0000-0000-000000000000'
+  await open(page, `${returnTo}&location_id=${staleOffice}`)
+  await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
+  await expect(page.getByTestId('dashboard-nav')).toBeVisible()
+  const session = `${calendar}/sessions/new?${query}`
+  const response = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/dashboard/sessions/form')
+  await page.evaluate(path => {
+    history.pushState(null, '', path)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, `${session}&location_id=${staleOffice}`)
+  expect((await response).status()).toBe(200)
+  const form = page.locator('#dashboard-panel-calendar-session')
+  await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
+  await expect(form.getByText('Choose the office for this consultation.', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(url => url.pathname === `${calendar}/sessions/new` && !url.searchParams.has('location_id'))
+  await form.screenshot({ path: testInfo.outputPath('consultation-stale-office-form-375.png'), animations: 'disabled' })
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
 })
 
 test('missing dashboard records keep Expo chrome, HTTP 404 and their sign-in return path', async ({ page, browser, baseURL }, testInfo) => {
@@ -1709,8 +1733,6 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
   const path = '/insights/quality/overall-rating'
   const providerId = crypto.randomUUID()
   const id = `channex:${providerId}`
-  const sql = (command: string) => execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e',
-    '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', command], { stdio: 'pipe' })
   const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const read = async (expected: string) => {
@@ -1737,7 +1759,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
   try {
     // The importer is driven at the provider boundary in D1 tests. Here the
     // stored review isolates the actual Worker read and the phone rendering.
-    sql(`UPDATE product_publications SET published = 1 WHERE ${publication};
+    await localSql(baseURL!, `UPDATE product_publications SET published = 1 WHERE ${publication};
       INSERT INTO reviews (id, organization_id, product_id, location_id, google_review_id, author_name, rating, content, source, status, original_review_date)
       SELECT ${quote(id)}, organization_id, product_id, location_id, ${quote(providerId)}, 'Sample Guest', 4,
         'The cabin was spotless and check-in was easy.', 'airbnb', 'pending', '${day}'
@@ -1801,7 +1823,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     // A business that books stays and experiences: each headline number names its kind.
     const tour = quote(`tour-${providerId}`)
-    sql(`INSERT INTO products (id, kind, organization_id, name, slug, created_by, updated_by)
+    await localSql(baseURL!, `INSERT INTO products (id, kind, organization_id, name, slug, created_by, updated_by)
         SELECT ${tour}, 'experience', organization_id, 'Bay tour', 'bay-tour', created_by, updated_by FROM products WHERE id = ${quote(home.id)};
       INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by)
         SELECT id, organization_id, 'slot', 60, 4, 'business', created_by, updated_by FROM products WHERE id = ${tour};`)
@@ -1871,7 +1893,7 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     try {
       const reset = await page.request.patch(reviewsPath, { data: { show_airbnb_reviews: false } })
       expect(reset.status()).toBe(200)
-      sql(`DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};
+      await localSql(baseURL!, `DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};
         DELETE FROM product_booking_configs WHERE product_id = ${quote(`tour-${providerId}`)};
         DELETE FROM products WHERE id = ${quote(`tour-${providerId}`)};
         UPDATE product_publications SET published = 0 WHERE ${publication};`)
@@ -2103,7 +2125,7 @@ test('Today renders daily cleaning assignments from the workspace document', asy
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
     const { team } = await call<{ team: { host: { name: string }; offer_cleans_on_decline: boolean } }>('get_home_team', { product_id: home.id })
     previous = team.offer_cleans_on_decline
-    await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: true })
+    await call('update_home_team', { product_id: home.id, cleaning: { offer_cleans_on_decline: true } })
     stay = await call('create_product_booking', { product_id: home.id, check_in_date: addLocalDays(today, -1), check_out_date: today,
       guest_name: 'Taylor Day', adults: 1, total_minor: 230_000, idempotency_key: `daily-cleaning-${today}` })
     const sheet = page.getByTestId('notification-offer')
@@ -2118,7 +2140,7 @@ test('Today renders daily cleaning assignments from the workspace document', asy
   } finally {
     try {
       if (stay) await call('cancel_product_booking', { booking_id: stay.booking_id, version: stay.version, idempotency_key: `cancel-daily-cleaning-${today}` })
-      if (previous !== undefined) await call('set_home_cleaning', { product_id: home.id, offer_cleans_on_decline: previous })
+      if (previous !== undefined) await call('update_home_team', { product_id: home.id, cleaning: { offer_cleans_on_decline: previous } })
     } finally { await release() }
   }
 })
@@ -3379,7 +3401,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await page.setViewportSize(EVIDENCE_PHONE)
     // The title names the year unless it is the home's own current one.
     const year = today.startsWith('2027') ? { en: '', fr: '' } : { en: ', 2027', fr: ' 2027' }
-    for (const [locale, expected] of [['en', 'Dec 17 – 19' + year.en], ['fr', '17–19 déc.' + year.fr]] as const) {
+    for (const [locale, expected] of [['en', 'Dec 17 – Dec 19' + year.en], ['fr', '17 déc. – 19 déc.' + year.fr]] as const) {
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
       await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
       await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected, exact: true })).toBeVisible()
@@ -3534,13 +3556,6 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const form = page.locator('#dashboard-panel-calendar-session')
   await open(page, `${newSession}?${new URLSearchParams({ product_id: product.id })}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
-  // A location the offering is not at is named as unavailable, and Back opens the offering's calendar.
-  expect((await page.goto(`${newSession}?${new URLSearchParams({ product_id: product.id, location_id: '00000000-0000-0000-0000-000000000000' })}`))?.status()).toBe(404)
-  const unavailable = page.getByTestId('dashboard-not-found')
-  await expect(unavailable.getByRole('heading')).toHaveText('Page not found')
-  await expect(unavailable.getByText("This location isn't available for this experience.", { exact: true })).toBeVisible()
-  await unavailable.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: product.id })}`, baseURL).href)
   await open(page, `${newSession}?${query}`)
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Starts', exact: true }).click()
@@ -3554,8 +3569,13 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const created = (await read()).find(session => session.status === 'scheduled' && session.location_id === location.id)
   expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
 
+  // A saved time opened without a place in its address still names its own place.
+  await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${new URLSearchParams({ product_id: product.id, date })}`)
+  await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
+  await expect(form.getByText(location.title, { exact: true })).toBeVisible()
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
+  await expect(form.getByText(location.title, { exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Ends', exact: true }).click()
   await page.getByTestId('time-05:00').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')

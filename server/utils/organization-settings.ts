@@ -20,7 +20,7 @@ import { integrationSummary, integrationsFromRows, integrationsQuery } from '~/s
 import { executeBatch, MAX_D1_BATCH_STATEMENTS, presentProductSql, queryFirst, type DbClient } from '~/server/db'
 import { prepareWorkspaceHomeBookingMethod } from '~/server/utils/product-management'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
-import { buildSingleMediaPlacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { applySitePalettePatch, resolveSitePalette } from '~/shared/site-palette'
 import { SITE_RECIPE_KEYS, SITE_RECIPE_OPTIONS, isSiteRecipeValue, parseSiteRecipe } from '~/shared/site-recipe'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION, parseLogoPresentation } from '~/shared/media-placement-contract'
@@ -541,7 +541,7 @@ async function attemptOrganizationUpdate(
   `,
     params: [...params, organizationId, ...guardParams],
   }
-  const mediaWrites = [...new Set(organizationMedia?.map(item => item.slot))].flatMap(slot => buildSingleMediaPlacementQueries({
+  const mediaWrites = [...new Set(organizationMedia?.map(item => item.slot))].flatMap(slot => buildMediaPlacementReplacementQueries({
     organizationId,
     placement: { owner_type: 'organization', owner_id: organizationId, slot },
     media: (organizationMedia ?? []).filter(item => item.slot === slot && item.asset_id)

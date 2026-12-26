@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises'
-import { devices, expect, test } from '@playwright/test'
+import { devices, expect, test, type Route } from '@playwright/test'
 import Stripe from 'stripe'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { localDateAt } from '../../utils/timezone'
@@ -55,9 +55,49 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     const seller = (await stripe.accounts.list({ limit: 100 })).data.find(account => account.charges_enabled && account.capabilities?.card_payments === 'active')
     expect(seller, 'the Stripe sandbox has a connected account that can take charges').toBeTruthy()
     const account = { stripeAccount: seller!.id }
-    localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
+    await localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
       INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, fee_mode, status, card_payments_status, stripe_refreshed_at)
-      VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'ready', 'active', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+      VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'action_required', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
+
+    await page.goto(`/dashboard/${tenant.slug}`)
+    await expect(card).toContainText('Continue setup')
+    await captureWholePage(page, info.outputPath('today-payments-unfinished-375.png'))
+    await card.click()
+    await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?from=today`)
+    await expect(page.getByRole('link', { name: 'Continue setup', exact: true })).toBeVisible()
+
+    const dashboard = `/dashboard/${tenant.slug}`
+    await page.goto(`${dashboard}/earnings`)
+    await page.getByText('Payments to collect', { exact: true }).first().waitFor({ state: 'visible' })
+    await captureWholePage(page, info.outputPath('upsell-payments-earnings-375.png'))
+    await page.goto(`${dashboard}/payments/unpaid`)
+    await page.getByTestId(`catalog-${bookingId}`).waitFor({ state: 'visible' })
+    await captureWholePage(page, info.outputPath('upsell-payments-unpaid-375.png'))
+    const sheet = page.getByRole('dialog')
+    const unfinished = 'We need more information before you can take card payments.'
+    const payoutHeading = sheet.getByText('We need more information', { exact: true })
+    for (const viewport of [{ width: 1280, height: 1100 }, { width: 375, height: 812 }]) {
+      const frame = (name: string) => page.screenshot({ animations: 'disabled', path: info.outputPath(`upsell-unfinished-${name}-${viewport.width}.png`) })
+      await page.setViewportSize(viewport)
+      await page.goto(`${dashboard}/menu`)
+      const payments = page.getByTestId('dashboard-menu-payments')
+      await expect(payments).toContainText(unfinished)
+      await frame('menu')
+      await payments.click()
+      await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
+      await frame('intro')
+      await sheet.getByRole('link', { name: 'Continue setup', exact: true }).click()
+      await expect(payoutHeading).toBeVisible()
+      await expect(sheet.getByText(unfinished, { exact: true })).toBeVisible()
+      await expect(sheet.getByRole('button', { name: 'Continue setup', exact: true })).toBeEnabled()
+      await frame('payout')
+      await page.goto(`${dashboard}/payments?tab=payouts&stripe_connect=returned&from=menu`)
+      await payoutHeading.waitFor({ state: 'visible' })
+      await frame('return')
+      await sheet.getByTestId('dashboard-navbar-close').click()
+      await expect(page).toHaveURL(url => url.pathname === `${dashboard}/menu`)
+    }
+    await localSql(baseURL!, `UPDATE stripe_connected_accounts SET status = 'ready', card_payments_status = 'active' WHERE id = '${fixture}'`)
 
     // A guest the request could not reach: the card asks for their email, and saving it brings Request money.
     await page.goto(`/dashboard/${tenant.slug}`)
@@ -97,17 +137,44 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('manage')
     await page.getByTestId('catalog-request-money').click()
     await expect(page.getByRole('textbox', { name: /^Amount/ })).toHaveValue(/^15,?000(\.00)?$/)
-    // Stripe stops the business's card payments while the sheet is open: the reason Send is refused is in view, over the button that was pressed.
+    // Stripe stops card payments for exactly the request the host sends: the Worker refuses the submitted form. The stop is a row every read sees, and
+    // the open sheet reads again on changes it hears (the email just saved is one, a second after its save), which would rightly offer Set up payments
+    // instead. So no sheet read runs while the row says stopped, and it is back before the refusal reaches the page.
     const cardPayments = (status: string) => localSql(baseURL!, `UPDATE stripe_connected_accounts SET card_payments_status = '${status}' WHERE id = '${fixture}'`)
-    cardPayments('restricted')
+    let stopped: Promise<void> | undefined
+    const reading = new Set<Promise<void>>()
+    const documents = (url: URL) => url.pathname === '/api/dashboard/catalog'
+    const read = async (route: Route) => {
+      while (stopped) await stopped
+      const done = route.fetch().then(response => route.fulfill({ response }))
+      reading.add(done)
+      await done.finally(() => reading.delete(done))
+    }
+    await page.route(documents, read)
     await page.setViewportSize({ width: 1024, height: 768 })
+    await page.route(url => url.pathname === `/api/dashboard/bookings/${upcomingId}/rent-link`, async route => {
+      let resume!: () => void
+      stopped = new Promise(resolve => { resume = resolve })
+      let response
+      try {
+        await Promise.all(reading)
+        await cardPayments('restricted')
+        response = await route.fetch()
+        await cardPayments('active')
+      } finally {
+        stopped = undefined
+        resume()
+      }
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const refusal = page.getByRole('alert').filter({ hasText: 'Set up payments to request money from your guests.' })
     await expect(refusal).toBeInViewport({ ratio: 1 })
     const [said, button] = [(await refusal.boundingBox())!, (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!]
     expect(said.y + said.height).toBeLessThanOrEqual(button.y)
     await page.screenshot({ path: `${directory}/request-money-refused-1024.png` })
-    cardPayments('active')
+    await page.unroute(documents, read)
     // The balance is paid in cash while the sheet is open: the sheet says there is nothing left to ask for, and no longer offers Send.
     const cash = await page.request.post(`/api/dashboard/bookings/${upcomingId}/payments`, { params: { org: tenant.slug }, data: {
       amount_minor: 1_500_000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),
@@ -124,20 +191,20 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await expect(page.getByRole('heading', { name: 'Request money', exact: true })).toHaveCount(1)
     const amount = page.getByRole('textbox', { name: /^Amount/ })
     await expect(amount).toHaveValue(/^20,?000(\.00)?$/)
-    // Everything due also asks for later rent; the sheet says so only for such an amount.
-    const authorizes = page.getByText('This also asks Rent to authorize Stripe to charge later rent automatically.', { exact: true })
-    await expect(authorizes).toBeVisible()
+    await expect(page.getByText('Let Rent know why you’re requesting money.', { exact: true })).toBeVisible()
     await picture('sheet')
     // Five baht of a month would be less than Stripe can charge.
     await amount.fill('19995')
     await expect(page.getByText('Request up to THB 19,990.00, or at least THB 20,000.00.', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
     await picture('sheet-too-little-left')
     await amount.fill('15000')
-    await expect(authorizes).toHaveCount(0)
     await picture('sheet-part')
-    await page.getByRole('textbox', { name: /know why you’re requesting money/ }).fill('Thank you for staying with us.')
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Thank you for staying with us.')
     const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ state: 'visible' })
+    await picture('sheet-review')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const answer = await sent
     expect(answer.status(), await answer.text()).toBe(200)
@@ -146,7 +213,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     // The open request is changed from what it asks for now.
     await page.getByTestId('catalog-request-money').getByText('Change the amount', { exact: true }).click()
     await expect(amount).toHaveValue(/^15,?000(\.00)?$/)
-    await expect(page.getByRole('textbox', { name: /know why you’re requesting money/ })).toHaveValue('Thank you for staying with us.')
+    await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Thank you for staying with us.')
     await picture('sheet-change')
     await page.goto(`/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Money requested · ')
@@ -217,7 +284,7 @@ test('a host requests money for a hand-entered stay from Today, and the guest pa
     await picture('conversation-autopay')
   } finally {
     try {
-      localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
+      await localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
         [bookingId, upcomingId].map(id => id ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${id}'; DELETE FROM tasks WHERE subject_id = '${id}'` : '').join('')}`)
     } finally { await release() }
   }

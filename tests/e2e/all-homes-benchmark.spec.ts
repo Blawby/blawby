@@ -8,7 +8,7 @@ import { resolveDashboardLevels } from '../../shared/dashboard-route'
 import { stayGuestFirstName } from '../../shared/bookings'
 import { brotliCompressSync } from 'node:zlib'
 import { authRequestHeaders, loginAs } from './helpers/auth'
-import { readLocalTenant } from './test-env'
+import { localSql, readLocalTenant } from './test-env'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
@@ -558,8 +558,8 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       const turnover = execFileSync(process.execPath, ['--experimental-strip-types', '--import', './tests/unit/support/register-aliases.mjs', '--input-type=module', '-e', "import { stayTurnoverSql } from './server/domain/turnover-checklists.ts'; process.stdout.write(stayTurnoverSql('b', 'before'))"], { encoding: 'utf8' })
       const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
       const sql = `EXPLAIN QUERY PLAN SELECT ${turnover} FROM bookings b WHERE b.id = ${quote(id)}`
-      const plan = execFileSync('corepack', ['yarn', 'wrangler', 'd1', 'execute', 'DB', '--local', '--yes', '--env', 'e2e', '--persist-to', `.wrangler/e2e-state-${new URL(baseURL!).port}`, '--command', sql, '--json'], { encoding: 'utf8' })
-      await writeFile(info.outputPath(`document-plan-${arm}.json`), plan)
+      const plan = await localSql(baseURL!, sql)
+      await writeFile(info.outputPath(`document-plan-${arm}.json`), JSON.stringify(plan))
     }
     await writeFile(info.outputPath(`document-${arm}-${pair}.json`), JSON.stringify({ arm, pair, samples }))
     if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')

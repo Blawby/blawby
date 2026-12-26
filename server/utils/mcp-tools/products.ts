@@ -1,26 +1,25 @@
 import { readAgreementTemplate, saveAgreementTemplate } from '~/server/domain/agreement-templates'
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
-import { AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_CALENDAR_RULES_WRITE_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
+import { HOME_PARTS_SCHEMA, AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_CALENDAR_RULES_WRITE_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
 import type { McpToolDefinition } from './shared'
+import { airbnbFinish, airbnbUnsynced, finishHomeArrivalGuide, planHomeArrivalGuide, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
+import { publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { HTTPError } from 'nitro'
 import type { AirbnbOnlyField } from '~/shared/catalog-screen'
 import { formQuestionsJsonSchema } from '~/shared/form-questions'
 import { currencyCodeSchema, pageInfoObject, paginationInputSchema, resolvedMediaAssetObject, organizationTool } from './shared'
 import { TENANT_PAGE_BLOCKS_SCHEMA, TENANT_PAGE_METADATA_SCHEMA } from './content'
-import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
-import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { productEditorPath } from '~/server/utils/dashboard-links'
 import { PRODUCT_LIMITS } from '~/server/utils/product-validation'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { productDetailsSchema } from '~/shared/product-details'
 import { selectPrice, PRICE_RECURRING_INTERVALS, PRICE_TAX_BEHAVIORS, PRICE_TYPES, type PriceBilling } from '~/shared/prices'
-import { setProductBookingConfig, replaceWeeklySchedule, type ProductBookingSetupInput } from '~/server/utils/availability'
+import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { Collection, CreateProductInput, Product, SetCollectionProductsInput, UpdateProductInput } from '~/server/types/products'
 import {
   createCollection,
   createProduct,
-  createProductsBatch,
   deleteCollection,
   deleteProduct,
   getProduct,
@@ -31,14 +30,10 @@ import {
   listCollections,
   listLocationProducts,
   listOrganizationProducts,
-  reorderCollections,
-  setCollectionProducts,
-  setProductLocation,
   setProductPublication,
   updateCollection,
   updateProduct,
   updateMenu,
-  productPublicPresentation,
   type MenuSectionInput,
   type ProductListResult,
 } from '~/server/utils/product-management'
@@ -47,11 +42,10 @@ import { mcpPageInfo, mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { listOrganizationsForUser } from '~/server/utils/mcp-workflows'
 import type { McpExecutorContext } from './execution'
-import { executeBatch } from '~/server/db'
-import { NOT_HANDLED, objectArray, omit, requiredString, requiredStringArray } from './execution'
+import { executeBatch, queryFirst } from '~/server/db'
+import { NOT_HANDLED, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 import { stayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
-import { airbnbFinish, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
 import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 
 /**
@@ -153,24 +147,7 @@ const productLocationObject = {
   required: ['location_id', 'active', 'published'],
 } as const
 
-const productPublicationResult = {
-  type: 'object',
-  properties: {
-    product_id: { type: 'string' }, organization_id: { type: 'string' }, published: { type: 'boolean' },
-    public_url: { type: ['string', 'null'], description: 'Public URL when the product has its own accessible route.' },
-    public_urls: { type: 'object', additionalProperties: { type: 'string' }, description: 'Additional public URLs keyed by the locations where the product is published.' },
-    admin_edit_url: { type: ['string', 'null'], description: 'Dashboard editor URL.' },
-  },
-  required: ['product_id', 'organization_id', 'published', 'public_url', 'public_urls', 'admin_edit_url'],
-  additionalProperties: false,
-} as const
 
-const productLocationResult = {
-  type: 'object',
-  properties: { product_id: { type: 'string' }, ...productLocationObject.properties },
-  required: ['product_id', ...productLocationObject.required],
-  additionalProperties: false,
-} as const
 
 const collectionMembershipObject = {
   type: 'object',
@@ -246,6 +223,21 @@ const bookingSetup = {
     sessions: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: { starts_at: { type: 'string', format: 'date-time' }, ends_at: { type: 'string', format: 'date-time' }, capacity: { type: ['integer', 'null'], minimum: 1 } }, required: ['starts_at', 'ends_at'], additionalProperties: false } },
   },
   required: ['location_id', 'duration_minutes', 'default_capacity'],
+  additionalProperties: false,
+}
+
+/** A product's booking, set up when it has none and otherwise changed field by field. */
+const bookingChange = {
+  type: 'object',
+  description: 'With no booking saved, this sets it up (admins only) and needs location_id, duration_minutes and default_capacity. Otherwise only the fields sent change; weekly_slots replaces the times at location_id and cancels unbooked future sessions that no longer fit.',
+  properties: { ...questionsWrite, ...bookingPolicyFields, ...advanceNoticeField, ...guestTermsFields, ...depositField,
+    location_id: { type: ['string', 'null'] },
+    duration_minutes: { type: ['integer', 'null'], minimum: 1, description: 'Minutes one visit takes; null clears it.' },
+    default_capacity: { type: ['integer', 'null'], minimum: 0, description: 'null: unlimited; 0 closes seats.' },
+    seating_interval_minutes: seatingInterval,
+    weekly_slots: { type: 'array', maxItems: 100, items: weeklySlot, description: 'All the times at location_id; empty clears them.' },
+    sessions: bookingSetup.properties.sessions,
+  },
   additionalProperties: false,
 }
 
@@ -345,8 +337,6 @@ const productListResultObject = {
   additionalProperties: false,
 } as const
 
-
-
 const productWrite = {
   kind: { type: 'string', enum: [...PRODUCT_KINDS], description: 'dish: food or drink; experience: also classes; service: practice area or consultation; stay: a home; table: a location’s reservable tables; item: shipped or collected goods.' },
   name: { type: 'string' },
@@ -399,23 +389,15 @@ const menuProductObject = {
   required: [...menuProductFields],
   additionalProperties: false,
 } as const
-const weeklyScheduleResult = {
-  type: 'object',
-  properties: {
-    rules: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, organization_id: { type: 'string' }, product_id: { type: 'string' }, location_id: { type: 'string' }, timezone: { type: 'string' }, weekday: { type: 'integer', minimum: 0, maximum: 6 }, start_time: { type: 'string' }, capacity: { type: ['integer', 'null'] } }, required: ['id', 'organization_id', 'product_id', 'location_id', 'timezone', 'weekday', 'start_time', 'capacity'], additionalProperties: false } },
-    cancelled: { type: 'integer', minimum: 0 },
-  },
-  required: ['rules', 'cancelled'],
-  additionalProperties: false,
-} as const
+
+const COLLECTION_PRODUCT_IDS = { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true, maxItems: PRODUCT_LIMITS.collectionProducts } as const
+const COLLECTION_RESULT = { type: 'object', properties: { collection: collectionObject, products: { type: 'array', items: productListItemObject, description: 'Its products in order, when you set them.' } }, required: ['collection'] } as const
 
 export const PRODUCTS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'update_menu', domain: 'products', minimumRole: 'admin', description: 'Add or change dishes, prices and sections of a location’s menu and publish them. Anything left out stays.',
     inputSchema: { location_id: { type: 'string' }, idempotency_key: { type: 'string', minLength: 1, maxLength: 200 }, sections: { type: 'array', minItems: 1, maxItems: 30, items: { type: 'object', properties: { collection_id: { type: 'string' }, name: { type: 'string', minLength: 1 }, items: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: { ...productWrite, details: { ...productDetailsSchema('dish'), description: productWrite.details.description }, variants: { ...productWrite.variants, description: 'By id, or new. Others stay.', items: { ...variantPatch, properties: { ...variantWrite.properties, prices: { ...variantWrite.properties.prices, items: pricePatch, description: 'By id, or new with unit_amount. Others stay.' } } } }, product_id: { type: 'string' }, kind: { const: 'dish' } }, required: ['name'], additionalProperties: false } } }, required: ['name', 'items'], additionalProperties: false } } }, required: ['location_id', 'idempotency_key', 'sections'],
     outputSchema: { type: 'object', properties: { sections: { type: 'array', items: { type: 'object', properties: { collection: collectionObject, products: { type: 'array', items: menuProductObject } }, required: ['collection', 'products'], additionalProperties: false } }, replayed: { type: 'boolean' }, public_url: { type: ['string', 'null'] } }, required: ['sections', 'replayed', 'public_url'], additionalProperties: false },
   }),
-  organizationTool({ name: 'set_product_booking_config', description: 'Set how an offering is booked: duration, places, notice, party size, confirmation, online payment and questions; for a home, the weekdays guests can’t arrive or leave. Fields left out stay.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, ...questionsWrite, duration_minutes: { type: ['integer', 'null'], minimum: 1, description: 'Minutes one visit takes; null clears it.' }, seating_interval_minutes: seatingInterval, default_capacity: { type: ['integer', 'null'], minimum: 0, description: 'null: unlimited; 0 closes seats.' }, ...bookingPolicyFields, ...advanceNoticeField, ...guestTermsFields, ...depositField, ...restrictedWeekdayFields }, required: ['product_id'], outputSchema: { type: 'object', properties: { config: bookingConfigObject }, required: ['config'] } }),
-  organizationTool({ name: 'replace_product_weekly_schedule', description: 'Replace an offering’s weekly times at a location, in its timezone; empty clears them. Cancels unbooked future sessions that no longer fit. Not for tables (opening hours) or online offerings (set_member_scheduling).', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, location_id: { type: 'string', description: 'A saved location ID.' }, slots: { type: 'array', items: weeklySlot } }, required: ['product_id', 'location_id', 'slots'], outputSchema: weeklyScheduleResult }),
   organizationTool({ name: 'list_products', description: 'List products, unpublished ones included. location_id keeps those offered at one location.', domain: 'products', minimumRole: 'member', inputSchema: { location_id: { type: 'string' }, kind: { type: 'string', enum: [...PRODUCT_KINDS] }, featured: { type: 'boolean' }, published_only: { type: 'boolean' }, ...paginationInputSchema }, required: [], outputSchema: productListResultObject }),
   organizationTool({ name: 'get_product', description: 'Read a product: variants, prices, media, publication, locations, facts, booking settings, and for a home its stay settings, rooms and photos. product_ids reads up to 50 in one call, as products.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, product_ids: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { type: 'string' }, description: 'Instead of product_id.' }, airbnb_finish: { ...AIRBNB_FINISH_FIELDS_INPUT, description: 'With product_id only.' } }, outputSchema: getProductResult }),
   organizationTool({ name: 'create_product', description: 'Add a dish or drink, physical item, experience or class, practice area or consultation, a restaurant location’s tables (kind table, one per location), or a home (kind stay). With booking it is published and bookable at once. A home needs stay and is priced per night by its variant price; it can be published once online payments are set up.' , domain: 'products', minimumRole: 'admin', inputSchema: { ...productWrite, booking: bookingSetup, stay: staySetup, page: { type: 'object', description: 'Creates its page in the same call. Omit for none.', properties: { ...TENANT_PAGE_METADATA_SCHEMA, path: { type: 'string', description: 'service may omit it for /services/<slug>.' }, blocks: TENANT_PAGE_BLOCKS_SCHEMA }, required: ['title', 'blocks'], additionalProperties: false }, idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Reuse only to retry.' } }, required: ['name', 'kind', 'idempotency_key'], outputSchema: productResult }),
@@ -429,23 +411,24 @@ export const PRODUCTS_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { type: 'string' }, text: { type: ['string', 'null'], maxLength: MAX_AGREEMENT_TEMPLATE_LENGTH } }, required: ['product_id', 'text'],
     outputSchema: { type: 'object', properties: { text: { type: ['string', 'null'] } }, required: ['text'] },
   }),
-  organizationTool({ name: 'update_product', description: 'Edit a product. For a price, send the variant id, price id and unit_amount. Left-out variants and prices stay; details are replaced unless details_mode is merge. A connected home’s rules sync to Airbnb; airbnb_unsynced lists what the host must change there. Adding a live home is done in the dashboard.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, ...productPatch, booking: bookingSetup, stay: stayPatch, idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Required with booking; reuse only to retry.' } }, required: ['product_id'], outputSchema: productUpdateResult }),
+  organizationTool({ name: 'update_product', description: 'Edit a product. For a price, send the variant id, price id and unit_amount. Left-out variants and prices stay; details are replaced unless details_mode is merge. A connected home’s rules sync to Airbnb; airbnb_unsynced lists what the host must change there. Adding a live home is done in the dashboard.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, ...productPatch, booking: bookingChange, stay: { ...stayPatch, properties: { ...stayPatch.properties, arrival_guide: HOME_PARTS_SCHEMA.arrival_guide } }, idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Required with booking; reuse only to retry.' } }, required: ['product_id'], outputSchema: productUpdateResult }),
+  organizationTool({ name: 'set_product_publication', description: 'Publish or withhold a product on this site, and set whether each location listed offers it (active) and shows it (published), in one save. A bookable one needs a host with an approved public profile (update_member_public_profile), a price and available times. Adding a live home is done in the dashboard.', domain: 'products', minimumRole: 'admin', inputSchema: {
+    product_id: { type: 'string' }, published: { type: 'boolean' },
+    locations: { type: 'array', minItems: 1, description: 'Others stay.', items: { type: 'object', properties: { location_id: { type: 'string' }, active: { type: 'boolean' }, published: { type: 'boolean' } }, required: ['location_id'], additionalProperties: false } },
+    anyOf: [{ required: ['published'] }, { required: ['locations'] }],
+  }, required: ['product_id'], outputSchema: productUpdateResult }),
   organizationTool({ name: 'delete_product', description: 'Delete a product and its page, or remove a home. A home’s Airbnb sync stops; if it has past stays or conversations they are kept and it leaves every list and the bill (deleted: false). Refused for a home with upcoming stays or any other product with bookings.', domain: 'products', minimumRole: 'admin', inputSchema: { product_id: { type: 'string' } }, required: ['product_id'], outputSchema: { type: 'object', properties: { deleted: { type: 'boolean', description: 'True when the product is gone; false for a home kept, removed, for its stays and conversations.' } }, required: ['deleted'] } }),
-  organizationTool({ name: 'set_product_publication', description: 'Publish or unpublish a product. A bookable one needs a host with an approved public profile (update_member_public_profile), a price and available times. Adding a live home is done in the dashboard.', domain: 'products', minimumRole: 'admin', inputSchema: { product_id: { type: 'string' }, published: { type: 'boolean' } }, required: ['product_id', 'published'], outputSchema: productPublicationResult }),
-  organizationTool({ name: 'set_product_location', description: 'Set whether a location offers a product (active) and shows it (published). Both start true.', domain: 'products', minimumRole: 'admin', inputSchema: { product_id: { type: 'string' }, location_id: { type: 'string' }, active: { type: 'boolean' }, published: { type: 'boolean' } }, required: ['product_id', 'location_id'], outputSchema: productLocationResult }),
-  organizationTool({ name: 'batch_create_products', description: 'Create several products at once, all or none, unpublished. Publish and assign locations separately.', domain: 'products', minimumRole: 'admin', inputSchema: { idempotency_key: { type: 'string', minLength: 1, maxLength: 200 }, products: { type: 'array', minItems: 1, maxItems: PRODUCT_LIMITS.batchCreate, items: { type: 'object', properties: { ...productWrite, stay: staySetup }, required: ['name', 'kind'], additionalProperties: false } } }, required: ['products', 'idempotency_key'], outputSchema: { type: 'object', properties: { products: { type: 'array', items: productObject } }, required: ['products'] } }),
 
   organizationTool({ name: 'list_collections', description: 'List product collections, such as menu sections, in display order.', domain: 'products', minimumRole: 'admin', inputSchema: { location_id: { type: ['string', 'null'] } }, required: [], outputSchema: { type: 'object', properties: { collections: { type: 'array', items: collectionObject } }, required: ['collections'] } }),
-  organizationTool({ name: 'create_collection', description: 'Create an empty product collection, such as a menu section, for the site or one location. Add products with set_collection_products.', domain: 'products', minimumRole: 'admin', inputSchema: { name: { type: 'string' }, description: { type: ['string', 'null'] }, location_id: { type: ['string', 'null'], description: 'Omit for the whole site.' }, sort_order: { type: 'integer' } }, required: ['name'], outputSchema: { type: 'object', properties: { collection: collectionObject }, required: ['collection'] } }),
-  organizationTool({ name: 'update_collection', description: 'Change a collection’s name, description or position.', domain: 'products', minimumRole: 'admin', inputSchema: { collection_id: { type: 'string' }, name: { type: 'string' }, description: { type: ['string', 'null'] }, sort_order: { type: 'integer' } }, required: ['collection_id'], outputSchema: { type: 'object', properties: { collection: collectionObject }, required: ['collection'] } }),
-  organizationTool({ name: 'delete_collection', description: 'Permanently delete a product collection. Its products stay.', domain: 'products', minimumRole: 'admin', inputSchema: { collection_id: { type: 'string' } }, required: ['collection_id'], outputSchema: { type: 'object', properties: { deleted: { type: 'boolean' } }, required: ['deleted'] } }),
-  organizationTool({ name: 'set_collection_products', description: 'Replace a collection’s products and their order: send every product to keep. move_to moves the ones left out to another collection.', domain: 'products', minimumRole: 'admin', inputSchema: {
-    collection_id: { type: 'string' }, product_ids: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true, maxItems: PRODUCT_LIMITS.collectionProducts },
+  organizationTool({ name: 'create_collection', description: 'Create a product collection, such as a menu section, for the site or one location.', domain: 'products', minimumRole: 'admin', inputSchema: { name: { type: 'string' }, description: { type: ['string', 'null'] }, location_id: { type: ['string', 'null'], description: 'Omit for the whole site.' }, sort_order: { type: 'integer' }, product_ids: COLLECTION_PRODUCT_IDS }, required: ['name'], outputSchema: COLLECTION_RESULT }),
+  organizationTool({ name: 'update_collection', description: 'Change a collection’s name, description, place or products.', domain: 'products', minimumRole: 'admin', inputSchema: { collection_id: { type: 'string' }, name: { type: 'string' }, description: { type: ['string', 'null'] },
+    sort_order: { type: 'integer', minimum: 0, description: 'Its place among the collections of the site or its location, 0 first; the others move along.' },
+    product_ids: { ...COLLECTION_PRODUCT_IDS, description: 'Every product to keep, in order.' },
     expected_product_ids: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true, maxItems: PRODUCT_LIMITS.collectionProducts, description: 'The order you read; a changed one is refused. Required with move_to.' },
-    move_to: { type: 'object', properties: { collection_id: { type: 'string', minLength: 1 }, expected_product_ids: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true, maxItems: PRODUCT_LIMITS.collectionProducts } }, required: ['collection_id', 'expected_product_ids'], additionalProperties: false },
-    allOf: [{ if: { required: ['move_to'] }, then: { required: ['expected_product_ids'] } }],
-  }, required: ['collection_id', 'product_ids'], outputSchema: { type: 'object', properties: { products: { type: 'array', items: productListItemObject } }, required: ['products'] } }),
-  organizationTool({ name: 'reorder_collections', description: 'Set the display order of all collections for the site or one location. Send every ID once.', domain: 'products', minimumRole: 'admin', inputSchema: { collection_ids: { type: 'array', items: { type: 'string' }, uniqueItems: true, minItems: 1 }, expected_collection_ids: { type: 'array', items: { type: 'string' }, uniqueItems: true, description: 'The order you read; a changed one is refused.' }, location_id: { type: ['string', 'null'] } }, required: ['collection_ids'], outputSchema: { type: 'object', properties: { collections: { type: 'array', items: collectionObject } }, required: ['collections'] } }),
+    move_to: { type: 'object', description: 'Moves the products left out to another collection.', properties: { collection_id: { type: 'string', minLength: 1 }, expected_product_ids: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true, maxItems: PRODUCT_LIMITS.collectionProducts } }, required: ['collection_id', 'expected_product_ids'], additionalProperties: false },
+    allOf: [{ if: { required: ['move_to'] }, then: { required: ['product_ids', 'expected_product_ids'] } }],
+  }, required: ['collection_id'], outputSchema: COLLECTION_RESULT }),
+  organizationTool({ name: 'delete_collection', description: 'Permanently delete a product collection. Its products stay.', domain: 'products', minimumRole: 'admin', inputSchema: { collection_id: { type: 'string' } }, required: ['collection_id'], outputSchema: { type: 'object', properties: { deleted: { type: 'boolean' } }, required: ['deleted'] } }),
 
 ]
 
@@ -544,6 +527,10 @@ function productListItem(product: Product, locationId?: string, at = new Date().
   }
 }
 
+async function collectionProducts(ctx: McpExecutorContext, collectionId: string) {
+  return (await listCollectionProducts(ctx.organization.db, { organizationId: ctx.organization.organizationId, collectionId })).map(product => productListItem(product))
+}
+
 export async function handleProductsTools(ctx: McpExecutorContext) {
   const { toolName, args, organization } = ctx
   const actor = { actorId: organization.userId }
@@ -551,12 +538,12 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
 
   const principal = memberAccessPrincipal(organization.membership, { env: organization.env })
   const managesCatalog = await roleAllows({ ...principal, permissions: { products: ['update'] } })
-  if (['get_product', 'update_product', 'set_product_booking_config', 'replace_product_weekly_schedule', 'get_product_agreement_template'].includes(toolName)) {
-    await assertProductAccess(organization.db, { ...principal, productId: requiredString(args, 'product_id'), patch: toolName === 'get_product' || toolName === 'get_product_agreement_template' ? undefined : args })
+  if (['get_product', 'get_product_agreement_template'].includes(toolName)) {
+    const productIds = args.product_ids === undefined ? [requiredString(args, 'product_id')] : requiredStringArray(args.product_ids, 'product_ids')
+    await Promise.all(productIds.map(productId => assertProductAccess(organization.db, { ...principal, productId })))
   }
-  if (['create_product', 'update_product', 'batch_create_products'].includes(toolName)) {
-    const products = Array.isArray(args.products) ? args.products as Array<{ stay?: { confirmation_mode?: unknown } }> : [args]
-    if (products.some(product => (product.stay as { confirmation_mode?: unknown } | undefined)?.confirmation_mode !== undefined)) {
+  if (['create_product', 'update_product'].includes(toolName)) {
+    if ((args.stay as { confirmation_mode?: unknown } | undefined)?.confirmation_mode !== undefined) {
       assertDemoOrganizationWriteAccess(organization, organization.isPlatformAdmin)
     }
   }
@@ -573,25 +560,6 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       }) })), public_url: new URL('/menu', organization.publicUrl).toString() }
     }
 
-    case 'set_product_booking_config': {
-      const config = await setProductBookingConfig(organization.db, {
-        ...scope, productId: requiredString(args, 'product_id'), actorId: organization.userId, env: organization.env,
-        patch: { duration_minutes: args.duration_minutes, seating_interval_minutes: args.seating_interval_minutes, default_capacity: args.default_capacity, confirmation_mode: args.confirmation_mode, online_payment_required: args.online_payment_required, held_online: args.held_online, scheduling_mode: args.scheduling_mode, assigned_member_id: args.assigned_member_id, advance_notice_minutes: args.advance_notice_minutes,
-          party_size_min: args.party_size_min, party_size_max: args.party_size_max, minimum_guest_age: args.minimum_guest_age, accessibility_contact_required: args.accessibility_contact_required, payment_basis: args.payment_basis, payment_min_party_size: args.payment_min_party_size, deposit_minor: args.deposit_minor,
-          prepayment_minor: args.prepayment_minor, prepayment_basis: args.prepayment_basis, prepayment_refundable: args.prepayment_refundable,
-          questions: args.questions, expected_questions_revision: args.expected_questions_revision,
-          restricted_checkin_weekdays: args.restricted_checkin_weekdays, restricted_checkout_weekdays: args.restricted_checkout_weekdays },
-      })
-      return { config }
-    }
-    case 'replace_product_weekly_schedule': {
-      const locationId = requiredString(args, 'location_id')
-      if (managesCatalog) await authorizeLocation(ctx, locationId)
-      return await replaceWeeklySchedule(organization.db, {
-        ...scope, productId: requiredString(args, 'product_id'), locationId,
-        slots: args.slots, actorId: organization.userId,
-      })
-    }
     // Editor lists page in SQL; public experience eligibility precedes paging.
     case 'list_products': {
       const locationId = args.location_id === undefined ? undefined : requiredString(args, 'location_id')
@@ -659,89 +627,63 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
     case 'update_product': {
       const productId = requiredString(args, 'product_id')
       await requireOrganizationProduct(organization.db, { ...scope, productId })
-      const booking = args.booking as ProductBookingSetupInput | undefined
-      if (booking?.location_id) await authorizeLocation(ctx, booking.location_id)
+      const { booking: bookingArg, stay: stayArg, product_id: _productId, idempotency_key: _key, ...core } = args
+      const { arrival_guide: arrivalGuide, ...stayFields } = (stayArg ?? {}) as Record<string, unknown>
+      const booking = bookingArg as (ProductBookingSetupInput & Record<string, unknown>) | undefined
+      // A saved booking is changed field by field; a product without one has it set up.
+      const configured = booking !== undefined && Boolean(await queryFirst(organization.db, 'SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [organization.organizationId, productId]))
+      const patch = { ...core, ...(Object.keys(stayFields).length ? { stay: stayFields } : {}) }
+      await assertProductAccess(organization.db, { ...principal, productId, patch: configured ? { ...patch, ...booking } : { ...patch, ...(booking ? { booking } : {}) } })
+      if (booking?.location_id && (!configured || managesCatalog)) await authorizeLocation(ctx, booking.location_id)
+      const { location_id: weeklyAt, weekly_slots: weeklySlots, ...configPatch } = booking ?? {}
+      if (configured && weeklySlots !== undefined && typeof weeklyAt !== 'string') throw new HTTPError({ statusCode: 400, message: 'Name the location these weekly times are at in booking.location_id', data: { code: 'INVALID_REQUEST', field: 'booking.location_id' } })
+      // The arrival guide is the home's owners' and admins' to write; it joins the product's batch.
+      const stayAccess = arrivalGuide === undefined ? null : await stayAccessFor(principal)
+      if (stayAccess) requireManager(stayAccess)
+      const home = stayAccess ? await readStayHome(organization.db, stayAccess, productId) : null
+      const arrival = home ? await planHomeArrivalGuide(organization.db, { organizationId: organization.organizationId, actorId: organization.userId, home, productId, body: arrivalGuide as Record<string, unknown>, locale: 'en' }) : null
+      // The product, its booking and its arrival guide are one write: all of it saves, or none of it.
       const updated = await updateProduct(organization.db, {
-        ...scope, productId, patch: omit(args, ['product_id', 'booking', 'idempotency_key']) as unknown as UpdateProductInput, actor,
-        env: organization.env,
-        allowHomeActivation: false,
-        ...(booking ? { booking: { data: booking, env: organization.env } } : {}),
+        ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false,
+        ...(booking && !configured ? { booking: { data: booking, env: organization.env } } : {}),
+        ...(booking && configured ? { bookingChange: { patch: configPatch, ...(weeklySlots === undefined ? {} : { weekly: { locationId: weeklyAt as string, slots: weeklySlots } }) } } : {}),
+        ...(arrival ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: arrivalGuide } } } : {}),
         ...(args.idempotency_key ? { idempotencyKey: requiredString(args, 'idempotency_key') } : {}),
       })
+      const unsynced = [...updated.airbnb_unsynced, ...(arrival && home ? await airbnbUnsynced(organization.env, home, arrival.columns) : [])]
+      if (arrival && stayAccess) await finishHomeArrivalGuide(organization.db, organization.env, stayAccess, arrival.dropped)
+      if (arrival && home) await publishStayInvalidation(organization.env, { type: 'stay.changed', organization_id: organization.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: arrival.at })
       const response = await productResponse(ctx, updated)
-      if (!updated.airbnb_unsynced.length) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
+      if (!unsynced.length) return { product: { ...response.product, airbnb_unsynced: unsynced } }
       // What the save left Airbnb without, ready for the assistant to finish there.
-      const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
-      // The save has committed: a role requireManager refuses is told what Airbnb lacks without the home's private values.
-      if (!access.manage || access.operationalOnly) return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced } }
-      const finish = await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), [...new Set(updated.airbnb_unsynced.map(entry => entry.field))])
-      return { product: { ...response.product, airbnb_unsynced: updated.airbnb_unsynced, airbnb_finish: finish } }
+      const access = stayAccess ?? await stayAccessFor(principal)
+      // The save is committed: a member who is not an owner or admin gets it without the arrival guide's values, not a refusal.
+      if (!access.manage || access.operationalOnly) return { product: { ...response.product, airbnb_unsynced: unsynced } }
+      const finish = await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), [...new Set(unsynced.map(entry => entry.field))])
+      return { product: { ...response.product, airbnb_unsynced: unsynced, airbnb_finish: finish } }
+    }
+    case 'set_product_publication': {
+      const productId = requiredString(args, 'product_id')
+      const target = await getProduct(organization.db, organization.organizationId, productId)
+      // Publishing on this site is no way in to a product another site carries: one carried by a site outside the caller's access stays outside it.
+      if (target.publications.length > 0) {
+        const visible = new Set((await listOrganizationsForUser(organization.db, organization.env, organization.userId)).map(row => String(row.id)))
+        if (target.publications.some(entry => !visible.has(entry.organization_id))) throw mcpProtocolError(MCP_ERROR.invalidParams, 'That product is carried by a site you do not have access to')
+      }
+      if (args.published !== undefined && typeof args.published !== 'boolean') throw mcpProtocolError(MCP_ERROR.invalidParams, 'published must be a boolean')
+      const locations = (args.locations ?? []) as Array<{ location_id: string; active?: boolean; published?: boolean }>
+      for (const entry of locations) await authorizeLocation(ctx, entry.location_id)
+      // The site's publication and each location's are one write.
+      await setProductPublication(organization.db, { organizationId: organization.organizationId, productId, actor, env: organization.env, allowHomeActivation: false,
+        ...(args.published === undefined ? {} : { published: args.published as boolean }),
+        locations: locations.map(entry => ({ locationId: entry.location_id, active: entry.active, published: entry.published })) })
+      const [presented] = await presentProducts(ctx, { ids: [productId] })
+      return { product: { ...presented!, channel_push: null, airbnb_unsynced: [] } }
     }
     case 'delete_product': {
       const productId = requiredString(args, 'product_id')
       await requireOrganizationProduct(organization.db, { ...scope, productId })
       return await deleteProduct(organization.db, { organizationId: organization.organizationId, productId, env: organization.env, actorId: organization.userId })
-    }
-    case 'set_product_publication': {
-      const productId = requiredString(args, 'product_id')
-      const target = await getProduct(organization.db, organization.organizationId, productId)
-      // Attaching a product to this site is not a way in to a product the
-      // caller could not already reach. One carried by a site outside their
-      // access stays outside it — otherwise publishing it here would be the
-      // permission to edit it everywhere.
-      if (target.publications.length > 0) {
-        const visible = new Set((await listOrganizationsForUser(organization.db, organization.env, organization.userId)).map(row => String(row.id)))
-        if (target.publications.some(entry => !visible.has(entry.organization_id))) {
-          throw mcpProtocolError(MCP_ERROR.invalidParams, 'That product is carried by a site you do not have access to')
-        }
-      }
-      if (typeof args.published !== 'boolean') throw mcpProtocolError(MCP_ERROR.invalidParams, 'published must be a boolean')
-      await setProductPublication(organization.db, { ...scope, productId, published: args.published, actor, env: organization.env, allowHomeActivation: false })
-      const product = await getProduct(organization.db, organization.organizationId, productId)
-      const publication = product.publications.find(entry => entry.organization_id === organization.organizationId)
-      if (!publication) throw new HTTPError({ statusCode: 500, statusMessage: 'Saved product publication was not found' })
-      const { publicUrl, publicUrls } = publication.published
-        ? await productPublicPresentation(organization.db, organization.env, organization.organizationId, product)
-        : { publicUrl: null, publicUrls: {} }
-      const adminEditUrl = organization.organizationSlug
-        ? new URL(productEditorPath(organization.organizationSlug, productId), platformOrigin(organization.env)).href : null
-      const message = publication.published ? 'Product publication saved.' : 'Product withheld.'
-      const locationUrls = Object.values(publicUrls)
-      const confirmation = locationUrls.length
-        ? [withMcpLink(message, 'View product', publicUrl), ...locationUrls.map(url => withMcpLink('-', `View ${new URL(url).pathname}`, url))].join('\n\n')
-        : publicUrl ? withMcpLink(message, 'View product', publicUrl) : withMcpLink(message, 'Edit product', adminEditUrl)
-      return renderStructuredResponse({
-        product_id: productId, organization_id: publication.organization_id, published: publication.published,
-        public_url: publicUrl, public_urls: publicUrls, admin_edit_url: adminEditUrl,
-      }, confirmation)
-    }
-    case 'set_product_location': {
-      const productId = requiredString(args, 'product_id')
-      const locationId = requiredString(args, 'location_id')
-      // Both halves are checked: the location the caller may reach, and the
-      // product this site actually carries. Authorizing one says nothing
-      // about the other.
-      await requireOrganizationProduct(organization.db, { ...scope, productId })
-      await authorizeLocation(ctx, locationId)
-      await setProductLocation(organization.db, {
-        organizationId: organization.organizationId, productId, locationId,
-        active: typeof args.active === 'boolean' ? args.active : undefined,
-        published: typeof args.published === 'boolean' ? args.published : undefined,
-        actor, env: organization.env,
-      })
-      const location = (await getProduct(organization.db, organization.organizationId, productId)).locations.find(entry => entry.location_id === locationId)
-      if (!location) throw new HTTPError({ statusCode: 500, statusMessage: 'Saved product location was not found' })
-      return { product_id: productId, location_id: location.location_id, active: location.active, published: location.published }
-    }
-    case 'batch_create_products': {
-      // The site carries what it created, withheld until someone publishes it
-      // — written in the same batch as the products themselves.
-      const products = await createProductsBatch(organization.db, {
-        ...scope, products: objectArray(args.products, 'products') as unknown as CreateProductInput[], actor, env: organization.env,
-        publication: { published: false },
-        idempotencyKey: requiredString(args, 'idempotency_key'),
-      })
-      return { products: products.map(mcpProduct) }
     }
 
     case 'list_collections': {
@@ -751,53 +693,39 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
     case 'create_collection': {
       const locationId = typeof args.location_id === 'string' ? args.location_id : null
       if (locationId) await authorizeLocation(ctx, locationId)
-      return {
-        collection: mcpCollection(await createCollection(organization.db, {
-          organizationId: organization.organizationId,
-          collection: {
-            location_id: locationId,
-            name: requiredString(args, 'name'),
-            description: typeof args.description === 'string' ? args.description : null,
-            sort_order: typeof args.sort_order === 'number' ? args.sort_order : undefined,
-          },
-          actor,
-        })),
-      }
+      const collection = await createCollection(organization.db, {
+        organizationId: organization.organizationId,
+        collection: {
+          location_id: locationId,
+          name: requiredString(args, 'name'),
+          description: typeof args.description === 'string' ? args.description : null,
+          sort_order: typeof args.sort_order === 'number' ? args.sort_order : undefined,
+        },
+        ...(args.product_ids === undefined ? {} : { productIds: requiredStringArray(args.product_ids, 'product_ids') }),
+        actor,
+      })
+      return { collection: mcpCollection(collection), ...(args.product_ids === undefined ? {} : { products: await collectionProducts(ctx, collection.id) }) }
     }
-    case 'update_collection':
-      return {
-        collection: mcpCollection(await updateCollection(organization.db, {
-          organizationId: organization.organizationId,
-          collectionId: requiredString(args, 'collection_id'),
-          patch: omit(args, ['collection_id']),
-          actor,
-        })),
-      }
+    case 'update_collection': {
+      const collectionId = requiredString(args, 'collection_id')
+      // Its details, its place and its products are one write.
+      const collection = await updateCollection(organization.db, {
+        organizationId: organization.organizationId, collectionId, actor,
+        patch: Object.fromEntries(['name', 'description'].filter(field => args[field] !== undefined).map(field => [field, args[field]])),
+        ...(args.sort_order === undefined ? {} : { sortOrder: args.sort_order as number }),
+        ...(args.product_ids === undefined ? {} : { products: {
+          productIds: requiredStringArray(args.product_ids, 'product_ids'),
+          ...(Object.hasOwn(args, 'expected_product_ids') ? { expectedProductIds: requiredStringArray(args.expected_product_ids, 'expected_product_ids') } : {}),
+          ...(Object.hasOwn(args, 'move_to') ? { moveTo: args.move_to as SetCollectionProductsInput['move_to'] } : {}),
+        } }),
+      })
+      return { collection: mcpCollection(collection), ...(args.product_ids === undefined ? {} : { products: await collectionProducts(ctx, collectionId) }) }
+    }
     case 'delete_collection':
       await deleteCollection(organization.db, {
         organizationId: organization.organizationId, collectionId: requiredString(args, 'collection_id'),
       })
       return { deleted: true }
-    case 'set_collection_products': {
-      const collectionId = requiredString(args, 'collection_id')
-      await setCollectionProducts(organization.db, {
-        organizationId: organization.organizationId, collectionId,
-        productIds: requiredStringArray(args.product_ids, 'product_ids'), actor,
-        ...(Object.hasOwn(args, 'expected_product_ids') ? { expectedProductIds: requiredStringArray(args.expected_product_ids, 'expected_product_ids') } : {}),
-        ...(Object.hasOwn(args, 'move_to') ? { moveTo: args.move_to as SetCollectionProductsInput['move_to'] } : {}),
-      })
-      const products = await listCollectionProducts(organization.db, { organizationId: organization.organizationId, collectionId })
-      return { products: products.map(product => productListItem(product)) }
-    }
-    case 'reorder_collections': {
-      const locationId = args.location_id === undefined || args.location_id === null ? null : requiredString(args, 'location_id')
-      await reorderCollections(organization.db, {
-        ...scope, locationId, collectionIds: requiredStringArray(args.collection_ids, 'collection_ids'), actor,
-        ...(Object.hasOwn(args, 'expected_collection_ids') ? { expectedCollectionIds: requiredStringArray(args.expected_collection_ids, 'expected_collection_ids') } : {}),
-      })
-      return { collections: (await listCollections(organization.db, { ...scope, locationId })).map(mcpCollection) }
-    }
-
 
   }
   return NOT_HANDLED

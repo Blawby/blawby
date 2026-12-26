@@ -1,3 +1,4 @@
+import { dateTimeFormat } from '../utils/timezone.ts'
 import { addLocalDays } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
@@ -324,7 +325,7 @@ export const allHomesVisual = {
   compactCover: { width: 24, height: 24 },
   cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverInitial: { fontSize: 14, fontWeight: '600' },
-  homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
+  homeName: { fontSize: 13, lineHeight: 17, fontWeight: '600' },
   homeMinimum: { fontSize: 10, lineHeight: 13 },
   nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] as 'tabular-nums'[] },
@@ -358,13 +359,14 @@ export function reservationCorners(bar: VisibleStay, part: BarPart) {
 }
 
 export function allHomesDateLabels(locale: string) {
+  const at = (options: Intl.DateTimeFormatOptions) => dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone: 'UTC' })
   return {
-    weekday: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }),
-    monthBoundary: new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }),
-    day: new Intl.DateTimeFormat(locale, { day: 'numeric', timeZone: 'UTC' }),
-    date: new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
-    month: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-    compactMonth: new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    weekday: at({ weekday: 'short' }),
+    monthBoundary: at({ month: 'short' }),
+    day: at({ day: 'numeric' }),
+    date: at({ weekday: 'short', month: 'short', day: 'numeric' }),
+    month: at({ month: 'long', year: 'numeric' }),
+    compactMonth: at({ month: 'short', year: 'numeric' }),
   }
 }
 

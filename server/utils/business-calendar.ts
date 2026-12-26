@@ -5,7 +5,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { calendarMonthCells } from '~/shared/account-calendar'
-import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarDefaultLink, businessCalendarLink } from '~/shared/business-calendar'
+import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarDefaultLink, businessCalendarLink, offeringCalendarLocation } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -20,7 +20,7 @@ import { homeCalendarMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { agendaStaff, prepareAgenda, prepareAgendaDays, type AgendaItem, type AgendaKind } from './dashboard-agenda'
 import { requestNow } from './request-scope'
 import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
@@ -198,8 +198,9 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { slug, day, params: requestedParams, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
+  const params = { ...requestedParams }
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
   if (!isValidTimezone(organization.timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
@@ -257,10 +258,14 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
     ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: locationPictures.get(id)?.imageUrl ?? null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
-  const selected = params.location_id ?? sentinel
-  if (params.location_id && !(product && params.location_id === 'online' && placement?.config?.held_online === 1) && !availableLocations.some(location => location.id === selected)) {
-    throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
+  if (params.location_id) {
+    if (product) {
+      if (!offeringCalendarLocation(params.location_id, placement?.config?.held_online === 1, availableLocations)) delete params.location_id
+    } else if (!availableLocations.some(location => location.id === params.location_id)) {
+      throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
+    }
   }
+  const selected = params.location_id ?? sentinel
   const locationId = params.location_id ?? (availableLocations.length === 1 ? availableLocations[0]!.id : undefined)
   const location = calendarLocations.find(row => row.id === locationId)
   const canSetDates = location && (location.can_edit_hours === 1 || await roleAllows({ ...principal, permissions: { operations: ['update'] } }))
@@ -334,7 +339,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
       location_title: session.location_id ? place?.title ?? null : text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
       kind: 'booking', product_kind: product!.kind, status: session.status, blocked: sessionBlocked(session),
       to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({
-        product_id: product!.id, ...(params.location_id ? { location_id: params.location_id } : {}), date: dayKey, month: dayKey.slice(0, 7), view })}` }]
+        view, month: dayKey.slice(0, 7), date: dayKey, ...(params.location_id ? { location_id: params.location_id } : {}), product_id: product!.id })}` }]
   })
   const weekdays = shortWeekdays(locale)
   const monthLabel = formatCalendarDate(month + '-01', locale, { month: 'long', year: 'numeric' })
@@ -391,6 +396,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
   const title = product?.name ?? (day ? formatCalendarDate(day, locale, dateLabel) : view === 'availability' ? text('bookable_times') : text('calendar'))
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
+    ...requestedParams.location_id !== params.location_id && { redirect_to: businessCalendarLink(slug, params, day).to },
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
       : product ? { back_to: businessCalendarDefaultLink(slug, capabilities.default_mode).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
     ...(!day && agendaViews ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
@@ -413,7 +419,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
   // The offering's one primary action stands beside its title. It carries the location only when the owner filtered by one, so the form asks which place, as Vue's did.
   if (creationHint) toolbar.push({ id: 'edit-locations', label: text(office ? 'edit_offices' : 'edit_locations'), to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product!.id)}/locations` })
   if (canCreate) screen.header_actions = [{ id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
-    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(params.location_id && location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` }]
+    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ view, month, ...(day ? { date: day } : {}), ...(params.location_id && location ? { location_id: location.id } : {}), product_id: product!.id })}` }]
   else if (providerHours) toolbar.push({ id: 'bookable-times', label: text('bookable_times'), icon: 'i-lucide-clock', symbol: 'clock',
     to: placement?.config?.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(placement.config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
   if (product && location) toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',
@@ -466,10 +472,11 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, offe
     }
   }
   if (view === 'availability' && !product && !day) {
-    screen.empty_title = 'No session calendars'
+    screen.empty_title = text('no_offerings_take_bookings_yet')
+    // An offering opens on its own places: the workspace's place filter may name one it is not held at.
     screen.rows = offeringChoices.flatMap(item => item.booking && (item.kind === 'experience' || item.kind === 'service') ? [
       { id: item.id, label: item.name, summary: item.booking.held_online ? text('online') : undefined, icon: 'i-lucide-calendar-clock',
-        symbol: 'calendar.badge.clock', ...root({ product_id: item.id, kind: 'offering', view: 'month' }) },
+        symbol: 'calendar.badge.clock', ...root({ product_id: item.id, location_id: undefined, kind: 'offering', view: 'month' }) },
     ] : [])
     if (!await roleAllows({ ...principal, permissions: { products: ['read'] } })) {
       if (!await roleAllows({ ...principal, permissions: { products: ['assigned'] } })) throw new HTTPError({ statusCode: 403, message: 'The workspace does not grant access to bookable times' })

@@ -1,13 +1,7 @@
 import { HTTPError } from 'nitro'
 import type { McpToolDefinition } from './shared'
 import { fileInput, mediaAssetObject, mediaPlacementSlotInputSchema, pageInfoObject, paginationInputSchema, resolvedMediaAssetObject, organizationTool, workspaceContextObject } from './shared'
-import { EDITABLE_MEDIA_PLACEMENT_OWNERS, WRITABLE_MEDIA_CATEGORIES,
-  attachMediaPlacement,
-  parseMediaPlacementKey,
-  parseMediaPlacementMoves,
-  removeMediaPlacement,
-  reorderMediaPlacements,
-  setSingleMediaPlacement } from '~/server/utils/media-placement'
+import { EDITABLE_MEDIA_PLACEMENT_OWNERS, WRITABLE_MEDIA_CATEGORIES, parseMediaPlacementKey, setMediaPlacements } from '~/server/utils/media-placement'
 import { LOGO_SHAPES, parseLogoPresentation } from '~/shared/media-placement-contract'
 import { isSingleMediaPlacement, deleteMediaAsset, listMediaAssets, updateMediaAssetMetadata  } from '~/server/utils/media-asset-manager'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
@@ -28,11 +22,11 @@ import {
   toolFileReference,
 } from './execution'
 
-function mediaPlacementInputSchema(single?: boolean) {
+function mediaPlacementInputSchema() {
   return {
     type: 'object',
     oneOf: EDITABLE_MEDIA_PLACEMENT_OWNERS.flatMap(ownerType => {
-      const slot = mediaPlacementSlotInputSchema(ownerType, { single })
+      const slot = mediaPlacementSlotInputSchema(ownerType)
       return slot ? [{
         type: 'object',
         additionalProperties: false,
@@ -48,8 +42,6 @@ function mediaPlacementInputSchema(single?: boolean) {
 }
 
 const mediaPlacementObject = mediaPlacementInputSchema()
-const singleMediaPlacementObject = mediaPlacementInputSchema(true)
-const orderedMediaPlacementObject = mediaPlacementInputSchema(false)
 const libraryAssetObject = {
   ...mediaAssetObject,
   properties: {
@@ -83,12 +75,12 @@ const mediaMutationOutputSchema = {
 export const MEDIA_TOOLS: McpToolDefinition[] = [
   organizationTool({
       name: 'set_media',
-      description: 'Set or clear (null) one cover, hero, logo or section photo; an article’s or page’s cover is also cover_asset_id on its update tool. For galleries use attach_media. Not sent to Airbnb.',
+      description: 'Set the pictures in one slot, in order: asset_ids is the whole list, so send what you read with your change. A logo, cover or hero slot holds one; [] clears it. An article’s or page’s cover is also cover_asset_id on its update tool. Not sent to Airbnb.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
-        placement: singleMediaPlacementObject,
-        asset_id: { type: ['string', 'null'], description: 'null clears it.' },
+        placement: mediaPlacementObject,
+        asset_ids: { type: 'array', items: { type: 'string' }, description: 'The slot’s pictures in order; [] clears it.' },
         presentation: {
           type: 'object',
           description: 'logo and logo_dark only.',
@@ -100,57 +92,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
           additionalProperties: false,
         },
       },
-      required: ['placement', 'asset_id'],
-      outputSchema: mediaMutationOutputSchema,
-    }),
-  organizationTool({
-      name: 'attach_media',
-      description: 'Add a media asset to the end of a gallery or document list. For a cover, hero or logo use set_media. Not sent to Airbnb.',
-      domain: 'media',
-      minimumRole: 'admin',
-      inputSchema: {
-        placement: orderedMediaPlacementObject,
-        asset_id: { type: 'string', description: 'The single media asset id to attach.' },
-      },
-      required: ['placement', 'asset_id'],
-      outputSchema: mediaMutationOutputSchema,
-    }),
-  organizationTool({
-      name: 'remove_media',
-      description: 'Take a media asset out of a gallery or document list. Not sent to Airbnb.',
-      domain: 'media',
-      minimumRole: 'admin',
-      inputSchema: {
-        placement: orderedMediaPlacementObject,
-        asset_id: { type: 'string', description: 'The single media asset id to detach.' },
-      },
-      required: ['placement', 'asset_id'],
-      outputSchema: mediaMutationOutputSchema,
-    }),
-  organizationTool({
-      name: 'reorder_media',
-      description: 'Move a gallery item before or after another; with neither, to the end. Not sent to Airbnb.',
-      domain: 'media',
-      minimumRole: 'admin',
-      inputSchema: {
-        placement: orderedMediaPlacementObject,
-        moves: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-              asset_id: { type: 'string' },
-              before_asset_id: { type: 'string' },
-              after_asset_id: { type: 'string' },
-            },
-            required: ['asset_id'],
-            not: { required: ['before_asset_id', 'after_asset_id'] },
-          },
-          description: 'Applied in order.',
-        },
-      },
-      required: ['placement', 'moves'],
+      required: ['placement', 'asset_ids'],
       outputSchema: mediaMutationOutputSchema,
     }),
   organizationTool({
@@ -175,7 +117,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
         idempotency_key: { type: 'string', minLength: 1, maxLength: 200 },
         placement: mediaPlacementObject,
         checklist_product_id: { type: 'string', minLength: 1, description: 'Makes it a private checklist photo for this home.' },
-        check_in_product_id: { type: 'string', minLength: 1, description: 'Makes it a private check-in photo for this home; then name it in update_stay_arrival_guide.' },
+        check_in_product_id: { type: 'string', minLength: 1, description: 'Makes it a private check-in photo for this home; then name it in update_product stay.arrival_guide.check_in_photo_ids.' },
         poster_file: { ...fileInput, description: 'Videos only, required.' },
         category: { type: 'string', enum: [...WRITABLE_MEDIA_CATEGORIES], description: 'Library subject; places it nowhere.' },
         description: { type: 'string', description: 'Alt text.' },
@@ -242,15 +184,15 @@ export async function handleMediaTools(ctx: McpExecutorContext): Promise<unknown
   switch (toolName) {
     case "set_media": {
       const placement = parseMediaPlacementKey(args.placement);
-      if (args.asset_id !== null && (typeof args.asset_id !== 'string' || !args.asset_id.trim())) {
-        throw mcpProtocolError(MCP_ERROR.invalidParams, "asset_id must be a non-empty string or null.");
+      if (!Array.isArray(args.asset_ids) || args.asset_ids.some(id => typeof id !== 'string' || !id.trim())) {
+        throw mcpProtocolError(MCP_ERROR.invalidParams, "asset_ids must be a list of asset ids; [] clears the slot.");
       }
-      const result = await setSingleMediaPlacement(organization.db, {
+      const result = await setMediaPlacements(organization.db, {
         env: organization.env,
         organizationId: organization.organizationId,
         principal: memberAccessPrincipal(organization.membership, { env: organization.env }),
         placement,
-        assetId: typeof args.asset_id === 'string' ? args.asset_id.trim() : null,
+        assetIds: args.asset_ids.map(id => String(id).trim()),
         presentation: args.presentation === undefined ? undefined : parsePresentationArg(args.presentation),
       });
       return renderStructuredResponse(
@@ -260,51 +202,6 @@ export async function handleMediaTools(ctx: McpExecutorContext): Promise<unknown
           context: await mutationContextPayload(organization),
         },
         result.cleared ? "Cleared media placement." : "Updated media placement.",
-      );
-    }
-    case "attach_media": {
-      const placement = parseMediaPlacementKey(args.placement);
-      const assetId = requiredString(args, "asset_id");
-      const result = await attachMediaPlacement(organization.db, {
-        env: organization.env,
-        organizationId: organization.organizationId,
-        principal: memberAccessPrincipal(organization.membership, { env: organization.env }),
-        placement,
-        assetId,
-      });
-      return renderStructuredResponse(
-        { ok: true, ...result, context: await mutationContextPayload(organization) },
-        "Attached media.",
-      );
-    }
-    case "remove_media": {
-      const placement = parseMediaPlacementKey(args.placement);
-      const assetId = requiredString(args, "asset_id");
-      const result = await removeMediaPlacement(organization.db, {
-        env: organization.env,
-        organizationId: organization.organizationId,
-        principal: memberAccessPrincipal(organization.membership, { env: organization.env }),
-        placement,
-        assetId,
-      });
-      return renderStructuredResponse(
-        { ok: true, ...result, context: await mutationContextPayload(organization) },
-        "Removed media.",
-      );
-    }
-    case "reorder_media": {
-      const placement = parseMediaPlacementKey(args.placement);
-      const moves = parseMediaPlacementMoves(args.moves);
-      const result = await reorderMediaPlacements(organization.db, {
-        env: organization.env,
-        organizationId: organization.organizationId,
-        principal: memberAccessPrincipal(organization.membership, { env: organization.env }),
-        placement,
-        moves,
-      });
-      return renderStructuredResponse(
-        { ok: true, ...result, context: await mutationContextPayload(organization) },
-        "Reordered media.",
       );
     }
     case "list_media_assets": {
@@ -370,9 +267,9 @@ export async function handleMediaTools(ctx: McpExecutorContext): Promise<unknown
       const place = async (uploaded: import('~/server/utils/media-upload').UploadResolvedMediaResult) => {
         const placement = args.placement === undefined ? null : parseMediaPlacementKey(args.placement)
         if (placement) {
-          const input = { env: organization.env, organizationId: organization.organizationId, principal: memberAccessPrincipal(organization.membership, { env: organization.env }), placement, assetId: uploaded.assetId }
-          if (isSingleMediaPlacement(placement)) await setSingleMediaPlacement(organization.db, input)
-          else await attachMediaPlacement(organization.db, input)
+          // A new picture joins the end of a gallery and replaces a one-picture slot's picture.
+          await setMediaPlacements(organization.db, { env: organization.env, organizationId: organization.organizationId, principal: memberAccessPrincipal(organization.membership, { env: organization.env }), placement, assetIds: [uploaded.assetId],
+            ...isSingleMediaPlacement(placement) ? {} : { append: true as const } })
         }
         if (!uploaded.publicUrl) throw new Error(`Library upload ${uploaded.assetId} has no public URL`)
         return { asset_id: uploaded.assetId, status: 'active', public_url: uploaded.publicUrl, url: uploaded.publicUrl, thumbnail_url: uploaded.thumbnailUrl, kind: uploaded.kind, placement, context: await mutationContextPayload(organization) }

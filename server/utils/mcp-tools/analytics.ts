@@ -127,7 +127,7 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
       } }, description: 'All must match.' },
       search_type: { type: 'string', enum: ['web', 'image', 'video', 'news', 'discover', 'googleNews'], description: 'Default web.' },
       data_state: { type: 'string', enum: ['final', 'all'], description: 'Default final.' },
-      aggregation_type: { type: 'string', enum: ['auto', 'byPage', 'byProperty'], description: 'byProperty counts the site once per result.' },
+      aggregation_type: { type: 'string', enum: ['auto', 'byPage', 'byProperty'], description: 'byProperty counts the site once per result; Google refuses it with a page dimension or page filter, so use auto or byPage there.' },
       limit: { type: 'integer', minimum: 1, maximum: 25000, description: 'Rows per page (default 1000).' },
       start_row: { type: 'integer', minimum: 0, description: 'Rows to skip, for the next page.' },
     },

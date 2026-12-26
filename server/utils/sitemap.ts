@@ -16,7 +16,7 @@ import { isNonIndexableHost, PLATFORM_SITEMAP_ROUTES } from '~/server/utils/seo-
 import { isDemoOrganization } from '~/shared/demo'
 import { ARTICLE_COLLECTIONS, collectionCategoryPath, isArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
-import { TENANT_TYPES } from '~/utils/tenant-routing'
+import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 import { resolvePublicSite } from '~/utils/site-routing'
 import { assertOrganizationLanguage } from '~/server/utils/localization'
 import { hydrateProductMedia, listOrganizationProducts } from '~/server/utils/product-management'

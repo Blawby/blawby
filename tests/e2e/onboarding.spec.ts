@@ -50,14 +50,6 @@ test('Android lists the agency workspace from its first release', async ({ reque
   }))
 })
 
-/** Publishes the website from its status card, as an owner does, and reads the status back. */
-async function publishWebsite(page: Page, slug: string) {
-  await page.goto(`/dashboard/${slug}/website`)
-  await page.getByTestId('catalog-website-status-banner').click()
-  await page.getByTestId('catalog-confirm').click()
-  await expect(page.getByTestId('catalog-website-status-banner')).toContainText('Published')
-}
-
 /** A setup step as a person sees it once it has arrived: its buttons are off while it slides in and while its answers are checked. */
 async function captureStep(page: Page, path: string) {
   await expect(page.getByRole('button', { name: /^(Exit|Save & exit)$/ })).toBeEnabled()
@@ -338,7 +330,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const website = page.getByTestId('today-website')
   await expect(website).toBeVisible()
   await expect(website.getByRole('link', { name: 'Website preview', exact: true })).toBeVisible()
-  await expect(website.getByTestId('site-action')).toContainText(/publish/i)
+  await expect(website.getByTestId('site-action')).toHaveText('Publish website')
   await expect(page.getByTestId('today-schedule')).toHaveCount(0)
   const stillPrivate = await readLocalTenant(request, subdomain, '/')
   expect(stillPrivate.status()).toBe(404)
@@ -359,7 +351,46 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByTestId('catalog-included-address').getByText('Private', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'View plans' }).click()
   await expect(page.getByRole('radio', { name: /^Growth/ })).toBeChecked()
-  await publishWebsite(page, created!.slug)
+  const websitePath = `/dashboard/${created!.slug}/website`
+  const todayPath = `/dashboard/${created!.slug}`
+  const confirmation = page.getByRole('dialog', { name: 'Ready to publish your website?', exact: true })
+  const makePublic = confirmation.getByRole('button', { name: 'Make public', exact: true })
+  const cancel = confirmation.getByRole('button', { name: 'Cancel', exact: true })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(todayPath)
+  await website.getByTestId('site-action').click()
+  await expect(confirmation.getByText('Anyone can visit your website once it’s public.', { exact: true })).toBeVisible()
+  await expect(makePublic).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('today-publish-website-375.png'), animations: 'disabled' })
+  await cancel.click()
+  await expect(page).toHaveURL(todayPath)
+  const cancelled = await readLocalTenant(request, subdomain, '/')
+  expect(cancelled.status()).toBe(404)
+  const draftSettings = await page.request.get('/api/dashboard/settings', { params: { org: created!.slug } })
+  expect(draftSettings.status(), await draftSettings.text()).toBe(200)
+  expect(await draftSettings.json()).toMatchObject({ settings: { status: 'inactive' } })
+  await page.goto(websitePath)
+  await page.getByTestId('catalog-website-status-banner').click()
+  await expect(confirmation.getByText('Anyone can visit your website once it’s public.', { exact: true })).toBeVisible()
+  await cancel.click()
+  await expect(page).toHaveURL(websitePath)
+  // Publishing from Today returns to a Today that no longer offers it.
+  await page.goto(todayPath)
+  await website.getByTestId('site-action').click()
+  await makePublic.click()
+  await expect(page).toHaveURL(todayPath)
+  await expect(website.getByTestId('site-action')).toHaveText('View website')
+  await expect(website.getByText('Private', { exact: true })).toHaveCount(0)
+  await expect(website.getByText('Live', { exact: true })).toBeVisible()
+  const published = await readLocalTenant(request, subdomain, '/')
+  expect(published.status()).toBe(200)
+  expect(await published.text()).toContain(name)
+  // A Publish website tap from a Today drawn before publication returns to Today rather than offering to take the site offline.
+  await page.goto(`${websitePath}/preferences/status?from=today`)
+  await expect(page).toHaveURL(todayPath)
+  await expect(website.getByTestId('site-action')).toHaveText('View website')
+  await page.goto(websitePath)
+  await expect(page.getByTestId('catalog-website-status-banner').getByText('Published', { exact: true })).toBeVisible()
   const publicAddress = new URL(baseURL!)
   publicAddress.hostname = subdomain + '.' + publicAddress.hostname
   const draftDishName = 'Preview-only tamarind prawns'
@@ -450,6 +481,15 @@ test('a new owner builds a draft and creates a site through the routed flow', as
       await expect.poll(() => button.evaluate(element => getComputedStyle(element).boxShadow)).toContain(background)
     }
   } finally { await recipePage.close() }
+  await page.getByRole('link', { name: 'Website preferences', exact: true }).click()
+  await page.getByTestId('catalog-status').click()
+  await page.getByRole('dialog', { name: 'Take your website offline?', exact: true })
+    .getByRole('button', { name: 'Switch to draft', exact: true }).click()
+  await expect(page).toHaveURL(`${websitePath}/preferences`)
+  await expect(page.getByTestId('catalog-status').getByText('Draft', { exact: true })).toBeVisible()
+  const offline = await readLocalTenant(request, subdomain, '/')
+  expect(offline.status()).toBe(404)
+  expect(await offline.text()).not.toContain(name)
   // Only the import searched Google Maps: typing the business name does not.
   expect(placesRequests.map(url => new URL(url).pathname)).toEqual(['/api/dashboard/google-places/autocomplete', '/api/dashboard/google-places/details'])
 })
@@ -642,7 +682,7 @@ test('lodging setup starts on Instant Book and Finish opens the first home', asy
 
   // A card that failed in the background, as a new business's first one can, is said where its image is set, with the same retry.
   const { id } = await settings()
-  localSql(baseURL!, `UPDATE public_resource_cache_invalidations SET status = 'failed', last_error = 'organization/${id}: Images refused the card' WHERE organization_id = '${id}' AND reason LIKE 'social-card-refresh:%'`)
+  await localSql(baseURL!, `UPDATE public_resource_cache_invalidations SET status = 'failed', last_error = 'organization/${id}: Images refused the card' WHERE organization_id = '${id}' AND reason LIKE 'social-card-refresh:%'`)
   await page.goto(`/dashboard/${slug}/website/brand`)
   await expect(page.getByTestId('catalog-sharing-image')).toContainText('Social cards still need updating.')
   await page.getByTestId('catalog-sharing-image').click()

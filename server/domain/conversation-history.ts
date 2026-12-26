@@ -12,7 +12,7 @@ import { accountActivityPath } from '~/shared/account-activity'
 import { formatFormAnswer } from '~/shared/form-questions'
 import type { ProductKind } from '~/shared/product-details'
 import { formatCalendarRange, formatTimestamp } from '~/utils/timezone'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { assignedMemberSql, bookingOperationsScope, roleAllows } from '~/server/utils/member-access'
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,
@@ -136,6 +136,7 @@ function presentEntries(
   const guestViewer = role === 'guest'
   const items: Exclude<ConversationEntry, { type: 'day' }>[] = []
   let newestBusiness: ConversationMessage | undefined
+  const times = messageTimes(context.timezone, now, locale, messageDayWords(locale))
   for (const message of history.entries) {
     const mirrored = message.event_name === MIRRORED_EVENT
     const scheduled = message.event_name === SCHEDULED_MESSAGE_EVENT
@@ -183,6 +184,8 @@ function presentEntries(
       const checklist = submissionView(payload.checklist, history.photos.get(message.id) ?? [], context.references)
       if (!checklist) throw new HTTPError({ statusCode: 500, message: `Message ${message.id} carries a checklist that cannot be read`, data: { code: 'INVALID_CHECKLIST_SUBMISSION', entry_id: message.id } })
       projected.checklist = checklist
+      // Its photos were taken when Done was tapped, on the home's clock; every reader reads that time.
+      projected.time = times.time(new Date(projected.sent_at))
       if (message.assigned_user_id && role === 'member') projected.assigned_user_id = message.assigned_user_id
     }
     // An Instagram or Facebook comment says it is one, and links the post it is under.
@@ -195,7 +198,7 @@ function presentEntries(
     }
     items.push(projected)
   }
-  return groupConversationEntries(items, messageTimes(context.timezone, now, locale, messageDayWords(locale)))
+  return groupConversationEntries(items, times)
 }
 
 /** One authorization snapshot, indexed window and roster for web, native and MCP. */
@@ -220,7 +223,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
   }, true)
   const queries: BatchQuery[] = [{
     query: `WITH authorized AS MATERIALIZED (${access.query})
-      SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, o.timezone) AS timezone,
+      SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
         CASE WHEN c.viewer_role = 'member' THEN ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} ELSE 0 END AS support,
         -- The order a buyer's conversation is about, for the people who send it.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'contact' THEN (SELECT ord.id FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) END` : 'NULL'} AS order_id,

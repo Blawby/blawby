@@ -78,20 +78,20 @@ export function resetPasswordMessage(input: { resetUrl: string }): NotificationM
 export function organizationInviteMessage(input: {
   organizationName: string
   inviterName: string
-  role: string
+  roleLabel: string
   inviteUrl: string
   /** When the invitation stops working, as the invitee reads it. */
   expires: string
 }): NotificationMessage {
   return {
-    subject: `${input.inviterName} invited you to join ${input.organizationName} on Blawby as ${input.role} · accept by ${input.expires}`,
+    subject: `${input.inviterName} invited you to join ${input.organizationName} on Blawby as ${input.roleLabel} · accept by ${input.expires}`,
     title: `You're invited to ${input.organizationName}`,
     preheader: `${input.inviterName} invited you to join ${input.organizationName} on Blawby. The invitation expires ${input.expires}.`,
     hero: null,
     facts: facts(
       fact('invitedBy', 'Invited by', input.inviterName),
       fact('organization', 'Organization', input.organizationName),
-      fact('role', 'Role', input.role),
+      fact('role', 'Role', input.roleLabel),
       fact('expires', 'Expires', input.expires),
     ),
     primaryAction: { url: input.inviteUrl, label: 'Accept invitation' },
@@ -164,7 +164,7 @@ function contactSection(input: GuestBookingInput) {
 /**
  * The guest's own word for what they booked, in their language: a table is a
  * reservation, anything else a booking. The caller reads it from the booking's
- * presentation (utils/booking-presentation), never from the vertical alone.
+ * presentation (server/utils/booking-presentation), never from the vertical alone.
  */
 export type GuestBookingWording = 'booking' | 'reservation' | 'stay'
 

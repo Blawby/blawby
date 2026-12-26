@@ -5,7 +5,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { createTenantPage } from '../../server/utils/content/pages.ts'
-import { createStay, setStayNights, updateStay } from '../../server/domain/stays.ts'
+import { createStay, recordStayPayment, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { readGuestMessageBooking, renderGuestMessage } from '../../server/domain/guest-message-variables.ts'
 import { readWorkspaceInbox } from '../../server/domain/guest-threads/repository.ts'
 import { inboxFilterKind } from '../../server/utils/dashboard-guest-threads.ts'
@@ -636,7 +636,7 @@ test('An agency is offered no payments, and one that already has a Stripe accoun
   await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'action_required', ?, ?)", ORG, NOW, NOW)
   assert.deepEqual([await listed(), await payoutsRow()], [true, true])
   const payouts = await screen(`/dashboard/${ORG}/payments/payout-method`)
-  assert.equal(payouts.save_label, 'Continue Stripe setup')
+  assert.equal(payouts.save_label, 'Continue setup')
   // Its plan ended: what it has is still shown, with no payments offer to lead to.
   await run("UPDATE subscription SET status = 'canceled' WHERE id = 'sub'")
   const ended = await screen(`/dashboard/${ORG}/payments/payout-method`)
@@ -755,7 +755,12 @@ test('Swift DashboardDestination: Today’s rent and payments cards open their o
   await updateStay(db, env, manager, stay.id, { version: lease.version, guest_email: 'dylan@proof.example' }, 'en')
   const request = await card(`bookings/${stay.id}/payment`)
   assert.equal(request.searchParams.get('rent_action'), 'request')
-  await open(request)
+  // The amount is refused above what is owed; owing less than the minimum charge, it is refused with the minimum, since no amount can be sent.
+  const amount = async () => (await open(request)).fields.find((field: { key: string }) => field.key === 'amount_minor') as { max: number; invalid_label: string }
+  const owed = await amount()
+  assert.equal(owed.invalid_label, `Request up to ${new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(owed.max / 100)}.`)
+  await recordStayPayment(db, env, manager, stay.id, { amount_minor: owed.max - 40, method: 'cash', paid_on: today, idempotency_key: 'all-but-40' })
+  assert.deepEqual(await amount().then(field => [field.max, field.invalid_label]), [40, 'Blawby’s minimum charge amount is $0.50.'])
 })
 
 test('Swift InboxRowView: a clean’s row, drawn from its dates, home and preview and never its title, still names the job', { timeout: 120_000 }, async (t) => {

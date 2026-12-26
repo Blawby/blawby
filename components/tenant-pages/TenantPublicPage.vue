@@ -1,9 +1,12 @@
 <template>
   <!-- Every site's authored pages use the shared page renderer. -->
   <template v-if="page">
-    <ProductDetailPage v-if="linkedOffer" :key="`${linkedOffer.product.id}:${linkedOffer.location?.id ?? 'online'}:${Boolean(linkedOffer.scope_required)}`" :organization-id="organizationId" :organization-name="linkedOffer.organization_name" :vertical="linkedOffer.product.kind === 'service' ? 'service' : linkedOffer.vertical" :product="linkedOffer.product" :booking="linkedOffer.booking" :location="linkedOffer.location" :locations="linkedOffer.locations" :online-available="linkedOffer.online_available" :scope-required="linkedOffer.scope_required" :currency="linkedOffer.currency" :page-document="page" :collection-name="linkedOffer.collection_name" :presentation="presentationForProduct(linkedOffer.product, organization.theme_id)" :reviews="linkedOffer.reviews" :reviews-aggregate="linkedOffer.reviews_aggregate" :sessions="linkedOffer.sessions" :collection-siblings="linkedOffer.collection_siblings" :stay-checkout-available="linkedOffer.stay_checkout_available" :stay-confirmation-mode="linkedOffer.stay_confirmation_mode">
-      <template #actions>
-        <TenantButton v-if="secondaryAction" class="mt-5" variant="outline" :to="secondaryAction.url">{{ secondaryAction.label }}</TenantButton>
+    <ProductDetailPage v-if="linkedOffer" :key="`${linkedOffer.product.id}:${linkedOffer.location?.id ?? 'online'}:${Boolean(linkedOffer.scope_required)}`" :organization-id="organizationId" :organization-name="linkedOffer.organization_name" :vertical="linkedOffer.product.kind === 'service' ? 'service' : linkedOffer.vertical" :product="linkedOffer.product" :booking="linkedOffer.booking" :location="linkedOffer.location" :locations="linkedOffer.locations" :online-available="linkedOffer.online_available" :scope-required="linkedOffer.scope_required" :currency="linkedOffer.currency" :page-document="page" :collection-name="linkedOffer.collection_name" :presentation="presentationForProduct(linkedOffer.product, organization.theme_id)" :reviews="linkedOffer.reviews" :reviews-aggregate="linkedOffer.reviews_aggregate" :sessions="linkedOffer.sessions" :collection-siblings="linkedOffer.collection_siblings" :stay-checkout-available="linkedOffer.stay_checkout_available" :stay-confirmation-mode="linkedOffer.stay_confirmation_mode" :stars="heroStars">
+      <template v-if="heroActions.length" #actions="{ canBook }">
+        <!-- The page's own buttons; its main one is the booking itself when the offering books here. -->
+        <template v-for="action in heroActions" :key="action.key">
+          <TenantButton v-if="action.key === 'secondary' || !canBook" :variant="action.key === 'secondary' ? 'outline' : undefined" :to="action.url">{{ action.label }}</TenantButton>
+        </template>
       </template>
       <template #content="{ canBook }">
         <TenantPageRenderer :page="serviceContent(canBook)" />
@@ -89,12 +92,14 @@ useHead(() => ({ htmlAttrs: { lang: page.value?.locale ?? activeLocale.value } }
 // A service document owns content and SEO; its explicit root binding owns the
 // Product supplying Price, Session and Booking. Never derive it from a slug.
 const linkedOffer = await usePublicPageProduct(pagePath, activeLocale, computed(() => page.value?.product_id ?? null))
-const secondaryAction = computed(() => {
-  const hero = page.value?.blocks.find(block => block.type === 'hero')
-  const label = blockTextOrNull(hero?.data.secondary_label)
-  const url = blockTextOrNull(hero?.data.secondary_url)
-  return label && url ? { label, url: isInternalRoute(url) ? localePath(url) : siteHref(url) } : null
-})
+// On an offering's page its top block is the product section's settings: its buttons and its stars.
+const pageHero = computed(() => page.value?.blocks.find(block => block.type === 'hero'))
+const heroStars = computed(() => pageHero.value?.data.stars === 'visible')
+const heroActions = computed(() => (['cta', 'secondary'] as const).flatMap((key) => {
+  const label = blockTextOrNull(pageHero.value?.data[`${key}_label`])
+  const url = blockTextOrNull(pageHero.value?.data[`${key}_url`])
+  return label && url ? [{ key, label, url: isInternalRoute(url) ? localePath(url) : siteHref(url) }] : []
+}))
 // ProductDetailPage owns bookability. Only its rendered booking section receives
 // authored scheduling links; unavailable products keep the site's scheduling URL.
 function serviceContent(canBook: boolean): PublicTenantPage {
@@ -132,12 +137,11 @@ useSocialMetadata(() => page.value && ({
     { name: isPlatform ? 'Home' : organization.name, url: '/' },
     { name: page.value.title, url: page.value.path },
   ],
+  // A practice area's page describes its Service whether or not it can be
+  // booked online: the page's own title and summary are what it shows.
   professionalService: !isPlatform && isLegalPractice(organization.vertical) ? {
-    recipe: linkedOffer.value?.product.kind === 'service' ? 'service-detail' : page.value.recipe,
-    offering: linkedOffer.value?.product.kind === 'service' ? {
-      name: linkedOffer.value.product.name,
-      description: linkedOffer.value.product.description,
-    } : undefined,
+    recipe: page.value.product_id ? 'service-detail' : page.value.recipe,
+    offering: page.value.product_id ? { name: page.value.title, description: page.value.summary } : undefined,
   } : undefined,
 }))
 </script>

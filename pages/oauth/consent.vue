@@ -1,11 +1,14 @@
 <template>
   <div>
 
+      <AuthOAuthClientPairing :client-name="clientName" :client-icon="clientIcon" />
+
       <!-- Header -->
       <div class="mb-6">
-        <img src="/platform/blawby.svg" :alt="$t('cms.blawby_logo')" width="32" height="32" class="h-8 mb-4">
-        <h1 class="text-2xl font-bold text-default tracking-tight mt-0.5">
+        <h1 class="text-2xl font-semibold tracking-tight text-highlighted">
           {{ $t('cms.value_1_wants_to_access_your_blawby_account', { value_1: clientName || $t('cms.this_app') }) }} </h1>
+        <!-- A CIMD client names itself; the host of its client_id is the part nobody else can claim. -->
+        <p v-if="clientHost" class="mt-1 text-sm text-muted">{{ clientHost }}</p>
       </div>
 
       <!-- Signed-in account -->
@@ -36,13 +39,13 @@
             <PlatformIcon :name="group.icon" class="size-5 text-default shrink-0 mt-0.5" />
             <div>
               <p class="text-sm font-bold text-default">{{ group.title }}</p>
-              <ul class="mt-1 space-y-0.5">
+              <ul class="mt-1 space-y-0.5 list-disc pl-4">
                 <li
                   v-for="item in group.items"
                   :key="item"
                   class="text-sm text-muted"
                 >
-                  • {{ item }}
+                  {{ item }}
                 </li>
               </ul>
             </div>
@@ -53,15 +56,12 @@
       <!-- Actions -->
       <UAlert v-if="error" role="alert" class="mb-4" color="error" variant="soft" :description="error" />
 
-      <PlatformButton id="oauth-consent-agree" size="lg" block :loading="accepting" :disabled="denying || switchingAccount" @click="accept"> {{ $t('cms.agree') }} </PlatformButton>
+      <UButton id="oauth-consent-agree" size="lg" block :loading="accepting" :disabled="denying || switchingAccount" @click="accept"> {{ $t('cms.agree') }} </UButton>
 
-      <PlatformButton id="oauth-consent-cancel" variant="ghost" size="sm" block class="mt-3" :loading="denying" :disabled="accepting || switchingAccount" @click="deny"> {{ $t('cms.cancel') }} </PlatformButton>
+      <UButton id="oauth-consent-cancel" color="neutral" variant="ghost" size="sm" block class="mt-3" :loading="denying" :disabled="accepting || switchingAccount" @click="deny"> {{ $t('cms.cancel') }} </UButton>
 
-      <!-- Legal footnotes -->
-      <div class="mt-6 space-y-2">
-        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.you_can_remove_this_access_at_any_time_in_your_content_1" scope="global"><template #content_1><NuxtLink href="/dashboard/account/profile" class="underline underline-offset-2 hover:text-default transition-colors">{{ $t('cms.account_settings_487f83') }}</NuxtLink></template></i18n-t> </p>
-        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.to_learn_more_about_how_value_1_collects_uses_shares_and_protects" scope="global"><template #value_1>{{ clientName || $t('cms.this_app_d2c823') }}</template><template #content_1><span class="font-medium">{{ $t('cms.value_1_privacy_policy', { value_1: clientName ? `${clientName}'s` : $t('cms.the_app_s') }) }}</span></template></i18n-t> </p>
-      </div>
+      <!-- The client's own policy, when it registered one; Blawby's terms are on the sign-in screen. -->
+      <p v-if="clientPolicy" class="mt-6 text-xs text-dimmed"> <i18n-t keypath="cms.to_learn_more_about_how_value_1_collects_uses_shares_and_protects" scope="global"><template #value_1>{{ clientName || $t('cms.this_app_d2c823') }}</template><template #content_1><a :href="clientPolicy" target="_blank" rel="noopener noreferrer" class="font-medium underline underline-offset-2 hover:text-default transition-colors">{{ $t('cms.value_1_privacy_policy', { value_1: clientName || $t('cms.this_app') }) }}</a></template></i18n-t> </p>
 
   </div>
 </template>
@@ -83,13 +83,21 @@ const nuxtApp = useNuxtApp()
 
 // ── Client metadata ───────────────────────────────────────────────────────────
 const clientName = ref<string | null>(null)
+const clientIcon = ref<string | null>(null)
+const clientPolicy = ref<string | null>(null)
 const session = authClient.useSession()
 const currentUser = computed(() => session.value.data?.user ?? null)
+const clientHost = computed(() => {
+  const clientId = route.query.client_id
+  return typeof clientId === 'string' && URL.canParse(clientId) ? new URL(clientId).host : null
+})
 
 onMounted(async () => {
   try {
     const client = await fetchOAuthClientPrelogin(route.query.client_id, window.location.search.slice(1))
     clientName.value = client?.clientName ?? null
+    clientIcon.value = client?.logoUri ?? null
+    clientPolicy.value = client?.policyUri ?? null
   } catch (cause) {
     // A tab opened after its request lapsed cannot name the app; it says at once how to start again.
     if (isLapsedOAuthRequest(cause)) {
@@ -102,10 +110,11 @@ onMounted(async () => {
 })
 
 // ── Permission groups ─────────────────────────────────────────────────────────
+// Better Auth writes the scope it will grant into this query before redirecting here
+// (the client's or the provider's list when the request named none), so the page never guesses one.
 const requestedScopes = computed(() => {
   const raw = route.query.scope
-  if (!raw || typeof raw !== 'string') return ['openid', 'tenant']
-  return raw.split(' ').filter(Boolean)
+  return typeof raw === 'string' ? raw.split(' ').filter(Boolean) : []
 })
 
 const permissionGroups = computed(() => {
@@ -114,7 +123,7 @@ const permissionGroups = computed(() => {
 
   if (scopes.has('openid') || scopes.has('email')) {
     groups.push({
-      icon: 'fingerprint',
+      icon: 'shield-user',
       get title() { return t('cms.verify_your_identity') },
       get items() { return [scopes.has('openid') && t('cms.oauth_scope_identity'), scopes.has('email') && t('cms.oauth_scope_email')].filter((item): item is string => Boolean(item)) },
     })
@@ -122,7 +131,7 @@ const permissionGroups = computed(() => {
 
   if (scopes.has('tenant')) {
     groups.push({
-      icon: 'layout-dashboard',
+      icon: 'layout-grid',
       get title() { return t('cms.access_your_blawby_workspace') },
       get items() { return [t('cms.oauth_scope_content'), t('cms.oauth_scope_media'), t('cms.oauth_scope_customers'), t('cms.oauth_scope_bookings'), t('cms.oauth_scope_payments'), t('cms.oauth_scope_reviews')] },
     })
@@ -130,7 +139,7 @@ const permissionGroups = computed(() => {
 
   if (scopes.has('offline_access')) {
     groups.push({
-      icon: 'key',
+      icon: 'key-round',
       get title() { return t('cms.keep_this_connection_active') },
       get items() { return [t('cms.oauth_scope_offline')] },
     })
@@ -159,7 +168,7 @@ async function switchAccount() {
     // past it lands the user on a sign-in form with their session intact.
     const { error: signOutError } = await authClient.signOut()
     if (signOutError) {
-      error.value = signOutError.message || t('cms.could_not_sign_out_please_try_again')
+      error.value = t('cms.could_not_sign_out_please_try_again')
       switchingAccount.value = false
       return
     }

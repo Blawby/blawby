@@ -213,6 +213,13 @@ test('invitation and team links verify only their recorded mailbox and require c
     const detailExpiry = formatTimestamp(String(resent.body.expiresAt), 'en', 'America/Denver', { month: 'long', day: 'numeric', year: 'numeric' })
     assert.equal(screen.title, unsigned.title)
     assert.equal(screen.lead, `Your role will be Cleaner. This invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
+    // Email-code accounts can send invitations before setting a profile name.
+    await db.prepare("UPDATE user SET name = '' WHERE id = 'owner'").run()
+    const unnamed = await readScreen(invitationId, wrongAccount)
+    assert.equal(unnamed.title, 'o•••@••• invited you to join Strut Stays')
+    assert.equal(JSON.stringify(unnamed).includes('owner@invitation-proof.example'), false)
+    assert.equal((await readScreen(invitationId, token)).title, 'owner@invitation-proof.example invited you to join Strut Stays')
+    await db.prepare("UPDATE user SET name = 'owner' WHERE id = 'owner'").run()
     assert.equal(await db.prepare('SELECT role FROM member WHERE "organizationId" = ? AND "userId" = ?').bind(ORG, 'invitee').first(), null)
 
     // While the invitation is open, the invitee cannot start a business of their own.

@@ -13,7 +13,7 @@ import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
 import { loginMethodForPath } from '~/shared/auth/login-method'
 import { admin, anonymous, bearer, emailOTP, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
 import { teamNotificationRecipient } from '~/server/utils/team-notification-link'
-import { pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
+import { invitationSender, pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
@@ -601,7 +601,7 @@ function buildAuth(env: CloudflareEnv) {
         email: data.email,
         role: data.role,
         organizationName: data.organization.name,
-        inviterName: data.inviter.user.name || data.inviter.user.email,
+        inviterName: invitationSender(data.inviter.user, true),
       })
     },
   } as const

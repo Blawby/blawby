@@ -7,7 +7,7 @@ import { organizationAdapter, organizationById, roleAllows } from '~/server/util
 import { teamNotificationRecipient } from '~/server/utils/team-notification-link'
 import { taskFormReturnPath } from '~/shared/task-form'
 import { guestConversationPath } from '~/shared/messages-contract'
-import { pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
+import { invitationSender, maskedMailbox, pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
 import { applicationLocale } from '~/server/utils/localization'
 import { accountAvailabilityPath, ACCOUNT_WORKSPACE_PICKER } from '~/shared/account-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -54,15 +54,16 @@ export async function readInvitationScreen(event: H3Event, invitationId?: string
     getAuthSession(event, env, { authoritative: true }),
   ])
   if (!recipient) return { ...base, title: t('invitation_unavailable'), rows: [] }
-  const { email, inviter_name: inviter } = recipient
+  const { email } = recipient
+  const verified = Boolean(session?.user.emailVerified && session.user.email.toLowerCase() === email)
   const heading = (organization: string) => {
-    if (!inviter.trim() || !organization.trim()) throw new Error('The invitation requires an inviter name and workspace name')
-    return t('invitation_join_organization', { inviter, organization })
+    if (!organization.trim()) throw new Error('The invitation requires a workspace name')
+    return t('invitation_join_organization', { inviter: invitationSender(recipient.inviter, verified), organization })
   }
-  if (!session?.user.emailVerified || session.user.email.toLowerCase() !== email) {
+  if (!verified) {
     const organization = await organizationById(env, recipient.organization_id, event)
     if (!organization) return { ...base, title: t('invitation_unavailable'), rows: [] }
-    const masked = `${email[0]}•••@•••`
+    const masked = maskedMailbox(email)
     const url = new URL('/accept-invitation/' + encodeURIComponent(invitationId), env.BETTER_AUTH_URL).href
     const lead = t('invitation_code_offer', { email: masked })
     return {

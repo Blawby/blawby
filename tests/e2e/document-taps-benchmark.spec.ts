@@ -214,7 +214,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
     const paints: unknown[] = []
     const start = Date.now()
     for (const [route, marker] of [[root, `[data-first-part="today-title"], ${id('today-title')}`], [inbox, id('inbox-title')], [all, `[data-calendar-home], ${id('calendar-home-' + cabin.home.product_id)}`], [listing, `${id('catalog-publication')}, ${id('catalog-name')}`]] as const) {
-      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375, serviceWorkers: 'block' })
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375 })
       try {
         const page = await context.newPage()
         const session = await context.newCDPSession(page)
@@ -236,7 +236,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
     }
     for (const phase of ['early', 'ready'] as const) for (const step of cases) {
       console.log(`[dashboard tap] ${width}px ${cpu}x ${phase} ${step.name}`)
-      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375, serviceWorkers: 'block' })
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 375, hasTouch: width === 375 })
       try {
         const target = endpoint(step.to)
         const targets = step.editable ? [target, agreementValues] : [target]
@@ -309,7 +309,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
     // Only the phone CI profile runs the request-cost walk. Keep the same shell and store for both passes.
     const walk = []
     if (width === 375 && cpu === 1) {
-      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: true, hasTouch: true })
       try {
         const page = await context.newPage()
         const session = await context.newCDPSession(page)

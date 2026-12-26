@@ -183,7 +183,8 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
   const open = (to: string, replace = false) => {
     if (!replace) router.push(to as Href)
     else if (System.OS === 'web') router.replace(to as Href)
-    // A form that returns to a screen in the stack reuses it when it saves.
+    // A form names its parent without the filters the reader opened it with.
+    else if (context.here.current.path.startsWith(to.split('?')[0] + '/')) dismiss(context.stack.current, to)
     else router.dismissTo(to as Href)
   }
   const organization = () => {

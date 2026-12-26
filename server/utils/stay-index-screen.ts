@@ -27,7 +27,8 @@ import { memberProfilePlan } from '~/server/utils/account-screen'
 import { stayAvailabilitySettings, stayLocationMap } from '~/server/utils/listing-screen'
 import { DURATION_DISCOUNTS, stayDiscountRows } from '~/server/utils/stay-home-screen'
 import { platformText } from '~/shared/platform-locales'
-import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogProductDocument, listingScreenEndpoint } from '~/shared/catalog-routes'
 
 /**
  * A product's editor as a pane: a stay's cards of the listing and the private arrival guide beside them, another offering's own editor document at

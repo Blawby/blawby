@@ -15,7 +15,8 @@ import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 /** An offering's price, members, page and shipping screens; a home's price is its nightly price, read with the home. */
 export function offeringScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {

@@ -1,7 +1,7 @@
 import { formatTimestamp } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField } from '~/shared/catalog-screen'
-import { finishCatalogDocument } from './dashboard-catalog'
+import { finishCatalogDocument } from './catalog-document'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { HTTPError, type H3Event } from 'nitro'

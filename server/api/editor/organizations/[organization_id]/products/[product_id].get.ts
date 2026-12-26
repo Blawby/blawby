@@ -1,7 +1,7 @@
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { loadDashboardProduct, productEditorAnswer } from '~/server/utils/dashboard-editor-resources'
 import { readProductScreen } from '~/server/utils/product-screen-pane'
-import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 export default defineHandler(async (event) => {

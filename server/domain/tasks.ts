@@ -8,7 +8,7 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, execute, executeBatch, mergeStatements, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, mergeStatements, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -606,6 +606,20 @@ export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextS
       : task.conversation ? step(ct('open_conversation')) : step(tx(task.service ? 'open_the_consultation' : 'open_booking'), null, 'i-lucide-calendar-check')
     case 'order_fulfillment': return step(tx('open_order'))
   }
+}
+
+/** The work a guest's conversation can owe its business: an open one puts the conversation in Priority and shows its card there, as Airbnb's host inbox. */
+export const PRIORITY_TASK_KINDS = ['booking_review', 'booking_change', 'message_delivery', 'order_fulfillment'] as const satisfies readonly TaskKind[]
+export type PriorityTaskKind = (typeof PRIORITY_TASK_KINDS)[number]
+/** `owedTaskSql`'s task: its kind and start. */
+export type OwedTask = [kind: PriorityTaskKind, startsAt: string | null]
+
+/** What is owed, said as Today's card says it: "Review the request", "Add Diana’s email", "Open order". */
+export function owedWork([kind, startsAt]: OwedTask, guest: string | null, service: boolean, locale: string, now: Date): string {
+  const facts = { manage: true, assignee: null, service }
+  if (kind === 'message_delivery') return addEmailTitle(guest, service, locale)
+  if (kind === 'booking_change') return taskNextStep({ ...facts, kind, proposal: changeProposal(startsAt, now) }, locale).title
+  return taskNextStep({ ...facts, kind }, locale).title
 }
 
 /** "Add Diana’s email": what a stay needs before its guest can be sent anything. */
@@ -1406,12 +1420,32 @@ export interface OpenWorkRow {
  * undated task whenever), and the requests the viewer may answer, each drawn
  * from its pending booking.
  */
+/** A request whose dates have passed can no longer be answered. A stay ends on a bare day, a visit at an instant. */
+const answerableReviewSql = (t: string, now: string) => `(${t}.kind <> 'booking_review' OR EXISTS (SELECT 1 FROM bookings b
+  WHERE b.organization_id = ${t}.organization_id AND b.id = ${t}.subject_id AND b.ends_at >= substr(${now}, 1, length(b.ends_at))))`
+
+/**
+ * The work a guest's conversation `c` owes its business, as `[kind, starts_at]` of the oldest open task about its booking or order that `visible` lets
+ * its viewer see, as Airbnb's Priority. It reads `now` from a `clock` CTE. A request past its dates is not owed, nor a change the business proposed
+ * while it waits on its guest. A class date's conversation owes none: no work is about a class date.
+ */
+export const owedTaskSql = (c: string, visible: string) => `CASE WHEN ${c}.kind NOT IN ('team', 'session') THEN (SELECT json_array(t.kind, t.starts_at) FROM tasks t
+  WHERE t.subject_type = CASE WHEN ${c}.booking_id IS NOT NULL THEN 'booking' ELSE 'order' END
+    AND t.subject_id = COALESCE(${c}.booking_id, (SELECT ord.id FROM orders ord WHERE ord.organization_id = ${c}.organization_id AND ord.conversation_id = ${c}.id))
+    AND t.organization_id = ${c}.organization_id AND t.status = 'open' AND t.kind IN (${PRIORITY_TASK_KINDS.map(kind => `'${kind}'`).join(', ')})
+    AND ${answerableReviewSql('t', '(SELECT now FROM clock)')}
+    AND (t.kind <> 'booking_change' OR t.starts_at IS NULL OR t.starts_at <= (SELECT now FROM clock))
+    AND ${visible}
+  ORDER BY COALESCE(t.due_at, t.starts_at, t.created_at), t.id LIMIT 1) END`
+
+/** The clock `owedTaskSql` reads, ahead of `statement`. */
+export const withClock = (now: Date, statement: BatchQuery): BatchQuery => withCte('clock', { query: 'SELECT ? AS now', params: [now.toISOString()] }, statement)
+
 /** The open tasks a viewer reads as work, for `now` bound twice. What a booking still has to pay is read only by the people who manage the business, as its payments are. */
 const openWorkSql = (viewer: typeof BATCH_VIEWER) => `t.organization_id = ${viewer.organization} AND t.status = 'open'
           -- A turnover whose next guests have arrived is no longer open work (Not marked done).
           AND NOT ${lapsedTurnoverSql('t', '?')}
-          -- A request whose dates have passed can no longer be answered. A stay ends on a bare day, a visit at an instant.
-          AND (t.kind <> 'booking_review' OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = t.subject_id AND b.ends_at >= substr(?, 1, length(b.ends_at))))
+          AND ${answerableReviewSql('t', '?')}
           AND ((t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment') AND ${taskScopeSql('t', () => viewer)})
             OR (t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}))`
 

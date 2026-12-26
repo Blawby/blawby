@@ -15,7 +15,8 @@ import { productLeafScreen } from '~/server/utils/listing-screen'
 import { platformText } from '~/shared/platform-locales'
 import { productFieldScreen } from '~/shared/dashboard-route'
 import { prepareDashboardProductRead, type DashboardProductRead, type ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
-import { AIRBNB_LISTING_ONLY_FIELD_KEYS, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogScreenDocument } from '~/shared/catalog-screen'
+import { AIRBNB_LISTING_ONLY_FIELD_KEYS } from '~/shared/catalog-routes'
 
 /**
  * A screen under a product's editor as a pane: its statements, chosen from the screen's name alone, and its document from their rows. The

@@ -2,8 +2,9 @@ import { dateTimeFormat } from '../utils/timezone.ts'
 import { addLocalDays } from './calendar-date'
 import type { CalendarNight, CalendarPresentation, CalendarStay, HomeCalendarViewport } from './home-calendar-viewport'
 
-export function calendarNightSelects(night: CalendarNight, editable: boolean) {
-  return editable && !night.booking_id
+/** A night the host can select: an open or blocked one, from the home's own today on. The server refuses a change to an earlier night. */
+export function calendarNightSelects(night: CalendarNight, editable: boolean, today: string) {
+  return editable && !night.booking_id && night.date >= today
 }
 
 export function calendarOpensReservation(destination: URL, calendar: URL) {
@@ -367,6 +368,9 @@ export function allHomesDateLabels(locale: string) {
     date: at({ weekday: 'short', month: 'short', day: 'numeric' }),
     month: at({ month: 'long', year: 'numeric' }),
     compactMonth: at({ month: 'short', year: 'numeric' }),
+    bookingDay: at({ month: 'short', day: 'numeric', year: 'numeric' }),
+    year: at({ year: 'numeric' }),
+    short: at({ month: 'short', day: 'numeric' }),
   }
 }
 

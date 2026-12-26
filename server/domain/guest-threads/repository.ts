@@ -1,4 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
+import { memoize } from '~/shared/memoize'
 import type { ProductKind } from '~/shared/product-details'
 import { todayIcon, type TodayIcon } from '~/shared/dashboard-today'
 import { isPlatformMessageAuthor, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
@@ -14,12 +15,12 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { GuestThreadSubmissionType, InboxFilterKind, InboxRow, ListGuestThreadsOptions } from './types'
 import { messageTimes } from '~/shared/message-times'
-import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, jobNotice, jobTitle, type JobFacts, messageDayWords, providerInstant, stayWhen } from './presentation'
+import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, jobNotice, jobTitle, type JobFacts, messageDayWords, providerInstant, stayWhen, visitWhen } from './presentation'
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
 import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
-import { jobPostMatchSql, taskScopeSql, taskStatusLabelKey, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
+import { jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -139,7 +140,7 @@ const cleanGuestSql = (thread: string) => `(SELECT json_extract(stay.payload_jso
         AND stay.booking_id = ${thread}.booking_id AND stay.kind = 'booking')`
 
 /** What the post of every clean says after the guest's first name, whoever leaves and whichever home (cleaner-jobs.ts posts it in English), as the index folds it. */
-const CLEAN_POST_WORDS = foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim())
+const cleanPostWords = memoize(() => foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim()), { getKey: () => 'en' })
 const [NAME, COUNT] = ['\uE000', '\uE001']
 /** A keyboard types ' where a title has ’. One character for one, so a position in the text holds. */
 const straightQuotes = (text: string) => text.replaceAll('’', "'")
@@ -200,7 +201,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const indexed = words.flatMap((_, word) => answers.some(answer => answer.word === word) ? [] : [word])
   const names = [...new Set(answers.flatMap(answer => answer.name ?? []))]
   const everyClean = !indexed.length && forms.some(form => words.every((_, word) => answers.some(answer => answer.word === word && answer.whole && answer.name === null && answer.named === form.named && answer.many === form.many)))
-  const terms = [...names.map(name => `${name} ${CLEAN_POST_WORDS}`), ...everyClean ? [CLEAN_POST_WORDS] : []]
+  const terms = [...names.map(name => `${name} ${cleanPostWords()}`), ...everyClean ? [cleanPostWords()] : []]
   const candidates = indexed.length ? `SELECT id FROM matched WHERE word IN (${indexed.join()}) GROUP BY id HAVING count(DISTINCT word) = ${indexed.length}` : `SELECT DISTINCT id FROM matched WHERE word >= ${words.length}`
   return { terms, params: [`[${[...new Set(answers.map(answer => JSON.stringify([answer.named, answer.many, answer.word, answer.party, answer.name === null ? null : words.length + names.indexOf(answer.name)])))].join()}]`], sql: `SELECT id, word FROM (
       WITH candidate AS MATERIALIZED (${candidates}), clean AS MATERIALIZED (
@@ -331,6 +332,11 @@ type ListRow = {
   record_timezone: string | null
   record_title: string | null
   order_number: number | null
+  order_status: 'pending' | 'paid' | 'released' | 'cancelled' | null
+  record_status: string | null
+  session_booked: number | null
+  /** The kind of the viewer's oldest open task about this conversation's booking, class date or order. */
+  owed_task: string | null
   product_kind: ProductKind | null
   vertical: string | null
   record_image_url: string | null
@@ -397,7 +403,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   const unread = unreadSql('gt', opts.userId)
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 200))
   // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
-  return { query: `
+  return withClock(now, { query: `
     WITH page AS MATERIALIZED (
       SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, me.user_id AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
       FROM ${scope.from}
@@ -416,6 +422,12 @@ export function conversationListQuery(organizationId: string | { sql: string } |
         WHERE p.organization_id = gt.organization_id AND p.id = COALESCE(json_extract(told_job.payload_json, '$.job.product_id'), op.product_id, ps.product_id, job_task.product_id)) AS record_title,
       -- A buyer's order conversation is about its order, not the branch it ships from.
       (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
+      (SELECT ord.status FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_status,
+      op.status AS record_status,
+      -- A class date's row says how many are booked on it, as its roster counts them.
+      CASE WHEN ps.id IS NOT NULL THEN (SELECT COALESCE(SUM(sb.party_size), 0) FROM bookings sb WHERE sb.organization_id = gt.organization_id AND sb.product_session_id = ps.id AND sb.status = 'confirmed') END AS session_booked,
+      -- The work the viewer owes in this conversation, which takes its row as Airbnb's Priority does.
+      ${opts.buyerAudience ? 'NULL' : owedTaskSql('gt', jobVisibleSql('t', 'page.viewer_user_id'))} AS owed_task,
       booked_product.kind AS product_kind, o.vertical,
       job_task.id AS job_id, job_task.kind AS job_kind, job_task.status AS job_status, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,
       CASE WHEN job_task.kind = 'turnover' THEN ${cleanGuestSql('gt')} END AS job_guest_name, op.party_size AS job_party, json_extract(told_job.payload_json, '$.job') AS told_job,
@@ -452,7 +464,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     LEFT JOIN messages e ON e.id = listed.latest_message_id
     LEFT JOIN user u ON u.id = e.author_user_id
     ORDER BY listed.last_message_at DESC, listed.id
-  `, params: [...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0, ...unread.params] }
+  `, params: [...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0, ...unread.params] })
 }
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {
@@ -477,16 +489,23 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const guestName = request ? conversationGuestName(request, support, row.reply_channel === 'airbnb') : platformText(locale, 'cms_metadata.messages.guests')
     if (message && isEventMessage({ author_kind: message.authorKind, event_name: message.eventName })) {
       const mine = message.actorUserId === opts.userId
-      const actor = conversationEventActor({ author_kind: message.authorKind, author_user_id: message.actorUserId, event_name: message.eventName }, { userId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), name: message.actorName, guestName, organizationName: row.organization_name, locale })
+      const actor = conversationEventActor({ author_kind: message.authorKind, author_user_id: message.actorUserId, event_name: message.eventName }, { userId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), name: message.actorName, guestName, organizationName: row.organization_name })
       message.text = conversationEventText({ id: row.latest_message_id!, event_name: message.eventName, body: row.latest_body, payload_json: row.latest_payload_json }, actor, guestName, Boolean(opts.buyerAudience), row.reply_channel === 'airbnb', locale, row.product_kind, row.vertical, row.order_number, mine ? undefined : { userId: opts.userId, booker: Boolean(opts.buyerAudience) && row.user_id === opts.userId })
     }
     // Someone who no longer has the job reads it as they had it, not its stay's dates since.
     const told = row.told_job === null ? null : JSON.parse(row.told_job) as JobFacts
     // A stay's dates, and the today they are counted from, are the booking's own zone's, as Today reads them.
     const zone = row.record_timezone
-    const when = told || !row.record_starts_at || !zone ? null : row.record_unit === 'nights' && row.record_stored_ends_at
-      ? stayWhen(bookingDay(row.record_starts_at, zone), bookingDay(row.record_stored_ends_at, zone), now, zone, locale)
-      : `${calendarDate(bookingDay(row.record_starts_at, zone), locale)}, ${clockTime(row.record_starts_at, zone, locale)}`
+    // Where the booking stands comes first, with its dates, as Airbnb's row says "Canceled · Dec 23 – 29"; a request waits on the business.
+    const standing = row.record_status === 'cancelled' ? platformText(locale, 'cms_metadata.messages.canceled')
+      : row.record_status === 'pending' ? platformText(locale, 'cms_metadata.messages.request') : null
+    const start = told || !row.record_starts_at || !zone ? null : { at: row.record_starts_at, day: bookingDay(row.record_starts_at, zone), zone }
+    const checkOut = start && row.record_unit === 'nights' && row.record_stored_ends_at ? bookingDay(row.record_stored_ends_at, start.zone) : null
+    // A live booking is said from today, "Check in tomorrow"; one that stands apart is said by its dates.
+    const dated = !start ? null : checkOut
+      ? standing ? formatCalendarRange(start.day, checkOut, locale) : stayWhen(start.day, checkOut, now, start.zone, locale)
+      : standing ? `${calendarDate(start.day, locale)}, ${clockTime(start.at, start.zone, locale)}` : visitWhen(start.at, start.day, now, start.zone, locale)
+    const when = dated && [standing, dated].filter(Boolean).join(' · ')
     const sentAt = message ? message.sentAt : row.created_at
     const sent = { time: messageTimes(row.time_zone, now, locale, messageDayWords(locale)).list(new Date(sentAt)), ...opts.includeSentAt && { sent_at: sentAt } }
     // Blawby's own notice: an event it recorded, or a team post it wrote with no event (a job). An opening, a scheduled message or a mirrored one is someone's words.
@@ -514,13 +533,21 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
           : message.authorKind === 'guest' ? message.actorName ? firstName(message.actorName) : platformText(locale, 'cms.guest')
             : opts.buyerAudience ? row.organization_name
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
+      // A class date's row says how many are booked on it, as its roster does.
+      const booked = when && row.session_booked !== null && !opts.buyerAudience ? `${when} · ${platformText(locale, 'cms_metadata.messages.count_booked', { count: row.session_booked })}` : when
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, preview_notice: notice, ...sent, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
+        channel: 'direct', home: title, when: booked,
+        preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: notice && !opts.buyerAudience ? update(locale) : from, preview_notice: notice,
+        ...sent, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
-    const shownName = opts.buyerAudience ? row.organization_name : guestName
+    // A booking for more than one is "Connor’s group of 2", as Airbnb heads it; a client is named alone.
+    const party = row.job_party ?? 0
+    const shownName = opts.buyerAudience ? row.organization_name
+      : request && !support && party > 1 && row.product_kind !== 'service' ? platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: firstName(guestName), count: party }) : guestName
     const traveler = opts.buyerAudience && row.user_id !== opts.userId
+    const owed = support ? null : owedText(row, guestName, locale, now)
     const inquiry = request?.kind === 'booking' ? request.payload.inquiry : undefined
     return {
       id: row.id,
@@ -531,11 +558,17 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       avatar_initial: initial(shownName),
       image_url: support ? null : row.record_image_url,
       channel: row.reply_channel === 'email' ? 'direct' : row.reply_channel,
-      home: row.order_number === null ? row.location_title : platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
-      when: support || traveler ? null : when ?? (inquiry ? formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, locale) : null),
+      home: row.order_number === null ? row.location_title : [platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
+        row.order_status === 'paid' ? platformText(locale, 'cms_metadata.messages.paid') : row.order_status === 'cancelled' ? platformText(locale, 'cms_metadata.messages.canceled') : null].filter(Boolean).join(' · '),
+      when: support || traveler ? null : when ?? (inquiry ? `${platformText(locale, 'cms_metadata.messages.inquiry')} · ${formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, locale)}`
+        // A business's form message is an inquiry; a job application or a help case is not.
+        : request?.kind === 'contact' && !request.payload.career_application && row.support_case !== 1 && row.order_number === null && !opts.buyerAudience ? platformText(locale, 'cms_metadata.messages.inquiry') : null),
+      // The work the viewer owes here, as Airbnb's Priority row says "Add note for guest request".
+      ...owed && { owed },
       preview: message ? messagePreview(message.text, message.photos, locale) : '',
       preview_notice: notice,
-      preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }) : null,
+      // Blawby's own notice is "Blawby update: …" to the business, as Airbnb heads its own; to its guest, it is the business's.
+      preview_from: !message ? null : notice && !opts.buyerAudience ? update(locale) : previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }),
       ...sent,
       unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
     } satisfies InboxRow
@@ -576,6 +609,13 @@ function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitl
 type LatestMessage = { authorKind: MessageRow['author_kind']; actorUserId: string | null; actorName: string | null; eventName: string | null; text: string | null; photos: number; sentAt: string }
 
 /** "You", or the sender's first name, before the preview. */
+/** "Blawby update", the sender of Blawby's own notices in a row's preview. */
+const update = (locale: string) => platformText(locale, 'cms_metadata.messages.blawby_update')
+
+/** What the viewer owes in a conversation, as its Priority row says it. */
+const owedText = (row: ListRow, guestName: string, locale: string, now: Date) => row.owed_task === null ? null
+  : owedWork(JSON.parse(row.owed_task) as OwedTask, firstName(guestName), row.product_kind === 'service', locale, now)
+
 function previewFrom(message: LatestMessage, context: { guestName: string; viewerId: string; primaryGuestId: string | null; buyer: boolean; business: string; locale: string }): string {
   // The booking's own opening message is the guest's, as the conversation draws it.
   if (message.authorKind === 'guest' || message.eventName === OPENING_EVENT) {

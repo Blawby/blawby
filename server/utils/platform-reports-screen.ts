@@ -4,7 +4,8 @@ import { applicationLocale } from '~/server/utils/localization'
 import { requirePlatformReportsAccess } from '~/server/utils/platform-reports-access'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { platformReportsEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { platformReportsEndpoint } from '~/shared/catalog-routes'
 import { formatTimestamp } from '~/utils/timezone'
 
 const STATUSES = ['open', 'removed', 'dismissed'] as const

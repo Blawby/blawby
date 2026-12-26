@@ -8,7 +8,8 @@ import { prepareStayHomesDocument, stayAccessFor } from '~/server/domain/stays'
 import { CHECKLIST_LIMITS, type HomeTurnoverChecklist } from '~/shared/turnover-checklist'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 /** What a clean must leave done: the checklist's items in order, one leaf per item, saved whole through the checklist operation at the revision read. */
 export function turnoverScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {

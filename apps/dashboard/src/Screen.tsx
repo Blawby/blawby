@@ -1,5 +1,5 @@
 import { ReadFailure } from './ReadFailure'
-import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage, Said } from './catalog/ink'
 import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -11,6 +11,7 @@ import { appendLayoutPage, matchesExpectedFields, nextLayoutPage } from './layou
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
+import { DialogsHidden } from './Dialog'
 import { FieldScroll } from './KeyboardSpace'
 import { usePull } from './pull'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
@@ -107,7 +108,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     scroll.current?.scrollTo({ y: restoreOffset.current, animated: false })
     restoreOffset.current = undefined
   }, [document, path])
+  const covered = useContext(DialogsHidden)
+  const due = useRef<string | undefined>(undefined)
   const refresh = useCallback(async () => {
+    due.current = undefined
     const read = ++latest.current
     refreshing.current = read
     try {
@@ -158,12 +162,20 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     return () => { latest.current++ }
   }, [path, refresh, served, kind, say])
   useEffect(() => subscribeRefresh(() => void refresh()), [subscribeRefresh, refresh])
+  // A visit stays mounted behind the next route. Keep its cadence and catch up once on return.
+  const onInterval = useEffectEvent(() => {
+    if (covered) due.current = path
+    else if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh()
+  })
+  useEffect(() => {
+    if (!covered && due.current === path) void refresh()
+  }, [covered, path, refresh])
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds
     if (!interval) return
-    const timer = setInterval(() => { if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh() }, interval * 1000)
+    const timer = setInterval(() => onInterval(), interval * 1000)
     return () => clearInterval(timer)
-  }, [document?.screen.refresh_interval_seconds, refresh])
+  }, [document?.screen.refresh_interval_seconds, path])
   const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])

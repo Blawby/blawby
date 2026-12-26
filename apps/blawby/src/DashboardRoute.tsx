@@ -142,7 +142,7 @@ function DashboardContent({ url, covered = false, state, writing, visit }: Dashb
   const stack = useRef(state)
   stack.current = state
   const leave = useCallback((to: string) => dismiss(stack.current, to), [])
-  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
+  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, workspaceReady: ready, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
   const org = levels.at(-1)?.org ?? null
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })

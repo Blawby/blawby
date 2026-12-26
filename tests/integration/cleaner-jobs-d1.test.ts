@@ -583,7 +583,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // A save made against an older read is refused; a copy gives another home the same items and reference photo.
     await assert.rejects(saveHomeChecklist(db, env, manager, cabin.id, { items: [], expected_revision: checklistRevision([]) }), { status: 409, data: { code: 'CHECKLIST_CHANGED', field: 'expected_revision' } })
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, created_at, updated_at)
-      VALUES ('loft-site', ?, 'loft', 'Loft', 'active', ?, '2026-10-15T00:00:00.000Z', '2026-10-15T00:00:00.000Z')`).bind(ORG, ZONE).run()
+      VALUES ('loft-site', ?, 'loft', 'Loft', 'active', ?, '2026-10-15T00:00:00.000Z', '2026-10-15T00:00:00.000Z')`).bind(ORG, BUSINESS_ZONE).run()
     const loft = await createProduct(db, { env, organizationId: ORG, actor: { actorId: 'owner' }, product: {
       kind: 'stay', name: 'Loft', variants: [{ name: 'Loft', prices: [{ unit_amount: 12_000, currency: 'USD' }] }],
       stay: { location_id: 'loft-site', check_in_time: '15:00', check_out_time: '10:00', max_guests: 2, min_nights: 1, assigned_member_id: 'm-owner' },
@@ -682,7 +682,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal((await app.request(Object.assign(new Request(unsignedReference), { runtime: { name: 'cloudflare', cloudflare: { env } } }))).status, 404)
     // An owner closes a job past the checklist, and its message says so.
     const reopened = await reopenTask(db, ownerViewer, annTurnover.id, { version: (await taskRow(`turnover:${ann.id}`))!.version })
-    await closeTask(db, ownerViewer, annTurnover.id, { status: 'done', env })
+    const closedWithoutChecklist = await closeTask(db, ownerViewer, annTurnover.id, { status: 'done', env })
     assert.equal(await db.prepare('SELECT body FROM messages WHERE dedupe_key = ?').bind(`task-closed:${annTurnover.id}:${reopened.version + 1}`).first<string>('body'), 'Done without the checklist')
 
     // Section 8: the home's cleaners, first first. A clean goes to the first; Can't do it hands it to the next, then to the host.
@@ -888,6 +888,17 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual(await halWords(), ['Cam has it', 'Cam has it'])
     assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
       ['Cam Cook', 'confirmed', ['Cara', 'Dot']])
+
+    // The open turnover follows the stay. The original submission keeps the clock on which its photo was taken.
+    await reopenTask(db, ownerViewer, annTurnover.id, { version: closedWithoutChecklist.version })
+    await moveStay(db, env, manager, ann.id, { version: ann.version, product_id: loft.id }, 'en')
+    const movedTurnover = await taskRow(`turnover:${ann.id}`)
+    assert.ok(movedTurnover)
+    assert.deepEqual([movedTurnover.id, movedTurnover.status, movedTurnover.product_id, movedTurnover.timezone], [annTurnover.id, 'open', loft.id, BUSINESS_ZONE])
+    const historicalSubmission = (await conversationPageFor(db, env, owner, annThread.id)).entries.find(entry => entry.id === submitted[0]!.id)
+    assert.ok(historicalSubmission?.type === 'message' && historicalSubmission.checklist)
+    assert.equal(historicalSubmission.checklist.items.find(item => item.id === bed)?.photo?.id, checklistPhoto.id)
+    assert.equal(historicalSubmission.time, takenAt)
 
     // A guest who has already slept at the studio leaves a clean there when moved to the loft.
     const movedStay = await createStay(db, env, manager, { product_id: studio.id, idempotency_key: 'mid-stay-move', check_in_date: day(40), check_out_date: day(43), adults: 1, guest_name: 'Pat', guest_email: 'pat@example.test', total_minor: 45_000 })

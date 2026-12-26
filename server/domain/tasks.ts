@@ -1956,7 +1956,11 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const message = conversationId ? messageQueries({
     conversationId, authorKind: 'member', authorUserId: viewer.principal.userId,
     body, dedupeKey: `task-closed:${taskId}:${current.version + 1}`, occurredAt: now,
-    ...(authored ? { payload: { task_outcome: true, ...(submission ? { checklist: submission } : {}), ...(skippedChecklist ? { checklist_skipped: true } : {}) } } : {}),
+    ...(authored ? { payload: {
+      task_outcome: true,
+      ...(submission ? { checklist: submission, timezone: current.timezone } : {}),
+      ...(skippedChecklist ? { checklist_skipped: true } : {}),
+    } } : {}),
     guard: participantGuard('c', viewer.principal.userId, 'member'),
   }) : null
   try {

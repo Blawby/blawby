@@ -53,7 +53,7 @@ export function groupConversationEntries(entries: readonly ConversationEntry[], 
       continue
     }
     const sameSender = previous?.author === entry.author && previous.author_user_id === entry.author_user_id && previous.side === entry.side
-    // A submitted checklist carries the time the server said in the home's zone, which no reader's regrouping changes.
+    // A submitted checklist keeps its server-formatted timestamp when the thread is regrouped.
     rows.push(entry.checklist ? entry : { ...entry, time: sameSender && previous && !previous.automatic && !entry.automatic ? null : times.time(at) })
     previous = entry
   }

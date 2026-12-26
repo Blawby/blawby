@@ -194,8 +194,11 @@ function presentEntries(
       const checklist = submissionView(payload.checklist, history.photos.get(message.id) ?? [], context.references)
       if (!checklist) throw new HTTPError({ statusCode: 500, message: `Message ${message.id} carries a checklist that cannot be read`, data: { code: 'INVALID_CHECKLIST_SUBMISSION', entry_id: message.id } })
       projected.checklist = checklist
-      // Its photos were taken when Done was tapped, on the home's clock; every reader reads that time.
-      projected.time = times.time(new Date(projected.sent_at))
+      // Older submissions without a provable home zone still have their recorded UTC instant.
+      const zone = message.checklist_timezone
+      projected.time = zone === null
+        ? formatTimestamp(message.occurred_at, locale, 'UTC', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+        : formatTimestamp(message.occurred_at, locale, zone, { hour: 'numeric', minute: '2-digit' })
       if (message.assigned_user_id && role === 'member') projected.assigned_user_id = message.assigned_user_id
     }
     // An Instagram or Facebook comment says it is one, and links the post it is under.

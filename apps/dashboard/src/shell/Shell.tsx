@@ -72,7 +72,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => settleRouteDraft(url), [url])
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
-  const failureWords = useMemo(() => ({ unreachable: chrome?.unreachable_label ?? words.unreachable, write: chrome?.write_failure_label ?? words.write_failed, unconfirmed: words.write_unconfirmed,
+  const failureWords = useMemo(() => ({ unreachable: chrome?.unreachable_label ?? words.unreachable, write: chrome?.write_failure_label ?? words.write_failed,
     read: chrome?.page_failure_label ?? words.failed, retry: chrome?.retry_label ?? words.retry, report: host.reportError }), [chrome, words, host.reportError])
   const say = useMessage(failureWords)
   const hideContent = offline && Boolean(chrome)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  BROWSER_ERROR_LIMITS, errorChainForTelemetry, redactErrorText, serializeBrowserErrorReport,
+  BROWSER_ERROR_LIMITS, errorChainForTelemetry, errorFromTelemetry, redactErrorText, serializeBrowserErrorReport,
 } from '../../shared/error-telemetry.ts'
 
 test('error telemetry removes credentials, customer email, signed URLs and database parameters before transport', () => {
@@ -31,19 +31,24 @@ test('error telemetry removes credentials, customer email, signed URLs and datab
 test('error telemetry preserves failure correlation while rejecting untrusted request identifiers', () => {
   const cause = Object.assign(new Error('D1_ERROR: internal error'), {
     request_id: 'db-request-456',
+    request_path: '/api/products?token=identifier-secret',
     ray_id: 'aabbccdd-KUL',
   })
   const error = Object.assign(new Error('Product could not be loaded', { cause }), {
     statusCode: 500,
     requestId: '/private?token=identifier-secret',
+    requestPath: '/api/products',
   })
 
   const chain = errorChainForTelemetry(error)
 
   assert.equal(chain[0]!.status, 500)
   assert.equal(chain[0]!.request_id, undefined)
+  assert.equal(chain[0]!.request_path, '/api/products')
   assert.equal(chain[1]!.message, 'D1_ERROR: internal error')
   assert.equal(chain[1]!.request_id, 'db-request-456')
+  assert.equal(chain[1]!.request_path, undefined)
+  assert.equal(errorChainForTelemetry(errorFromTelemetry(chain))[0]!.request_path, '/api/products')
   assert.equal(chain[1]!.ray_id, 'aabbccdd-KUL')
   assert.doesNotMatch(JSON.stringify(chain), /identifier-secret/)
 })

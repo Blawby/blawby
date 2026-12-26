@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { useMessage, writeDone, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { LibraryButton } from './MediaLibrary'
 import { Check } from '../ScreenGlyphs'
@@ -43,7 +43,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
     setBusy(true); setFailure('')
     try {
       const media = drafts.map(logo => ({ asset_id: logo.asset_id, slot: logo.slot, presentation: logo.asset_id ? logo.presentation : null }))
-      await host.request(edit!.path, 'PATCH', { media }).catch(writeDone(host))
+      await host.request(edit!.path, 'PATCH', { media })
       await saved()
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }

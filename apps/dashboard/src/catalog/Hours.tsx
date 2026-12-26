@@ -4,7 +4,7 @@ import { Text } from '../Typography'
 import { isFullDayOpeningPeriod, parseOpeningHours, TIME_PATTERN, toMinutes, toTimeString, type OpeningHours, type WeekPoint } from '../../../../shared/reservation-hours'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { useMessage, writeDone, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { IconButton, OutlineButton, SelectField, ToggleRow } from '../FormControls'
 import { DateTimeField } from '../DateTimeField'
 import { Plus } from '../Glyphs'
@@ -76,7 +76,7 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
     setBusy(true)
     setFailure('')
     try {
-      await host.request(control.path, 'PATCH', { opening_hours: parseOpeningHours(hours), special_hours: control.special_hours, timezone, updated_at: control.updated_at }).catch(writeDone(host))
+      await host.request(control.path, 'PATCH', { opening_hours: parseOpeningHours(hours), special_hours: control.special_hours, timezone, updated_at: control.updated_at })
       await saved()
       close()
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }

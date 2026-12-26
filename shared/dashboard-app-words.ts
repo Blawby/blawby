@@ -13,13 +13,14 @@ export function dashboardAppWords(word: (key: string, english: string) => string
     retry: word('try_again', en.try_again),
     notFoundDetail: word('page_not_found_detail', en.page_not_found_detail),
     notFound: word('page_not_found', en.page_not_found),
+    switchAccount: word('sign_in_with_a_different_account', en.sign_in_with_a_different_account),
     back: word('back', en.back),
+    invitationUnavailable: word('invitation_unavailable', en.invitation_unavailable),
     today: word('today', en.today),
     businessUnavailable: {
       action: word('your_businesses', en.your_businesses),
     },
     write_failed: word('dashboard_write_failed', en.dashboard_write_failed),
-    write_unconfirmed: word('dashboard_write_unconfirmed', en.dashboard_write_unconfirmed),
     updateRequired: {
       title: word('update_required_title', en.update_required_title),
       detail: word('update_required_detail', en.update_required_detail),

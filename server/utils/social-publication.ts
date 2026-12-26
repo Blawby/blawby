@@ -311,10 +311,12 @@ async function readPublication(db: DbClient, organizationId: string, where: { id
 
 const nowIso = () => new Date().toISOString()
 
-/** Meta's times (`2026-09-28T10:00:00+0000`) as the canonical UTC instant the schema stores; now when Meta gave none. */
+/** Meta's times (`2026-09-28T10:00:00+0000`) as the canonical UTC instant the schema stores; now when Meta gave none. One it gave that is not a time fails. */
 function instantOf(value: string | null | undefined): string {
-  const parsed = value ? new Date(value) : null
-  return parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : nowIso()
+  if (!value) return nowIso()
+  const parsed = new Date(value)
+  if (!Number.isFinite(parsed.getTime())) throw new Error(`The provider answered a publish time that is not a time: ${value}`)
+  return parsed.toISOString()
 }
 
 /** A permalink is stored only as Meta returned it, and only when it is a public https URL. */
@@ -372,16 +374,18 @@ export function failureOf(error: unknown): { code: PublicationCode; message: str
 /**
  * The link and time of an object the provider has already published. The
  * publication stands on the provider's answer to the publishing call; a read
- * of its details that fails is reported with it, not as a failure to publish.
+ * of its details that fails is reported with the observed acknowledgement.
  */
 async function detailsOf(providerPostId: string, read: () => Promise<{ permalink: string | null; publishedAt: string | null | undefined }>): Promise<Published> {
-  let details: { permalink: string | null; publishedAt: string | null | undefined }
+  const acknowledgedAt = nowIso()
+  let details: Awaited<ReturnType<typeof read>> | undefined
   try {
     details = await read()
+    return { providerPostId, permalink: details.permalink, publishedAt: instantOf(details.publishedAt) }
   } catch (error) {
-    return { providerPostId, permalink: null, publishedAt: nowIso(), detail: `Published; its link could not be read back: ${messageOf(error)}` }
+    const detail = details ? messageOf(error) : `Published; its link could not be read back: ${messageOf(error)}`
+    return { providerPostId, permalink: details?.permalink ?? null, publishedAt: acknowledgedAt, detail }
   }
-  return { providerPostId, permalink: details.permalink, publishedAt: instantOf(details.publishedAt) }
 }
 
 async function publishToFacebook(context: ChannelContext, target: FacebookPageTarget): Promise<Published> {
@@ -496,7 +500,10 @@ const discordNonce = (publicationId: string) => publicationId.replaceAll('-', ''
 async function publishToDiscord(context: ChannelContext, target: DiscordConnection, publicationId: string): Promise<Published> {
   const files = await discordFiles(context.post)
   const message: DiscordMessage = await createMessage(context.env, target.channelId, { content: context.caption, files, nonce: discordNonce(publicationId) })
-  return { providerPostId: message.id, permalink: discordMessageLink(target.guildId, message.channel_id, message.id), publishedAt: instantOf(message.timestamp) }
+  return await detailsOf(message.id, async () => ({
+    permalink: discordMessageLink(target.guildId, message.channel_id, message.id),
+    publishedAt: message.timestamp,
+  }))
 }
 
 /** The provider application a publication is made through: Meta's app, or Blawby's Discord application. */

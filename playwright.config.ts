@@ -64,6 +64,8 @@ const localWorkerEnvironment = [
 const localWorkerCommand = [
   localWorkerEnvironment,
   `corepack yarn wrangler dev .output/server/index.mjs --env e2e --persist-to ${e2eStateDirectory}`,
+  // Both benchmark builds run in workerd without a remote binding session.
+  process.env.ALL_HOMES_BENCHMARK_ARM ? '--local' : '',
   '--assets .output/public',
   `--port ${port}`,
   // Parallel local runs each need their own debugger port as well.
@@ -100,10 +102,11 @@ export default defineConfig({
   },
   // Remote suites target an already-deployed Worker. Local suites prepare the
   // local D1 fixtures, build the production Worker, and run it in workerd.
+  // Only Wrangler dev needs Cloudflare credentials for the remote AI binding.
   webServer: previewUrl ? undefined : {
     command: localPrepared
       ? localWorkerCommand
-      : `${localWorkerEnvironment} E2E_STATE_DIRECTORY=${e2eStateDirectory} corepack yarn e2e:local:prepare && ${localWorkerCommand}`,
+      : `${localWorkerEnvironment} E2E_STATE_DIRECTORY=${e2eStateDirectory} env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID corepack yarn e2e:local:prepare && ${localWorkerCommand}`,
     // Not `/`: the platform organization the page needs is created by the seed,
     // which runs only once the Worker answers. /api/health needs no content and
     // no session, and pings D1, so readiness means the Worker and its binding

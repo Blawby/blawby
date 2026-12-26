@@ -37,10 +37,11 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
     headers: { accept: 'application/json', ...init.headers, ...(json && { 'content-type': 'application/json' }) },
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
+  const responseDetails = {
+    statusCode: response.status, requestId: response.headers.get('x-request-id'), requestPath: path.split('?')[0], worded: false, writeResponse: method !== 'GET',
+  }
   if (!response.ok) {
-    const failure: Error & { statusCode: number; requestId: string | null; worded: boolean; writeResponse: boolean; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), {
-      statusCode: response.status, requestId: response.headers.get('x-request-id'), worded: false, writeResponse: method !== 'GET',
-    })
+    const failure: Error & typeof responseDetails & { field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), responseDetails)
     if (isJson) {
       const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
       const message = value?.message ?? value?.error
@@ -61,12 +62,9 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   const events = response.headers.get('x-announced-events')
   if (events) announced.push(...events.split(','))
   if (response.status === 204) return null
-  // The server answered and its body was cut short: a read failed with that status, and a write was made (`written`).
   const text = await response.text().catch((cause: unknown) => {
     if (signal?.aborted) throw cause
-    throw Object.assign(new Error(`The body of HTTP ${response.status} could not be read`, { cause }), {
-      statusCode: response.status, requestId: response.headers.get('x-request-id'), worded: false, ...(method !== 'GET' && { written: true }),
-    })
+    throw Object.assign(new Error(`The body of HTTP ${response.status} could not be read`, { cause }), responseDetails)
   })
   return isJson ? JSON.parse(text) as unknown : text
 }

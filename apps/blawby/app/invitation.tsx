@@ -1,46 +1,44 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import { Redirect } from 'expo-router/build/link/Redirect'
+import type { Href } from 'expo-router'
 import { ActivityIndicator, Platform } from 'react-native'
-import { Text } from '@blawby/dashboard/typography'
-import { router } from 'expo-router/build/imperative-api'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { isUnreachable, message } from '@blawby/dashboard/host'
-import { catalogScreenDocumentSchema } from '../../../shared/catalog-screen'
-import { appWords, OfflineScreen } from '../src/AppStateScreen'
+import { invitationScreenSchema, isTeamNotificationReference, type InvitationScreen } from '../../../shared/auth/invitation'
+import { appWords, InvitationUnavailableScreen, OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'
-import { authClient } from '../src/auth'
-import { nativeInvitationRoute, validInvitationId } from './+native-intent'
-import SignIn from './sign-in'
-
-const native = Platform.OS !== 'web'
-
-function ChooseInvitation() {
-  const [title, setTitle] = useState<string>()
-  const [failure, setFailure] = useState<{ cause: unknown }>()
-  const load = useCallback(() => {
-    setFailure(undefined)
-    api('/api/account/invitation').then(value => setTitle(catalogScreenDocumentSchema.parse(value).title))
-      .catch((cause: unknown) => setFailure({ cause }))
-  }, [])
-  useEffect(load, [load])
-  if (isUnreachable(failure?.cause)) return <OfflineScreen retry={load} />
-  if (failure) return <Text accessibilityRole="alert">{message(failure.cause, appWords().unreachable)}</Text>
-  return title ? <Text accessibilityRole="alert">{title}</Text> : <ActivityIndicator />
-}
+import { validInvitationId } from './+native-intent'
+import { InvitationSignIn } from './sign-in'
 
 export default function Invitation() {
-  const { id } = useLocalSearchParams()
-  const signedIn = Boolean(authClient.useSession().data)
-  const invitationId = validInvitationId(id) ? id : null
+  const { id, delivery_ref } = useLocalSearchParams()
+  if (Platform.OS === 'web') return null
+  if (validInvitationId(id) && delivery_ref === undefined) return <InvitationLink key={id} id={id} />
+  if (isTeamNotificationReference(delivery_ref) && id === undefined) return <InvitationLink key={`delivery:${delivery_ref}`} deliveryRef={delivery_ref} />
+  return <InvitationUnavailableScreen title={appWords().invitationUnavailable} />
+}
 
-  useEffect(() => {
-    if (!native || !signedIn || !invitationId) return
-    router.replace({ pathname: '/dashboard/[...path]', params: { path: ['account', 'invitations', invitationId] } })
-  }, [invitationId, signedIn])
-
-  if (!native) return null
-  if (!invitationId) return <ChooseInvitation />
-  if (signedIn) return <ActivityIndicator />
-  return <SignIn key={invitationId} callbackURL={nativeInvitationRoute(invitationId)} />
+function InvitationLink({ id, deliveryRef }: { id: string; deliveryRef?: never } | { id?: never; deliveryRef: string }) {
+  const [screen, setScreen] = useState<InvitationScreen>()
+  const [failure, setFailure] = useState<{ cause: unknown }>()
+  const load = useCallback(async () => {
+    setScreen(undefined)
+    setFailure(undefined)
+    try {
+      setScreen(invitationScreenSchema.parse(await api(
+        id !== undefined ? '/api/account/invitation?id=' + encodeURIComponent(id) : '/api/account/invitation?delivery_ref=' + deliveryRef,
+      )))
+    } catch (cause) {
+      setFailure({ cause })
+    }
+  }, [id, deliveryRef])
+  useEffect(() => { void load() }, [load])
+  if (isUnreachable(failure?.cause)) return <OfflineScreen retry={load} />
+  if (failure) return <InvitationUnavailableScreen title={message(failure.cause, appWords().unreachable)} />
+  if (!screen) return <ActivityIndicator />
+  if (screen.return_to) return <Redirect href={screen.return_to as Href} />
+  if (!screen.verification && !screen.joined) return <InvitationUnavailableScreen title={screen.title} />
+  return <InvitationSignIn id={id} deliveryRef={deliveryRef} screen={screen} refresh={load} />
 }
 
 export { FailureScreen as ErrorBoundary } from '../src/AppStateScreen'

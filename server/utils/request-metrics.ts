@@ -390,7 +390,9 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
   if (!metrics.finalized) {
     metrics.finalized = true
   }
-  const cacheStatus = String(response.headers.get('x-bootstrap-cache') ?? 'BYPASS')
+  const cacheStatus = response.headers.get('x-edge-cache')
+    ?? response.headers.get('x-bootstrap-cache')
+    ?? ('html_cache' in metrics.phases ? 'MISS' : 'BYPASS')
   const status = response.status
   const errorCode = status >= 400 ? `HTTP_${status}` : null
   const totalDuration = performance.now() - metrics.startedAt

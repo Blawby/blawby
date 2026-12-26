@@ -184,11 +184,10 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     const executionContext = event.context.mcpExecutionContext as { organizationId: string } | undefined;
     const resolvedOrganizationId = executionContext?.organizationId ?? null;
 
-    // After any mutating tool call the site change is recorded before the
-    // response: the public caches key on its revision, so a client that reads
-    // right after the mutation cannot see what it replaced.
+    // Google Ads publishes dashboard updates at its provider write boundary.
+    // Site changes advance the public cache revision before the response.
     let purgeFailure: string | null = null;
-    if (isMcpMutatingTool(toolDef) && resolvedOrganizationId) {
+    if (toolDef.domain !== "google_ads" && isMcpMutatingTool(toolDef) && resolvedOrganizationId) {
       const env = cloudflareEnv(event);
       const cacheStartedAt = performance.now();
       // A refresh failure turns a successful write into a failed tool result.

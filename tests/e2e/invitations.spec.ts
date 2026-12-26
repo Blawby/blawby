@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
-import { waitForNuxtHydration } from './helpers'
+import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { testBaseUrl } from './test-env'
@@ -12,7 +12,7 @@ import { addLocalDays } from '../../utils/timezone'
 const writableEnvironment = ['localhost', '127.0.0.1'].includes(new URL(testBaseUrl()).hostname)
 test.skip(!writableEnvironment, 'Invitations write only local disposable data')
 
-test('the email link returns through normal sign-in and only the invited account can join', async ({ page, request, baseURL, browser }, testInfo) => {
+test('the email link offers mailbox verification and only the invited account can join', async ({ page, request, baseURL, browser }, testInfo) => {
   test.setTimeout(60_000)
   const restaurant = seededTenant('restaurant')
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')
@@ -123,30 +123,37 @@ test('the email link returns through normal sign-in and only the invited account
   }
   const path = '/accept-invitation/' + invitationId
 
+  await page.setViewportSize({ width: 375, height: 812 })
   const unsigned = await page.goto(path)
   expect(unsigned?.status()).toBe(200)
-  await expect(page.getByRole('heading', { name: 'Join a workspace' })).toBeVisible()
+  const invitation = page.getByRole('heading', { name: `${findE2eAuthFixture(E2E_ADMIN_ID).name} invited you to join ${restaurant.name}`, exact: true })
+  await expect(invitation).toBeVisible()
   await expect(page.getByText(invitee.email)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
-  const signup = new URL(await page.getByRole('link', { name: 'Create an account' }).getAttribute('href') ?? '', baseURL)
-  expect(signup.pathname).toBe('/signup')
-  expect(signup.searchParams.get('redirect')).toBe(path)
+  const masked = invitee.email[0] + '•••@•••'
+  await expect(page.getByText(`Continue to send a sign-in code to ${masked}.`)).toBeVisible()
 
   await loginAs(page.request, baseURL!, other.id)
   await page.goto(path)
   await waitForNuxtHydration(page)
-  await expect(page.getByText('Use the account that received the invitation.', { exact: false })).toBeVisible()
+  await expect(invitation).toBeVisible()
+  await expect(page.getByText(`Continue to send a sign-in code to ${masked}.`)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Use a different account' }).click()
-  await expect(page).toHaveURL(url => url.pathname === '/login' && url.searchParams.get('redirect') === path)
-  await waitForNuxtHydration(page)
-  await page.getByLabel('Email', { exact: true }).fill(invitee.email)
-  await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
-  await page.getByRole('button', { name: /^Sign in with email/ }).click()
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-mailbox-375.png')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByText(`Enter the sign-in code we sent to ${masked}.`)).toBeVisible()
+  await expect(invitation).toBeVisible()
+  await expect(page.getByLabel('Verification code')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-code-375.png')
+  // The CI email transport does not retain the message body. The D1 test
+  // exercises OTP confirmation, and this browser continues with the seeded session.
+  await loginAs(page.request, baseURL!, invitee.id)
+  await page.goto(path)
   await expect(page).toHaveURL(path)
-  await expect(page.getByRole('heading', { name: 'Join ' + restaurant.name })).toBeVisible()
-
-  await expect(page.getByText(`You've been invited to join ${restaurant.name} on Blawby as Kitchen, Host, and General Staff.`, { exact: false })).toBeVisible()
+  await expect(invitation).toBeVisible()
+  await expect(page.getByText('Your role will be Kitchen, Host, and General Staff.', { exact: false })).toBeVisible()
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-accept-375.png')
   await page.context().grantPermissions(['notifications'])
   await page.getByRole('button', { name: 'Accept invitation' }).click()
   await expect(page.getByRole('heading', { name: "You've joined " + restaurant.name })).toBeVisible()

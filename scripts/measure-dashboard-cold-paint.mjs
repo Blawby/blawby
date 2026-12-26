@@ -31,9 +31,8 @@ if (options.report) {
   reportComparison(host, workspace)
   process.exit(0)
 }
-const url = new URL(host)
-if (url.protocol !== 'https:' || url.href !== url.origin + '/' || !/^[a-z0-9][a-z0-9-]*$/.test(workspace) || !resultFile || (!build && !options.trace)) {
-  throw new Error('Supply an HTTPS origin, workspace slug, results file, and the exported web build that was deployed')
+if (host !== 'https://staging2.blawby.com' || !/^[a-z0-9][a-z0-9-]*$/.test(workspace) || !resultFile || (!build && !options.trace)) {
+  throw new Error('Supply https://staging2.blawby.com, workspace slug, results file, and the exported web build that was deployed')
 }
 // The entry script's name is the build's content hash: the page of the version just deployed names it, and the page of the version it replaced does not.
 const scriptDir = build && join(build, '_expo/static/js/web')
@@ -48,7 +47,7 @@ const rates = options.cpu.split(',').map(Number)
 if (options.trace && (options.trace !== `${traceProfile}:${traceScreen}` || !selectedProfile || !screens.includes(traceScreen)
   || !Number.isSafeInteger(traceSamples) || traceSamples < 1 || rates.some(rate => !Number.isFinite(rate) || rate < 1)
   || new Set(rates).size !== rates.length)) throw new Error('Supply a cell such as --trace phone:today, a positive --samples count, and distinct --cpu rates >= 1')
-const origin = url.origin
+const origin = host
 const hadSamples = existsSync(resultFile)
 const profileMaps = hadSamples ? undefined : process.env.DASHBOARD_PROFILE_MAPS
 const sourceMaps = new Map()

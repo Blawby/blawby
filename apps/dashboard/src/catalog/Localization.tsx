@@ -5,7 +5,7 @@ import { ReadFailure } from '../ReadFailure'
 import { DocumentSheet } from '../DocumentSheet'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { refusedField, type DashboardHost } from '../host'
-import { useMessage, writeDone, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { SaveBar, TextStep } from '../SaveBar'
 import { Button } from '../agreement/ui'
 import { OutlineButton, SelectField } from '../FormControls'
@@ -87,7 +87,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
     setSaving(true); setFailure(''); setMissing(undefined)
     try {
       await host.request(control!.endpoint!, 'PUT', { resource_type: control!.page ? 'page' : control!.resource_type, resource_id: control!.resource_id, locale, revision,
-        fields: control!.fields.map(({ key, kind }) => ({ key, kind })), values: draft }, undefined).catch(writeDone(host))
+        fields: control!.fields.map(({ key, kind }) => ({ key, kind })), values: draft }, undefined)
       host.changed?.()
       await mode({}, true)
       await saved()

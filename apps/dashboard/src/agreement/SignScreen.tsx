@@ -7,7 +7,6 @@ import type { AgreementScreen } from '../../../../shared/booking-agreement-scree
 import { dateTimeFormat } from '../../../../utils/timezone'
 import type { DashboardProps } from '../host'
 import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
-import { writeDone } from '../catalog/ink'
 import { Button, Failure, paper, type Ink } from './ui'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
@@ -47,7 +46,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
     setSaving(true)
     setError('')
     try {
-      await host.request(screen.endpoints.sign, 'POST', { typed_name: typed, consent, document_id: agreement.document_id }).catch(writeDone(host))
+      await host.request(screen.endpoints.sign, 'POST', { typed_name: typed, consent, document_id: agreement.document_id })
       await leave(host, screen.back_to)
     } catch (cause) { setError(`${t('signature_save_failed')} ${say(cause)}`) } finally { setSaving(false) }
   }

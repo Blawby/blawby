@@ -1,7 +1,6 @@
 import { jsonResponse } from "~/server/utils/api-response";
 import { requireWebsiteAccess } from "~/server/utils/tenant-pages-api";
 import { createBlogPost, type PlatformBlogCreateInput } from "~/server/utils/content/publishing";
-import { httpErrorDetails } from "~/server/utils/http-error";
 import { finalizeRequestMetrics } from "~/server/utils/request-metrics";
 
 export default defineHandler(async (event) => {
@@ -18,19 +17,12 @@ export default defineHandler(async (event) => {
       { error: "Request body must be a valid object" }, { status: 400 }, );
   }
 
-  try {
-    const { env, db, session } = await requireWebsiteAccess(event, organizationId);
+  const { env, db, session } = await requireWebsiteAccess(event, organizationId);
 
-    const result = await createBlogPost(db, session.user.id, body as PlatformBlogCreateInput, {
-      organization_id: organizationId, }, env);
+  const result = await createBlogPost(db, session.user.id, body as PlatformBlogCreateInput, {
+    organization_id: organizationId, }, env);
 
-    return jsonResponse(finalizeRequestMetrics(event, 'editor-blog-post-create', result));
-  } catch (error) {
-    console.error("Failed to create blog post:", error);
-    const { message, statusCode } = httpErrorDetails(error, "Failed to create blog post");
-    return jsonResponse(
-      { error: message, ...(HTTPError.isError(error) && error.data ? { data: error.data } : {}) }, { status: statusCode }, );
-  }
+  return jsonResponse(finalizeRequestMetrics(event, 'editor-blog-post-create', result));
 });
-import { defineHandler, HTTPError } from 'nitro';
+import { defineHandler } from 'nitro';
 import { getRouterParam, readBody  } from 'nitro/h3';

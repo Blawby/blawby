@@ -6,8 +6,10 @@ import { isDashboardInvalidation, type DashboardInvalidation } from '../../../sh
 import { CONVERSATION_LEVEL_ID } from '../../../shared/dashboard-route'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
 import { afterWrites, announced } from './api'
+import { apiBaseUrl } from './auth'
 import { reportExpoError } from './error-report'
 import type { ShellState } from './host'
+import { requestWorkspaces } from './workspace'
 
 export type RealtimeStatus = 'closed' | 'connecting' | 'open' | 'failed'
 
@@ -22,8 +24,8 @@ export type RealtimeSignal =
   | { kind: 'status'; status: RealtimeStatus; cause?: unknown }
 
 export interface Realtime {
-  /** The socket path (`socketPath`) and the signed-in reader. A new path, or another known reader, starts the connection again. */
-  scope(path: string | null, reader: string | undefined): void
+  /** A new socket path or a different known session starts the connection again. */
+  scope(path: string | null, sessionId: string | undefined): void
   status(): RealtimeStatus
   /** The last reconnect; 0 until one. */
   reconnectEpoch(): number
@@ -55,24 +57,39 @@ const CONNECT_TIMEOUT_MS = 8_000
 const HEARTBEAT_INTERVAL_MS = 20_000
 const HEARTBEAT_TIMEOUT_MS = 8_000
 
+/** Read access to the scope named by the handshake, independently of any screen document. */
+async function readSocketAccess(path: string, signal: AbortSignal): Promise<boolean> {
+  const slug = new URL(path, apiBaseUrl).searchParams.get('org')
+  try {
+    // This read checks the session without the cookie cache and includes the personal workspace.
+    const { organizations } = await requestWorkspaces(signal)
+    return slug === null || organizations.some(organization => organization.slug === slug)
+  } catch (cause) {
+    if (cause && typeof cause === 'object' && 'statusCode' in cause && cause.statusCode === 401) return false
+    throw cause
+  }
+}
+
 /** The dashboard's realtime connection. `organizationId` is the business of the route's context, null on the account's own screens. */
 export function createRealtime(organizationId: () => string | null, device: RealtimeDevice): Realtime {
   const listeners = new Set<(signal: RealtimeSignal) => void>()
   const emit = (signal: RealtimeSignal) => { for (const listener of listeners) listener(signal) }
   let path: string | null = null
-  let reader: string | undefined
+  let sessionId: string | undefined
   let status: RealtimeStatus = 'closed'
   let opens = 0
   let reconnectEpoch = 0
   let receivedAccessChange = false
   const seenEventIds = new Set<string>()
   let socket: WebSocket | null = null
-  // The handshake being prepared; a change of scope or of connection abandons it.
-  let opening: symbol | null = null
+  // Preparing a handshake or checking access after it failed. Either belongs to this connection's scope.
+  let opening: AbortController | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let healthTimer: ReturnType<typeof setTimeout> | null = null
   let reconnectAttempt = 0
   let stopped = false
+  // The server confirmed access ended. Only another session or path connects again.
+  let refused = false
 
   function setStatus(next: RealtimeStatus, cause?: unknown) {
     if (next === status) return
@@ -90,24 +107,64 @@ export function createRealtime(organizationId: () => string | null, device: Real
     healthTimer = null
   }
 
-  function scheduleReconnect() {
-    if (stopped || reconnectTimer || !path || !device.online()) return
+  function scheduleReconnect(cause?: unknown) {
+    if (stopped || refused || opening || reconnectTimer || !path) return
+    if (device.online()) {
+      const delay = Math.min(10_000, 500 * 2 ** Math.min(reconnectAttempt, 5))
+      reconnectAttempt += 1
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null
+        connect()
+      }, delay)
+    }
+    setStatus('failed', cause)
+  }
+
+  function endAccess() {
+    refused = true
+    const announceAccessEnd = !receivedAccessChange
+    const organization = announceAccessEnd ? organizationId() : null
     setStatus('failed')
-    const delay = Math.min(10_000, 500 * 2 ** Math.min(reconnectAttempt, 5))
-    reconnectAttempt += 1
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null
-      connect()
-    }, delay)
+    if (!announceAccessEnd || !refused || stopped) return
+    if (organization) {
+      emit({ kind: 'event', event: { type: 'access.changed', organization_id: organization, event_id: uuid.v4(), occurred_at: new Date().toISOString() } })
+    } else emit({ kind: 'access_ended' })
+  }
+
+  function checkHandshakeAccess() {
+    if (!path || !device.online()) {
+      setStatus('failed')
+      return
+    }
+    // Browser and React Native sockets do not expose the failed upgrade's HTTP status.
+    const checking = opening = new AbortController()
+    const failed = (cause: unknown) => {
+      if (opening !== checking) return
+      opening = null
+      void reportExpoError(cause, 'Dashboard connection')
+      scheduleReconnect(cause)
+    }
+    const timeout = setTimeout(() => {
+      checking.abort()
+      failed(new Error('Dashboard access read timed out'))
+    }, CONNECT_TIMEOUT_MS)
+    void readSocketAccess(path, checking.signal).then(allowed => {
+      if (opening !== checking) return
+      opening = null
+      if (allowed) scheduleReconnect()
+      else endAccess()
+    }, failed).finally(() => clearTimeout(timeout))
+    setStatus('failed')
   }
 
   function failConnection(activeSocket: WebSocket) {
     if (socket !== activeSocket) return
+    const handshake = status === 'connecting'
     clearHealthTimer()
     socket = null
-    setStatus('failed')
     activeSocket.close(4000, 'Dashboard connection timed out')
-    scheduleReconnect()
+    if (handshake) checkHandshakeAccess()
+    else scheduleReconnect()
   }
 
   function scheduleHeartbeat(activeSocket: WebSocket) {
@@ -121,11 +178,11 @@ export function createRealtime(organizationId: () => string | null, device: Real
   }
 
   function connect() {
-    if (stopped || opening || !path || !device.online()) return
+    if (stopped || refused || opening || !path || !device.online()) return
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return
 
     clearReconnectTimer()
-    const handshake = opening = Symbol()
+    const handshake = opening = new AbortController()
     void device.open(path).then((nextSocket) => {
       if (opening !== handshake) return nextSocket.close()
       opening = null
@@ -134,8 +191,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
       void reportExpoError(cause, 'Dashboard connection')
       if (opening !== handshake) return
       opening = null
-      setStatus('failed', cause)
-      scheduleReconnect()
+      scheduleReconnect(cause)
     })
   }
 
@@ -189,30 +245,22 @@ export function createRealtime(organizationId: () => string | null, device: Real
       if (socket !== nextSocket) return
       clearHealthTimer()
       socket = null
-      setStatus(path ? 'failed' : 'closed')
-      if (closed.code === 1008 && !receivedAccessChange) {
-        const organization = organizationId()
-        if (organization) {
-          emit({ kind: 'event', event: { type: 'access.changed', organization_id: organization, event_id: uuid.v4(), occurred_at: new Date().toISOString() } })
-        } else emit({ kind: 'access_ended' })
-      }
-      if (stopped || !path) return
-      scheduleReconnect()
-    })
-
-    nextSocket.addEventListener('error', () => {
-      nextSocket.close()
+      if (closed.code === 1008) endAccess()
+      else if (status === 'connecting') checkHandshakeAccess()
+      else scheduleReconnect()
     })
   }
 
   function resetConnection() {
     clearReconnectTimer()
     clearHealthTimer()
+    opening?.abort()
     opening = null
     const activeSocket = socket
     socket = null
     activeSocket?.close(1000, 'Dashboard scope changed')
     reconnectAttempt = 0
+    refused = false
     seenEventIds.clear()
     setStatus(path ? 'connecting' : 'closed')
     if (path) connect()
@@ -222,6 +270,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
     if (stopped) return
     clearReconnectTimer()
     clearHealthTimer()
+    opening?.abort()
     opening = null
     const activeSocket = socket
     socket = null
@@ -247,13 +296,13 @@ export function createRealtime(organizationId: () => string | null, device: Real
   const unwatch = device.watch({ online: handleOnline, offline: handleOffline, visibility: handleVisibilityChange })
 
   return {
-    scope(nextPath, nextReader) {
+    scope(nextPath, nextSessionId) {
       // Learning the identity of the session already used in the handshake does not change it.
-      const readerChanged = reader !== undefined && nextReader !== undefined && nextReader !== reader
+      const sessionChanged = sessionId !== undefined && nextSessionId !== undefined && nextSessionId !== sessionId
       const pathChanged = nextPath !== path
       path = nextPath
-      reader = nextReader
-      if (pathChanged || readerChanged) resetConnection()
+      if (pathChanged || nextSessionId !== undefined) sessionId = nextSessionId
+      if (pathChanged || sessionChanged) resetConnection()
     },
     status: () => status,
     reconnectEpoch: () => reconnectEpoch,
@@ -263,6 +312,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
     },
     close() {
       stopped = true
+      opening?.abort()
       opening = null
       unwatch()
       clearReconnectTimer()
@@ -318,7 +368,7 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
         if (covered) return
         access = { slug: dashboardOrganizationSlug(pathname), organizationId }
         // The browser's page can open before its session is read; the apps draw a dashboard only for the session they hold.
-        realtime.scope(socketPath(pathname, userId, Platform.OS === 'web' && sessionId === undefined), userId)
+        realtime.scope(socketPath(pathname, userId, Platform.OS === 'web' && sessionId === undefined), sessionId)
       }, [pathname, organizationId, userId, sessionId, covered])
       useEffect(() => covered ? undefined : realtime.subscribe((signal) => {
         if (signal.kind !== 'event' || signal.event.type !== 'CONVERSATION_LEAVE' || signal.event.user_id !== userId) return

@@ -7,7 +7,7 @@ import { router } from 'expo-router/build/imperative-api'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, ShellNav } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
-import { buildLoginUrl, buildPostLoginUrl } from '../../../shared/auth/return-target'
+import { buildLoginUrl, buildPostLoginUrl, teamThreadAccountSwitchUrl } from '../../../shared/auth/return-target'
 import { dashboardUnavailable, type DashboardPage } from '../../../shared/dashboard-first-paint'
 import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -59,6 +59,10 @@ export function UpdateRequiredScreen() {
 function goBack() {
   if (router.canGoBack()) router.back()
   else void platform.land(Platform.OS === 'web' ? buildPostLoginUrl() : '/')
+}
+
+export function InvitationUnavailableScreen({ title }: { title: string }) {
+  return <StateScreen testID="invitation-unavailable" title={title} label={appWords().back} action={goBack} />
 }
 
 /**
@@ -127,14 +131,28 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo, detail }
   const session = authClient.useSession()
   const { workspace, ready, failure } = useWorkspace(businessMissing || scope === 'account' ? null : scope ?? null, session.data?.session && { ...session.data.session, ...businessMissing && { activeOrganizationId: null } })
   const ink = useInk()
+  const [switchFailure, setSwitchFailure] = useState(false)
   if (failure) throw failure.cause
   const to = returnTo ?? (businessMissing ? '/dashboard/select-organization' : scope && scope !== 'account' ? `/dashboard/${scope}` : workspace?.sections[0]?.to ?? '/dashboard/account')
   const go = (to: string) => router.replace(to as `/dashboard/${string}`)
+  async function switchOnWeb(address: string) {
+    try {
+      await Linking.openURL(address)
+    } catch {
+      setSwitchFailure(true)
+    }
+  }
+  const switchAccount = teamThreadAccountSwitchUrl(pathname)
   return <SafeAreaView style={{ flex: 1, backgroundColor: ink.background, flexDirection: width < 768 ? 'column-reverse' : 'column' }}>
     {ready && workspace ? <View><ShellNav workspace={workspace} tabs={businessMissing ? [] : workspace.sections} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /></View> : null}
     {ready ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <NotFound ink={ink} origin={apiBaseUrl} title={words.notFound} detail={detail ?? words.notFoundDetail}
         back={{ label: businessMissing ? words.businessUnavailable.action : words.back, go: () => { if (to === pathname) void platform.land(to); else go(to) } }} />
+      {switchAccount && <Pressable accessibilityRole="link" style={{ padding: 12 }} onPress={() => {
+        if (Platform.OS === 'web') window.location.assign(teamThreadAccountSwitchUrl(window.location.pathname + window.location.search) ?? switchAccount)
+        else void switchOnWeb(new URL(switchAccount, apiBaseUrl).href)
+      }}><Text style={{ color: ink.accent }}>{words.switchAccount}</Text></Pressable>}
+      {switchFailure && <Text accessibilityRole="alert" style={{ color: ink.text }}>{words.failed}</Text>}
     </View> : <ActivityIndicator />}
   </SafeAreaView>
 }

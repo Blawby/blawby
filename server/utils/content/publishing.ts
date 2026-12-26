@@ -41,16 +41,15 @@ import { attachPageQa } from '~/server/utils/location-qa'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { assertPublicOrganizationLanguage } from '~/server/utils/localization'
+import { assertPublicOrganizationLanguage, getPersistedSourceLocale } from '~/server/utils/localization'
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { getPublishedTenantPage } from '~/server/utils/content/pages'
+import { resolvePublishedTenantPageIdentity } from '~/server/utils/content/pages'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { ARTICLE_CATEGORY_SELECT, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
-import { renderContentBlocksForLlm } from '~/server/utils/platform-llm'
 import { badRequest, notFound } from '~/server/utils/api-response'
 
 const BLOG_TITLE_MAX = 200
@@ -463,7 +462,7 @@ export async function listArticleCollectionRepresentations(env: CloudflareEnv, d
  * collection's name alone.
  */
 export async function getArticleCollectionIndex(db: DbClient, organizationId: string, collection: ArticleCollection, locale: string) {
-  const page = await getPublishedTenantPage(db, organizationId, ARTICLE_COLLECTIONS[collection].pathPrefix, locale)
+  const page = await resolvePublishedTenantPageIdentity(db, organizationId, ARTICLE_COLLECTIONS[collection].pathPrefix, locale)
   return page ? { title: page.title, summary: page.summary } : null
 }
 
@@ -663,39 +662,6 @@ export async function getBlogPost(db: DbClient, postIdOrSlug: string, organizati
   return editor.read(await executeBatch(db, editor.queries, { operation: 'Read an article and its editor' }), env)
 }
 
-async function getPublicOrganizationBlogPost(db: DbClient, organizationId: string, collection: ArticleCollection, slug: string, env: CloudflareEnv, previewAuthorized = false) {
-  const post = await queryFirst<ApiRecord>(db, `
-    SELECT
-      p.id, p.title, p.slug, p.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, p.seo_keywords, p.visibility,
-      p.published_at, p.created_at, p.updated_at,
-      p.site_author_id, a.name AS author_name, a.image AS author_image,
-      ${COVER_SELECT}
-    FROM content_documents p
-    ${articleAuthorJoinSql('p')}
-    ${coverJoinSql('p')}
-    ${articleCategoryJoinSql('p')}
-    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
-      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
-    LIMIT 1
-  `, [slug, organizationId, collection])
-
-  if (!post) return null
-
-  const loadedBlocks = await getContentBlocksForDocument(db, String(post.id))
-  if (!loadedBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Blog content document is missing' })
-  const articlePath = tenantBlogPostPath(slug, collection)
-  const contentBlocks = await attachPageQa(db, organizationId, articlePath, loadedBlocks)
-  const socialMedia = (await loadPublicSocialMedia(db, organizationId, 'content_document', [String(post.id)])).get(String(post.id))
-  const { site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = post
-  return {
-    ...attachArticleCategory(attachCoverMedia({ ...postRecord, blocks: contentBlocks,
-      body: renderContentBlocksForLlm(contentBlocks) })),
-    media: socialMedia?.media ?? [],
-    social_image: socialMedia?.social_image ?? null,
-    author: articleAuthor(post),
-  }
-}
-
 /**
  * One published article of a collection, by slug, in the locale asked for —
  * the read behind every article page on every site. An article is found
@@ -710,54 +676,49 @@ export async function getPublishedBlogPost(
   env: CloudflareEnv,
   previewAuthorized = false,
 ) {
-  const pathOf = (articleSlug: string) => tenantBlogPostPath(articleSlug, collection)
-  if (locale === await getSourceLocale(db, organizationId)) {
-    const post = await getPublicOrganizationBlogPost(db, organizationId, collection, slug, env, previewAuthorized)
-    if (!post || typeof post.id !== 'string') return post
-    // The page renders blocks. The Markdown body is for the Markdown
-    // and LLM mirrors; in the page payload it doubled the MCP reference (824 KB).
-    const { body: _body, ...article } = post
-    return {
-      ...article,
-      locale_representations: await listPublicLocaleRepresentations(env, db, {
-        organizationId,
-        sourcePath: pathOf(slug),
-        documentId: post.id,
-      }),
-    }
-  }
+  const sourceLocale = await getPersistedSourceLocale(db, organizationId)
+  const localizations = locale === sourceLocale.locale ? null : await loadExactPublicLocalizations(env, db, organizationId, locale)
+  const post = await queryFirst<ApiRecord & { id: string; article_id: string }>(db, `
+    SELECT
+      d.id, p.id AS article_id, d.title, p.slug, d.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, d.seo_keywords, p.visibility,
+      p.published_at, p.created_at, d.updated_at,
+      p.site_author_id, a.name AS author_name, a.image AS author_image,
+      ${COVER_SELECT}
+    FROM content_documents p
+    JOIN content_documents d ON ${localizations
+      ? "d.root_id = p.id AND d.row_role = 'representation' AND d.organization_id = p.organization_id AND d.locale = ?"
+      : 'd.id = p.id'}
+    ${articleAuthorJoinSql('p')}
+    ${coverJoinSql('p')}
+    ${articleCategoryJoinSql('p')}
+    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
+      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
+    LIMIT 1
+  `, [...(localizations ? [locale] : []), slug, organizationId, collection])
+  if (!post) return null
 
-  const localizations = await loadExactPublicLocalizations(env, db, organizationId, locale)
-  const row = await queryFirst<{ id: string; root_id: string; title: string | null; summary: string | null;
-    seo_keywords: string | null;
-    source_slug: string; updated_at: string }>(db, `
-    SELECT d.id, d.root_id, d.title, d.summary, d.seo_keywords,
-           d.updated_at, root.slug AS source_slug
-      FROM content_documents d JOIN content_documents root ON root.id = d.root_id
-     WHERE d.organization_id = ? AND d.locale = ? AND d.row_role = 'representation'
-       AND root.kind = 'article' AND root.row_role = 'root' AND root.slug = ? AND (root.metadata_json ->> '$.collection') = ?
-       ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1
-  `, [organizationId, locale, slug, collection])
-  if (!row) return null
-  const canonical = await getPublicOrganizationBlogPost(db, organizationId, collection, row.source_slug, env, previewAuthorized)
-  if (!canonical) return null
-  const [outlineBlocks, social] = await Promise.all([
-    getContentBlocksForDocument(db, row.id),
-    loadPublicSocialMedia(db, organizationId, 'content_document', [row.id]),
+  const { article_id, site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = attachCoverMedia(post)
+  const article = attachArticleCategory(postRecord)
+  const sourcePath = tenantBlogPostPath(slug, collection)
+  const [outlineBlocks, social, locale_representations, localizedArticles] = await Promise.all([
+    getContentBlocksForDocument(db, post.id),
+    loadPublicSocialMedia(db, organizationId, 'content_document', [post.id]),
+    listPublicLocaleRepresentations(env, db, { organizationId, sourcePath, documentId: article_id, sourceLocale }),
+    localizations ? localizeArticleCategories(env, db, organizationId, locale, [article], localizations) : [article],
   ])
-  if (!outlineBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Documentation content document is missing' })
-  const contentBlocks = (await attachPageQa(db, organizationId, pathOf(row.source_slug), outlineBlocks, locale))
-    .map(block => ({ ...block, media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations) }))
-  const { body: _canonicalBody, ...canonicalArticle } = canonical
-  return { ...canonicalArticle, id: row.id, title: row.title, excerpt: row.summary, slug,
-    seo_keywords: row.seo_keywords,
-    category: (await localizeArticleCategories(env, db, organizationId, locale, [canonical]))[0]!.category,
-    updated_at: row.updated_at,
-    blocks: contentBlocks,
-    media: projectLocalizedMediaAlt(social.get(row.id)?.media ?? [], localizations),
-    social_image: social.get(row.id)?.social_image ?? null,
-    locale_representations: await listPublicLocaleRepresentations(env, db, { organizationId,
-      sourcePath: pathOf(row.source_slug), documentId: row.root_id }),
+  if (!outlineBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Article content is unavailable' })
+  const blocks = await attachPageQa(db, organizationId, sourcePath, outlineBlocks, localizations ? locale : undefined)
+  const socialMedia = social.get(post.id)
+  const media = socialMedia?.media ?? []
+  return {
+    ...localizedArticles[0]!,
+    author: articleAuthor(post),
+    blocks: localizations ? blocks.map(block => ({ ...block,
+      media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations),
+    })) : blocks,
+    media: localizations ? projectLocalizedMediaAlt(media, localizations) : media,
+    social_image: socialMedia?.social_image ?? null,
+    locale_representations,
   }
 }
 

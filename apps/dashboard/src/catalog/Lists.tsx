@@ -7,7 +7,7 @@ import type { DashboardHost } from '../host'
 import { EmptyPanel } from './Chrome'
 import { ChevronRight } from '../Glyphs'
 import { ArrowDown, ArrowUp } from '../ScreenGlyphs'
-import { useMessage, writeDone, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 import type { Confirm } from './Actions'
 import { SectionHeading } from '../FormControls'
@@ -24,7 +24,7 @@ export async function writeListEdit(host: DashboardHost, action: CatalogListEdit
   if (!path || action.resource === 'items' && !collectionId || action.mode === 'move' && !moving) throw new Error('Choose a destination from the current list.')
   await host.request(path, 'PUT', action.resource === 'sections'
     ? { collection_ids: ids, expected_collection_ids: expected, location_id: action.location_id ?? null }
-    : { product_ids: ids, expected_product_ids: expected, ...(moving ? { move_to: { collection_id: moving.id, expected_product_ids: moving.expected_ids } } : {}) }).catch(writeDone(host))
+    : { product_ids: ids, expected_product_ids: expected, ...(moving ? { move_to: { collection_id: moving.id, expected_product_ids: moving.expected_ids } } : {}) })
 }
 
 /** A list whose rows can be reordered, removed, moved or added to, with its dialogs. */
@@ -99,7 +99,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
     setRemoving(id)
     setFailure('')
     try {
-      await host.request(action.path, 'DELETE').catch(writeDone(host))
+      await host.request(action.path, 'DELETE')
       setDraft(current => current?.filter(item => item !== id))
       setDraftExpected(current => current?.filter(item => item !== id))
       await saved()

@@ -30,7 +30,7 @@ import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { isWritten, useMessage, Said, writeDone, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowTiles } from './RowTiles'
@@ -278,7 +278,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
-    await host.request(action.path, 'DELETE').catch(writeDone(host))
+    await host.request(action.path, 'DELETE')
     if (action.return_to) { host.changed?.(); await host.openRoute({ to: action.return_to, presentation: 'page', replace: true }) } else await saved()
   }
   // A screen's own first step (a plan chosen on the pricing page) runs once, when it first opens.
@@ -349,14 +349,12 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           await reload()
         } else setTargets(action)
       } else if (action.kind === 'remove_product_location') {
-        await host.request(action.path, 'DELETE').catch(writeDone(host))
+        await host.request(action.path, 'DELETE')
         host.changed?.()
         await host.openRoute({ to: action.return_to, presentation: 'page', replace: true })
       } else if (action.kind === 'request') {
         let response: unknown
-        for (const request of action.requests) response = await host.request(request.path, request.method, request.body).catch(writeDone(host))
-        // What the answer was to open or copy did not arrive.
-        if (isWritten(response) && (action.open_response_url || action.copy_response_value)) throw response
+        for (const request of action.requests) response = await host.request(request.path, request.method, request.body)
         if (isRecord(response) && response.ok === false && typeof response.failure_path === 'string' && response.failure_path.startsWith('/dashboard/')) {
           await saved()
           await host.openRoute({ to: response.failure_path, presentation: 'page', replace: true })

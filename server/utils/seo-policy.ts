@@ -1,4 +1,5 @@
-import { TENANT_TYPES, type TenantType } from './tenant-routing.ts'
+import { normalizedPath, TENANT_TYPES, type TenantType } from './tenant-routing.ts'
+import { splitLocalePrefix } from '../../utils/tenant-locale-path.ts'
 import { TENANT_NON_INDEXABLE_EXACT_PATHS } from '../../utils/site-routing.ts'
 import { isEnvironmentTenantAliasHost, isStagingPlatformHost } from './tenant-hosts.ts'
 import { isDemoHost, isDemoOrganization } from '../../shared/demo.ts'
@@ -83,6 +84,22 @@ export function isPrivateSeoPath(pathname: string, options?: { isPlatform?: bool
   }
   if (PRIVATE_EXACT_ROUTES.has(pathname)) return true
   return PRIVATE_ROUTE_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))
+}
+
+// Account and guest access pages can render viewer language or capability data.
+const UNSHARED_HTML_PREFIXES = [
+  '/account', '/admin', '/app/return', '/accept-invitation', '/booking-changes', '/bookings',
+  '/forgot-password', '/login', '/memberships', '/messages/invite', '/newsletter/confirm', '/pay',
+  '/rent-autopay', '/reset-password', '/review-submit', '/signup', '/unsubscribe', '/_nuxt', '/assets', '/_ipx',
+]
+
+export function isUnsharedHtmlPath(pathname: string): boolean {
+  const path = normalizedPath(pathname)
+  const { sourcePath } = splitLocalePrefix(path)
+  return [path, sourcePath].some(candidate => {
+    const route = candidate.toLowerCase()
+    return isPrivateSeoPath(route) || UNSHARED_HTML_PREFIXES.some(prefix => route === prefix || route.startsWith(`${prefix}/`))
+  })
 }
 
 export function isTenantOnlySeoPath(pathname: string): boolean {

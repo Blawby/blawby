@@ -1,12 +1,13 @@
-
 import { HTTPError, type H3Event } from 'nitro'
 import { queryFirst, type DbClient } from '~/server/db'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { getEventContext, type HTTPEvent } from 'nitro/h3'
+import { recordRequestPhase } from '~/server/utils/request-metrics'
+import type { HTTPEvent } from 'nitro/h3'
 import { useRuntimeConfig } from 'nitro/runtime-config'
 import { hostnameOf, isNonProductionHost } from '~/server/utils/tenant-hosts'
-import { isNonIndexableHost } from '~/server/utils/seo-policy'
-import { PREVIEW_COOKIE_NAME } from '~/server/utils/preview-token'
+import { isNonIndexableHost, isUnsharedHtmlPath } from '~/server/utils/seo-policy'
+import { PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
+import { isDemoOrganization } from '~/shared/demo'
 
 export const PUBLIC_CACHE_REVISION_SQL = '(SELECT id FROM public_resource_cache_invalidations WHERE rowid = (SELECT MAX(rowid) FROM public_resource_cache_invalidations WHERE organization_id = o.id))'
 
@@ -23,62 +24,67 @@ export function publicCacheRevision(event: H3Event | HTTPEvent, db: DbClient, or
   })
 }
 
-/**
- * Cached HTML references the `/_nuxt/` asset hashes of the build that rendered
- * it. Those files are replaced wholesale by the next deploy, so HTML from the
- * previous build names scripts the Assets binding no longer has — the browser
- * gets a page whose every module 400s and never hydrates.
- *
- * The build id is therefore part of the key, not a property of the value: a new
- * deploy simply misses, and no HTML can outlive the assets it points at.
- * Private non-production hosts use the same policy as public-html-cache: no
- * shared HTML entry may be read or written for them.
- */
-export async function buildHtmlCacheKey(event: H3Event | HTTPEvent, organizationId: unknown = getEventContext(event).organizationId): Promise<string | null> {
+const HTML_CACHE_NAME = 'public-html'
+const HTML_CACHE_TTL_SECONDS = 60
 
-  const request = event.req
-  const cfRequest = request
-  const host = cfRequest?.headers.get('host')
-    ?? cfRequest?.headers.get('x-forwarded-host')
-    ?? request.headers.get('host')
-    ?? request.headers.get('x-forwarded-host')
-  if (!host) return null
-  const hostname = hostnameOf(host)
-  if (isNonProductionHost(hostname) || isNonIndexableHost(hostname)) return null
-  const buildId = useRuntimeConfig().app?.buildId
-  if (!buildId) return null
-  const path = 'path' in event ? event.path : new URL(request.url).pathname
-  if (typeof organizationId !== 'string' || !organizationId) return null
-  const db = (request.runtime?.cloudflare?.env as { DB?: DbClient } | undefined)?.DB
-  if (!db) throw new Error('DB is not bound; the public cache revision cannot be read')
-  const revision = await publicCacheRevision(event, db, organizationId)
-  return `html:${host}:${buildId}:${encodeURIComponent(revision ?? '')}:${path}`
+export function isPreviewRequest(url: URL, cookies: string): boolean {
+  return url.searchParams.has(PREVIEW_TOKEN_QUERY) || cookies.includes(`${PREVIEW_COOKIE_NAME}=`)
 }
 
-// Account pages render in the visitor's own language, which the cache key does not carry.
-const HTML_CACHE_SKIP_PREFIXES = ['/api/', '/dashboard', '/auth/', '/signup', '/login', '/reset-password', '/forgot-password', '/unsubscribe',
-  '/messages/invite', '/oauth/', '/app/return/', '/accept-invitation/', '/_nuxt/', '/assets/', '/_ipx/']
+function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subdomain: string | undefined) {
+  return oncePerRequest(event, `html-cache-entry:${organizationId}`, async () => {
+    const { req } = event
+    if (req.method !== 'GET' || req.headers.has('authorization') || req.headers.has('range')) return null
+    const env = req.runtime?.cloudflare?.env as { DB?: DbClient } | undefined
+    if (!env) return null
+    const url = new URL(req.url)
+    const host = req.headers.get('host')
+    const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
+    const forwardedProtocol = req.headers.get('x-forwarded-proto')
+    if (host !== url.host || (forwardedHost && forwardedHost !== host)
+      || (forwardedProtocol && `${forwardedProtocol}:` !== url.protocol)
+      || isNonProductionHost(host) || isNonIndexableHost(hostnameOf(host))
+      || isDemoOrganization({ subdomain }) || req.url.includes('?') || isUnsharedHtmlPath(url.pathname)) return null
+    const cookies = req.headers.get('cookie') ?? ''
+    if (cookies.includes('better-auth.session_token') || isPreviewRequest(url, cookies)) return null
 
-/**
- * The cached HTML this request is served, read once per request. Tenant
- * resolution asks first, so a hit reads no page statements; the edge-cache
- * middleware then serves it.
- *
- * Never cached: non-GET requests, auth-gated paths, a signed-in visitor's
- * request, an owner's preview, and paths with query strings.
- */
-export function cachedHtml(event: H3Event | HTTPEvent, organizationId: string): Promise<string | null> {
-  return oncePerRequest(event, `cached-html:${organizationId}`, async () => {
-    if (event.req.method !== 'GET') return null
-    const url = new URL(event.req.url)
-    if (HTML_CACHE_SKIP_PREFIXES.some(prefix => url.pathname.startsWith(prefix)) || url.search) return null
-    const cookies = event.req.headers.get('cookie') ?? ''
-    if (cookies.includes('better-auth.session_token') || cookies.includes(`${PREVIEW_COOKIE_NAME}=`)) return null
-    const key = await buildHtmlCacheKey(event, organizationId)
-    if (!key) return null
-    const kv = (event.req.runtime?.cloudflare?.env as { ORGANIZATION_CACHE?: KVNamespace } | undefined)?.ORGANIZATION_CACHE
-    if (!kv) return null
-    return kv.get(key, 'text')
+    // The active Worker build owns the assets named by the document. The committed
+    // tenant revision makes old documents unreachable as soon as a site edit commits.
+    const buildId = useRuntimeConfig().app?.buildId
+    if (!buildId) throw new Error('The public HTML cache requires a Nuxt build ID')
+    if (!env.DB) throw new Error('DB is not bound; the public cache revision cannot be read')
+    const revision = await publicCacheRevision(event, env.DB, organizationId)
+    // Cache rules can ignore query strings, so the generation lives in the path.
+    const generation = encodeURIComponent(JSON.stringify([buildId, organizationId, revision]))
+    url.pathname = `/.blawby-cache/${generation}${url.pathname}`
+    return { cache: await caches.open(HTML_CACHE_NAME), key: url.href }
   })
 }
 
+export async function readCachedHtml(event: H3Event, organizationId: string, subdomain: string) {
+  const entry = await htmlCacheEntry(event, organizationId, subdomain)
+  if (!entry) return
+  const startedAt = performance.now()
+  const hit = await entry.cache.match(entry.key)
+  recordRequestPhase(event, 'html_cache', startedAt)
+  return hit
+}
+
+export async function cachePublicHtml(event: HTTPEvent, organizationId: string, subdomain: string | undefined, response: Response) {
+  // Cache only an invariant, unencoded representation. Cloudflare also refuses Set-Cookie.
+  if (response.headers.has('set-cookie') || response.headers.has('vary') || response.headers.has('content-encoding')) return
+  const entry = await htmlCacheEntry(event, organizationId, subdomain)
+  if (!entry) return
+
+  const headers = new Headers({ 'cache-control': `public, max-age=${HTML_CACHE_TTL_SECONDS}` })
+  for (const name of ['content-type', 'content-language', 'content-security-policy', 'content-security-policy-report-only',
+    'cross-origin-embedder-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy',
+    'origin-agent-cluster', 'permissions-policy', 'referrer-policy', 'x-content-type-options', 'x-frame-options', 'x-robots-tag']) {
+    const value = response.headers.get(name)
+    if (value !== null) headers.set(name, value)
+  }
+  if (['content-security-policy', 'content-security-policy-report-only'].some(name => /'nonce-/i.test(headers.get(name) ?? ''))) return
+  const body = await response.clone().arrayBuffer()
+  if (/csrf|nonce=|random\/nonce/i.test(new TextDecoder().decode(body))) return
+  await entry.cache.put(entry.key, new Response(body, { headers }))
+}

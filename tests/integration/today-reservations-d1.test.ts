@@ -3,6 +3,8 @@ import test from 'node:test'
 import { captureEvents } from './support/events.ts'
 import { Miniflare } from 'miniflare'
 import { hashPassword } from 'better-auth/crypto'
+import { setTokenUtil } from 'better-auth/oauth2'
+import { createParser } from 'eventsource-parser'
 import { H3, H3Event } from 'h3'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct, setProductPublication } from '../../server/utils/product-management.ts'
@@ -41,6 +43,9 @@ import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import createTaskRoute from '../../server/api/organizations/[organization_id]/tasks/index.post.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
+import mcpRoute from '../../server/api/mcp.ts'
+import { publicCacheRevision } from '../../server/utils/edge-cache.ts'
+import { listQa } from '../../server/utils/location-qa.ts'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -64,18 +69,18 @@ type Today = BusinessToday & {
   opportunity_issues?: string[]
 }
 
-async function boot(calendarInstant?: Date) {
+async function boot(calendarInstant?: Date, overrides?: Partial<CloudflareEnv>) {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'today-reservations-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
     exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
-    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'today-reservations-proof', exportName: 'Hub' } },
+    env: { DB: { type: 'd1' }, AI: { type: 'ai' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'today-reservations-proof', exportName: 'Hub' } },
   } }] })
   const db = await runtime.getD1Database('DB')
   const events = captureEvents()
   const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: events.binding, BETTER_AUTH_SECRET: 'today-reservations-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_no_provider_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_HELP_URL: 'https://proof.example/help', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'today-reservations-reply-secret',
-    PREVIEW_SECRET: 'today-reservations-preview-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
+    PREVIEW_SECRET: 'today-reservations-preview-proof-secret', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', ...overrides } as CloudflareEnv
   await applySchema(db)
   await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)").bind(OWNER).run()
   await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('owner-account', ?, 'credential', ?, ?, 0, 0)").bind(OWNER, OWNER, await hashPassword(PASSWORD)).run()
@@ -121,11 +126,116 @@ async function boot(calendarInstant?: Date) {
     assert.equal(response.status, 200, await response.clone().text())
     return await response.json() as Today
   }
-  return { runtime, db, env, events, app, token, event: () => new H3Event(request()), metrics: () => {
+  return { runtime, db, env, events, app, token, cookie, event: () => new H3Event(request()), metrics: () => {
     assert.ok(documentEvent)
     return getRequestDataMetrics(documentEvent)
   }, today }
 }
+
+test('MCP Ads writes refresh the dashboard without advancing the public site revision', async (t) => {
+  const { runtime, db, env, events, app, cookie, event } = await boot(undefined, {
+    GOOGLE_CLIENT_ID: 'local-client', GOOGLE_IOS_CLIENT_ID: 'local-ios-client', GOOGLE_CLIENT_SECRET: 'local-client-secret',
+    GOOGLE_ADS_DEVELOPER_TOKEN: 'local-developer-token',
+  })
+  t.after(() => runtime.dispose())
+  const token = await setTokenUtil('local-access-token', await createAuth(env).$context)
+  await db.batch([
+    db.prepare("INSERT INTO account (id, accountId, providerId, userId, accessToken, createdAt, updatedAt) VALUES ('google-link', 'google-owner', 'google', ?, ?, 0, 0)").bind(OWNER, token),
+    db.prepare("INSERT INTO organization_integrations (id, organization_id, provider, account_id, target_id, target_name, revision) VALUES ('ads', 'studio', 'google_ads', 'google-link', '1234567890', 'Studio Ads', 'initial')"),
+    db.prepare("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('studio-plan', 'business', 'studio', 'active')"),
+  ])
+  const publications: { type: string; organization_id: string }[] = []
+  const hubs = env.GUEST_INBOX_HUBS!
+  let hubStatus = 204
+  env.GUEST_INBOX_HUBS = {
+    idFromName: (name: string) => hubs.idFromName(name),
+    get: () => ({ fetch: async (_url: string, init: RequestInit) => {
+      publications.push(JSON.parse(String(init.body)))
+      return new Response(null, { status: hubStatus })
+    } }),
+  } as unknown as typeof hubs
+  const resourceName = 'customers/1234567890/adGroups/12'
+  let providerStatus = 200
+  const provider = t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    assert.match(String(input), /^https:\/\/googleads\.googleapis\.com\/v\d+\/customers\/1234567890\/googleAds:mutate$/)
+    assert.equal(init?.method, 'POST')
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      mutateOperations: [{ adGroupOperation: { update: { resourceName, status: 'PAUSED' }, updateMask: 'status' } }],
+    })
+    return providerStatus === 200
+      ? Response.json({ mutateOperationResponses: [{ adGroupResult: { resourceName } }] })
+      : Response.json({ error: { message: 'Change denied' } }, { status: providerStatus })
+  })
+  app.post('/api/mcp', mcpRoute)
+  let id = 0
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const response = await app.request(Object.assign(new Request('https://proof.example/api/mcp', {
+      method: 'POST', headers: { cookie, host: 'proof.example', 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: { organization_id: 'studio', ...args } } }),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const body = await response.text()
+    assert.equal(response.status, 200, body)
+    const messages: string[] = []
+    if (response.headers.get('content-type')?.includes('text/event-stream')) {
+      createParser({ onEvent: ({ data }) => messages.push(data) }).feed(body)
+    } else messages.push(body)
+    const reply = messages.map(message => JSON.parse(message)).find(message => message.id === id)
+    assert.ok(reply?.result, body)
+    return reply.result
+  }
+
+  const revision = () => publicCacheRevision(event(), db, 'studio')
+  const before = await revision()
+  const published = await call('create_qa', { question: 'Are classes available?', answer: 'Yes.', status: 'published' })
+  assert.ok(published.structuredContent, JSON.stringify(published))
+  assert.equal(published.structuredContent.created, true)
+  const [qa] = await listQa(db, 'studio', null, true)
+  assert.deepEqual([qa?.id, qa?.question, qa?.answer], [published.structuredContent.id, 'Are classes available?', 'Yes.'])
+  const baseline = await revision()
+  assert.notEqual(baseline, before)
+  assert.equal(await db.prepare("SELECT reason FROM public_resource_cache_invalidations WHERE id = ?").bind(baseline).first('reason'), 'write-through-purge')
+  const auditCount = () => db.prepare("SELECT count(*) AS count FROM activity_entries WHERE organization_id = 'studio' AND event_name = 'google_ads.ad_group_updated'").first('count')
+  const writeAd = () => call('update_google_ads_ad_group', { ad_group_id: '12', status: 'PAUSED' })
+  const saved = await writeAd()
+  assert.deepEqual(saved.structuredContent, { ad_group_id: '12', resource_names: [resourceName] }, JSON.stringify(saved))
+  assert.equal(await auditCount(), 1)
+  assert.equal(await revision(), baseline)
+  assert.deepEqual(publications.map(({ type, organization_id }) => ({ type, organization_id })), [
+    { type: 'business.changed', organization_id: 'studio' },
+    { type: 'business.changed', organization_id: 'studio' },
+  ])
+  const attribution = events.pending.at(-1)?.body
+  assert.ok(attribution?.type === 'mcp.telemetry')
+  assert.equal(attribution.record.organization_id, 'studio')
+
+  providerStatus = 400
+  const refused = await writeAd()
+  assert.equal(refused.isError, true)
+  assert.match(refused.content[0].text, /Change denied/)
+  assert.equal(await auditCount(), 1)
+  assert.equal(publications.length, 2)
+
+  providerStatus = 200
+  hubStatus = 503
+  const refreshFailed = await writeAd()
+  assert.equal(refreshFailed.isError, true)
+  const error = JSON.parse(refreshFailed.content[0].text)
+  assert.equal(error.code, 'DASHBOARD_PUBLICATION_FAILED')
+  assert.equal(error.committed, true)
+  assert.equal(error.organization_id, 'studio')
+  assert.equal(error.message, 'The change was saved, but open dashboards could not be updated. Reload before retrying.')
+  assert.equal(await auditCount(), 2)
+
+  await db.prepare("CREATE TRIGGER reject_ads_audit BEFORE INSERT ON activity_entries WHEN NEW.event_name = 'google_ads.ad_group_updated' BEGIN SELECT RAISE(ABORT, 'reject audit'); END").run()
+  const auditFailed = await writeAd()
+  assert.equal(auditFailed.isError, true)
+  const auditError = JSON.parse(auditFailed.content[0].text)
+  assert.equal(auditError.code, 'GOOGLE_ADS_ACTIVITY_WRITE_FAILED')
+  assert.equal(auditError.committed, true)
+  assert.equal(await auditCount(), 2)
+  assert.equal(await revision(), baseline)
+  assert.equal(provider.mock.callCount(), 4)
+})
 
 /** A scheduled offering at the organization's site, with a session on `day` at 10:00. */
 async function offering(db: D1Database, env: CloudflareEnv, org: Org, input: { kind: 'service' | 'experience'; name: string; details?: Record<string, unknown>; day: string }) {

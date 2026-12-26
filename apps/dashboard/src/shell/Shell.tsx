@@ -101,7 +101,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       ? opensNext(chosenLevel, store.held(chosenLevel.documentPath), chosen.to, isShown(chain.at(-2)?.path)) : undefined
     const action = beside ? { ...chosen, to: beside.to } : chosen
     const level = beside?.level ?? chosenLevel
-    const startsRead = web && level && level.documentPath !== resolveDashboardRoute(window.location.pathname + window.location.search)?.documentPath &&
+    const startsRead = web && level && level.documentPath !== shown.current.at(-1)?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     store.open(level?.documentPath, Boolean(startsRead))

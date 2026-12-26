@@ -1,5 +1,5 @@
 import { Linking, Platform as System } from 'react-native'
-import type { Href } from 'expo-router'
+import type { Href, NavigationState } from 'expo-router'
 import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
 import { router } from 'expo-router/build/imperative-api'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
@@ -83,14 +83,18 @@ const form = (fields: Record<string, string>) => {
 /** A dashboard screen's address from its route's params, as the screen draws it: its path and its query. */
 export function dashboardAddress(params: Readonly<Record<string, unknown>>) {
   const { path, ...rest } = params
-  const query = Object.entries(rest).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+  const query = Object.entries(rest).filter((entry): entry is [string, string] => entry[0] !== '#' && typeof entry[1] === 'string')
   return '/dashboard/' + [path].flat().filter((part): part is string => typeof part === 'string').map(encodeURIComponent).join('/') + (query.length ? '?' + new URLSearchParams(query) : '')
 }
 /**
  * The address Expo Router uses to identify a dashboard screen.
  */
 export function screenId(_name: string, params: Readonly<Record<string, unknown>>) {
-  const url = new URL(dashboardAddress(params), 'https://blawby.invalid')
+  return screenAddress(dashboardAddress(params))
+}
+
+export function screenAddress(address: string) {
+  const url = new URL(address, 'https://blawby.invalid')
   url.searchParams.sort()
   return url.pathname + url.search
 }
@@ -109,33 +113,27 @@ export function createWriting() {
       for (const watcher of watchers) watcher()
     },
     /** Whether the reader may go. While the screen is still settling one way out, another waits for the reader to choose it again. */
-    async leaves(to: string | undefined) {
+    async leaves(to: string | undefined, resume?: () => void) {
       if (settle) {
         if (asked) return false
         const mine = asked = Symbol()
         try { if (!await settle(to)) return false } finally { if (asked === mine) asked = undefined }
       }
-      this.release?.()
+      const leave = resume ?? this.release
+      leave?.()
       return true
     },
   }
 }
-type StackRoute = { key: string; name: string; params?: object; state?: object }
-type StackState = { key: string; index: number; routes: readonly StackRoute[] }
-/** The navigation a dashboard screen draws in: the apps' stack of screens, and the browser's visits, whose one screen stands above their navigator. */
-interface Stack { getState(): StackState | undefined; dispatch(action: { type: 'POP'; payload: { count: number }; target: string; source: string }): void }
+type StackRoute = NavigationState['routes'][number]
 
-const addressOf = (route: StackRoute) => route.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined
-function visits(stack: Stack): StackState {
-  let state = stack.getState()
-  while (state && !state.routes.some(route => addressOf(route))) state = state.routes[state.index]?.state as StackState | undefined
-  if (!state) throw new Error('This screen is in no stack')
-  return state
+export function dashboardVisitAddress(route: Pick<StackRoute, 'name' | 'params'> | undefined) {
+  return route?.name === '[...path]' ? dashboardAddress({ ...route.params }) : undefined
 }
 /** The place in `under`, the screens under a record, of the one it was opened over; its own forms are not it. */
 function openedOver(under: readonly StackRoute[], record: string) {
-  const at = under.findLastIndex(route => { const path = addressOf(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
-  return at >= 0 && addressOf(under[at]!) ? at : -1
+  const at = under.findLastIndex(route => { const path = dashboardVisitAddress(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
+  return at >= 0 && dashboardVisitAddress(under[at]!) ? at : -1
 }
 /** A standalone record lights the tab of its opener, or its declared tab when it has no opener. */
 export function openerTab(routes: readonly StackRoute[], key: string, levels: readonly DashboardLevel[]): string | undefined {
@@ -146,7 +144,7 @@ export function openerTab(routes: readonly StackRoute[], key: string, levels: re
     if (root?.column !== 'record' || root.back === undefined) return root?.tab
     at = openedOver(routes.slice(0, at), root.path)
     const opener = at >= 0 ? routes[at] : undefined
-    const address = opener && addressOf(opener)
+    const address = opener && dashboardVisitAddress(opener)
     if (address === undefined) return root.tab
     shown = shownDashboardLevels(address)
   }
@@ -156,14 +154,14 @@ export function openerTab(routes: readonly StackRoute[], key: string, levels: re
  * Back and Close, in the browser and the apps, go back to `to` as it was left when the reader came from it; the router puts it in this screen's
  * place otherwise. A `record` with no list above it in its address goes back to the screen it was opened over, as the device's own Back does.
  */
-export function dismiss(stack: Stack, to: string, record?: string) {
+export function dismiss(state: NavigationState, to: string, record?: string) {
   if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-  const { key, index, routes } = visits(stack)
+  const { index, routes } = state
   const under = routes.slice(0, index)
   const asked = new URL(to, 'https://blawby.invalid')
   const opener = record === undefined ? -1 : openedOver(under, record)
   const destination = opener >= 0 ? opener : under.findLastIndex(route => {
-    const address = addressOf(route)
+    const address = dashboardVisitAddress(route)
     if (address === undefined) return false
     const shown = new URL(address, asked.origin)
     return shown.pathname === asked.pathname && shown.searchParams.get('editMode') === asked.searchParams.get('editMode')
@@ -171,15 +169,15 @@ export function dismiss(stack: Stack, to: string, record?: string) {
   })
   if (System.OS !== 'web') {
     if (opener >= 0 && opener === index - 1) router.back()
-    else router.dismissTo((destination >= 0 ? addressOf(routes[destination]!)! : to) as Href)
+    else router.dismissTo((destination >= 0 ? dashboardVisitAddress(routes[destination]!)! : to) as Href)
     return
   }
-  // The web dashboard renders above its navigator. Name the visit to leave so its history moves with it.
-  if (destination >= 0) stack.dispatch({ type: 'POP', payload: { count: index - destination }, target: key, source: routes[index]!.key })
+  // Several browser visits can have the same address. Pop to the matching visit so its Forward entry remains available.
+  if (destination >= 0) router.dismiss(index - destination)
   else router.replace(to as Href)
 }
 
-export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack }; writing: ReturnType<typeof createWriting> }): DashboardHost {
+export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: NavigationState }; writing: ReturnType<typeof createWriting> }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (!replace) router.push(to as Href)
     // A form names its parent without the filters the reader opened it with.

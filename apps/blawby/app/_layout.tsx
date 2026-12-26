@@ -1,12 +1,12 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
 import { Stack } from 'expo-router/stack'
 import { Slot } from 'expo-router/build/views/Navigator'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { createDocuments, DashboardDocuments } from '@blawby/dashboard/native'
 import { api, useUpdateRequired } from '../src/api'
 import { reportExpoError } from '../src/error-report'
-import { finishDashboardFrame } from '../../../shared/dashboard-frame'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
 // The browser's platform also starts the arriving screens' code as it loads, ahead of the first draw.
@@ -15,20 +15,17 @@ import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
 import { isUnreachable } from '@blawby/dashboard/host'
 import { OfflineScreen, UpdateRequiredScreen } from '../src/AppStateScreen'
-import { useDashboardPageUnavailable, DashboardScreen } from './dashboard/[...path]'
-import { screenId } from '../src/host'
+import { dashboardPageUnavailable } from '../src/web/dashboard-page'
 
-// The browser draws the dashboard inside this layout, so its boundary is the dashboard's.
 export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
 
 const web = Platform.OS === 'web'
 
 export default function Layout() {
-  useLayoutEffect(finishDashboardFrame, [])
   const session = authClient.useSession()
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'
-  const firstReadFailed = Boolean(useDashboardPageUnavailable()?.read_failure)
+  const firstReadFailed = Boolean(dashboardPageUnavailable(useUnstableGlobalHref())?.read_failure)
   const signedIn = Boolean(session.data)
   const updateRequired = useUpdateRequired()
   const sessionRestored = useRef(false)
@@ -43,14 +40,12 @@ export default function Layout() {
   }, [signedOut])
   if (fontError) throw fontError
   if (updateRequired && fontsReady) return <UpdateRequiredScreen />
-  if (firstReadFailed) return fontsReady ? <><DashboardScreen /><Slot /></> : <ActivityIndicator />
+  if (firstReadFailed) return fontsReady ? <Slot /> : <ActivityIndicator />
   if (isUnreachable(session.error) && !session.data) return <OfflineScreen retry={session.refetch} />
   if (session.error && !isUnreachable(session.error)) throw session.error
   // Once the native stack is mounted, keep the invitation route in it while sign-in refreshes the session.
   if (!fontsReady || (session.isPending && (web || !sessionRestored.current)) || signedOut) return <ActivityIndicator />
-  // The browser keeps its own history and its reader is signed in by now. Its one dashboard screen follows the address, keeping what it has read
-  // and drawn; the router beneath records each visit in the browser's history.
-  if (Platform.OS === 'web') return <><DashboardScreen /><Slot /></>
+  if (web) return <Slot />
   return <NativeStack signedIn={signedIn} dark={dark} sessionId={session.data?.session.id} userId={session.data?.user.id} />
 }
 
@@ -63,7 +58,7 @@ function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean;
   return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="dashboard/[...path]" dangerouslySingular={screenId} />
+      <Stack.Screen name="dashboard" />
     </Stack.Protected>
     <Stack.Protected guard={!signedIn}>
       <Stack.Screen name="sign-in" />

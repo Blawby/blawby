@@ -1,45 +1,54 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Platform, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useGlobalSearchParams } from 'expo-router/build/hooks/useGlobalSearchParams'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
-import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
 import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePreventRemove'
 import { useIsFocused } from 'expo-router/build/useIsFocused'
-import { useNavigation } from 'expo-router/build/useNavigation'
+import type { NavigationState } from 'expo-router'
+import { router } from 'expo-router/build/imperative-api'
 import { useNavigationState } from 'expo-router/build/react-navigation/core/useNavigationState'
 import { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
 import { AddressBoundary, DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
+import type { DashboardPage } from '../../../../shared/dashboard-first-paint'
 import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
-import { createHost, createWriting, dashboardAddress, dismiss, openerTab } from '../../src/host'
+import { createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress } from '../../src/host'
 import { platform } from '../../src/platform'
-import { readDashboardPage } from '../../src/page'
 import { readTodayWork, useWorkspace } from '../../src/workspace'
 
-const web = Platform.OS === 'web'
+export { DashboardFailureScreen as ErrorBoundary } from '../../src/AppStateScreen'
 
-// The browser draws one screen for every address; the apps draw one for each.
-const browserWriting = web ? createWriting() : undefined
+export const WebVisit = createContext<{ state: NavigationState; writing: ReturnType<typeof createWriting>; unavailable: DashboardPage | null } | null>(null)
 
-interface Routes { key: string; index: number; routes: readonly { key: string; name: string; params?: object; state?: object }[] }
-/** The address a step back leaves for. The browser's Back names the whole navigation it returns to; the device's names how many screens it closes. */
-function leavingFor(state: Routes, action: { payload?: object }) {
-  let to = action.payload as Partial<Routes> | undefined
-  while (to?.routes && to.key !== state.key) to = to.routes[to.index!]?.state as Partial<Routes> | undefined
-  const route = to?.routes ? to.routes[to.index!] : state.routes[state.index - ((action.payload as { count?: number } | undefined)?.count ?? 1)]
-  return route?.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined
+/** A browser restore supplies the navigation state it returns to. Device Back supplies a pop count. */
+function leavingFor(state: NavigationState, action: { type: string; payload?: object }) {
+  let route
+  if (action.type === 'RESET') {
+    const target = action.payload as NavigationState
+    route = target.routes[target.index]
+    while (route?.state) route = route.state.routes[route.state.index ?? 0]
+  } else {
+    const { count = 1 } = (action.payload ?? {}) as { count?: number }
+    route = state.routes[state.index - count]
+  }
+  return route
 }
 
-/** Keeps the reader on what is not saved when they leave by the device's or the browser's own Back, or close the page. */
-function HeldWriting({ writing }: { writing: ReturnType<typeof createWriting> }) {
-  const navigation = useNavigation()
+/** The focused route attaches the layout's pending edits to Expo Router's removal and browser unload handling. */
+function HeldWriting({ state, writing }: { state: NavigationState; writing: ReturnType<typeof createWriting> }) {
   const held = useSyncExternalStore(writing.subscribe, writing.held, () => false)
   const release = usePreventRemove(held, ({ data, repeat }) => {
-    void writing.leaves(leavingFor(navigation.getState() as Routes, data.action)).then(leaves => { if (leaves) repeat() })
+    const target = leavingFor(state, data.action)
+    const back = Platform.OS === 'web' && data.action.type === 'RESET'
+      ? state.routes.findIndex((route, index) => index < state.index && route.key === target?.key) : -1
+    // A browser restore resets the root, whose index is unchanged. Pop the dashboard visit to move the browser's history index too.
+    void writing.leaves(dashboardVisitAddress(target), back < 0 ? repeat : () => {
+      release()
+      router.dismiss(state.index - back)
+    })
   })
   useLayoutEffect(() => {
     writing.release = release
@@ -48,71 +57,67 @@ function HeldWriting({ writing }: { writing: ReturnType<typeof createWriting> })
   return null
 }
 
-/**
- * Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. The apps
- * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
- */
-export function useDashboardPageUnavailable() {
-  const href = useUnstableGlobalHref()
-  const page = web ? readDashboardPage() : null
-  if (!page?.unavailable || !href) return null
-  // Expo publishes the new address before it updates browser history.
-  const address = (value: string) => {
-    const url = new URL(value, window.location.origin)
-    url.searchParams.sort()
-    return url.pathname + url.search
-  }
-  return address(page.unavailable.url) === address(href) ? page : null
-}
-
-function useNativeDashboardAddress() {
-  return dashboardAddress(useLocalSearchParams())
-}
-const useDashboardAddress = web ? useUnstableGlobalHref : useNativeDashboardAddress
-
-export function DashboardScreen() {
-  const url = new URL(useDashboardAddress() ?? '/', 'https://dashboard.local')
-  url.searchParams.sort()
-  // The router stays mounted under a failed screen, so the next address draws its own screen.
-  return <AddressBoundary address={url.pathname + url.search} caught={(error, retry) => <DashboardFailureScreen error={error} retry={retry} />}><DashboardContent /></AddressBoundary>
-}
-
-function DashboardContent() {
-  const pathname = usePathname()
-  const initial = useDashboardPageUnavailable()
+function WebRoute() {
+  const visit = use(WebVisit)
+  if (!visit) throw new Error('Dashboard route is outside its layout')
+  const { unavailable: initial, state, writing } = visit
   if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />
   if (initial?.unavailable?.state === 'forbidden') return <PageForbiddenScreen to={initial.unavailable.return_to} />
   if (initial?.unavailable?.state === 'page') return <NotFoundScreen detail={initial.unavailable.detail} to={initial.unavailable.return_to} />
-  if (initial?.read_failure) return <DashboardReadFailureScreen failure={initial.read_failure} retry={() => window.location.reload()} />
-  return <DashboardRoute top={pathname} />
+  if (initial?.unavailable?.state === 'read') {
+    if (!initial.read_failure) throw new Error('Missing dashboard read failure details')
+    return <DashboardReadFailureScreen failure={initial.read_failure} retry={() => window.location.reload()} />
+  }
+  return <HeldWriting state={state} writing={writing} />
 }
 
-function DashboardRoute({ top }: { top: string }) {
-  const { path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
-  // The router's pathname is the top screen's; a screen the apps stack under another keeps drawing its own address.
-  const pathname = web ? top : dashboardAddress({ path })
+function NativeRoute() {
+  const url = dashboardAddress(useLocalSearchParams())
+  const activeScope = usePathname().split('/')[2]
+  const covered = !useIsFocused()
+  const state = useNavigationState(state => state)
+  const { key } = useRoute()
+  const [writing] = useState(createWriting)
+  return <DashboardRoute url={url} activeScope={activeScope} covered={covered} state={state} writing={writing} visit={key}>
+    <HeldWriting state={state} writing={writing} />
+  </DashboardRoute>
+}
+
+interface DashboardRouteProps {
+  url: string
+  activeScope?: string
+  covered?: boolean
+  state: NavigationState
+  writing: ReturnType<typeof createWriting>
+  visit?: string
+  children?: React.ReactNode
+}
+
+/** Draws the server-defined panes. The web layout keeps this view mounted across the visits that share its panes. */
+export function DashboardRoute(props: DashboardRouteProps) {
+  return <AddressBoundary address={screenAddress(props.url)} caught={(error, retry) => <DashboardFailureScreen error={error} retry={retry} />}>
+    <DashboardContent {...props} />
+  </AddressBoundary>
+}
+
+function DashboardContent({ url, activeScope, covered = false, state, writing, visit, children }: DashboardRouteProps) {
+  const [pathname, search] = url.split('?') as [string, string?]
+  const query = Object.fromEntries(new URLSearchParams(search))
   const session = authClient.useSession()
-  // A screen the app has pushed another over keeps its sheet closed; the browser has one screen.
-  const covered = !(web || useIsFocused())
-  const query = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-  const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
   const scope = pathname.split('/')[2]
   const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
   const declared = useMemo(() => shownDashboardLevels(url), [url])
-  // The browser's address is all it knows of where a record was opened from; the apps light the tab of the screen under it.
-  const tab = web ? undefined : openerTab(useNavigationState(state => state.routes), useRoute().key, declared)
+  const tab = visit && openerTab(state.routes, visit, declared)
   const levels = useMemo(() => tab && tab !== declared[0]?.tab ? declared.map(level => ({ ...level, tab })) : declared, [declared, tab])
   const user = session.data?.user
-  const navigation = useNavigation()
-  const stack = useRef(navigation)
-  stack.current = navigation
+  const stack = useRef(state)
+  stack.current = state
   const leave = useCallback((to: string) => dismiss(stack.current, to), [])
   const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
   const org = levels.at(-1)?.org ?? null
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
-  const [writing] = useState(() => browserWriting ?? createWriting())
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack, writing }), loaded: (document: Parameters<typeof shell.loaded>[0]) => {
     shell.loaded(document)
     if (routed && typeof document.has_today_work === 'boolean') readTodayWork(routed.id, document.has_today_work)
@@ -124,7 +129,7 @@ function DashboardRoute({ top }: { top: string }) {
   // the next screen's opens.
   const modalScope = useRef({}).current
   const modalShown = useScopeModalShown(modalScope)
-  if (covered && scope !== top.split('/')[2] && !modalShown) return null
+  if (covered && scope !== activeScope && !modalShown) return null
   if (!levels.length) return <NotFoundScreen />
   // A business address the person's businesses don't include opens none of its tabs.
   if (org && ready && !business) return <BusinessUnavailableScreen />
@@ -137,7 +142,7 @@ function DashboardRoute({ top }: { top: string }) {
   } : undefined
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace && inkOf(workspace.presentation, shell.colorScheme ?? 'light').background }}>
-    {web ? null : <HeldWriting writing={writing} />}
+    {children}
     {/* The edges this view keeps clear are not kept clear again inside it: a footer that takes the bottom inset itself takes none here. */}
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}><SafeAreaInsetsContext.Provider value={{ ...insets, top: 0, bottom: 0 }}>
       {card || ready && !problem ? <ModalScope.Provider value={modalScope}><DashboardShell key={JSON.stringify([session.data?.session.id, user?.id, org, routed?.id])} host={host} url={url} levels={levels} failure={card} workspace={workspace} words={words} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread} todayWork={business?.has_today_work}
@@ -147,5 +152,4 @@ function DashboardRoute({ top }: { top: string }) {
   </View>
 }
 
-// The browser's history moves through this route while the root layout's one screen draws each address.
-export default browserWriting ? () => <HeldWriting writing={browserWriting} /> : DashboardScreen
+export default Platform.OS === 'web' ? WebRoute : NativeRoute

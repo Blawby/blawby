@@ -1,4 +1,4 @@
-import { homeListingChannelsSql, homeListingStatus, PUBLIC_STAY_SQL } from '~/server/integrations/channex/listing-status'
+import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { isLodgingConfirmationMode, stayConfirmationMode, stayRequestRules } from '~/shared/lodging-booking'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
@@ -406,7 +406,7 @@ function hydrateProductRows(
       ...storedStayListing(row),
       assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id),
       live: Number(row.live) === 1,
-      listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null),
+      listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null),
       ...storedQuestions(row.questions),
     }
     if (product?.stay) validateStayAlarmDetails(product.details, product.stay.amenity_answers)
@@ -532,15 +532,18 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
       params: [...(typeof organization === 'string' ? [organization] : []), productId],
     }, bookingScheduleScopesQuery(organization, { query: 'SELECT ?', params: [productId] }),
     checkoutSellerQuery(typeof organization === 'string' ? { query: '?', params: [organization] } : { query: organization.sql, params: [] }), ...pagePlan.queries],
-    async read([published, originRow, locations, schedules, seller, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product, organizationCurrency?: string | null) {
+    async read([published, originRow, locations, schedules, sellerRows, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product) {
       const organizationId = product.organization_id
       const siteProduct = hasSiteProductPage(product.kind)
       const path = siteProduct ? presentationForProduct(product).productPath('', product.slug) : product.page?.path ?? null
-      const scheduledScopes = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]).get(productId) ?? new Set<string | null>()
-      const readiness = product.kind === 'experience' || product.kind === 'stay' || product.booking
-        ? await productBookingReadiness(db, organizationId, product, { env, scheduledScopes,
-          paymentSetup: () => readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results)),
-          ...(organizationCurrency === undefined ? {} : { currency: checkedOrganizationCurrency(organizationId, organizationCurrency) }) }) : null
+      const seller = checkoutSellerFromRows(sellerRows!.results) ?? notFound('Organization not found')
+      let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
+      const booking = {
+        env, scheduledScopes: scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]).get(productId) ?? new Set<string | null>(),
+        paymentSetup: () => setup ??= readStripeCheckoutSetup(db, organizationId, env, seller),
+        currency: needsBookingReadiness(product) ? checkedOrganizationCurrency(organizationId, seller.default_currency) : undefined,
+      }
+      const readiness = needsBookingReadiness(product) ? await productBookingReadiness(db, organizationId, product, booking) : null
       const page = !siteProduct && product.page ? pagePlan.read(pageRows, organizationId, product.page.path) : null
       const siteOrigin = originPlan.read([originRow!], env)
       const origin = published!.results.length ? siteOrigin : null
@@ -550,8 +553,42 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
       if (origin && product.kind === 'dish') for (const location of locations!.results as { id: string; slug: string }[]) {
         publicUrls[location.id] = new URL(presentationForProduct(product).productPath(location.slug, product.slug), origin).toString()
       }
-      return { readiness, publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
+      return { readiness, listing_status: await offeringListingStatus(db, product, seller.status, booking), publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
         customLinkUrl: product.kind === 'stay' && siteOrigin && path ? new URL(path, siteOrigin).toString() : null }
+    },
+  }
+}
+
+/** Whether a guest books the offering, so what is stored for its booking decides whether they can. */
+const needsBookingReadiness = (product: Pick<Product, 'kind' | 'booking'>) => product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking)
+
+/** An offering is listed when the business's website is live, it is published and, if guests book it, can be booked; a home's status also reads its channels and is stored with it. */
+async function offeringListingStatus(db: DbClient, product: Product, status: string, booking: Pick<NonNullable<Parameters<typeof productBookingReadiness>[3]>, 'env' | 'paymentSetup' | 'currency' | 'scheduledScopes'>): Promise<ListingStatus> {
+  if (product.stay) return product.stay.listing_status
+  const organizationId = product.organization_id
+  const published = status === 'active' && product.publications.some(publication => publication.organization_id === organizationId && publication.published)
+  return listingStatus(published && (!needsBookingReadiness(product) || (await productBookingReadiness(db, organizationId, product, { ...booking, requireActive: true })).ready), null)
+}
+
+/** The listing status of each offering `ids` selects, as statements for the caller's batch. */
+export function prepareListingStatuses(organizationId: string | { sql: string }, ids: BatchQuery) {
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const params = typeof organizationId === 'string' ? [organizationId] : []
+  return {
+    queries: [
+      bookingScheduleScopesQuery(organizationId, ids),
+      checkoutSellerQuery({ query: org, params }),
+    ],
+    async read([schedules, sellerRows]: D1Result[], db: DbClient, env: CloudflareEnv, owner: string, products: Product[]): Promise<Map<string, ListingStatus>> {
+      if (!products.length) return new Map()
+      const seller = checkoutSellerFromRows(sellerRows!.results) ?? notFound('Organization not found')
+      const scheduledScopes = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[])
+      const currency = products.some(needsBookingReadiness) ? checkedOrganizationCurrency(owner, seller.default_currency) : undefined
+      let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
+      const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, owner, env, seller)
+      return new Map(await Promise.all(products.map(async product => [product.id, await offeringListingStatus(db, product, seller.status, {
+        env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(),
+      })] as const)))
     },
   }
 }
@@ -608,13 +645,12 @@ async function publicProductWindow(db: DbClient, organizationId: string, product
     return env
   }
   const paymentSetup = sharedPaymentSetup ?? (() => setup ??= readStripeCheckoutSetup(db, organizationId, requireEnv()))
-  const needsReadiness = (product: Product) => product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking)
-  const native = products.filter(product => needsReadiness(product) && !product.order_url)
+  const native = products.filter(product => needsBookingReadiness(product) && !product.order_url)
   const [currency, scheduledScopes] = await Promise.all([
     native.length ? prepared ? checkedOrganizationCurrency(organizationId, prepared.currency) : organizationDefaultCurrency(db, organizationId) : undefined,
     prepared?.scheduledScopes ?? bookingScheduleScopes(db, organizationId, native.filter(product => product.booking?.duration_minutes).map(product => product.id)),
   ])
-  const visible = await Promise.all(products.map(async product => !needsReadiness(product) || (await productBookingReadiness(db, organizationId, product, {
+  const visible = await Promise.all(products.map(async product => !needsBookingReadiness(product) || (await productBookingReadiness(db, organizationId, product, {
     env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(),
   })).ready))
   const published = products.filter((_, index) => visible[index])
@@ -634,6 +670,7 @@ interface OrganizationProductListInput extends ProductListInput {
 export interface ProductListResult {
   products: Product[]
   counts: { total: number; by_kind: Record<ProductKind, number> }
+  listing: Map<string, ListingStatus>
 }
 
 function productListCounts(rows: readonly { kind: ProductKind; count?: number }[]): ProductListResult['counts'] {
@@ -785,6 +822,7 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
   const ids = { query: `SELECT p.id ${selection}`, params }
   const inSet = { query: `SELECT id FROM ${MERGED_SET}` }
   const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const listing = prepareListingStatuses(organizationId, inSet)
   const merged = mergeStatements(ids, [
     { query: `SELECT ${PRODUCT_COLUMNS}, NULLIF(c.internal_name, '') AS stay_internal_name FROM products p
       LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
@@ -793,20 +831,23 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
       ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params: typeof organizationId === 'string' ? [organizationId] : [] },
     ...productHydrationQueries(organizationId, inSet).slice(0, 6),
     mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: inSet.query, params: [] } }),
+    ...listing.queries,
   ])
   return {
     queries: [merged.query],
     read: ([result]: Awaited<ReturnType<typeof executeBatch>>) => {
-      const [products, ...rest] = merged.read(result!)
+      const [products, ...related] = merged.read(result!)
+      const rest = related.slice(0, -listing.queries.length)
       const rows = products!.results as Row[]
       const images = groupMediaPlacements(rest.at(-1)!.results)
       const offerings = hydrateProductRows(rows.map(mapProductRow), rest.slice(0, -1), new Map(), new Map())
-      return offerings.map((product, index) => ({
+      const cards = offerings.map((product, index) => ({
         product,
         internalName: rows[index]!.stay_internal_name == null ? null
           : requireTrimmedProductString(rows[index]!.stay_internal_name, 'stay.internal_name', PRODUCT_LIMITS.name),
         image: images.get(product.id)?.[0],
       }))
+      return { offerings: cards, listing: (db: DbClient, env: CloudflareEnv, owner: string) => listing.read(related.slice(-listing.queries.length), db, env, owner, offerings) }
     },
   }
 }
@@ -814,7 +855,7 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
 export function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts: true }): Promise<ProductListResult>
 export function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: false }): Promise<Product[]>
 export async function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: boolean }): Promise<Product[] | ProductListResult> {
-  if (input.productIds?.length === 0) return input.withCounts ? { products: [], counts: productListCounts([]) } : []
+  if (input.productIds?.length === 0) return input.withCounts ? { products: [], counts: productListCounts([]), listing: new Map() } : []
   const requireReadiness = input.publishedOnly === true && input.ready !== false && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
   const window = requireReadiness ? undefined : input.window
   const { selection, params } = organizationProductSelection(input)
@@ -855,13 +896,17 @@ async function readProductList(db: DbClient, input: ProductListInput & { withCou
   })
   const count = input.withCounts && window
     ? { query: `SELECT p.kind, count(*) AS count ${selection} GROUP BY p.kind`, params } : null
-  const rows = await executeBatch(db, [...plan.queries, ...(count ? [count] : [])], { operation: 'Read product list' })
+  const { env } = input
+  if (input.withCounts && !env) throw new Error('The organization environment is required to read listing statuses')
+  const listing = input.withCounts ? prepareListingStatuses(input.organizationId, { query: `SELECT id FROM (${plan.queries[0]!.query})`, params: plan.queries[0]!.params }) : null
+  const rows = await executeBatch(db, [...plan.queries, ...listing?.queries ?? [], ...(count ? [count] : [])], { operation: 'Read product list' })
   const products = plan.read(rows.slice(0, plan.queries.length))
   const counts = count ? rows.at(-1)!.results as { kind: ProductKind; count: number }[] : undefined
 
-  if (!input.withCounts) return requireReadiness ? publicProductWindow(db, input.organizationId, products, input.window, input.env, input.paymentSetup) : products
+  if (!listing || !env) return requireReadiness ? publicProductWindow(db, input.organizationId, products, input.window, input.env, input.paymentSetup) : products
   const matching = requireReadiness ? await publicProductWindow(db, input.organizationId, products, undefined, input.env, input.paymentSetup) : products
-  return { products: requireReadiness && input.window ? matching.slice(input.window.offset, input.window.offset + input.window.limit + 1) : matching, counts: productListCounts(counts ?? matching) }
+  return { products: requireReadiness && input.window ? matching.slice(input.window.offset, input.window.offset + input.window.limit + 1) : matching, counts: productListCounts(counts ?? matching),
+    listing: await listing.read(rows.slice(plan.queries.length, plan.queries.length + listing.queries.length), db, env, input.organizationId, matching) }
 }
 
 export function prepareLocationProductSummary(organization: string | { sql: string }, location: string | { sql: string }) {
@@ -1531,8 +1576,8 @@ function productWrites(
     }, {
       query: `INSERT INTO product_stay_configs (product_id, organization_id, internal_name, location_id,
                  property_type_group, property_type, listing_type, total_floors, listing_floor, year_built, property_size, property_size_unit,
-                 bedrooms, beds, bathrooms, amenities, created_at, updated_at, created_by, updated_by, calendar_export_token)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))
+                 bedrooms, beds, bathrooms, amenities, created_at, updated_at, created_by, updated_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (product_id) DO UPDATE SET ${[...assignments, 'updated_at = excluded.updated_at', 'updated_by = excluded.updated_by'].join(', ')}
                WHERE product_stay_configs.organization_id = excluded.organization_id AND product_stay_configs.location_id = excluded.location_id`,
       params: [planned.id, organizationId, planned.stay.internal_name, planned.stay.location_id, planned.stay.property_type_group, planned.stay.property_type,
@@ -2128,12 +2173,6 @@ async function planProductUpdate(db: DbClient, input: {
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
-  const guardPublication = !input.booking && planned.kind === 'experience' && !planned.order_url
-  let readiness: Awaited<ReturnType<typeof productBookingReadiness>> | undefined
-  if (guardPublication && current.publications.some(publication => publication.organization_id === organizationId && publication.published)) {
-    readiness = await productBookingReadiness(db, organizationId, { ...current, ...planned }, { env: input.env, prepareAllocation: true })
-    if (!readiness.ready) throw new HTTPError({ statusCode: 409, statusMessage: 'This offering needs booking and payment setup before it can be published', data: { code: 'EXPERIENCE_BOOKING_INCOMPLETE', product_id: current.id, missing: readiness.missing } })
-  }
 
   const comparableCurrent: Record<string, unknown> = {
     ...current,
@@ -2249,10 +2288,6 @@ async function planProductUpdate(db: DbClient, input: {
   }
   writes.push(
     ...(planned.kind === 'stay' && patch.stay && Object.hasOwn(patch.stay, 'beds') ? [stayBedAllocationGuardQuery(organizationId, productId)] : []),
-    ...(guardPublication ? [{
-      query: `UPDATE products SET updated_at=CASE WHEN NOT EXISTS (SELECT 1 FROM product_publications WHERE organization_id=? AND product_id=? AND published=1) ${readiness?.allocation ? `OR (${readiness.allocation.query})` : ''} THEN updated_at ELSE NULL END WHERE organization_id=? AND id=?`,
-      params: [organizationId, productId, ...(readiness?.allocation?.params ?? []), organizationId, productId],
-    }] : []),
     ...slugRedirectQueries,
     ...input.cacheInvalidations,
   )
@@ -3245,7 +3280,7 @@ export function prepareEditorCatalog(input: { organizationId: string | { sql: st
       collections: collections.read(rows.slice(cards.queries.length, -1)).map(row => ({
         ...row, product_count: counts.get(row.id)?.product_count ?? 0, dish_count: counts.get(row.id)?.dish_count ?? 0,
       })),
-      products: cards.read(rows.slice(0, cards.queries.length)).map(({ product, internalName, image }): CatalogProduct => ({
+      products: cards.read(rows.slice(0, cards.queries.length)).offerings.map(({ product, internalName, image }): CatalogProduct => ({
         id: product.id, name: product.name, kind: product.kind, active: product.active, variants: product.variants,
         collections: product.collections, locations: product.locations, publications: product.publications, image: image ?? null,
         stay: internalName === null ? null : { internal_name: internalName },

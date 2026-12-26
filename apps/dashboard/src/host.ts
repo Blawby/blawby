@@ -66,7 +66,7 @@ export interface DashboardHost {
   organizationId?: string | null
   apiBaseUrl: string
   embeddingOrigin?: string
-  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`, and a write that was made but whose answer was cut short with `written: true`. */
+  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal, priority?: 'low'): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
   /** Whether a navigation is on its way, as the router reports it. */
@@ -215,7 +215,7 @@ export interface ShellProps {
   /** The workspace the reader is in: a business's, or their own. Absent until it is known. */
   workspace?: ShellWorkspace
   /** What a failed read or save says where no workspace supplies its own words, as in website setup. */
-  words: Pick<ReturnType<typeof dashboardAppWords>, 'unreachable' | 'write_failed' | 'write_unconfirmed' | 'failed' | 'retry'>
+  words: Pick<ReturnType<typeof dashboardAppWords>, 'unreachable' | 'write_failed' | 'failed' | 'retry'>
   /** The reader is in their own workspace, not a business's. */
   personal: boolean
   /** An app has pushed another screen over this one: a sheet this screen holds is not drawn over that screen. */

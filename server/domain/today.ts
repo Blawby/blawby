@@ -1,4 +1,4 @@
-import { homeListingStatus, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
+import { listingStatus, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
@@ -7,7 +7,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -129,7 +129,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
     const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
-      .map(home => ({ ...home, listing_status: homeListingStatus(home.website === 1, home.listing_channels) }))
+      .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
     return presentToday(results.slice(0, count), input, {
       work,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
@@ -144,7 +144,7 @@ async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, sellerResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { work: ReturnType<typeof prepareTodayWork>; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
-    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: HomeListingStatus }> },
+    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
@@ -325,7 +325,6 @@ async function presentToday(
       if (range === 'today' && administration && work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
       continue
     }
-    const job = work.kind === 'turnover' || work.kind === 'maintenance'
     const bookingZone = work.booking_timezone ?? work.timezone
     const at = work.starts_at ?? work.due_at
     const day = workDay(work)
@@ -384,7 +383,7 @@ async function presentToday(
         done: work.assigned_to_viewer ? { path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
       continue
     }
-    if (!job) {
+    if (work.kind !== 'turnover') {
       // A message that did not send and a change waiting on the business are today's work.
       if (range !== 'today' || !work.booking_id || !to || !work.booking_starts_at || !work.booking_ends_at) continue
       const bookedWhen = work.booking_unit === 'nights' ? nights({ starts_at: work.booking_starts_at, ends_at: work.booking_ends_at, timezone: bookingZone }) : dayTime(work.booking_starts_at, bookingZone)
@@ -412,9 +411,9 @@ async function presentToday(
     // A job always has someone. Another person's clean is the action of its booking's card on that day ("Casey accepted");
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
-    const offered = work.kind === 'turnover' && work.claim_role !== null && !confirmed
+    const offered = work.claim_role !== null && !confirmed
     const clean = (claimable: boolean) => taskNextStep({ ...facts, kind: 'turnover', claimable, offered, confirmed, host_held: work.host_held === 1, conversation: true }, locale)
-    if (input.document && manage && shows(day, work.timezone) && range === 'today' && work.kind === 'turnover' && work.show_cleaning_assignment) {
+    if (input.document && manage && shows(day, work.timezone) && range === 'today' && work.show_cleaning_assignment) {
       if (!work.product_name || !work.assignee_name || !work.assigned_member_id) throw new Error(`Turnover ${work.id} is missing its home or assignee`)
       const key = offered ? 'available' : work.assigned_member_id
       const assignment = cleaningAssignments.get(key) ?? {
@@ -426,9 +425,12 @@ async function presentToday(
     }
     // A clean left from an earlier day is still today's work, labelled overdue and listed with the other overdue work.
     const lateClean = range === 'today' && day < today(work.timezone)
-    const cleanOrder: Card['order'] = [0, at ?? day]
-    const cleanWhen = lateClean ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) })
-      : at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' })
+    const window = turnoverWindow(work, day, locale)
+    const cleanTime = window.deadline ? window.when : work.starts_at ? time(work.starts_at, work.timezone) : null
+    const cleanOrder: Card['order'] = [0, work.starts_at ?? day]
+    const cleanWhen = lateClean
+      ? [platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }), window.deadline && window.when].filter(Boolean).join(' · ')
+      : [range === 'upcoming' ? window.date : null, cleanTime].filter(Boolean).join(' · ') || platformText(locale, 'cms.today')
     if (offered && work.can_claim) {
       add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
         image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
@@ -437,7 +439,7 @@ async function presentToday(
       continue
     }
     if (!work.viewer_does) {
-      const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
+      const held = work.booking_id ? byBooking.get(work.booking_id) : undefined
       if (held?.day === day && !held.id.startsWith('staying:')) held.action = clean(false)
       continue
     }

@@ -5,7 +5,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import type { D1Database } from '@cloudflare/workers-types'
 import { normalizeGoogleReview, type GoogleReview } from '~/shared/google-review'
 import { executeBatch, queryFirst, type BatchQuery } from '~/server/db'
-import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { parsePostalAddress, POSTAL_REGION_CODE_PATTERN, type PostalAddress } from '~/utils/postal-address'
 import { toE164 } from '~/utils/phone'
 
 const PLACES_BASE = 'https://places.googleapis.com/v1/places'
@@ -14,6 +14,7 @@ const DETAIL_FIELD_MASK = [
   'id',
   'displayName',
   'postalAddress',
+  'addressComponents',
   'location',
   'googleMapsUri',
   'internationalPhoneNumber',
@@ -31,6 +32,7 @@ export interface PlaceDetails {
   placeId: string
   name: string
   address: PostalAddress | null
+  addressArea: Partial<Omit<PostalAddress, 'addressLines'>> | null
   lat: number | null
   lng: number | null
   mapsUrl: string | null
@@ -54,15 +56,33 @@ interface RawPlace {
   userRatingCount?: number
   regularOpeningHours?: { periods?: unknown[] }
   timeZone?: { id?: string }
-  postalAddress?: unknown
+  postalAddress?: Partial<PostalAddress>
+  addressComponents?: { types?: string[]; longText?: string; shortText?: string }[]
   reviews?: unknown[]
 }
 
+/** Area components let the reader complete a street address by hand. */
+function normalizeAddressArea({ postalAddress, addressComponents }: RawPlace): PlaceDetails['addressArea'] {
+  const component = (type: string) => addressComponents?.find(part => part.types?.includes(type))
+  const country = postalAddress?.regionCode ?? component('country')?.shortText
+  const area = {
+    regionCode: country && new RegExp(POSTAL_REGION_CODE_PATTERN).test(country) ? country : undefined,
+    languageCode: postalAddress?.languageCode,
+    locality: postalAddress?.locality ?? component('locality')?.longText ?? component('postal_town')?.longText,
+    sublocality: postalAddress?.sublocality ?? component('sublocality_level_1')?.longText ?? component('sublocality')?.longText,
+    administrativeArea: postalAddress?.administrativeArea ?? component('administrative_area_level_1')?.longText,
+    postalCode: postalAddress?.postalCode ?? component('postal_code')?.longText,
+  }
+  return Object.values(area).some(Boolean) ? area : null
+}
+
 function normalizeDetail(place: RawPlace): PlaceDetails {
+  const address = place.postalAddress?.addressLines?.length ? parsePostalAddress(place.postalAddress) : null
   return {
     placeId: place.id ?? '',
     name: place.displayName?.text ?? '',
-    address: parsePostalAddress(place.postalAddress),
+    address,
+    addressArea: address ? null : normalizeAddressArea(place),
     lat: place.location?.latitude ?? null,
     lng: place.location?.longitude ?? null,
     mapsUrl: place.googleMapsUri ?? null,
@@ -295,7 +315,7 @@ export async function getPlaceDetails(
   const response = await fetch(`${PLACES_BASE}/${encodeURIComponent(placeId)}?${query}`, {
     headers: {
       'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': options.purpose === 'address' ? 'id,postalAddress,timeZone,location' : DETAIL_FIELD_MASK,
+      'X-Goog-FieldMask': options.purpose === 'address' ? 'id,postalAddress,addressComponents,timeZone,location' : DETAIL_FIELD_MASK,
     },
   })
 

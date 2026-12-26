@@ -29,3 +29,26 @@ diff --git a/package.json b/package.json
      },
      "./types": {
        "dev-source": "./src/types/index.ts",
+diff --git a/dist/plugins/email-otp/routes.mjs b/dist/plugins/email-otp/routes.mjs
+--- a/dist/plugins/email-otp/routes.mjs
++++ b/dist/plugins/email-otp/routes.mjs
+@@ -39,17 +39,12 @@
+ 		type
+ 	}, ctx) || defaultOTPGenerator(opts);
+ 	const storedOTP = await storeOTP(ctx, opts, otp);
++	// Verification identifiers are not unique, so an insert does not replace the old OTP.
++	await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier);
+ 	await ctx.context.internalAdapter.createVerificationValue({
+ 		value: `${storedOTP}:0`,
+ 		identifier,
+ 		expiresAt: getDate(opts.expiresIn, "sec")
+-	}).catch(async () => {
+-		await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier);
+-		await ctx.context.internalAdapter.createVerificationValue({
+-			value: `${storedOTP}:0`,
+-			identifier,
+-			expiresAt: getDate(opts.expiresIn, "sec")
+-		});
+ 	});
+ 	return otp;
+ }

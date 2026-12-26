@@ -138,13 +138,39 @@ when qualifying a release that changes Airbnb synchronization.
 
 A release that changes the Channex events Blawby takes (`CHANNEX_WEBHOOK_EVENTS`)
 brings every registered webhook into line after its deploy, staging first.
-Channex sends only the events a webhook's `event_mask` names, and delivers a
-property's events to that property's own webhook instead of the global one
-([webhooks](https://docs.channex.io/api-v.1-documentation/webhook-collection)).
-List the account's webhooks (`GET /webhooks`), then run
-`corepack yarn channex:webhook --env <staging|production> --apply` for the
-global webhook and again with `--property <id>` for each property that has its
-own. Repeat each without `--apply`; every scope reports `unchanged`.
+Channex sends the events in each webhook's `event_mask`. The property webhook
+takes precedence only when the global webhook has the same callback URL.
+With [different callbacks](https://docs.channex.io/api-v.1-documentation/webhook-collection/update-webhook-api),
+the same event can reach both staging and production. Check the target account,
+each connected property and the callback before applying a change.
+The release operator runs one command per environment and account, with the key of the Channex
+account and the secret of the Worker it calls in the environment:
+
+```sh
+CHANNEX_API_KEY=<staging.channex.io key> CHANNEX_WEBHOOK_SECRET=<staging Worker secret> \
+  corepack yarn channex:webhook --env staging --apply
+CHANNEX_API_KEY=<staging.channex.io key> CHANNEX_WEBHOOK_SECRET=<production Worker secret> \
+  corepack yarn channex:webhook --env production --apply
+CHANNEX_API_KEY=<CHANNEX_PRODUCTION_ROUTE api_key> CHANNEX_WEBHOOK_SECRET=<CHANNEX_PRODUCTION_ROUTE webhook_secret> \
+  corepack yarn channex:webhook --env production --account transfer --apply
+```
+
+- `--env staging`: staging shares the staging.channex.io account with
+  production, so each Channex property connected in staging's database gets
+  its own webhook to staging. If a property is missing from the account,
+  check its connection and any transfer before changing registrations.
+- `--env production`: the global webhook of the staging.channex.io account,
+  including any property also connected in staging.
+- `--env production --account transfer`: the global webhook of the
+  app.channex.io account, where `CHANNEX_PRODUCTION_ROUTE`'s transferred
+  properties live. Production's connected homes are there, so this is the one
+  hosts depend on.
+
+Run each again without `--apply` and verify that every scope reports `unchanged`.
+List each account's webhooks (`GET /webhooks`) and confirm that they are active.
+Identify any property webhook with no corresponding connection before retiring it.
+Check a delivery in Channex and the resulting reservation, message, review or
+listing status in the intended workspace.
 
 The release that adds `business.created` to `EVENTS` puts the new owner's
 request headers in that message. To go back to a Worker from before it, first
@@ -511,7 +537,6 @@ the following before resuming ordinary operations:
 | Channex availability alarm | It sends pending night changes. Check the channel state and pending sends alongside the live rows. |
 | Calendar alarm | It enqueues calendar work on `blawby-events`. Keep that queue held through the final catch-up. |
 | Busy-calendar alarm | It refreshes watches and busy times. Check the persisted watch, token and intervals together if a refresh ran on both databases. |
-| Connected-calendar cron | It refreshes feeds and night blocks. Check the feed result and the live home calendar together. |
 | Google Places cron | It updates location sync state, reviews and usage events. Check the provider refresh before reconciling a source row. |
 | Reservation webhook cron | It marks activity entries enqueued and puts deliveries on the held reservation queue. Check for the same event in the queue before re-enqueuing a reviewed row. |
 

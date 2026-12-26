@@ -6,7 +6,6 @@ import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/c
 import { changeNightPrice, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, stayWeekendPrice, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { calendarExportUrl, prepareConnectedCalendars } from '~/server/domain/stay-connected-calendars'
 import { prepareStayHomeCore, prepareStayHomeNames, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './catalog-document'
 import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
@@ -173,43 +172,6 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
   const locale = applicationLocale(event)
   const text = (key: string, values?: Record<string, number | string>) => platformText(locale, `cms.${key}`, values)
   const index = calendarSettingsLink(slug, scope, '/stay')
-  if (field === 'connected-calendars') {
-    const plan = prepareConnectedCalendars(product)
-    return { slug, statements: plan.queries, read: async ({ rows, env, organization }) => {
-      const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-      if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
-      const { calendar_export_token, calendars, timezone } = plan.read(rows)
-      const path = `/api/dashboard/stay-homes/${encodeURIComponent(product)}/connected-calendars?${new URLSearchParams({ org: slug })}`
-      const confirm = (label: string, detail: string) => ({ title: label, detail, confirm_label: label, cancel_label: text('cancel') })
-      const action = (label: string, body: Record<string, unknown>, detail: string) => ({
-        kind: 'request' as const, label, requests: [{ path, method: 'POST' as const, body }], confirm: confirm(label, detail),
-      })
-      const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })
-      const replace = text('replace_calendar_link')
-      const remove = text('remove')
-      return finishCatalogDocument(event, {
-        title: text('calendar_import'), lead: text('connected_calendar_intro'), presentation: dashboardPresentation,
-        back_to: index.to, cancel_label: text('cancel'), save_label: text('add_calendar'), require_valid_save: true,
-        link_cards_before_fields: true,
-        link_cards: [{ id: 'export', title: text('connected_calendar_export_step'), url: calendarExportUrl(env, calendar_export_token),
-          copy_only: true, open_label: text('open_calendar'), copy_label: text('copy_link'), copied_label: text('copied'), copy_error: text('calendar_link_copy_failed') }],
-        fields: [
-          { key: 'url', kind: 'url', label: text('other_website_calendar_link'), value: '', trim: true, section_heading: text('connected_calendar_import_step') },
-          { key: 'name', kind: 'text', label: text('connected_calendar_name'), value: '', trim: true, max_length: 100 },
-        ],
-        rows: [
-          ...calendars.map(calendar => ({ id: calendar.id, label: calendar.name, group: 'connections',
-            summary: calendar.last_read_at ? text('connected_calendar_last_read', { value_1: date.format(new Date(calendar.last_read_at)) }) : undefined,
-            ...(calendar.last_failure ? { lines: [text(calendar.last_failure)], status: 'error' as const } : {}),
-            action: action(remove, { operation: 'remove', id: calendar.id }, text('remove_connected_calendar_detail')),
-          })),
-          { id: 'replace', group: 'export-settings', label: replace, action: action(replace, { operation: 'replace_address' }, text('replace_calendar_link_detail')) },
-        ],
-        groups: [{ id: 'connections', label: text('connected_calendars'), before_fields: true }, { id: 'export-settings', label: '' }],
-        commit: { kind: 'submit_request', method: 'POST', path, base: { operation: 'add' }, success_key: 'message' },
-      })
-    } }
-  }
   // The calendar's settings open the listing's own editors in place: they return here, and every screen under them keeps the Calendar tab.
   const inCalendar: CalendarSettingsContext = { back: index.to, link: path => calendarSettingsLink(slug, scope, `/stay/${path}`) }
   const plan = prepareStayHomeCore(product)
@@ -352,8 +314,6 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
         setting('advance-notice'), setting('preparation-time'), setting('availability-window'),
         setting('gap-nights'), setting('last-minute-window'), setting('last-minute-minimum'),
         card(restrictionsId, text('more_availability_settings'), { summary: text('restrict_checkin_and_checkout_days'), icon: 'i-lucide-chevron-right' }),
-        { id: 'connect-calendars-heading', label: text('connect_calendars'), summary: text('sync_all_of_your_hosting_calendars'), heading: true as const },
-        card('connected-calendars', text('connect_to_another_website'), { icon: 'i-lucide-chevron-right' }),
       ],
       cancellations: () => stayCancellationRows(slug, home.product_id, locale, home, inCalendar),
     }

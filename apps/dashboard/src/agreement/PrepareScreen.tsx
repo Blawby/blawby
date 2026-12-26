@@ -8,7 +8,7 @@ import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
 import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
 import { FieldScroll } from '../KeyboardSpace'
-import { writeDone, Said } from '../catalog/ink'
+import { Said } from '../catalog/ink'
 import { isEmailAddress } from '../../../../shared/email-address'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
@@ -40,7 +40,7 @@ function StoreCopy({ host, screen, ink }: Parts) {
     setError('')
     try {
       if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
-      if (await host.upload(screen.endpoints.store, 'file', screen, 'pdf').catch(writeDone(host)) !== undefined) await leave(host, screen.back_to)
+      if (await host.upload(screen.endpoints.store, 'file', screen, 'pdf') !== undefined) await leave(host, screen.back_to)
     } catch (cause) { setError(say(cause)) } finally { setBusy(false) }
   }
   return <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16 }}>
@@ -98,7 +98,7 @@ function Prepare({ host, screen, ink }: Parts) {
     setError('')
     try {
       if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
-      if (await host.upload(screen.endpoints.store, 'file', screen, 'pdf').catch(writeDone(host)) !== undefined) await leave(host, screen.back_to)
+      if (await host.upload(screen.endpoints.store, 'file', screen, 'pdf') !== undefined) await leave(host, screen.back_to)
     } catch (cause) { fail(cause) } finally { setBusy(undefined) }
   }
   const closeWorkspace = () => {
@@ -111,7 +111,7 @@ function Prepare({ host, screen, ink }: Parts) {
     setBusy('send')
     setError('')
     try {
-      await host.pdf.post(screen.endpoints.send, file, { details: JSON.stringify({ signers: chosen, fields: fields.map(({ id: _id, ...field }) => field) }) }).catch(writeDone(host))
+      await host.pdf.post(screen.endpoints.send, file, { details: JSON.stringify({ signers: chosen, fields: fields.map(({ id: _id, ...field }) => field) }) })
       await leave(host, screen.back_to)
     } catch (cause) { fail(cause) } finally { setBusy(undefined) }
   }

@@ -212,9 +212,14 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const range = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: session.timezone }).formatRange(new Date(session.starts_at), new Date(session.ends_at)).replace(/[\u00a0\u2009\u202f]/g, ' ')
     await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}\nAwaiting review`, { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
-    // The record's Help Center link opens a page that exists.
-    const help = await detail.getByTestId('catalog-help').getAttribute('href')
-    expect((await memberPage.request.get(new URL(help!, memberPage.url()).href)).status()).toBe(200)
+    // The seeded platform owns Help. Never follow a link or redirect to a live site from CI.
+    const help = new URL('/help', baseURL!).href
+    const helpLink = detail.getByTestId('catalog-help')
+    await expect(helpLink).toHaveAttribute('href', '/help')
+    await expect(helpLink).toHaveJSProperty('href', help)
+    const support = await memberPage.request.get(help, { maxRedirects: 0 })
+    expect(support.status()).toBe(200)
+    expect(await support.text()).toContain('Blawby Support')
     // Their initial is drawn in the header and again in Clients.
     await expect(detail.getByText('M', { exact: true })).toHaveCount(2)
     await expect(detail.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()

@@ -80,7 +80,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # CIMD client metadata must be public HTTPS, which localhost cannot serve.
       MCP_CIMD_CLIENT_URL: https://staging.blawby.com/api/auth/oauth2/test-client-metadata
-      PLAYWRIGHT_HELP_URL: https://blawby.com/help
       PLAYWRIGHT_WORKERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

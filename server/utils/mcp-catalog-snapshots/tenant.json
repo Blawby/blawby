@@ -1,93 +1,8 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:1014bad1fe106452bf61f8da60ac1f0c7f1b60256d1dfb7e9cb04b80d431b188",
-  "documentationFingerprint": "sha256:63ef6cf280d40497753b7d80b1a42c43432a83cc2e5d2ae6a2101d155d246654",
+  "fingerprint": "sha256:c229d598d9679b99e2cfb462308daa4954521d38221b40ac342c80117357aa44",
+  "documentationFingerprint": "sha256:dfed6bbef2b46d3fdc8b97d0e01c940760dfefdb8b8d6f5b16a84c73908d91da",
   "tools": [
-    {
-      "name": "add_connected_calendar",
-      "title": "Add connected calendar",
-      "description": "Block this home’s nights from another website’s HTTPS calendar link. To sync the other way, give that website the home’s calendar_export_url from get_product.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          },
-          "organization_id": {
-            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
-            "minLength": 1,
-            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-            "type": "string"
-          },
-          "product_id": {
-            "description": "A stay product.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "url": {
-            "format": "uri",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "product_id",
-          "url",
-          "name"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "last_read_at": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "name": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "nights_found": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "last_read_at",
-          "nights_found"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true,
-        "readOnlyHint": false,
-        "title": "Add connected calendar"
-      },
-      "securitySchemes": [
-        {
-          "scopes": [
-            "tenant"
-          ],
-          "type": "oauth2"
-        }
-      ],
-      "domain": "stays",
-      "minimumRole": "admin",
-      "requiredEntitlement": null,
-      "fileParams": [],
-      "uiResourceUri": null
-    },
     {
       "name": "add_google_ads_keywords",
       "title": "Add Google Ads keywords",
@@ -9273,7 +9188,7 @@
                   "type": "string"
                 },
                 "listing_status": {
-                  "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                  "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                   "enum": [
                     "listed",
                     "unlisted"
@@ -18209,7 +18124,7 @@
                 "type": "string"
               },
               "listing_status": {
-                "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                 "enum": [
                   "listed",
                   "unlisted"
@@ -43330,10 +43245,6 @@
             },
             "type": "array"
           },
-          "calendar_export_url": {
-            "description": "Private shareable .ics address for a home, available to its managers.",
-            "type": "string"
-          },
           "product": {
             "additionalProperties": false,
             "properties": {
@@ -44229,7 +44140,7 @@
                 "type": "string"
               },
               "listing_status": {
-                "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                 "enum": [
                   "listed",
                   "unlisted"
@@ -47067,7 +46978,7 @@
                   "type": "string"
                 },
                 "listing_status": {
-                  "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                  "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                   "enum": [
                     "listed",
                     "unlisted"
@@ -61275,21 +61186,6 @@
                 "closed_to_departure": {
                   "type": "boolean"
                 },
-                "connected_calendar": {
-                  "description": "The calendar holding this night closed. Its name is null when it belongs to a home the caller cannot read.",
-                  "properties": {
-                    "name": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "name"
-                  ],
-                  "type": "object"
-                },
                 "date": {
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                   "type": "string"
@@ -64208,121 +64104,6 @@
         }
       ],
       "domain": "products",
-      "minimumRole": "admin",
-      "requiredEntitlement": null,
-      "fileParams": [],
-      "uiResourceUri": null
-    },
-    {
-      "name": "list_connected_calendars",
-      "title": "List connected calendars",
-      "description": "List the outside calendars connected to a home and any failure reading them.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "organization_id": {
-            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
-            "minLength": 1,
-            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-            "type": "string"
-          },
-          "product_id": {
-            "description": "A stay product.",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "product_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "calendars": {
-            "items": {
-              "properties": {
-                "id": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "last_failure": {
-                  "description": "Why the last read failed, as a message key. Null after a successful read.",
-                  "enum": [
-                    "calendar_feed_recurring",
-                    "calendar_feed_too_large",
-                    "calendar_feed_unreadable",
-                    "calendar_feed_https",
-                    "calendar_feed_use_external",
-                    "calendar_feed_load_failed",
-                    "calendar_feed_redirects",
-                    null
-                  ],
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "last_read_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "organization_id": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "product_id": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "url": {
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "product_id",
-                "organization_id",
-                "name",
-                "url",
-                "last_read_at",
-                "last_failure"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "calendars"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": true,
-        "title": "List connected calendars"
-      },
-      "securitySchemes": [
-        {
-          "scopes": [
-            "tenant"
-          ],
-          "type": "oauth2"
-        }
-      ],
-      "domain": "stays",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -68378,7 +68159,7 @@
                   "type": "string"
                 },
                 "listing_status": {
-                  "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                  "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                   "enum": [
                     "listed",
                     "unlisted"
@@ -84306,74 +84087,6 @@
       "uiResourceUri": null
     },
     {
-      "name": "remove_connected_calendar",
-      "title": "Remove connected calendar",
-      "description": "Stop reading an outside calendar and free the nights it blocked.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "description": "ID from list_connected_calendars.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "organization_id": {
-            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
-            "minLength": 1,
-            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-            "type": "string"
-          },
-          "product_id": {
-            "description": "A stay product.",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "product_id",
-          "id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "removed": {
-            "const": true
-          }
-        },
-        "required": [
-          "id",
-          "removed"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": true,
-        "openWorldHint": true,
-        "readOnlyHint": false,
-        "title": "Remove connected calendar"
-      },
-      "securitySchemes": [
-        {
-          "scopes": [
-            "tenant"
-          ],
-          "type": "oauth2"
-        }
-      ],
-      "domain": "stays",
-      "minimumRole": "admin",
-      "requiredEntitlement": null,
-      "fileParams": [],
-      "uiResourceUri": null
-    },
-    {
       "name": "remove_organization_member",
       "title": "Remove organization member",
       "description": "Remove a teammate from this business.",
@@ -84449,65 +84162,6 @@
         }
       ],
       "domain": "organizations",
-      "minimumRole": "admin",
-      "requiredEntitlement": null,
-      "fileParams": [],
-      "uiResourceUri": null
-    },
-    {
-      "name": "replace_stay_calendar_address",
-      "title": "Replace stay calendar address",
-      "description": "Replace a home’s calendar export link. The old one stops working at once.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "organization_id": {
-            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
-            "minLength": 1,
-            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-            "type": "string"
-          },
-          "product_id": {
-            "description": "A stay product.",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "product_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "calendar_export_url": {
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "calendar_export_url"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": true,
-        "readOnlyHint": false,
-        "title": "Replace stay calendar address"
-      },
-      "securitySchemes": [
-        {
-          "scopes": [
-            "tenant"
-          ],
-          "type": "oauth2"
-        }
-      ],
-      "domain": "stays",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -90128,7 +89782,7 @@
                 "type": "string"
               },
               "listing_status": {
-                "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                 "enum": [
                   "listed",
                   "unlisted"
@@ -92898,21 +92552,6 @@
                 },
                 "closed_to_departure": {
                   "type": "boolean"
-                },
-                "connected_calendar": {
-                  "description": "The calendar holding this night closed. Its name is null when it belongs to a home the caller cannot read.",
-                  "properties": {
-                    "name": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "name"
-                  ],
-                  "type": "object"
                 },
                 "date": {
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
@@ -101314,7 +100953,7 @@
                   "type": "string"
                 },
                 "listing_status": {
-                  "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                  "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                   "enum": [
                     "listed",
                     "unlisted"
@@ -112369,7 +112008,7 @@
                 "type": "string"
               },
               "listing_status": {
-                "description": "Home only: listed when published and every connected booking channel accepts bookings.",
+                "description": "listed when published and guests can book it, on the website and every connected booking channel.",
                 "enum": [
                   "listed",
                   "unlisted"
@@ -124153,16 +123792,16 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use update_collection (product_ids, sort_order) only when the user requests a new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:06d9c357bdb59962a2482c9a6977415731cf6331e06807997e4e13362f6d949c",
-        "get_product": "sha256:16c344308e2a85f2578b98c02ea2a498e9f7b65520a8798ad52850d020c172da",
+        "create_product": "sha256:9bb18a19644ba10eddf88cf25f46732d6d62bb1a7a8ad6d7fae1e6c9e62d472a",
+        "get_product": "sha256:da7fe3205c5316a10721ceb1b14ac0676e806bc28fc4d767e34ca437784ee816",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_organizations": "sha256:5be031375fb751c73dcb1ac5b5818e7a81b848a47ca698e5f3a97e96ed70c67b",
-        "list_products": "sha256:582e452e1de2b1986e50a666dbe8bb48eafd5b245afc3cdc264a1e2a6cc4c05d",
-        "update_collection": "sha256:6731af09744c2a0a83edb9edee587a77d31e404bfe34e6183163aec2a1452544",
+        "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
+        "update_collection": "sha256:765175d7661b620a58f024f0ec6504167cbb167c194ec780877276d9acefa01e",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_product": "sha256:f588f66a58cae3eb8fbcbb0c7b20929f13f13a45b7181daf4f8abab666f6b160"
+        "update_product": "sha256:0ea11542f709157f99f617f05e65fc7edd49c3bf3239a8efb80b01d72cfe82ae"
       }
     },
     {
@@ -124205,12 +123844,12 @@
         "text": "Create a bookable offering from: <description> Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices. Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID. Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or set_media for existing assets. Open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:06d9c357bdb59962a2482c9a6977415731cf6331e06807997e4e13362f6d949c",
-        "get_product": "sha256:16c344308e2a85f2578b98c02ea2a498e9f7b65520a8798ad52850d020c172da",
+        "create_product": "sha256:9bb18a19644ba10eddf88cf25f46732d6d62bb1a7a8ad6d7fae1e6c9e62d472a",
+        "get_product": "sha256:da7fe3205c5316a10721ceb1b14ac0676e806bc28fc4d767e34ca437784ee816",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
-        "list_products": "sha256:582e452e1de2b1986e50a666dbe8bb48eafd5b245afc3cdc264a1e2a6cc4c05d",
+        "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "save_media_attachment": "sha256:cc9e636a26151074c36e81f9b3b7e06c8d9141f9712e50abed3101aea1be3a2e",
         "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a"
       }
@@ -124269,7 +123908,7 @@
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
-        "get_product": "sha256:16c344308e2a85f2578b98c02ea2a498e9f7b65520a8798ad52850d020c172da",
+        "get_product": "sha256:da7fe3205c5316a10721ceb1b14ac0676e806bc28fc4d767e34ca437784ee816",
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:cc9e636a26151074c36e81f9b3b7e06c8d9141f9712e50abed3101aea1be3a2e",
@@ -124285,14 +123924,14 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:06d9c357bdb59962a2482c9a6977415731cf6331e06807997e4e13362f6d949c",
+        "create_product": "sha256:9bb18a19644ba10eddf88cf25f46732d6d62bb1a7a8ad6d7fae1e6c9e62d472a",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_organizations": "sha256:5be031375fb751c73dcb1ac5b5818e7a81b848a47ca698e5f3a97e96ed70c67b",
-        "list_products": "sha256:582e452e1de2b1986e50a666dbe8bb48eafd5b245afc3cdc264a1e2a6cc4c05d",
+        "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "publish_website": "sha256:55191e56c8f4eddd54c4f1f63fa6c9eea3e5fe62146705cd2af5c4b58f81767a",
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
@@ -124311,12 +123950,12 @@
       },
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
-        "get_product": "sha256:16c344308e2a85f2578b98c02ea2a498e9f7b65520a8798ad52850d020c172da",
+        "get_product": "sha256:da7fe3205c5316a10721ceb1b14ac0676e806bc28fc4d767e34ca437784ee816",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
-        "list_products": "sha256:582e452e1de2b1986e50a666dbe8bb48eafd5b245afc3cdc264a1e2a6cc4c05d",
-        "update_product": "sha256:f588f66a58cae3eb8fbcbb0c7b20929f13f13a45b7181daf4f8abab666f6b160"
+        "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
+        "update_product": "sha256:0ea11542f709157f99f617f05e65fc7edd49c3bf3239a8efb80b01d72cfe82ae"
       }
     },
     {
@@ -124331,10 +123970,10 @@
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
-        "list_products": "sha256:582e452e1de2b1986e50a666dbe8bb48eafd5b245afc3cdc264a1e2a6cc4c05d",
+        "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a",
-        "update_product": "sha256:f588f66a58cae3eb8fbcbb0c7b20929f13f13a45b7181daf4f8abab666f6b160",
+        "update_product": "sha256:0ea11542f709157f99f617f05e65fc7edd49c3bf3239a8efb80b01d72cfe82ae",
         "update_site_page": "sha256:f89ab6e53d3bf2716d233f0be4b2ce144633aeb21846e442208100e8dcb20311"
       }
     },
@@ -124350,14 +123989,14 @@
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
-        "get_product": "sha256:16c344308e2a85f2578b98c02ea2a498e9f7b65520a8798ad52850d020c172da",
+        "get_product": "sha256:da7fe3205c5316a10721ceb1b14ac0676e806bc28fc4d767e34ca437784ee816",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
-        "list_products": "sha256:582e452e1de2b1986e50a666dbe8bb48eafd5b245afc3cdc264a1e2a6cc4c05d",
+        "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "update_product": "sha256:f588f66a58cae3eb8fbcbb0c7b20929f13f13a45b7181daf4f8abab666f6b160"
+        "update_product": "sha256:0ea11542f709157f99f617f05e65fc7edd49c3bf3239a8efb80b01d72cfe82ae"
       }
     }
   ]

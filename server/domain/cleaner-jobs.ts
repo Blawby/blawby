@@ -4,7 +4,7 @@ import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
-import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
+import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { notifyTaskStarting } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
@@ -188,9 +188,11 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       const plan: PlannedSend[] = []
       const subject: JobSubject | null = isJobTask(task) ? jobSubject(task) : null
       if (task.kind === 'turnover' && task.party === null) throw new Error(`The stay of clean ${task.id} could not be read`)
-      const starts = task.kind === 'turnover' ? task.starts_at : task.due_at
+      const date = task.kind === 'turnover'
+        ? turnoverStartDay(task, task.checkout_day ?? (task.checkout === null ? null : bookingDay(task.checkout, task.stay_timezone!)))
+        : task.due_at === null ? null : localDateAt(new Date(task.due_at), task.timezone)
       const facts: JobFacts | null = isJobTask(task) ? { task_id: task.id, kind: task.kind as JobFacts['kind'], status: task.status, product_id: task.product_id, home: task.home, title: task.title, guest: task.guest?.trim() ? firstName(task.guest) : null, party: task.party,
-        date: starts !== null ? localDateAt(new Date(starts), task.timezone) : task.checkout_day ?? (task.checkout === null ? null : bookingDay(task.checkout, task.stay_timezone!)) } : null
+        date } : null
       const jobPrefix = `job:${task.id}:`
       const endKeys = jobEndKeys(task.id)
       const isJobPost = (key: string) => key.startsWith(jobPrefix)

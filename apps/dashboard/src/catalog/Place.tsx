@@ -68,11 +68,12 @@ export function PlaceControl({ field, value, host, setValues, opened, open, disa
     try {
       const details = await host.request(place.details_path, 'POST', { ...'latitude' in suggestion ? suggestion : { google_place_id: suggestion.google_place_id }, session_token: session, purpose: place.purpose })
       if (!isRecord(details)) throw new Said(place.details_failed_label)
-      const address = isRecord(details.address) ? details.address : {}
-      const lines = Array.isArray(address.addressLines) ? address.addressLines.map(String) : []
+      const postalAddress = isRecord(details.address) ? details.address : null
+      const lines = Array.isArray(postalAddress?.addressLines) ? postalAddress.addressLines.map(String) : []
       // A place with no street address (a road, an area) still fills its country, town and pin, and the reader enters the street.
-      const complete = typeof address.regionCode === 'string' && Array.isArray(address.addressLines)
+      const complete = typeof postalAddress?.regionCode === 'string' && lines.length > 0
       if (!complete && !place.fields) throw new Said(place.no_address_label)
+      const address = postalAddress ?? (isRecord(details.address_area) ? details.address_area : {})
       const t = place.targets
       const fill: Record<string, string> = { [field.key]: name }
       if (t.country) fill[t.country] = typeof address.regionCode === 'string' ? address.regionCode : ''

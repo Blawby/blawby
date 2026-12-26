@@ -1,4 +1,4 @@
-import type { HomeListingStatus } from '~/server/integrations/channex/listing-status'
+import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import { HTTPError, type H3Event } from 'nitro'
 import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
 import type { ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
@@ -13,21 +13,42 @@ import { platformText } from '~/shared/platform-locales'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
-export function listingBadge(label: string, tone: HomeListingStatus['tone']): NonNullable<CatalogRow['badge']> {
-  return { label, tone, dot_only: true }
+function channelLabels(row: ListingStatus['channels'][number], locale: string) {
+  return {
+    label: row.channel === 'website' ? platformText(locale, 'cms.your_website') : STAY_CHANNEL_LABELS[row.channel],
+    status: platformText(locale, row.status === 'in_progress' ? 'cms.listing_in_progress' : `cms.${row.status}`),
+  }
+}
+
+function mixed(status: ListingStatus) {
+  return status.tone !== 'success' && status.channels.some(row => row.status !== 'unlisted')
+}
+
+export function listingBadge(status: ListingStatus, locale: string): NonNullable<CatalogRow['badge']> {
+  const label = mixed(status) ? status.channels.map(row => {
+    const channel = channelLabels(row, locale)
+    return `${channel.label}, ${channel.status}`
+  }).join('. ') : platformText(locale, `cms.${status.status}`)
+  return { label, tone: status.tone, dot_only: true }
+}
+
+export function listingHeading(status: ListingStatus, locale: string) {
+  return mixed(status)
+    ? { label: platformText(locale, 'cms.listing_status'), badge: listingBadge(status, locale) }
+    : { label: platformText(locale, `cms.${status.status}`) }
 }
 
 /** One row per place the home should be bookable; a red or amber row opens what fixes it, the website's its visibility (Accept bookings sits beside it). */
-export function listingChannelRows(status: HomeListingStatus, slug: string, base: string, locale: string, manage: boolean): NonNullable<CatalogRow['status_rows']> {
+export function listingChannelRows(status: ListingStatus, slug: string, base: string, locale: string, manage: boolean): NonNullable<CatalogRow['status_rows']> {
   const dashboard = `/dashboard/${encodeURIComponent(slug)}`
   return status.channels.map(row => {
     const channel = row.channel
     const website = channel === 'website'
     // Each channel's own connection screen; Booking.com has none of its own, so it opens the connections list.
     const destination = website ? `${base}/publication/visibility` : `${dashboard}/integrations${channel === 'booking_com' ? '' : `/${channel}`}`
-    return { id: `channel-${channel}`, label: website ? platformText(locale, 'cms.your_website') : STAY_CHANNEL_LABELS[channel],
-      badge: listingBadge(platformText(locale, row.status === 'in_progress' ? 'cms.listing_in_progress' : `cms.${row.status}`),
-        row.status === 'listed' ? 'success' : row.status === 'in_progress' ? 'warning' : 'error'),
+    const labels = channelLabels(row, locale)
+    return { id: `channel-${channel}`, label: labels.label,
+      badge: { label: labels.status, tone: row.status === 'listed' ? 'success' : row.status === 'in_progress' ? 'warning' : 'error', dot_only: true },
       ...manage && (website || row.status !== 'listed') ? { to: destination } : {} }
   })
 }
@@ -66,7 +87,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       const urls = public_url ? [['item', public_url] as const] : Object.entries(public_urls)
       const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? t('link_value_1', { value_1: place.title }) : t('link'), url, labelled: true as const, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
       const availability = leaf('availability', t('accept_bookings'), product.active ? t('accepting_new_bookings') : t('bookings_paused'))
-      const card = { id: 'listing-status', label: t(status.status), status_rows: listingChannelRows(status, slug, base, locale, owner) }
+      const card = { id: 'listing-status', ...listingHeading(status, locale), status_rows: listingChannelRows(status, slug, base, locale, owner) }
       // An unpublished home lists its steps to publish under its channels, the last opening Publish listing once the others are done.
       if (!published) {
         const host = product.stay.assigned_member_id

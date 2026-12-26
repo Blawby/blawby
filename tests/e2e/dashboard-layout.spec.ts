@@ -1,7 +1,7 @@
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { pick } from 'zod/mini'
-import { captureWholePage, cutNextAnswer, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -717,7 +717,7 @@ test('each calendar setting of a home opens from its settings list', async ({ pa
     'restricted-check-in-checkout': ['group', 'Restricted check-in'], 'non-refundable': ['radiogroup', 'Additional policy options'],
   } as const
   for (const [name, section, category, control] of [
-    ['pricing', '', 'pricing', 'catalog-nightly'], ['availability', '', 'availability', 'catalog-connected-calendars'], ['cancellations', '', 'cancellations', 'catalog-additional'],
+    ['pricing', '', 'pricing', 'catalog-nightly'], ['availability', '', 'availability', 'catalog-restricted-check-in-checkout'], ['cancellations', '', 'cancellations', 'catalog-additional'],
     ...Object.keys(editors).map(id => id === 'non-refundable' ? [id, '/cancellation-additional', 'cancellations', 'catalog-save'] as const : [id, `/${id}`, 'availability', 'catalog-save'] as const),
     ['discounts', '', 'discounts', 'catalog-trip-length'],
   ] as const) {
@@ -2213,8 +2213,6 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(description).toHaveValue('Keep this unsaved task')
   await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended', data: { code: 'ORGANIZATION_NOT_FOUND' } } }), { times: 1 })
-  // A refusal whose body never finished is still that refusal.
-  await cutNextAnswer(page, 'GET', '/api/dashboard/today')
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
   await expect(page.getByText('Workspace access ended', { exact: true })).toHaveCount(0)
@@ -4870,12 +4868,10 @@ test.describe('dashboard pane hierarchy', () => {
     await repair.click()
     const title = 'Review the guest arrival message ' + testInfo.retry
     await task.getByLabel(/^What needs doing/).fill(title)
-    // The server makes the task and its answer is cut short: the form closes as saved, and Today shows the one task.
-    await cutNextAnswer(page, 'POST', taskCollectionPath(tenant.organizationId))
-    const answered = page.waitForResponse(response =>
-      new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Saved form completion')
+    // The server makes the task: the form closes as saved, and Today shows the one task.
+    const made = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === taskCollectionPath(tenant.organizationId))
     await task.getByTestId('catalog-save').click()
-    expect((await answered).status()).toBe(200)
+    expect((await made).status()).toBe(201)
     await expect(task).toHaveCount(0)
     // The undated task is today's work in Today's task section: its own grid under "You have … tasks", or the first grid when nothing else heads the day.
     const item = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: title })
@@ -5206,13 +5202,19 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(catalogService).toHaveAttribute('href', `${services}/products/${productId}`)
       await expect(catalogService).toContainText(renamed)
       await expect(catalogService).toContainText('Add a photo')
-      await expect(catalogService).toContainText('Unlisted')
+      await expect(catalogService).toHaveAccessibleName(/ Unlisted$/)
+      await page.screenshot({ path: info.outputPath('catalog-paged-offerings.png'), animations: 'disabled' })
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()
       // The editor opens on its rows, with no concern chosen, as when the service was made.
       await expect(page).toHaveURL(`${services}/products/${productId}`)
       await expectPanes(page, ['product'])
+      const listingStatus = page.locator('#dashboard-panel-product').getByTestId('catalog-publication')
+      await expect(listingStatus).toContainText('Unlisted')
+      await expect(listingStatus.getByTestId('catalog-channel-website')).toHaveAccessibleName('Your website, Unlisted')
+      await listingStatus.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath('catalog-paged-offering-editor.png'), animations: 'disabled' })
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },

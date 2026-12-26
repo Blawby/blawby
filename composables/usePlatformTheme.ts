@@ -21,13 +21,8 @@ export function usePlatformTheme() {
   const setPreference = (nextPreference: PlatformThemePreference) => {
     preference.value = nextPreference
     if (import.meta.client) {
-      try {
-        localStorage.setItem(PLATFORM_THEME_STORAGE_KEY, nextPreference)
-      } catch {
-        // Theme preference remains in memory when browser storage is unavailable.
-      } finally {
-        sync()
-      }
+      localStorage.setItem(PLATFORM_THEME_STORAGE_KEY, nextPreference)
+      sync()
     }
   }
 

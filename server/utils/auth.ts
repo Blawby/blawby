@@ -11,7 +11,9 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { generateRandomString } from 'better-auth/crypto'
 import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
 import { loginMethodForPath } from '~/shared/auth/login-method'
-import { admin, anonymous, bearer, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
+import { admin, anonymous, bearer, emailOTP, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
+import { teamNotificationRecipient } from '~/server/utils/team-notification-link'
+import { pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
@@ -96,6 +98,7 @@ export function oauthSigningConfig(authBaseUrl: string) {
 
 export const organizationOptions = {
   creatorRole: 'owner',
+  requireEmailVerificationOnInvitation: true,
   ac: organizationAccessControl,
   roles: organizationRoles,
   // A business cannot exist without the currency it sells in and the clock it
@@ -514,11 +517,10 @@ function buildAuth(env: CloudflareEnv) {
         verifyNewStaffAccess(roles, invitation.listing_access)
         await validateInvitationGrants(db, { id: organization.id, vertical: organization.vertical ?? null }, roles, invitation.listing_access)
       },
-      beforeAcceptInvitation: async ({ invitation, organization, user }: { invitation: { role: string; listing_access?: unknown }; organization: { id: string; vertical?: string }; user: { emailVerified: boolean } }) => {
+      beforeAcceptInvitation: async ({ invitation, organization }: { invitation: { role: string; listing_access?: unknown }; organization: { id: string; vertical?: string } }) => {
         const grants = invitation.listing_access
         const roles = assertStaffRoles(organization.vertical ?? null, invitation.role)
         if (grants == null) return
-        if (!user.emailVerified) throw new APIError('FORBIDDEN', { code: 'INVITATION_EMAIL_UNVERIFIED', message: 'Verify your email before accepting listing access.' })
         await validateInvitationGrants(db, { id: organization.id, vertical: organization.vertical ?? null }, roles, grants)
       },
       beforeUpdateMemberRole: async ({ newRole, organization }: { newRole: string; organization: { id: string; vertical?: string } }) => {
@@ -608,6 +610,7 @@ function buildAuth(env: CloudflareEnv) {
   if (!env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY is required')
   const stripeClient = createStripeClient(env.STRIPE_SECRET_KEY)
   const loadStripePlans = createStripePlanLoader(stripeClient, env)
+  const signInCode = defineRequestState(() => ({ recovery: false, deliveryFailed: false }))
   const upgradeBilling = defineRequestState<{ items?: ReadonlySet<string>; separate: boolean } | undefined>(() => undefined)
 
   const instance = betterAuth({
@@ -628,9 +631,36 @@ function buildAuth(env: CloudflareEnv) {
     disabledPaths: [
       '/sign-in/phone-number', '/phone-number/request-password-reset', '/phone-number/reset-password', '/admin/remove-user',
       '/one-time-token/generate', '/one-time-token/verify',
+      '/email-otp/check-verification-otp', '/email-otp/verify-email', '/email-otp/request-password-reset',
+      '/forget-password/email-otp', '/email-otp/reset-password', '/email-otp/request-email-change', '/email-otp/change-email',
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/email-otp/send-verification-otp' || ctx.path === '/sign-in/email-otp') {
+          ctx.setHeader('cache-control', 'no-store')
+          const sending = ctx.path === '/email-otp/send-verification-otp'
+          const recovery = Object.hasOwn(ctx.body ?? {}, 'delivery_ref')
+          const reference = recovery ? 'delivery_ref' : 'invitation_id'
+          const fields = sending ? [reference] : [reference, 'otp']
+          if (Object.keys(ctx.body ?? {}).some(field => !fields.includes(field))) {
+            throw new APIError('BAD_REQUEST', { code: 'INVALID_LINK_VERIFICATION', message: 'Open the link from your email to request a code.' })
+          }
+          const recipient = recovery ? await teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET)
+            : await pendingInvitationRecipient(getOrgAdapter(ctx.context, configuredOrganizationOptions), ctx.body?.invitation_id)
+          const email = recipient?.email
+          if (!email) {
+            if (!recovery) throw new APIError('NOT_FOUND', { code: 'INVITATION_UNAVAILABLE', message: 'Invitation unavailable' })
+            if (sending) return ctx.json({ success: true })
+            throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
+          }
+          if (sending) {
+            await signInCode.set({ recovery, deliveryFailed: false })
+            return { context: { body: { email, type: 'sign-in' } } }
+          }
+          // The address comes from the invitation or delivery. Better Auth signs in
+          // that mailbox owner and replaces the current session cookie on success.
+          return { context: { body: { email } } }
+        }
         // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
         // The app opens only its own providers' authorization endpoints.
         if (ctx.path === '/expo-authorization-proxy') {
@@ -671,6 +701,9 @@ function buildAuth(env: CloudflareEnv) {
         }
       }),
       after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/email-otp/send-verification-otp' && (await signInCode.get()).deliveryFailed) {
+          return Response.json({ code: 'CODE_DELIVERY_FAILED', message: 'The code could not be sent. Try again.' }, { status: 502 })
+        }
         if (ctx.path === '/get-session' && dashboardAuthRead.getStore()?.results && ctx.context.session
           && ctx.context.returned && !(ctx.context.returned instanceof Error)
           && await ctx.getSignedCookie(ctx.context.authCookies.dontRememberToken.name, ctx.context.secret)) {
@@ -757,7 +790,12 @@ function buildAuth(env: CloudflareEnv) {
         create: {
           // A new sign-in starts in the business the person was last in: the active organization of their most recently
           // used session that is still a member's (Better Auth's own record). With none, post-login offers the chooser.
-          before: async (session) => {
+          before: async (session, context) => {
+            if (context?.path === '/sign-in/email-otp' && context.body?.delivery_ref !== undefined) {
+              const recipient = await teamNotificationRecipient(db, context.body.delivery_ref, env.BETTER_AUTH_SECRET)
+              if (recipient?.user_id !== session.userId) throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
+              return { data: { ...session, activeOrganizationId: recipient.organization_id } }
+            }
             if (session.activeOrganizationId || session.impersonatedBy) return
             const last = await queryFirst<{ organization_id: string }>(db, `SELECT s.activeOrganizationId AS organization_id FROM session s
               JOIN member m ON m.organizationId = s.activeOrganizationId AND m.userId = s.userId
@@ -824,6 +862,11 @@ function buildAuth(env: CloudflareEnv) {
           }
         },
         create: {
+          before: async (_user, context) => {
+            if (context?.path === '/sign-in/email-otp' && context.body?.delivery_ref !== undefined) {
+              throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
+            }
+          },
           after: async (user, context) => {
             if ((user as { isAnonymous?: boolean }).isAnonymous) return
             // A social sign-up arrives already verified, so it joins Product News
@@ -890,6 +933,20 @@ function buildAuth(env: CloudflareEnv) {
     plugins: [
       expo(),
       bearer(),
+      emailOTP({
+        storeOTP: 'hashed',
+        async sendVerificationOTP({ email, otp }, ctx) {
+          const locale = applicationLocale({ req: new Request(authBaseUrl, { headers: ctx?.headers }) })
+          const code = await signInCode.get()
+          try {
+            await (await loadAuthEmail()).sendSignInCode(env, { email, otp, locale, recovery: code.recovery })
+          } catch (error) {
+            // Better Auth reports its callback error and still answers success. The after hook surfaces the failed send.
+            await signInCode.set({ ...code, deliveryFailed: true })
+            throw error
+          }
+        },
+      }),
       oneTimeToken({
         disableClientRequest: true, disableSetSessionCookie: false, storeToken: 'hashed', expiresIn: 1,
         generateToken: async (_session, context) => {

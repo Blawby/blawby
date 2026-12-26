@@ -5,7 +5,7 @@ import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/dev
 import { mkdir, readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import { captureWholePage, cutNextAnswer } from './helpers'
+import { captureWholePage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
@@ -478,19 +478,24 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
       VALUES ('${airbnb}', '${organization}', '${product}', '${airbnb}', 'complete', 1, 1, 'sync_all', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`)
     for (const [state, change, title, label, tone] of [
       ['green', '', 'Listed', 'Listed', 'success'],
-      ['red', `UPDATE product_airbnb_listings SET has_availability = 0 WHERE ${airbnbRows}`, 'Unlisted', 'Unlisted', 'error'],
+      ['red', `UPDATE product_airbnb_listings SET has_availability = 0 WHERE ${airbnbRows}`, 'Listing status', 'Unlisted', 'error'],
       ['amber', `UPDATE product_airbnb_listings SET has_availability = 1, import_stage = 'mapping', enabled = 0 WHERE ${airbnbRows};
         INSERT INTO airbnb_sync_jobs (id, organization_id, listing_id, product_id, action, state, created_at, updated_at)
-        VALUES ('${airbnb}', '${organization}', '${airbnb}', '${product}', 'sync', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`, 'Unlisted', 'In progress', 'warning'],
+        VALUES ('${airbnb}', '${organization}', '${airbnb}', '${product}', 'sync', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`, 'Listing status', 'In progress', 'warning'],
     ] as const) {
       if (change) await localSql(baseURL!, change)
       await page.goto(publicationPath)
       await expect(statusCard.getByText(title, { exact: true })).toBeVisible()
+      await expect(statusCard.getByTestId('catalog-channel-website')).toHaveAccessibleName('Your website, Listed')
+      await expect(statusCard.getByTestId('catalog-channel-website').getByTestId('status-dot-success')).toBeVisible()
       await expect(statusCard.getByTestId('catalog-channel-airbnb')).toHaveAccessibleName(`Airbnb, ${label}`)
+      await expect(statusCard.getByTestId('catalog-channel-airbnb').getByTestId(`status-dot-${tone}`)).toBeVisible()
+      await expect(statusCard.getByTestId(`status-dot-${tone}`)).toHaveCount(2)
       await page.screenshot({ path: testInfo.outputPath(`listing-editor-status-airbnb-${state}-375.png`), animations: 'disabled' })
       await page.goto(`/dashboard/${slug}/products`)
       const tile = page.getByTestId(`selector-item-${productId}`).filter({ visible: true })
       await expect(tile.getByTestId(`status-dot-${tone}`)).toBeVisible()
+      if (state !== 'green') await expect(tile).toHaveAccessibleName(new RegExp(`Your website, Listed\\. Airbnb, ${label}$`))
       await page.screenshot({ path: testInfo.outputPath(`listing-editor-catalog-airbnb-${state}-375.png`), animations: 'disabled' })
     }
   } finally {
@@ -1800,12 +1805,6 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.screenshot({ path: info.outputPath(`listing-editor-row-09-${vertical}-featured-375.png`) })
   const imageBytes = await readFile(`tests/e2e/seed/media/${vertical === 'restaurant' ? 'dish' : 'office'}.avif`)
   await page.goto(`${base}/photo`)
-  // An upload whose answer was cut short has no photo to show, so the form says to check.
-  await cutNextAnswer(page, 'POST', `/api/editor/organizations/${organizationId}/media/upload`)
-  const unanswered = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Add photo', exact: true }).click()
-  await (await unanswered).setFiles({ name: 'listing-photo.avif', mimeType: 'image/avif', buffer: imageBytes })
-  await expect(page.getByText('That may not have saved. Check and try again.', { exact: true })).toBeVisible()
   const uploadFinished = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/media/upload'))
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Add photo', exact: true }).click()
@@ -1838,65 +1837,6 @@ for (const vertical of ['restaurant', 'service'] as const) test(`listing parity 
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Amount (USD)', exact: true })).toHaveValue('35.00')
   await page.screenshot({ path: info.outputPath(`listing-editor-row-10-${vertical}-price-375.png`) })
-})
-
-test('calendar settings show the home link and the reason an external calendar could not be read', async ({ page, baseURL }, testInfo) => {
-  test.setTimeout(120_000)
-  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Requires isolated CI D1')
-  const { slug, organizationId, productId, call } = await createStayHome(page, baseURL!)
-  await page.setViewportSize({ width: 375, height: 844 })
-  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
-  await page.goto(`/dashboard/${slug}/calendar/settings/stay?${new URLSearchParams({ product_id: productId, category: 'availability' })}`)
-  await page.getByRole('link', { name: 'Connect to another website', exact: true }).click()
-  await expect(page.getByText('Calendar import', { exact: true })).toBeVisible()
-  const product = await call<{ calendar_export_url: string }>('get_product', { product_id: productId })
-  expect(product.error).toBeNull()
-  const address = product.data!.calendar_export_url
-  const link = page.getByText(address, { exact: true })
-  await expect(link).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible()
-  await expect(page.getByText('Connected calendars', { exact: true })).toHaveCount(0)
-  const feed = await page.request.get(new URL(address).pathname)
-  expect(feed.status()).toBe(200)
-  expect(feed.headers()['content-type']).toBe('text/calendar; charset=utf-8')
-  expect(await feed.text()).toContain('BEGIN:VCALENDAR\r\n')
-  await captureWholePage(page, testInfo.outputPath('calendar-import-375.png'))
-  const input = page.getByRole('textbox', { name: 'Other website link' })
-  const add = page.getByRole('button', { name: 'Add calendar', exact: true })
-  await input.fill('http://other.example.test/calendar.ics')
-  await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other website')
-  await expect(add).toBeDisabled()
-  const ownExport = new URL(address)
-  ownExport.protocol = 'https:'
-  await input.fill(ownExport.href)
-  await add.click()
-  await expect(page.getByText('Use the calendar link from the other website.')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Calendar name' })).toHaveValue('Other website')
-
-  // A real feed, read by the Worker: one stay of three nights. The server's own sentence and the new row are on screen without scrolling, over the emptied form.
-  await input.fill('https://raw.githubusercontent.com/Blawby/blawby/ab4534aec6877bdaf474e58a26dfe622881f95e5/tests/e2e/fixtures/connected-calendar.ics')
-  await page.getByRole('textbox', { name: 'Calendar name' }).fill('Other site')
-  await add.click()
-  await expect(page.getByTestId('catalog-succeeded')).toHaveText('Calendar added')
-  await expect(page.getByTestId('catalog-succeeded')).toBeInViewport({ ratio: 1 })
-  await expect(page.getByText('Other site', { exact: true })).toBeInViewport({ ratio: 1 })
-  await expect(input).toHaveValue('')
-  await expect(page.getByText('This field is required')).toHaveCount(0)
-  await captureWholePage(page, testInfo.outputPath('calendar-import-saved-375.png'))
-
-  // The parser and scheduler are exercised on D1. This fixture supplies their saved
-  // failure to the actual settings document and shared renderer.
-  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-  await localSql(baseURL!, `INSERT INTO stay_connected_calendars (id, organization_id, product_id, name, url, last_read_at, last_failure)
-      VALUES (${quote(crypto.randomUUID())}, ${quote(organizationId)}, ${quote(productId)}, 'Other website',
-        'https://calendar.example.test/ical.html', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'calendar_feed_recurring')`)
-  await page.reload()
-  const failure = page.getByText('The calendar must list each stay separately.', { exact: true })
-  // The connected calendars stand over the form, on screen as the sheet opens.
-  await expect(failure).toBeInViewport({ ratio: 1 })
-  await expect(page.getByText('Other website', { exact: true })).toBeInViewport({ ratio: 1 })
-  await page.screenshot({ path: testInfo.outputPath('calendar-failed-read-375.png'), animations: 'disabled',
-    mask: [link], maskColor: '#e5e7eb' })
 })
 
 test('a villa location-sharing preview shows the general area without its pin at 375 px', async ({ page, baseURL }, info) => {

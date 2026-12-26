@@ -19,7 +19,7 @@ import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePh
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { viewerClock } from '~/server/utils/request-scope'
-import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
 import { guestGroup, type TodayItem } from '~/shared/dashboard-today'
@@ -104,6 +104,18 @@ export function jobPostMatchSql(task: string, message: string): string {
       AND (${JOB_END_STATES.map(state => `(${ended} = ('${state}:' || ${task}.id) OR instr(${ended}, '${state}:' || ${task}.id || ':') = 1)`).join(' OR ')}))`
 }
 export const jobEndKeys = (taskId: string) => JOB_END_STATES.map(state => `${state}:${taskId}`)
+
+export const jobAssigneeSeatedSql = (task: string, conversation: string) => `EXISTS (
+  SELECT 1 FROM conversation_participants seat
+  JOIN member assigned ON assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id
+  WHERE seat.conversation_id = ${conversation}.id AND seat.role = 'member' AND assigned.id = ${task}.assigned_member_id)`
+
+/** Older posts recorded the assignment through the conversation's seats alone. */
+export const jobPostAssigneeSql = (task: string, message: string) => `(json_extract(${message}.payload_json, '$.member_id') IS NULL
+  OR json_extract(${message}.payload_json, '$.member_id') = ${task}.assigned_member_id)`
+
+export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay
+  WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
 
 /** The active team conversation that both this reader and the current assignee sit in. */
 function jobConversationSql(task: string, booking: string, user: string): string {
@@ -272,6 +284,37 @@ function turnoverTimes(home: TurnoverHome, checkout: string, next: string | null
   const startsAt = home.check_out_time === null ? null : localDateTimeToInstant(checkout, home.check_out_time, home.timezone, 'compatible').toISOString()
   const arrival = next === null || home.check_in_time === null ? null : localDateTimeToInstant(next, home.check_in_time, home.timezone, 'compatible').toISOString()
   return { startsAt, dueAt: arrival !== null && startsAt !== null && arrival < startsAt ? startsAt : arrival }
+}
+
+export type TurnoverTiming = Pick<TaskRow, 'starts_at' | 'due_at' | 'timezone'>
+
+/** The checkout day comes from the stay only when the clean has no start time. */
+export function turnoverStartDay({ starts_at, timezone }: Pick<TurnoverTiming, 'starts_at' | 'timezone'>, checkoutDay: string | null): string {
+  if (starts_at !== null) return bookingDay(starts_at, timezone)
+  if (checkoutDay === null) throw new Error('Untimed turnover has no checkout day')
+  return checkoutDay
+}
+
+/** Format each boundary from its own instant, in the task's timezone. */
+export function turnoverWindow(task: TurnoverTiming, checkoutDay: string | null, locale: string) {
+  const { starts_at, due_at, timezone } = task
+  const startDay = turnoverStartDay(task, checkoutDay)
+  const deadlineDay = due_at === null ? null : bookingDay(due_at, timezone)
+  const spansDays = deadlineDay !== null && deadlineDay !== startDay
+  const date = (day: string) => formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' })
+  const clock = (instant: string) => (spansDays ? formatTimestampWithZone : formatTimestamp)(instant, locale, timezone, { hour: 'numeric', minute: '2-digit' })
+  const start = starts_at === null ? null : clock(starts_at)
+  const end = due_at === null ? null : clock(due_at)
+  const endLabel = end !== null && deadlineDay !== null && spansDays ? `${date(deadlineDay)}, ${end}` : end
+  const deadline = endLabel !== null && spansDays ? platformText(locale, 'cms.due_value_1', { value_1: endLabel }) : null
+  const when = deadline ? [start, deadline].filter(Boolean).join(' · ')
+    : start && end ? `${start} – ${end}` : start
+  return { startDay, date: date(startDay), start, endLabel, deadline, when }
+}
+
+export function turnoverDetail(window: ReturnType<typeof turnoverWindow>, home: string, guest: string, locale: string): string {
+  const detail = platformText(locale, 'cms.task_clean_home_after_guest_checks_out', { home, guest, when: [window.date, window.start].filter(Boolean).join(', ') })
+  return window.deadline ? `${detail} ${window.deadline}.` : detail
 }
 
 /**
@@ -951,7 +994,6 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const time = (instant: string) => formatTimestamp(instant, locale, zone, { hour: 'numeric', minute: '2-digit' })
   const day = (instant: string) => formatTimestamp(instant, locale, zone, { weekday: 'short', month: 'short', day: 'numeric' })
   const calendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
-  const sameDay = (a: string, b: string) => localDateAt(new Date(a), zone) === localDateAt(new Date(b), zone)
   // Work about a booking names the home the booking is at now, as Today does; a clean is of the home it was made for.
   const about = row.subject_type === 'scheduled_guest_message' ? context.messages.get(row.subject_id!)?.booking_id : row.kind === 'message_delivery' || row.kind === 'booking_review' || row.kind === 'booking_change' ? row.subject_id : null
   const product_id = (about && context.stay(about)?.product_id) || row.product_id
@@ -984,26 +1026,23 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       if (!stay || !product) throw new Error(`Turnover ${row.id} has no stay or home`)
       booking_id = stay.id
       title = capital(tx('clean_up_after_group', { group: guestGroup(stay.guest_name, stay.adults + stay.children, locale) }))
-      // The stored window: checkout, and the next arrival when it is the same day.
-      const checkout = row.starts_at === null ? null : time(row.starts_at)
-      checkoutSide = { label: 'Checkout', time: checkout ?? tx('time_not_set'), guest: who(stay.guest_name) }
+      const window = turnoverWindow(row, stay.check_out_date, locale)
+      checkoutSide = { label: 'Checkout', time: window.start ?? tx('time_not_set'), guest: who(stay.guest_name) }
       const next = context.arrival(stay)
-      const cleanDay = row.starts_at === null ? stay.check_out_date : bookingDay(row.starts_at, zone)
-      workDay = cleanDay
-      const arrival = next?.check_in_date === cleanDay ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null
+      workDay = window.startDay
+      const arrival = next?.check_in_date === workDay ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null
       checklist = resolveTaskChecklist(product.checklist, arrival, isOrganizationWideRole(viewer.principal.role))
       if (next) {
-        const localTime = row.due_at === null ? tx('time_not_set') : time(row.due_at)
         const party = next.adults + next.children
-        checkinSide = { label: 'Check-in', time: next.check_in_date === stay.check_out_date ? localTime : `${calendarDay(next.check_in_date)}, ${localTime}`,
+        const untimed = tx('time_not_set')
+        checkinSide = { label: 'Check-in', time: window.endLabel ?? (next.check_in_date === workDay ? untimed : `${calendarDay(next.check_in_date)}, ${untimed}`),
           guest: `${who(next.guest_name)} · ${platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: party, value: party })}` }
       }
-      when = checkout && row.due_at !== null && sameDay(row.starts_at!, row.due_at) ? `${checkout} – ${time(row.due_at)}` : checkout
+      when = window.when
       // The job as its team reads it: "Clean Ocean Avenue Studio after Parity checks out, Sun Nov 15, 11:00 AM."
-      const checkoutDay = row.starts_at === null ? calendarDay(stay.check_out_date) : day(row.starts_at)
-      detail = ct('task_clean_home_after_guest_checks_out', { home: product.name, guest: who(stay.guest_name), when: [checkoutDay, checkout].filter(Boolean).join(', ') })
+      detail = turnoverDetail(window, product.name, who(stay.guest_name), locale)
       path = viewer.manage ? bookingPath(stay.id) : null
-      sheet = { heading: ct('task_turnover'), title: product.name, date: row.starts_at === null ? calendarDay(stay.check_out_date) : day(row.starts_at) }
+      sheet = { heading: ct('task_turnover'), title: product.name, date: window.date }
       break
     }
     case 'message_delivery': {
@@ -1346,9 +1385,8 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
   const today = (row: TaskRow) => localDateAt(now, row.timezone)
   const dayOf = (instant: string | null, row: TaskRow) => instant === null ? null : localDateAt(new Date(instant), row.timezone)
   const startsOn = (row: typeof rows[number]) => {
-    if (row.starts_at !== null || row.kind !== 'turnover') return dayOf(row.starts_at, row)
-    if (row.checkout_at === null || row.checkout_timezone === null) throw new Error(`Turnover ${row.id} has no stay`)
-    return bookingDay(row.checkout_at, row.checkout_timezone)
+    if (row.kind !== 'turnover') return dayOf(row.starts_at, row)
+    return turnoverStartDay(row, row.checkout_at !== null && row.checkout_timezone !== null ? bookingDay(row.checkout_at, row.checkout_timezone) : null)
   }
   const isToday = (row: typeof rows[number]) => {
     if (row.status !== 'open') return dayOf(row.closed_at, row) === today(row)
@@ -1458,9 +1496,11 @@ const viewerDoesSql = (viewer: typeof BATCH_VIEWER) => `CASE t.kind
   WHEN 'booking_review' THEN ${viewer.organizationWide} = 1 OR ${bookingListingScopeSql('t.organization_id', 't.product_id', viewer.member, viewer.role, 'update')}
   ELSE 1 END`
 
-/** When open work falls: its own time, or for an untimed job its booking's last day. Null for work that is today's from the moment it opens: a message, a change, a request, an order, an undated task. */
+/** When open work falls. An untimed clean still starts on its checkout day. */
 const WORK_AT_SQL = `CASE WHEN t.kind NOT IN ('message_delivery', 'booking_change', 'booking_review', 'order_fulfillment')
-  THEN COALESCE(t.starts_at, t.due_at, (SELECT b.ends_at FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = ${jobBookingIdSql('t')})) END`
+  THEN COALESCE(t.starts_at, CASE WHEN t.kind <> 'turnover' THEN t.due_at END,
+    (SELECT CASE WHEN t.kind = 'turnover' THEN COALESCE(b.actual_check_out_date, b.ends_at) ELSE b.ends_at END
+      FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = ${jobBookingIdSql('t')})) END`
 
 type WorkTime = { work_at: string | null; timezone: string }
 

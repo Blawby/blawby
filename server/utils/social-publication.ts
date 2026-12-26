@@ -311,10 +311,12 @@ async function readPublication(db: DbClient, organizationId: string, where: { id
 
 const nowIso = () => new Date().toISOString()
 
-/** Meta's times (`2026-09-28T10:00:00+0000`) as the canonical UTC instant the schema stores; now when Meta gave none. */
+/** Meta's times (`2026-09-28T10:00:00+0000`) as the canonical UTC instant the schema stores; now when Meta gave none. One it gave that is not a time fails. */
 function instantOf(value: string | null | undefined): string {
-  const parsed = value ? new Date(value) : null
-  return parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : nowIso()
+  if (!value) return nowIso()
+  const parsed = new Date(value)
+  if (!Number.isFinite(parsed.getTime())) throw new Error(`The provider answered a publish time that is not a time: ${value}`)
+  return parsed.toISOString()
 }
 
 /** A permalink is stored only as Meta returned it, and only when it is a public https URL. */

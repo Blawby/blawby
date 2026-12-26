@@ -39,7 +39,7 @@ upstream_protocol = "http"
 [triggers]
 # Every expression is dispatched through Nitro's cloudflare:scheduled hook.
 # Keep this list in sync with SCHEDULED_TASKS in server/scheduled-tasks.ts.
-crons = ["0 0 * * SUN", "0 */3 * * *", "* * * * *"]
+crons = ["0 0 * * SUN", "* * * * *"]
 
 # Retired *.krabiclaw.com sites redirect to their successors from
 # organization_domains. A krabiclaw.com zone rule redirects the apex itself.
@@ -214,6 +214,7 @@ enabled = true
 
 [observability.traces]
 enabled = true
+head_sampling_rate = 0.05
 
 # Stable staging environment — uses dedicated non-production data/resources.
 # Tenant aliases stay at the first subdomain level (for example,
@@ -459,6 +460,7 @@ enabled = true
 
 [env.staging.observability.traces]
 enabled = true
+head_sampling_rate = 0.05
 
 # Built local Worker used by Playwright. It shares the local D1/KV identities
 # prepared by e2e:local:prepare and has its own in-process Durable Object.
@@ -585,6 +587,7 @@ enabled = true
 
 [env.staging2.observability.traces]
 enabled = true
+head_sampling_rate = 0.05
 
 # Built local Worker used by Playwright. It shares the local D1/KV identities
 # prepared by e2e:local:prepare and has its own in-process Durable Object.

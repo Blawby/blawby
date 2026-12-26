@@ -2,7 +2,7 @@ import { HTTPError, defineHandler } from 'nitro'
 import { useNitroHooks } from 'nitro/app'
 import { assertBodySize, readValidatedBody } from 'nitro/h3'
 import { z } from 'zod'
-import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, EXPO_ERROR_CONTEXTS, EXPO_ERROR_NAMES, EXPO_ERROR_PATHS, EXPO_ERROR_PLATFORMS, EXPO_ERROR_STACK, errorFromTelemetry, redactErrorText } from '~/shared/error-telemetry'
+import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, REQUEST_PATH, EXPO_ERROR_CONTEXTS, EXPO_ERROR_NAMES, EXPO_ERROR_PATHS, EXPO_ERROR_PLATFORMS, EXPO_ERROR_STACK, errorFromTelemetry, redactErrorText } from '~/shared/error-telemetry'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 
@@ -14,6 +14,7 @@ const errorEntry = z.object({
   stack: z.string().max(ERROR_TELEMETRY_LIMITS.stack).optional(),
   request_id: z.string().regex(/^[A-Za-z0-9-]{1,128}$/).optional(),
   ray_id: z.string().regex(/^[A-Za-z0-9-]{1,128}$/).optional(),
+  request_path: z.string().regex(REQUEST_PATH).optional(),
 }).strict()
 const browserError = z.object({
   event_id: z.uuid(),
@@ -37,10 +38,7 @@ const expoError = browserError.extend({
 })
 
 export default defineHandler(async (event) => {
-  const origin = event.req.headers.get('origin')
-  if (origin !== null && origin !== event.url.origin) {
-    throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
-  }
+  // A JSON body is what keeps another site's page from posting here: it needs a CORS preflight, which this route never answers.
   if (!event.req.headers.get('content-type')?.startsWith('application/json')) {
     throw new HTTPError({ statusCode: 415, statusMessage: 'Browser error reporting requires JSON' })
   }
@@ -53,8 +51,6 @@ export default defineHandler(async (event) => {
     if (!session?.user.id || session.user.isAnonymous) {
       throw new HTTPError({ statusCode: 401, statusMessage: 'Expo error reporting requires a signed-in user' })
     }
-  } else if (origin !== event.url.origin) {
-    throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
   }
   // The apps report through their own requests, which carry their version; the web dashboard states its own.
   const hostVersion = native ? event.req.headers.get('x-blawby-app-version') : null

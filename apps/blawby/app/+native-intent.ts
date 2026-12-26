@@ -1,4 +1,5 @@
 import { clearInitialURL } from 'expo-linking'
+import { isTeamNotificationReference } from '../../../shared/auth/invitation'
 import { dashboardRedirect } from '../../../shared/dashboard-route'
 
 // Stripe and Airbnb return to these addresses to end an auth session that WebBrowser is waiting on. Android also hands the address to the app,
@@ -29,7 +30,12 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
   const prefix = /^(?:blawby|krabiclaw):\/\/invitation(?=[/?#]|$)/.exec(path)
   if (prefix) {
     const query = /^\/?\?([^#]*)$/.exec(path.slice(prefix[0].length))
-    const [id, repeated] = new URLSearchParams(query?.[1]).getAll('id')
+    const params = new URLSearchParams(query?.[1])
+    const [id, repeated] = params.getAll('id')
+    const delivery = params.get('delivery_ref')
+    if (params.size === 1 && isTeamNotificationReference(delivery)) {
+      return '/invitation?delivery_ref=' + delivery
+    }
     if (repeated === undefined && validInvitationId(id)) return nativeInvitationRoute(id)
     return '/invitation'
   }

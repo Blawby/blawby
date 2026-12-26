@@ -172,12 +172,12 @@ export default defineHandler(async (event) => {
     return
   }
 
-  const tenantRedirect = await resolveTenantRedirectForRequest(event)
-  if (event.context.tenantType === TENANT_TYPES.TENANT && tenantRedirect) {
-    if (tenantRedirect.behavior === 'gone') {
+  if (event.context.tenantType === TENANT_TYPES.TENANT) {
+    const tenantRedirect = await resolveTenantRedirectForRequest(event)
+    if (tenantRedirect?.behavior === 'gone') {
       throw new HTTPError({ statusCode: 410, statusMessage: 'Gone' })
     }
-    if (tenantRedirect.behavior === 'redirect') {
+    if (tenantRedirect?.behavior === 'redirect') {
       const isLocalTarget = Boolean(tenantRedirect.toPath && /^\/(?![/\\])/.test(tenantRedirect.toPath))
       if (!isLocalTarget) {
         throw new HTTPError({ statusCode: 500, statusMessage: 'Invalid tenant redirect target' })
@@ -187,12 +187,7 @@ export default defineHandler(async (event) => {
         : 301
       return redirect(`${tenantRedirect.toPath}${url.search}${url.hash}`, statusCode)
     }
-  }
-
-  // After the tenant's own redirects: a merchant who has written a rule for
-  // one of these paths has said where it goes, and this is the default for the
-  // ones nobody wrote.
-  if (event.context.tenantType === TENANT_TYPES.TENANT) {
+    // An explicit tenant rule takes precedence over the retired product path.
     const retired = await resolveRetiredSiteProductPath(event, normalizedPathname)
     if (retired) return redirect(`${retired}${url.search}${url.hash}`, 301)
   }

@@ -262,7 +262,7 @@ export interface TenantPageScope {
   organizationId: string
 }
 
-function pageRepresentationQuery(
+export function pageRepresentationQuery(
   target: string | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
   organization?: string | { sql: string }, editor = false,
 ): BatchQuery {

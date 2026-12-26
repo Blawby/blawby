@@ -1,4 +1,4 @@
-import { listingChannelRows } from './stay-publication-screen'
+import { listingChannelRows, listingHeading } from './stay-publication-screen'
 import { stayListingPhotos } from '~/shared/stay-home-setup'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { HTTPError, type H3Event } from 'nitro'
@@ -171,6 +171,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const iconRows = (features: Array<{ label: string; icon?: string }>) => ({ features: features.slice(0, 3), ...features.length > 3 ? { more_label: t('value_1_more', { value_1: features.length - 3 }) } : {} })
   const place = (locations ?? []).find(entry => entry.id === stay.location_id)
   const status = stay.listing_status
+  const { label, badge } = listingHeading(status, locale)
   const typeLabel = stay.listing_type ? `${stayListingTypes(locale)[stay.listing_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}`
     : stay.property_type ? `${stayPropertyTypes(locale)[stay.property_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}` : ''
   const numbers = new Intl.NumberFormat(locale)
@@ -188,7 +189,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const order = ['publication', 'photo', 'internal-name', 'name', 'property-type', 'rooms', 'price', 'discounts', 'availability', 'unit', 'guests', 'description', 'page', 'amenities', 'accessibility', 'location', 'team', 'house-rules', 'guest-safety', 'cancellation', 'custom-link', 'security-deposit', 'agreement', 'questions', 'featured', 'collections']
   const rank = (id: string) => { const at = order.indexOf(id); return at === -1 ? order.length : at }
   const rows = [
-    { ...row('publication', t(status.status), ''),
+    { ...row('publication', label, '', { badge }),
       status_rows: listingChannelRows(status, slug, base, locale, organization.role.split(',').some(role => role === 'owner' || role === 'admin')) },
     { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, 'value_1_photo', 'value_1_photos') : t('add_your_first_photo'), {
       placeholder: !photos.length, photo_summary: rooms, ...(photoTasks ? { note: { status: 'warning', label: photoTasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: photoTasks }) } } : {}),

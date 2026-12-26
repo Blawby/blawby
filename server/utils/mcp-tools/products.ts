@@ -1,3 +1,4 @@
+import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import { readAgreementTemplate, saveAgreementTemplate } from '~/server/domain/agreement-templates'
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
 import { HOME_PARTS_SCHEMA, AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_CALENDAR_RULES_WRITE_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
@@ -30,6 +31,7 @@ import {
   listCollections,
   listLocationProducts,
   listOrganizationProducts,
+  prepareListingStatuses,
   setProductPublication,
   updateCollection,
   updateProduct,
@@ -43,9 +45,9 @@ import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { listOrganizationsForUser } from '~/server/utils/mcp-workflows'
 import type { McpExecutorContext } from './execution'
 import { executeBatch, queryFirst } from '~/server/db'
+import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { NOT_HANDLED, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
-import { stayCalendarExportAddress } from '~/server/domain/stay-connected-calendars'
 import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 
 /**
@@ -287,7 +289,7 @@ const productObject = {
     made_to_order_days: { type: ['integer', 'null'], minimum: 0, maximum: 365, description: 'Item: business days to make one past its stock.' },
     variants: { type: 'array', items: variantObject },
     details: detailObject,
-    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'Home only: listed when published and every connected booking channel accepts bookings.' },
+    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'listed when published and guests can book it, on the website and every connected booking channel.' },
     publications: { type: 'array', items: publicationObject },
     locations: { type: 'array', items: productLocationObject },
     collections: { type: 'array', items: collectionMembershipObject },
@@ -306,7 +308,7 @@ const productListItemObject = {
     id: { type: 'string' }, kind: { type: 'string', enum: [...PRODUCT_KINDS] }, name: { type: 'string' }, slug: { type: 'string' },
     active: { type: 'boolean' }, featured: { type: 'boolean' }, variant_count: { type: 'integer' },
     collections: { type: 'array', items: collectionMembershipObject },
-    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'Home only: listed when published and every connected booking channel accepts bookings.' },
+    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'listed when published and guests can book it, on the website and every connected booking channel.' },
     publications: { type: 'array', items: publicationObject },
     locations: { type: 'array', items: productLocationObject },
     prices: { type: 'array', items: { type: 'object', properties: {
@@ -357,7 +359,7 @@ const productWrite = {
 } as const
 
 const productResult = { type: 'object', properties: { product: productObject }, required: ['product'] } as const
-const getProductResult = { type: 'object', properties: { product: productObject, products: { type: 'array', items: productObject }, airbnb_finish: AIRBNB_FINISH_SCHEMA, calendar_export_url: { type: 'string', description: 'Private shareable .ics address for a home, available to its managers.' } } } as const
+const getProductResult = { type: 'object', properties: { product: productObject, products: { type: 'array', items: productObject }, airbnb_finish: AIRBNB_FINISH_SCHEMA } } as const
 const productMutationObject = { ...productObject, properties: { ...productObject.properties, channel_push: CHANNEL_PUSH_SCHEMA }, required: [...productObject.required, 'channel_push'] } as const
 const productUpdateResult = { type: 'object', properties: { product: { ...productMutationObject, properties: { ...productMutationObject.properties, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA, airbnb_finish: AIRBNB_FINISH_SCHEMA }, required: [...productMutationObject.required, 'airbnb_unsynced'] } }, required: ['product'] } as const
 
@@ -449,8 +451,8 @@ async function authorizeLocation(ctx: McpExecutorContext, locationId: string) {
 
 function mcpProduct(product: Product) {
   const value = Object.fromEntries(Object.keys(productMutationObject.properties).filter(field => Object.hasOwn(product, field)).map(field => [field, product[field as keyof Product]]))
-  const { listing_status: listing, ...stay } = product.stay ?? {}
-  return { ...value, ...product.stay ? { stay, ...listing ? { listing_status: listing.status } : {} } : {}, kind: product.kind, variants: product.variants.map(variant => ({
+  const { listing_status: _listing, ...stay } = product.stay ?? {}
+  return { ...value, ...product.stay ? { stay } : {}, kind: product.kind, variants: product.variants.map(variant => ({
     ...variant,
     prices: variant.prices.map(price => Object.fromEntries(Object.keys(priceObject.properties).map(field => [field, price[field as keyof typeof price]]))),
   })) }
@@ -473,7 +475,7 @@ async function presentProducts(ctx: McpExecutorContext, target: { ids: readonly 
   const rows = await executeBatch(db, [...read?.queries ?? [], ...presentation.queries], { operation: 'Read products for MCP' })
   const products = read ? read.read(rows.slice(0, read.queries.length)) : (target as { products: Product[] }).products
   const presented = await presentation.read(rows.slice(read?.queries.length ?? 0), db, env, products)
-  return presented.map(({ product, readiness, publicUrl }) => ({ ...mcpProduct(product), booking_readiness: readiness ? { ready: readiness.ready, missing: readiness.missing } : null, public_url: publicUrl, admin_edit_url: slug ? productEditorPath(slug, product.id) : null }))
+  return presented.map(({ product, readiness, listing_status, publicUrl }) => ({ ...mcpProduct(product), listing_status: listing_status.status, booking_readiness: readiness ? { ready: readiness.ready, missing: readiness.missing } : null, public_url: publicUrl, admin_edit_url: slug ? productEditorPath(slug, product.id) : null }))
 }
 
 async function productResponse(ctx: McpExecutorContext, product: Product) {
@@ -483,18 +485,18 @@ async function productResponse(ctx: McpExecutorContext, product: Product) {
 
 /** One page of products, with the extra row the query asked for removed. */
 function productPage(result: ProductListResult, window: { limit: number; offset: number }, pageScope: { resource: string; revision: string }, scope: { organization_id: string; location_id?: string; kind: Product['kind'] | 'all'; featured?: boolean; published_only: boolean }) {
-  const { products, counts } = result
+  const { products, counts, listing } = result
   const page = products.slice(0, window.limit)
   const at = new Date().toISOString()
   return {
     scope: { view: 'catalog', ...scope },
     counts,
     page_info: mcpPageInfo(window, page.length, products.length > window.limit, pageScope),
-    products: page.map(product => productListItem(product, scope.location_id, at)),
+    products: page.map(product => productListItem(product, listing.get(product.id)!, scope.location_id, at)),
   }
 }
 
-function productListItem(product: Product, locationId?: string, at = new Date().toISOString()) {
+function productListItem(product: Product, listing: ListingStatus, locationId?: string, at = new Date().toISOString()) {
   const locations = locationId === undefined ? [null, ...product.locations.map(location => location.location_id)] : [locationId]
   const prices = product.variants.filter(variant => variant.active).flatMap(variant => {
     const terms = new Map(variant.prices.map(price => {
@@ -520,7 +522,8 @@ function productListItem(product: Product, locationId?: string, at = new Date().
     slug: product.slug,
     active: product.active,
     featured: product.details.featured === true,
-    ...(product.stay ? { unit_id: product.stay.unit_id ?? null, ...product.stay.listing_status ? { listing_status: product.stay.listing_status.status } : {} } : {}),
+    listing_status: listing.status,
+    ...(product.stay ? { unit_id: product.stay.unit_id ?? null } : {}),
     variant_count: product.variants.length,
     collections: product.collections,
     publications: product.publications,
@@ -531,7 +534,11 @@ function productListItem(product: Product, locationId?: string, at = new Date().
 }
 
 async function collectionProducts(ctx: McpExecutorContext, collectionId: string) {
-  return (await listCollectionProducts(ctx.organization.db, { organizationId: ctx.organization.organizationId, collectionId })).map(product => productListItem(product))
+  const { db, env, organizationId } = ctx.organization
+  const products = await listCollectionProducts(db, { organizationId, collectionId })
+  const plan = prepareListingStatuses(organizationId, { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(products.map(product => product.id))] })
+  const listing = await plan.read(await executeBatch(db, plan.queries, { operation: 'Read collection listing statuses' }), db, env, organizationId, products)
+  return products.map(product => productListItem(product, listing.get(product.id)!))
 }
 
 export async function handleProductsTools(ctx: McpExecutorContext) {
@@ -585,16 +592,13 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       }
       const productId = requiredString(args, 'product_id')
       const [product] = await presentProducts(ctx, { ids: [productId] })
-      const access = product!.kind === 'stay' && managesCatalog ? await stayAccessFor(principal) : undefined
-      const response = access?.manage && !access.operationalOnly
-        ? { product: product!, calendar_export_url: await stayCalendarExportAddress(organization.db, organization.env, access, productId) } : { product: product! }
-      if (!fields) return response
+      if (!fields) return { product: product! }
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
       if (product!.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
-      const finishAccess = access ?? await stayAccessFor(principal)
+      const finishAccess = await stayAccessFor(principal)
       // The finish names the home's Wi-Fi, directions and arrival guide: owners and admins only, not a role that runs operations.
       requireManager(finishAccess)
-      return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, finishAccess, productId), fields) }
+      return { product: product!, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, finishAccess, productId), fields) }
     }
 
     case 'create_product': {

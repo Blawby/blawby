@@ -134,12 +134,7 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
 
   override async fetch(request: Request): Promise<Response> {
     if (!this.env.DB || !this.env.BETTER_AUTH_SECRET) return failure(503, 'REALTIME_CONFIGURATION_REQUIRED', 'Dashboard realtime configuration is incomplete', 'realtime')
-    try {
-      return await this.handleRequest(request)
-    } catch (error) {
-      console.error('dashboard_realtime_failed', { name: error instanceof Error ? error.name : 'UnknownError' })
-      return failure(503, 'REALTIME_UNAVAILABLE', 'Dashboard realtime could not complete the request', 'realtime')
-    }
+    return await this.handleRequest(request)
   }
 
   private async handleRequest(request: Request): Promise<Response> {

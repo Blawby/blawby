@@ -40,7 +40,9 @@ function identity(path: string): string {
     return JSON.stringify([url.pathname, query.get('org'), query.get('product_id'), query.get('screen')])
   }
   if (url.pathname === '/api/dashboard/stay-homes/nights') {
+    // The summary and both price modes read the same selection as its other settings.
     query.delete('concern')
+    query.delete('mode')
     query.sort()
     return url.pathname + '?' + query
   }

@@ -19,7 +19,7 @@ import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
-import { formatMinorAmount } from '../../shared/prices'
+import { formatMinorAmount, minorAmountToMajor } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
 import { insightsPageSchema } from '../../shared/insights-contract'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
@@ -3431,11 +3431,14 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
       await expect(openNight).not.toHaveAccessibleName(blocked)
     }
     // The price card opens its own screen; a save writes both homes and returns to the summary.
-    await summary.getByTestId('catalog-night-price').click()
+    const [gridDocument, summaryDocument] = resolveDashboardLevels(page.url()).map(level => level.documentPath)
+    const priceCard = summary.getByTestId('catalog-night-price')
+    await priceCard.click()
     const setting = page.locator('#dashboard-panel-stay-night-setting')
     await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
     // The homes' currency is part of the price field's name.
-    await setting.getByRole('textbox', { name: 'Nightly price (THB)', exact: true }).fill(String(price))
+    const priceField = setting.getByRole('textbox', { name: 'Nightly price (THB)', exact: true })
+    await priceField.fill(String(price))
     // A refused save says why in the panel and leaves the grid as it was.
     await page.route('**/api/dashboard/stay-homes/nights?*', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: 'These nights could not be saved' }) }) : route.fallback())
@@ -3444,24 +3447,42 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByText('These nights could not be saved')).toBeVisible()
     await expect(start).toHaveText(cell!)
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
-    // The save is one write; the calendar is read again once, its document carrying the dates on screen, and the grid redraws their cells.
-    const requests: URL[] = []
+    const nightsEndpoint = '/api/dashboard/stay-homes/nights'
+    const savedPrice = formatMinorAmount(price * 10 ** digits, home.currency, 'en', 'compact')
+    const requests: string[] = []
     const seen = (request: import('@playwright/test').Request) => {
       const url = new URL(request.url())
-      if (url.pathname.startsWith('/api/dashboard/') || url.pathname === '/api/account/organizations') requests.push(url)
+      if (url.pathname.startsWith('/api/dashboard/') || url.pathname === '/api/account/organizations') {
+        requests.push(`${request.method()} ${url.pathname}${url.search}`)
+      }
     }
     page.on('request', seen)
-    const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
-    await setting.getByRole('button', { name: 'Save', exact: true }).click()
-    const receipt = await saved
-    expect(receipt.status()).toBe(200)
-    expect(await receipt.json()).toEqual({ airbnb_unsynced: [], homes: ids.map(product_id => ({ product_id, channel_push: null })) })
-    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights`)
-    await expect(start).toContainText(String(price))
-    page.off('request', seen)
-    const gridReads = requests.filter(url => url.pathname === '/api/dashboard/bookings/calendar')
-    expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[null, null]])
-    expect(requests.filter(url => url.pathname !== '/api/dashboard/bookings/calendar' && url.pathname !== '/api/dashboard/stay-homes/nights').map(url => url.pathname)).toEqual([])
+    try {
+      const saved = page.waitForResponse(response => new URL(response.url()).pathname === nightsEndpoint && response.request().method() === 'POST')
+      await setting.getByRole('button', { name: 'Save', exact: true }).click()
+      const receipt = await saved
+      expect(receipt.status()).toBe(200)
+      expect(await receipt.json()).toEqual({ airbnb_unsynced: [], homes: ids.map(product_id => ({ product_id, channel_push: null })) })
+      await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights`)
+      await expect(start).toContainText(String(price))
+      for (const cell of cells) await expect(cell.getByText(savedPrice, { exact: true })).toBeVisible()
+      await expect(priceCard.getByText(savedPrice, { exact: true })).toBeVisible()
+      // The summary schedules read-ahead after two frames and an idle callback. Let it start before counting.
+      await page.evaluate(() => new Promise<void>(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => requestIdleCallback(() => resolve())))
+      }))
+    } finally {
+      page.off('request', seen)
+    }
+    expect(requests.sort()).toEqual([
+      `POST ${nightsEndpoint}?${new URLSearchParams({ org: tenant.slug })}`,
+      `GET ${summaryDocument}`,
+      `GET ${gridDocument}`,
+    ].sort())
+    await priceCard.click()
+    await expect(priceField).toHaveValue(minorAmountToMajor(price * 10 ** digits, home.currency))
+    await setting.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(priceCard.getByText(savedPrice, { exact: true })).toBeVisible()
     await summary.getByTestId('catalog-custom').click()
     await setting.getByTestId('catalog-minimum').click()
     await setting.getByRole('radio', { name: '3 nights', exact: true }).click()

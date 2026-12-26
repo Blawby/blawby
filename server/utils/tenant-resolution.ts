@@ -1,4 +1,4 @@
-import { PUBLIC_CACHE_REVISION_SQL, cachedHtml, publicCacheRevision } from '~/server/utils/edge-cache'
+import { PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, readCachedHtml } from '~/server/utils/edge-cache'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
@@ -19,7 +19,7 @@ import { resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { parseSiteRecipe } from '~/shared/site-recipe'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION, parseLogoPresentation, type SiteLogo } from '~/shared/media-placement-contract'
-import { prepareTenantPageAtPath, publicTenantPageSql } from '~/server/utils/content/pages'
+import { pageRepresentationQuery, publicTenantPageSql } from '~/server/utils/content/pages'
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
@@ -255,8 +255,9 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
   const presenceLocale = documentLocale || { sql: '(SELECT locale FROM organization_locales WHERE organization_id = (SELECT id FROM viewer) AND is_source = 1)' }
-  const presencePlan = authoredPath ? prepareTenantPageAtPath({ sql: '(SELECT id FROM viewer)' }, authoredPath, presenceLocale) : null
-  const [hostRows, presence] = await executeBatch(db, [document, ...presencePlan ? [withViewer(authorized, { query: `SELECT 1 FROM (${presencePlan.statement.query})`, params: presencePlan.statement.params })] : []], {
+  const representation = authoredPath ? pageRepresentationQuery({ path: authoredPath, locale: presenceLocale, preview: false }, { sql: '(SELECT id FROM viewer)' }) : null
+  const presenceQuery = representation ? [withViewer(authorized, { query: `SELECT 1 FROM (${representation.query})`, params: representation.params })] : []
+  const [hostRows, presence] = await executeBatch(db, [document, ...presenceQuery], {
     operation: 'Read public tenant and page existence',
   })
   const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
@@ -264,7 +265,11 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
   if (source.length !== 1) return tenant
   await publicCacheRevision(event, db, tenant.id, tenant.public_cache_revision)
-  if (await cachedHtml(event, tenant.id)) return tenant
+  const html = await readCachedHtml(event, tenant.id, tenant.subdomain)
+  if (html) {
+    event.context.publicHtmlCacheHit = html
+    return tenant
+  }
 
   const viewer = { query: 'SELECT ? AS id', params: [tenant.id] }
   const organization = { sql: '(SELECT id FROM viewer)' }

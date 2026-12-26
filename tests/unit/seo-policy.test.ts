@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isNonIndexableHost, isPrivateSeoPath, resolveRuntimeSeoConfig } from '../../server/utils/seo-policy.ts'
+import { isNonIndexableHost, isPrivateSeoPath, isUnsharedHtmlPath, resolveRuntimeSeoConfig } from '../../server/utils/seo-policy.ts'
 import { TENANT_TYPES } from '../../server/utils/tenant-routing.ts'
 
 test('isNonIndexableHost classifies staging, cloudflare previews, and demo showcase hosts as non-indexable', () => {
@@ -76,4 +76,15 @@ test('isPrivateSeoPath accurately identifies non-indexable application and admin
   assert.equal(isPrivateSeoPath('/signup', { isPlatform: false }), true)
   assert.equal(isPrivateSeoPath('/login', { isPlatform: true }), false)
   assert.equal(isPrivateSeoPath('/signup', { isPlatform: true }), false)
+})
+
+test('localized guest and account pages cannot share HTML with other visitors', () => {
+  assert.equal(isUnsharedHtmlPath('/pay/payment'), true)
+  assert.equal(isUnsharedHtmlPath('/fr/pay/payment'), true)
+  assert.equal(isUnsharedHtmlPath('/es/bookings/stay/'), true)
+  assert.equal(isUnsharedHtmlPath('/fr/accept-invitation/invitation'), true)
+  assert.equal(isUnsharedHtmlPath('/es/cart'), true)
+  assert.equal(isUnsharedHtmlPath('/fr/locations'), false)
+  assert.equal(isUnsharedHtmlPath('/fr/stays/home'), false)
+  assert.equal(isUnsharedHtmlPath('/docs'), false)
 })

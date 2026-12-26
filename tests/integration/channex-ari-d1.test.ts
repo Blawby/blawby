@@ -548,7 +548,9 @@ test('night changes on a connected home reach Channex, and what it took is on ea
       { path: '/restrictions', values: [{ property_id: 'prop-2', rate_plan_id: 'rate-2', date_from: day(5), date_to: day(5), min_stay_arrival: 2, max_stay: 0, closed_to_arrival: false, closed_to_departure: false, stop_sell: true }] },
       { path: '/availability', values: [{ property_id: 'prop-2', room_type_id: 'room-2', date_from: day(5), date_to: day(5), availability: 1 }] },
     ])
-    // Without the Channex configuration a connected home's nights are not changed at all.
+    // A past stay can reach the queue after the home connects. It has no inventory to send.
+    assert.equal(await pushNights(db, {}, manager, connected, [[day(-4), day(-2)]]), null)
+    // Without the Channex configuration a connected home's upcoming nights are not changed at all.
     await assert.rejects(setStayNights(db, {}, manager, { product_id: connected, from: day(40), to: day(41), closed: true }),
       (error: { status?: number; message?: string; data?: Record<string, unknown> }) => {
         assert.equal(error.status, 503)

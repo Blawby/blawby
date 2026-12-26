@@ -343,9 +343,7 @@ export async function configureStayCalendar(db: DbClient, env: ChannexEnv, organ
  * while Channex's rate limit or an unconfirmed call holds them.
  */
 export async function pushStayNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, dates: readonly string[], read: StayNightReader, queue: NightQueue = 'dates'): Promise<ChannelPush | null> {
-  const mapping = await connectedMapping(db, env, organizationId, home.product_id)
-  if (!mapping) return null
-  return queueAndDeliver(db, env, organizationId, home, mapping, dates, read, queue)
+  return queueAndDeliver(db, env, organizationId, home, dates, read, queue)
 }
 
 /**
@@ -356,7 +354,7 @@ export async function pushStayNights(db: DbClient, env: ChannexEnv & GuestInboxP
  */
 export async function pushStayCalendar(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: ChannexMapping, read: StayNightReader): Promise<ChannelPush> {
   const from = today(home.timezone)
-  const outcome = await queueAndDeliver(db, env, organizationId, home, mapping, calendarDates(from), read, 'calendar')
+  const outcome = await queueAndDeliver(db, env, organizationId, home, calendarDates(from), read, 'calendar', mapping)
   if (!outcome) throw new Error(`The calendar of ${home.product_id} has no night from ${from} to send`)
   return outcome
 }
@@ -412,11 +410,13 @@ export function pendingConnectedChannelCalendarQuery(organizationId: string, pro
   return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, defaults ? DEFAULTS_PENDING : null)
 }
 
-async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, mapping: Mapping, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar' = 'dates'): Promise<ChannelPush | null> {
+async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar', calendarMapping?: Mapping): Promise<ChannelPush | null> {
   const from = today(home.timezone)
   const to = addLocalDays(from, STAY_CALENDAR_DAYS)
   const queued = [...new Set(dates.filter(date => date >= from && date < to))].sort()
   if (!queued.length) return null
+  const mapping = calendarMapping ?? await connectedMapping(db, env, organizationId, home.product_id)
+  if (!mapping) return null
   if (queue !== 'saved') {
     // A requested full sync can resume an existing delivery without restarting its verification deadline.
     const guard = queue === 'calendar' ? {

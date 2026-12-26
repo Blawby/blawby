@@ -427,10 +427,10 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await expect(savedVisibility).toContainText('Publish listing')
   await expect(savedVisibility).toContainText('Show on your website')
   await expect(visibility.getByRole('heading', { name: 'Publish listing', exact: true })).toBeVisible()
-  await expect(visibility.getByRole('radio', { name: /^Unlisted/ })).toBeChecked()
+  await expect(visibility.getByRole('radio', { name: /^Not published/ })).toBeChecked()
   await expect(visibility.getByRole('link', { name: 'Plan and billing' })).toHaveCount(0)
-  await visibility.getByText('Listed', { exact: true }).click()
-  await expect(visibility.getByRole('radio', { name: /^Listed/ })).toBeChecked()
+  await visibility.getByText('Published', { exact: true }).click()
+  await expect(visibility.getByRole('radio', { name: /^Published/ })).toBeChecked()
   await expect(visibility.getByText('Published, this home is included in Basic.', { exact: true })).toBeVisible()
   await expect(visibility.getByRole('link', { name: 'Plan and billing' })).toBeVisible()
   await expect(savedVisibility).toContainText('Publish listing')
@@ -441,7 +441,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   expect((await interruptedVisibility).failure()).toEqual({ errorText: 'net::ERR_FAILED' })
   // A save that never reached the server is said in the document's own words, never the browser's.
   await expect(visibility.getByRole('alert')).toHaveText('Blawby couldn’t be reached. Check your connection, then try again.')
-  await expect(visibility.getByRole('radio', { name: /^Listed/ })).toBeChecked()
+  await expect(visibility.getByRole('radio', { name: /^Published/ })).toBeChecked()
   await expect(visibility.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   await expect(savedVisibility).toContainText('Publish listing')
   expect(publicationBodies).toEqual([{ published: true }])
@@ -455,18 +455,49 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await visibility.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await visibilitySaved).status()).toBe(200)
   await expect(page).toHaveURL(`${baseURL}${publicationPath}`)
-  // A published listing's status is Airbnb's two equal cards, the one in force marked Current.
-  const listedCard = publicationOverview.getByTestId('catalog-visibility-listed')
-  const unlistedCard = publicationOverview.getByTestId('catalog-visibility-unlisted')
-  await expect(listedCard.getByText('Listed', { exact: true })).toBeVisible()
-  await expect(listedCard).toContainText('Your listing is visible on your website.')
-  await expect(listedCard.getByText('Current', { exact: true })).toBeVisible()
-  await expect(unlistedCard.getByText('Current', { exact: true })).toHaveCount(0)
+  // A published home with no booking channel is Listed: one row for the website, its dot green and named for screen readers.
+  const statusCard = publicationOverview.getByTestId('catalog-listing-status')
+  await expect(statusCard.getByText('Listed', { exact: true })).toBeVisible()
+  await expect(statusCard.getByTestId('catalog-channel-website')).toHaveAccessibleName('Your website, Listed')
   await page.setViewportSize({ width: 375, height: 844 })
   await page.reload()
-  await expect(listedCard.getByText('Current', { exact: true })).toBeVisible()
+  await expect(statusCard.getByText('Listed', { exact: true })).toBeVisible()
   await expect(page.getByTestId('catalog-artwork')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('listing-editor-row-07-listing-status-375.png'), animations: 'disabled' })
+  // Connected to Airbnb, the home's dot is what Channex last reported, read back on Listing status and in Catalog: accepting bookings, unlisted on Airbnb, still importing.
+  const airbnb = `listing-status-${product}`
+  const airbnbRows = `organization_id = '${organization}' AND listing_id = '${airbnb}'`
+  try {
+    await localSql(baseURL!, `INSERT INTO channex_connections (id, organization_id, status, channel_id, connected_at, is_active, token_invalid, rate_plans, checked_at)
+      VALUES ('${airbnb}', '${organization}', 'connected', '${airbnb}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 1, 0,
+        json_array(json_object('rate_plan_id', '${airbnb}-rate', 'listing_id', '${airbnb}')), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+      INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled, hosted_channels)
+      VALUES ('${organization}', '${product}', 'channex', '${airbnb}-property', '${airbnb}-room', '${airbnb}-rate', 'complete', 1, '[]');
+      INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled, has_availability, synchronization_category, checked_at)
+      VALUES ('${airbnb}', '${organization}', '${product}', '${airbnb}', 'complete', 1, 1, 'sync_all', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`)
+    for (const [state, change, title, label, tone] of [
+      ['green', '', 'Listed', 'Listed', 'success'],
+      ['red', `UPDATE product_airbnb_listings SET has_availability = 0 WHERE ${airbnbRows}`, 'Unlisted', 'Unlisted', 'error'],
+      ['amber', `UPDATE product_airbnb_listings SET has_availability = 1, import_stage = 'mapping', enabled = 0 WHERE ${airbnbRows};
+        INSERT INTO airbnb_sync_jobs (id, organization_id, listing_id, product_id, action, state, created_at, updated_at)
+        VALUES ('${airbnb}', '${organization}', '${airbnb}', '${product}', 'sync', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`, 'Unlisted', 'In progress', 'warning'],
+    ] as const) {
+      if (change) await localSql(baseURL!, change)
+      await page.goto(publicationPath)
+      await expect(statusCard.getByText(title, { exact: true })).toBeVisible()
+      await expect(statusCard.getByTestId('catalog-channel-airbnb')).toHaveAccessibleName(`Airbnb, ${label}`)
+      await page.screenshot({ path: testInfo.outputPath(`listing-editor-status-airbnb-${state}-375.png`), animations: 'disabled' })
+      await page.goto(`/dashboard/${slug}/products`)
+      const tile = page.getByTestId(`selector-item-${productId}`).filter({ visible: true })
+      await expect(tile.getByTestId(`status-dot-${tone}`)).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath(`listing-editor-catalog-airbnb-${state}-375.png`), animations: 'disabled' })
+    }
+  } finally {
+    await localSql(baseURL!, `DELETE FROM airbnb_sync_jobs WHERE ${airbnbRows};
+      DELETE FROM product_airbnb_listings WHERE ${airbnbRows};
+      DELETE FROM product_channel_mappings WHERE organization_id = '${organization}' AND product_id = '${product}' AND provider = 'channex';
+      DELETE FROM channex_connections WHERE organization_id = '${organization}' AND id = '${airbnb}';`)
+  }
   await page.setViewportSize({ width: 1440, height: 900 })
   const listedProduct = await call<{ product: Product }>('get_product', { product_id: productId })
   expect(listedProduct.error).toBeNull()
@@ -699,7 +730,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect((await pausedRead.json() as { product: Product }).product).toMatchObject({ name: 'Cliff Cabin', active: false })
 
     await page.goto(`${publicationPath}/visibility`)
-    await visibility.getByText('Unlisted', { exact: true }).click()
+    await visibility.getByText('Not published', { exact: true }).click()
     const hiddenSaved = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === publicationEndpoint)
     await visibility.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await hiddenSaved).status()).toBe(200)
@@ -1258,7 +1289,7 @@ test('a manager turns on every draft from Catalog after reviewing what they add 
   }
   const before = await read()
   expect(before).toMatchObject({
-    listed: [{ published: false, live: false }, { published: false, live: false }], badges: [['Cliff Cabin', 'Draft'], ['Lake House', 'Draft']], actions: ['Turn on 2 drafts'],
+    listed: [{ published: false, live: false }, { published: false, live: false }], badges: [['Cliff Cabin', 'Unlisted'], ['Lake House', 'Unlisted']], actions: ['Turn on 2 drafts'],
     homes: { used: 0, drafts: 2 }, quote: { plan: 'growth', adding: { count: 2, additional_homes: 2, amount_minor: 800, allowed: true }, billing: { trial_end: null } },
   })
   await page.setViewportSize({ width: 375, height: 812 })
@@ -1283,7 +1314,12 @@ test('a manager turns on every draft from Catalog after reviewing what they add 
   await expectStatus(await activated, 200)
   await expect(review).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Turn on 2 drafts', exact: true })).toHaveCount(0)
-  for (const id of [cabin, lake]) await expect(page.getByTestId(`selector-item-${id}`).filter({ visible: true }).getByText('Listed', { exact: true })).toBeVisible()
+  for (const id of [cabin, lake]) {
+    // Catalog draws the status as a dot alone, as Airbnb's listings do; its word is the tile's accessible name.
+    const tile = page.getByTestId(`selector-item-${id}`).filter({ visible: true })
+    await expect(tile).toHaveAccessibleName(/ Listed$/)
+    await expect(tile.getByTestId('status-dot-success')).toBeVisible()
+  }
   await captureWholePage(page, testInfo.outputPath('menu-parity-turn-on-drafts-listed-375.png'))
   const after = await read()
   expect({ ...after, quote: undefined }).toEqual({

@@ -136,6 +136,16 @@ After the deploy, the `adopt-pending-work` step re-queues every pending
 `airbnb_sync_jobs` row there. Check the `blawby-airbnb-sync` dead-letter queue
 when qualifying a release that changes Airbnb synchronization.
 
+A release that changes the Channex events Blawby takes (`CHANNEX_WEBHOOK_EVENTS`)
+brings every registered webhook into line after its deploy, staging first.
+Channex sends only the events a webhook's `event_mask` names, and delivers a
+property's events to that property's own webhook instead of the global one
+([webhooks](https://docs.channex.io/api-v.1-documentation/webhook-collection)).
+List the account's webhooks (`GET /webhooks`), then run
+`corepack yarn channex:webhook --env <staging|production> --apply` for the
+global webhook and again with `--property <id>` for each property that has its
+own. Repeat each without `--apply`; every scope reports `unchanged`.
+
 The release that adds `business.created` to `EVENTS` puts the new owner's
 request headers in that message. To go back to a Worker from before it, first
 let the `EVENTS` queue empty: the older consumer rejects the message and writes

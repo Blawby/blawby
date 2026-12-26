@@ -229,8 +229,15 @@
     {
       "idx": 32,
       "version": "6",
-      "when": 1798201422507,
-      "tag": "0032_remove_ical",
+      "when": 1798245263698,
+      "tag": "0032_booking-channel-observations",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798251289767,
+      "tag": "0033_remove_ical",
       "breakpoints": true
     }
   ]

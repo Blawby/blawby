@@ -286,6 +286,7 @@ const productObject = {
     made_to_order_days: { type: ['integer', 'null'], minimum: 0, maximum: 365, description: 'Item: business days to make one past its stock.' },
     variants: { type: 'array', items: variantObject },
     details: detailObject,
+    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'Home only: listed when published and every connected booking channel accepts bookings.' },
     publications: { type: 'array', items: publicationObject },
     locations: { type: 'array', items: productLocationObject },
     collections: { type: 'array', items: collectionMembershipObject },
@@ -304,6 +305,7 @@ const productListItemObject = {
     id: { type: 'string' }, kind: { type: 'string', enum: [...PRODUCT_KINDS] }, name: { type: 'string' }, slug: { type: 'string' },
     active: { type: 'boolean' }, featured: { type: 'boolean' }, variant_count: { type: 'integer' },
     collections: { type: 'array', items: collectionMembershipObject },
+    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'Home only: listed when published and every connected booking channel accepts bookings.' },
     publications: { type: 'array', items: publicationObject },
     locations: { type: 'array', items: productLocationObject },
     prices: { type: 'array', items: { type: 'object', properties: {
@@ -446,7 +448,8 @@ async function authorizeLocation(ctx: McpExecutorContext, locationId: string) {
 
 function mcpProduct(product: Product) {
   const value = Object.fromEntries(Object.keys(productMutationObject.properties).filter(field => Object.hasOwn(product, field)).map(field => [field, product[field as keyof Product]]))
-  return { ...value, kind: product.kind, variants: product.variants.map(variant => ({
+  const { listing_status: listing, ...stay } = product.stay ?? {}
+  return { ...value, ...product.stay ? { stay, ...listing ? { listing_status: listing.status } : {} } : {}, kind: product.kind, variants: product.variants.map(variant => ({
     ...variant,
     prices: variant.prices.map(price => Object.fromEntries(Object.keys(priceObject.properties).map(field => [field, price[field as keyof typeof price]]))),
   })) }
@@ -516,7 +519,7 @@ function productListItem(product: Product, locationId?: string, at = new Date().
     slug: product.slug,
     active: product.active,
     featured: product.details.featured === true,
-    ...(product.stay ? { unit_id: product.stay.unit_id ?? null } : {}),
+    ...(product.stay ? { unit_id: product.stay.unit_id ?? null, ...product.stay.listing_status ? { listing_status: product.stay.listing_status.status } : {} } : {}),
     variant_count: product.variants.length,
     collections: product.collections,
     publications: product.publications,

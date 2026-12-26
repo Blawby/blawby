@@ -1,10 +1,11 @@
+import { recordChannelWebhook } from '~/server/integrations/channex/channel-observations'
 import { defineHandler } from 'nitro'
 import { readBody } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { CHANNEX_WEBHOOK_CALLER, validateInternalRequest } from '~/server/utils/internal-secret'
 import { applyBookingRevision } from '~/server/integrations/channex/booking-revisions'
 import { productionAccount } from '~/server/integrations/channex/client'
-import { CHANNEX_WEBHOOK_EVENTS } from '~/server/integrations/channex/webhooks'
+import { CHANNEL_WEBHOOK_EVENTS, CHANNEX_WEBHOOK_EVENTS } from '~/server/integrations/channex/webhooks'
 import { mirrorChannexMessageEvent } from '~/server/domain/guest-threads/channel-messages'
 import { requestNow } from '~/server/utils/request-scope'
 import { mirrorChannexGuestReview } from '~/server/utils/review-management'
@@ -42,6 +43,7 @@ export default defineHandler(async (event) => {
   })
   // The events registered for this webhook (CHANNEX_WEBHOOK_EVENTS); anything else is ignored.
   if (!CHANNEX_WEBHOOK_EVENTS.some(name => name === body?.event)) return jsonResponse({ status: 'ignored', reason: 'unsupported_event' })
+  if (CHANNEL_WEBHOOK_EVENTS.some(name => name === body?.event)) return jsonResponse(await recordChannelWebhook(env, propertyId, body?.payload))
   if (body?.event === 'review' || body?.event === 'updated_review') {
     return jsonResponse(await mirrorChannexGuestReview(env.DB, env, body.event, body.property_id, body.payload, requestNow(event)))
   }

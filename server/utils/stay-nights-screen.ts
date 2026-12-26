@@ -111,7 +111,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
   // A night another home of the unit blocked is this home's to open too; one its reservation holds is not.
   const siblingBooked = (night: Pick<StayNight, 'sibling_closure'>) => night.sibling_closure?.code === 'booked'
-  const locked = (night: Pick<StayNight, 'booking_id' | 'sibling_closure' | 'connected_calendar'>) => Boolean(night.booking_id || siblingBooked(night) || night.connected_calendar)
+  const locked = (night: Pick<StayNight, 'booking_id' | 'sibling_closure'>) => Boolean(night.booking_id || siblingBooked(night))
   const free = chosen.filter(entry => !locked(entry.night))
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency
@@ -285,7 +285,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     ...(access.manage && !outsideWindow ? { segments: [{ id: 'off', label: t('unavailable'), ...(closed === true && { selected: true as const }), action: setClosed(true) }, { id: 'on', label: t('available'), ...(closed === false && { selected: true as const }), action: setClosed(false) }] } : {}) }
     : { id: 'availability', label: chosen.length ? t('unavailable') : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }
   // A home that shares availability and holds these nights is named under their state.
-  const heldBy = new Set(chosen.flatMap(({ night }) => !night.connected_calendar && night.sibling_closure?.reason || []))
+  const heldBy = new Set(chosen.flatMap(({ night }) => night.sibling_closure?.reason ?? []))
   if (heldBy.size) availability.summary = [...heldBy].join(' · ')
   // What a guest booking today gets off these nights whatever the length of their stay: the home's early-bird or last-minute discount.
   const guestPrices = new Set(free.map(({ home, night }) => {
@@ -303,10 +303,6 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
       // A price describes free nights: a selection of booked nights alone has none.
       ...(free.length ? [{ id: 'night-price', label: t('price_per_night'), value: priceText(guestPrice), ...(guestPrice !== undefined && price !== undefined && guestPrice !== price ? { struck_value: priceText(price) } : {}), ...(prices && editable ? { to: screen('price') } : {}) }] : []),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), icon: 'i-lucide-plus', to: screen('custom') }] : []),
-      ...[...new Set(chosen.flatMap(({ night }) => night.connected_calendar ? [night.connected_calendar.name] : []))].map((name, index) => ({
-        id: `connected-calendar:${index}`, label: name ? t('blocked_by_connected_calendar', { value_1: name }) : t('blocked_by_a_connected_calendar'),
-        summary: t('change_nights_on_connected_calendar'),
-      })),
       ...[...new Set(chosen.flatMap(({ night }) => night.booking_id ?? night.sibling_closure?.booking_id ?? []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(access.manage ? [] : [{ id: 'managers', label: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) }]),
     ],

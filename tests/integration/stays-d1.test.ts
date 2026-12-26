@@ -72,8 +72,8 @@ import { setListingAccess } from '../../server/domain/conversation-participants.
 import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { handleStaysTools, STAYS_TOOLS } from '../../server/utils/mcp-tools/stays.ts'
 import { BOOKINGS_TOOLS, handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
+import { handleProductsTools, PRODUCTS_TOOLS } from '../../server/utils/mcp-tools/products.ts'
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
-import { handleProductsTools } from '../../server/utils/mcp-tools/products.ts'
 import Ajv from 'ajv'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { hashPassword } from 'better-auth/crypto'
@@ -390,7 +390,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
     assert.equal(cabin.unit_label, 'night')
     assert.deepEqual(cabin.stay, { unit_id: null, internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, confirmation_mode: 'instant', min_nights: 2, calendar_rules: null, deposit_minor: null,
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
-      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
+      bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, listing_status: { status: 'unlisted', tone: 'error', channels: [{ channel: 'website', status: 'unlisted' }] }, photo_rooms: [],
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       questions: [], questions_revision: formQuestionsRevision([]), restricted_checkin_weekdays: [], restricted_checkout_weekdays: [] })
     // Property classification is either one authored pair or fully unknown.
@@ -1148,8 +1148,9 @@ test('a member assigned to a home reads its guest conversation and the turnover 
       const organization: McpOrganizationContext = { env, db, userId: membership.userId, isPlatformAdmin: false, scopes: ['organization:read'], organizationId: ORG, organizationSlug: 'org', role, membership }
       // A stay is read through the booking tools; only its nights are the stays tools'.
       const booking = BOOKINGS_TOOLS.some(tool => tool.name === toolName)
-      const result = await (booking ? handleBookingsTools : handleStaysTools)({ organization, toolName, args })
-      const schema = [...BOOKINGS_TOOLS, ...STAYS_TOOLS].find(tool => tool.name === toolName)!.outputSchema
+      const product = PRODUCTS_TOOLS.some(tool => tool.name === toolName)
+      const result = await (booking ? handleBookingsTools : product ? handleProductsTools : handleStaysTools)({ organization, toolName, args })
+      const schema = [...BOOKINGS_TOOLS, ...STAYS_TOOLS, ...PRODUCTS_TOOLS].find(tool => tool.name === toolName)!.outputSchema
       assert(ajv.validate(schema, result), `${toolName} output: ${ajv.errorsText()}`)
       return result as Record<string, unknown>
     }
@@ -1161,6 +1162,9 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert.equal(((await mcp(ownerMembership, 'owner', 'get_product_booking', { booking_id: stay.id })).record as Record<string, unknown>).guest_email, 'ana@example.test')
     assert.deepEqual(await listed(true), [[stay.id, 'nights', { name: 'Ana Silva' }, turnover.starts_at]])
     assert.equal(((await mcp(ownerMembership, 'owner', 'get_stay_calendar', { product_id: cabin.id, ...window })).stays as Array<Record<string, unknown>>)[0]!.guest_name, 'Ana Silva')
+    // A home's listing status is stated by list_products as by get_product, from the one status function.
+    const listedHome = ((await mcp(ownerMembership, 'owner', 'list_products', { kind: 'stay' })).products as Array<Record<string, unknown>>).find(product => product.id === cabin.id)
+    assert.deepEqual([listedHome?.listing_status, ((await mcp(ownerMembership, 'owner', 'get_product', { product_id: cabin.id })).product as Record<string, unknown>).listing_status], ['unlisted', 'unlisted'])
   } finally {
     t.mock.timers.reset()
     await runtime.dispose()
@@ -2806,7 +2810,7 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
   }
 })
 
-test('All Homes gives an unpublished draft the listing editor’s publication wording', async () => {
+test('All Homes reads the same Unlisted status and red tone as the listing editor', async () => {
   const { runtime, db, env } = await boot()
   try {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
@@ -2822,8 +2826,9 @@ test('All Homes gives an unpublished draft the listing editor’s publication wo
       headers: { authorization: `Bearer ${token}`, 'accept-language': 'en' },
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(response.status, 200, await response.clone().text())
-    const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; status_label?: string }> }
-    assert.equal(homes.find(row => row.home.product_id === cabin.id)?.status_label, 'Complete steps to publish')
+    const { homes } = await response.json() as { homes: Array<{ home: { product_id: string }; status_label?: string; status_tone?: string }> }
+    const homeRow = homes.find(row => row.home.product_id === cabin.id)
+    assert.deepEqual([homeRow?.status_label, homeRow?.status_tone], ['Unlisted', 'error'])
   } finally {
     await runtime.dispose()
   }

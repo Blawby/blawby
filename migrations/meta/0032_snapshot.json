@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "114fb724-a672-44c9-918d-7e1326d010f6",
+  "id": "9e9f141c-1ef5-4cc2-a8c8-ebdc1702c574",
   "prevId": "10a532f9-dbcc-41ab-bf99-d11b3ea8c65a",
   "tables": {
     "account": {
@@ -2779,6 +2779,41 @@
         },
         "channel_id": {
           "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "token_invalid": {
+          "name": "token_invalid",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rate_plans": {
+          "name": "rate_plans",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "not_found_at": {
+          "name": "not_found_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -11720,6 +11755,27 @@
           "autoincrement": false,
           "default": false
         },
+        "has_availability": {
+          "name": "has_availability",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "synchronization_category": {
+          "name": "synchronization_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -12469,6 +12525,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "hosted_channels": {
+          "name": "hosted_channels",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "enabled": {
           "name": "enabled",
           "type": "integer",
@@ -12757,6 +12820,13 @@
     "product_nights": {
       "name": "product_nights",
       "columns": {
+        "connected_calendar_ids": {
+          "name": "connected_calendar_ids",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "cancellation_policy": {
           "name": "cancellation_policy",
           "type": "text",
@@ -13371,6 +13441,13 @@
     "product_stay_configs": {
       "name": "product_stay_configs",
       "columns": {
+        "calendar_export_token": {
+          "name": "calendar_export_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "unit_id": {
           "name": "unit_id",
           "type": "text",
@@ -13597,6 +13674,13 @@
         }
       },
       "indexes": {
+        "product_stay_configs_calendar_export_token_idx": {
+          "name": "product_stay_configs_calendar_export_token_idx",
+          "columns": [
+            "calendar_export_token"
+          ],
+          "isUnique": true
+        },
         "product_stay_configs_org_unit_idx": {
           "name": "product_stay_configs_org_unit_idx",
           "columns": [
@@ -16189,6 +16273,91 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "stay_connected_calendars": {
+      "name": "stay_connected_calendars",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "last_read_at": {
+          "name": "last_read_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_failure": {
+          "name": "last_failure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "stay_connected_calendars_home_url_idx": {
+          "name": "stay_connected_calendars_home_url_idx",
+          "columns": [
+            "organization_id",
+            "product_id",
+            "url"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "stay_connected_calendars_home_fk": {
+          "name": "stay_connected_calendars_home_fk",
+          "tableFrom": "stay_connected_calendars",
+          "tableTo": "product_stay_configs",
+          "columnsFrom": [
+            "organization_id",
+            "product_id"
+          ],
+          "columnsTo": [
+            "organization_id",
+            "product_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"

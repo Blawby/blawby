@@ -863,7 +863,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       expect(order.indexOf(name), JSON.stringify(order)).toBeLessThan(order.indexOf('entry'))
     }
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
-    await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
+    await expect(grid.getByText('Unlisted', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
     const caption = compact.getByTestId('calendar-reservation-caption')
     // A stay with money still to pay says so at the end of its bar, not in the caption, and in full in its description.
@@ -885,7 +885,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       await expect(roomy).toHaveAccessibleDescription(new RegExp(roomyStay.status_label!))
       expect(await wideCaption.evaluate(label => label.scrollWidth)).toBeLessThanOrEqual(await wideCaption.evaluate(label => label.clientWidth))
     }
-    await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
+    await expectDashboardFont(grid.getByText('Unlisted', { exact: true }).first())
     const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
     await expectDashboardFont(checkout, '400')
     expect(await checkout.evaluate(node => node.scrollWidth)).toBe(await checkout.evaluate(node => node.clientWidth))
@@ -895,7 +895,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await checkoutCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-checkout-cell-${viewport.width}.png`) })
     if (viewport.width === 375) {
       const homeRow = grid.getByRole('link', { name: 'Cabin 01', exact: true })
-      const status = homeRow.getByText('Complete steps to publish', { exact: true })
+      const status = homeRow.getByText('Unlisted', { exact: true })
       const dimensions = await status.evaluate(node => {
         const box = node.getBoundingClientRect()
         const unclamped = node.cloneNode(true) as HTMLElement
@@ -911,7 +911,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         }
       })
       console.log('All Homes publication label at 375 px', dimensions)
-      expect(dimensions).toMatchObject({ lines: 2, height: 26, naturalHeight: 26 })
+      // The binary label fits on one line, drawn in full.
+      expect(dimensions).toMatchObject({ lines: 1, height: 13, naturalHeight: 13 })
       await homeRow.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
     }
     await shot(`all-homes-${viewport.width}`)
@@ -2248,7 +2249,7 @@ test('Today draws its title and agenda while dashboard fonts are still downloadi
 test('Today that cannot draw fails in its pane, with the tabs, Try again and Back', async ({ page, baseURL }) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  const path = `/dashboard/${tenant.slug}`
+  const path = `/dashboard/${tenant.slug}?range=upcoming`
   await page.route(new URL(path, baseURL!).href, async route => {
     const response = await route.fetch()
     const html = await response.text()
@@ -2270,6 +2271,11 @@ test('Today that cannot draw fails in its pane, with the tabs, Try again and Bac
   await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toBeVisible()
   await expect(page.getByTestId('app-failure')).toHaveCount(0)
   await expect(page.getByTestId('today-title')).toHaveCount(0)
+  // The failure was the upcoming agenda's: the Today tab's address draws its own.
+  await page.getByTestId('dashboard-nav').getByRole('link', { name: 'Today', exact: true }).click()
+  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL!).href)
+  await expect(page.getByTestId('today-title')).toBeVisible()
+  await expect(failure).toHaveCount(0)
   await page.getByRole('link', { name: 'Calendar', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/dashboard/${tenant.slug}/calendar`))
 })
@@ -2314,6 +2320,40 @@ test('a first read answered 404 shows not found with the way to the reader\'s bu
   await expect(notFound.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0)
   await notFound.getByRole('button', { name: 'Your businesses', exact: true }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL!).href)
+})
+
+test('a route-level refused read clears when a valid address opens', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await openTodayUnread(page, baseURL!, tenant.slug, { status: 404, json: { message: 'Workspace unavailable', data: { code: 'ORGANIZATION_NOT_FOUND' } } })
+  const refused = page.getByTestId('dashboard-not-found')
+  await refused.getByRole('button', { name: 'Your businesses', exact: true }).click()
+  await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL!).href)
+  await expect(page.getByRole('heading', { name: 'Your businesses', exact: true })).toBeVisible()
+  await expect(page.getByText(tenant.name, { exact: true })).toBeVisible()
+  await expect(refused).toHaveCount(0)
+})
+
+test('a refused pane draws the next address its tab opens', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await open(page, `/dashboard/${tenant.slug}?range=upcoming`)
+  await expect(page.getByTestId('today-title')).toBeVisible()
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 404, json: { message: 'Agenda diagnostic 404' } }), { times: 1 })
+  const read = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 404)
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+  await read
+  const notFound = page.getByTestId('dashboard-not-found')
+  await expect(notFound.getByRole('heading')).toHaveText('Page not found')
+  await expect(page.getByTestId('today-title')).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-pane-refused.png')
+  await page.getByTestId('dashboard-nav').getByRole('link', { name: 'Today', exact: true }).click()
+  await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL!).href)
+  await expect(page.getByTestId('today-title')).toBeVisible()
+  await expect(notFound).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'dashboard-refusal-cleared.png')
 })
 
 test('a first read answered 500 says the catalog sentence with Try again and no server text', async ({ page, baseURL }) => {

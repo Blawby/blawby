@@ -1,4 +1,4 @@
-import type { HomeListingStatus } from '~/server/integrations/channex/listing-status'
+import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import type { StayAmenity, StayCancellationPolicy, StayLongTermCancellationPolicy, StayPropertyType, StayPropertyTypeGroup, StayListingType, StayPropertySizeUnit } from '~/shared/stay-listing'
 import type { ResolvedMediaAsset } from '~/server/utils/media-asset-manager'
 import type { Price, PriceInput } from '~/shared/prices'
@@ -81,7 +81,7 @@ export type ProductBookingConfig = Pick<import('~/server/utils/availability').Pr
  */
 export interface ProductStayConfig {
   /** Listed only when a guest can book it on the website and every channel Channex reports it on accepts bookings. Read only. */
-  listing_status: HomeListingStatus
+  listing_status: ListingStatus
   /** The physical unit whose availability this home shares with the other homes carrying it; null for a home on its own. Read only. */
   unit_id?: string | null
   /** Short operator-only home identity; never published or sent as the Airbnb title. */

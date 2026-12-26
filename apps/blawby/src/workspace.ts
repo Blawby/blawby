@@ -8,6 +8,10 @@ import { dashboardPageWorkspaces } from '../../../shared/dashboard-first-paint'
 interface Workspaces { personal_workspace: ShellWorkspace; organizations: Array<{ id: string; slug: string; has_today_work: boolean; workspace: ShellWorkspace }> }
 interface Held { workspaces?: Workspaces; failure?: { cause: unknown } }
 
+export function requestWorkspaces(signal?: AbortSignal): Promise<Workspaces> {
+  return api('/api/account/organizations', 'GET', undefined, signal) as Promise<Workspaces>
+}
+
 // The one read of the signed-in person's businesses, whoever draws it. It belongs to one session: another person's sign-in starts its own.
 let held: Held = { workspaces: dashboardPageWorkspaces(readDashboardPage()) }
 let holder: string | undefined
@@ -28,7 +32,7 @@ function hold(next: Held) {
  * next screen needs the answer (`needed`): then that screen says it could not load and offers to try again.
  */
 export async function readWorkspaces(needed = false): Promise<void> {
-  const reading = pending = api('/api/account/organizations') as Promise<Workspaces>
+  const reading = pending = requestWorkspaces()
   try {
     const workspaces = await reading
     if (pending === reading) hold({ workspaces })

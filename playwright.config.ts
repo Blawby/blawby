@@ -64,6 +64,8 @@ const localWorkerEnvironment = [
 const localWorkerCommand = [
   localWorkerEnvironment,
   `corepack yarn wrangler dev .output/server/index.mjs --env e2e --persist-to ${e2eStateDirectory}`,
+  // Both benchmark builds run in workerd without a remote binding session.
+  process.env.ALL_HOMES_BENCHMARK_ARM ? '--local' : '',
   '--assets .output/public',
   `--port ${port}`,
   // Parallel local runs each need their own debugger port as well.

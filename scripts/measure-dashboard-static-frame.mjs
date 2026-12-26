@@ -54,7 +54,7 @@ if (host === '--report') {
   process.exit(0)
 }
 
-assert.equal(new URL(host).origin, host)
+assert.equal(host, 'https://staging2.blawby.com', 'Static frame measurements require staging2')
 assert.match(workspace, /^[a-z0-9-]+$/)
 assert(['baseline', 'candidate'].includes(arm))
 assert([2, 3].includes(Number(samples)))

@@ -176,6 +176,8 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   }
   /** What the viewer does here: Done for the job this conversation is about, or Review a request or change waiting on them. */
   work: { type: 'done'; task_id: string; version: number } | { type: 'review' } | null
+  /** For a member: the work they owe in this conversation, the card only they see at its foot, as Airbnb's suggestion. A booking's opens the reservation; a missing email opens the guest's details. */
+  owed?: { kind: 'booking_review' | 'booking_change' | 'message_delivery' | 'order_fulfillment'; text: string; to?: string }
   /** The open task each actionable job message represents, keyed by message ID. */
   job_actions?: Record<string, string>
   /** The job messages whose Done opens the home's turnover checklist. */

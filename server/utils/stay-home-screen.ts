@@ -19,7 +19,8 @@ import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { MAP_STYLE, mapPin } from '~/utils/location-map'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeCore>['read']>
 type ListingRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>

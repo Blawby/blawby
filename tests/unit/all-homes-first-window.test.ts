@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { addLocalDays } from '../../shared/calendar-date.ts'
-import { allHomesFirstReadRange, allHomesFirstWindow } from '../../shared/home-calendar-viewport.ts'
+import { allHomesFirstReadRange, allHomesFirstWindow } from '../../shared/business-calendar.ts'
 import { localDateAt } from '../../utils/timezone.ts'
 
 // Between 17:00 and 24:00 UTC a UTC+7 business is already on the next day; a UTC−8 one is on UTC's date.

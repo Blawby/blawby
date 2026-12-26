@@ -1,52 +1,44 @@
 import { dashboardAppWords } from '~/shared/dashboard-app-words'
-import { dashboardPresentation, type DashboardDocumentLink } from '~/shared/dashboard-presentation'
+import { dashboardPresentation, type DashboardDocumentLink, type DashboardPresentation } from '~/shared/dashboard-presentation'
 import { personalAgendaFilters, workspaceAgendaFilters } from '~/server/utils/agenda-layout'
 import { businessCalendarDefaultLink } from '~/shared/business-calendar'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { accountCalendarLink } from '~/shared/account-calendar'
 import { inboxScreenLink } from '~/shared/inbox-screen'
 import { workspaceMenuLink } from '~/shared/dashboard-menu'
-import { catalogFilterLink } from '~/shared/catalog-screen'
+import { catalogFilterLink } from '~/shared/catalog-routes'
 import { ACCOUNT_MENU_PATH, ACCOUNT_SETTINGS_DESTINATION, accountScreenReference } from '~/shared/account-screen'
 import { isOrganizationWideRole, rolesAllowing } from '~/utils/organization-access'
 import { DASHBOARD_SCREENS } from '~/shared/dashboard-screens'
 import { platformText } from '~/shared/platform-locales'
 import { getVerticalLabel } from '~/utils/vertical-copy'
-import { z } from 'zod'
-import { dashboardPresentationSchema, dashboardDocumentReferenceSchema } from '~/shared/dashboard-presentation-contract'
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { isLegalPractice } from '~/utils/site-routing'
 
-const length = z.number().finite().positive()
-const weight = z.union([z.literal(400), z.literal(600)])
-const navigationSchema = z.object({
-  label: z.string().min(1), height: length, icon_size: length, gap: z.number().nonnegative(),
-  font_family: z.enum(['Poppins', 'Jost']), font_size: length, font_weight: weight, selected_font_weight: weight,
-  badge_size: length, badge_error_size: length, badge_offset_x: z.number().finite(), badge_offset_y: z.number().finite(),
-  border_width: z.number().finite().nonnegative(), today_work_label: z.string().min(1), unread_label: z.string().min(1), unread_unavailable_label: z.string().min(1),
-})
+interface WorkspaceNavigation {
+  label: string; height: number; icon_size: number; gap: number
+  font_family: 'Poppins' | 'Jost'; font_size: number; font_weight: 400 | 600; selected_font_weight: 400 | 600
+  badge_size: number; badge_error_size: number; badge_offset_x: number; badge_offset_y: number
+  border_width: number; today_work_label: string; unread_label: string; unread_unavailable_label: string
+}
 
-/**
- * `icon` is the web's icon and `symbol` the app's SF Symbol, as Menu rows and calendar modes carry them.
- * A reader accepts any section id: a page loaded before a deploy, like an installed app, may be
- * sent a section added after it and must still read the rest.
- */
 /** What the shell around every screen says and links: its wordmark, Back, Close and Search, the account link, the impersonation bar, what a pane says when its document could not be read, and what a failure line says when a request never reached the server. `{name}` is the reader in the account and impersonation labels and the screen in `load_failure_label`; `screen_names` names the screens that carry a name; `account_menu` is the account's Menu document, which search reads from an account screen. */
-const chromeSchema = z.object({
-  wordmark: z.string().min(1), home_label: z.string().min(1), back_label: z.string().min(1), close_label: z.string().min(1), more_label: z.string().min(1), search_label: z.string().min(1),
-  account_label: z.string().includes('{name}'), account_to: z.string().startsWith('/dashboard/'), account_menu: z.string().startsWith('/api/'), mark: z.string().startsWith('/'), retry_label: z.string().min(1), impersonating_label: z.string().includes('{name}'), stop_impersonating_label: z.string().min(1),
-  load_failure_label: z.string().includes('{name}'), page_failure_label: z.string().min(1), not_found_label: z.string().min(1), not_found_detail: z.string().min(1), businesses_label: z.string().min(1), unreachable_label: z.string().min(1), write_failure_label: z.string().min(1), empty_date_label: z.string().min(1), load_failure_image: z.string().startsWith('/'), offline: z.object({ status: z.string().min(1), title: z.string().min(1), detail: z.string().min(1), image: z.string().startsWith('/') }), screen_names: z.record(z.string(), z.string().min(1)),
-})
+interface WorkspaceChrome {
+  wordmark: string; home_label: string; back_label: string; close_label: string; more_label: string; search_label: string
+  account_label: string; account_to: string; account_menu: string; mark: string; retry_label: string; impersonating_label: string; stop_impersonating_label: string
+  load_failure_label: string; page_failure_label: string; not_found_label: string; not_found_detail: string; businesses_label: string; unreachable_label: string; write_failure_label: string; empty_date_label: string; load_failure_image: string
+  offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string>
+}
 
-export const workspaceDescriptionSchema = z.object({
-  label: z.string().min(1),
-  organization_name: z.optional(z.string().min(1)),
-  presentation: dashboardPresentationSchema,
-  navigation: navigationSchema,
-  chrome: chromeSchema,
-  sections: z.array(z.object({ indicator: z.enum(['unread_conversations', 'today_work']).optional(), id: z.string().min(1), label: z.string().min(1), icon: z.string().min(1), symbol: z.string().min(1), to: z.string().startsWith('/dashboard/'), document: dashboardDocumentReferenceSchema })).min(1),
-})
-export type WorkspaceDescription = z.infer<typeof workspaceDescriptionSchema>
+export interface WorkspaceDescription {
+  label: string
+  organization_name?: string
+  presentation: DashboardPresentation
+  navigation: WorkspaceNavigation
+  chrome: WorkspaceChrome
+  /** `icon` is the web's icon and `symbol` the app's SF Symbol, as Menu rows and calendar modes carry them. */
+  sections: Array<{ indicator?: 'unread_conversations' | 'today_work'; id: string; label: string; icon: string; symbol: string; to: string; document: DashboardDocumentLink['document'] }>
+}
 
 export function locationIndexTitle(vertical: string | null, locale = 'en') {
   return platformText(locale, isLegalPractice(vertical) ? 'cms_metadata.menu.offices' : 'cms_metadata.menu.locations')

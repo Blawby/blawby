@@ -6,7 +6,8 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { shippingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ShippingLeaf } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { shippingScreenEndpoint, type ShippingLeaf } from '~/shared/catalog-routes'
 import { platformText } from '~/shared/platform-locales'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 

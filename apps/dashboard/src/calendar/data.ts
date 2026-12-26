@@ -3,11 +3,8 @@ import type { useMessage } from '../catalog/ink'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
-import {
-  homeCalendarToday, homeCalendarWindowSchema,
-  type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow,
-  type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow,
-} from '../../../../shared/home-calendar-viewport'
+import { homeCalendarWindowSchema, type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow, type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
+import { homeCalendarToday } from '../../../../shared/business-calendar'
 
 export { addLocalDays as addCalendarDays, calendarDayOffset } from '../../../../shared/calendar-date'
 export { homeCalendarViewportSchema } from '../../../../shared/home-calendar-viewport'

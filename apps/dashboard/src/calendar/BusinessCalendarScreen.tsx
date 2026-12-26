@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useMemo } from 'react'
 import { useColorScheme, View } from 'react-native'
-import { hasHomeCalendarToday } from '../../../../shared/home-calendar-viewport'
+import { hasHomeCalendarToday } from '../../../../shared/business-calendar'
 import { calendarHomesOperation } from '../../../../shared/dashboard-first-paint'
 import { SurfaceInset } from '../SaveBar'
 import { useBreakpoints } from '../shell/breakpoints'

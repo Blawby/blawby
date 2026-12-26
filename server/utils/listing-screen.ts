@@ -19,7 +19,8 @@ import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, stayPhotoRoomName, stayPhotoRoomT
 import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint, locationsScreenEndpoint } from '~/shared/catalog-routes'
 
 import { homesAtLocationQuery, stayPriceHelp, type CalendarSettingsContext } from '~/server/utils/stay-home-screen'
 import { sharedLocationLine } from '~/server/utils/locations-screen'

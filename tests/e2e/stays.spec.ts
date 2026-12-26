@@ -10,8 +10,9 @@ import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './hel
 import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { localSql, readLocalTenant } from './test-env'
 import type { Product } from '../../server/types/products'
-import { catalogScreenDocumentSchema, listingScreenEndpoint, type CatalogScreenDocument } from '../../shared/catalog-screen'
-import { ALL_HOMES_VISIBLE_DESKTOP_DAYS } from '../../shared/home-calendar-viewport'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
+import { listingScreenEndpoint } from '../../shared/catalog-routes'
+import { ALL_HOMES_VISIBLE_DESKTOP_DAYS } from '../../shared/business-calendar'
 import { publicArea } from '../../shared/public-area'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 

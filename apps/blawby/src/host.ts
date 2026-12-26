@@ -6,7 +6,7 @@ import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type 
 import { shownDashboardLevels } from '@blawby/dashboard/native'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
-import type { DashboardLevel } from '../../../shared/dashboard-route'
+import { isLeafLevel, resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -120,7 +120,30 @@ export function createWriting() {
 type StackRoute = { key: string; name: string; params?: object; state?: object }
 type StackState = { key: string; index: number; routes: readonly StackRoute[] }
 /** The navigation a dashboard screen draws in: the apps' stack of screens, and the browser's visits, whose one screen stands above their navigator. */
-interface Stack { getState(): StackState | undefined; dispatch(action: { type: 'POP'; payload: { count: number }; target: string; source: string }): void }
+type StackAction = { type: 'POP'; payload: { count: number }; target: string; source: string } | { type: 'REPLACE_PARAMS'; payload: { params: object }; target: string; source: string }
+interface Stack { getState(): StackState | undefined; dispatch(action: StackAction): void }
+
+/** The panes of an address without the sheet that ends it, and whether one does. */
+function underSheet(address: string) {
+  const levels = resolveDashboardLevels(address)
+  const end = levels.length - 1
+  const sheet = end >= 0 && (isLeafLevel(levels, end) || levels[end]!.sheet === true)
+  return { panes: sheet ? levels.slice(0, -1) : levels, sheet }
+}
+/**
+ * Whether `to` only opens, changes or closes the sheet over the screen at `from`. The apps then draw it on this screen, as the browser does:
+ * the screen under the sheet stays the one the reader was on, with what it holds, instead of a second copy of it on a pushed screen.
+ */
+export function sheetOnly(from: string, to: string) {
+  const before = underSheet(from), after = underSheet(to)
+  return (before.sheet || after.sheet) && before.panes.length === after.panes.length
+    && before.panes.every((pane, at) => pane.path === after.panes[at]!.path && pane.documentPath === after.panes[at]!.documentPath)
+}
+/** The route params of a dashboard address, as `dashboardAddress` reads them back. */
+const paramsOf = (to: string) => {
+  const url = new URL(to, 'https://blawby.invalid')
+  return { path: url.pathname.split('/').slice(2).filter(Boolean).map(decodeURIComponent), ...Object.fromEntries(url.searchParams) }
+}
 
 const addressOf = (route: StackRoute) => route.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined
 function visits(stack: Stack): StackState {
@@ -133,6 +156,15 @@ function visits(stack: Stack): StackState {
 function openedOver(under: readonly StackRoute[], record: string) {
   const at = under.findLastIndex(route => { const path = addressOf(route)?.split('?')[0]; return path !== record && !path?.startsWith(record + '/') })
   return at >= 0 && addressOf(under[at]!) ? at : -1
+}
+/** Opens, changes or closes the sheet over the screen on top in place, when that is all `to` does. */
+function sheetHere(stack: Stack, to: string) {
+  if (System.OS === 'web') return false
+  const { key, index, routes } = visits(stack)
+  const here = addressOf(routes[index]!)
+  if (here === undefined || !sheetOnly(here, to)) return false
+  stack.dispatch({ type: 'REPLACE_PARAMS', payload: { params: paramsOf(to) }, target: key, source: routes[index]!.key })
+  return true
 }
 /** A standalone record lights the tab of its opener, or its declared tab when it has no opener. */
 export function openerTab(routes: readonly StackRoute[], key: string, levels: readonly DashboardLevel[]): string | undefined {
@@ -157,6 +189,7 @@ export function openerTab(routes: readonly StackRoute[], key: string, levels: re
 export function dismiss(stack: Stack, to: string, record?: string) {
   if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
   const { key, index, routes } = visits(stack)
+  if (sheetHere(stack, to)) return
   const under = routes.slice(0, index)
   const opener = record === undefined ? -1 : openedOver(under, record)
   const at = opener >= 0 ? opener : under.findLastIndex(route => { const address = addressOf(route); return address !== undefined && isScreen(address, to) })
@@ -167,6 +200,7 @@ export function dismiss(stack: Stack, to: string, record?: string) {
 
 export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: Stack }; writing: ReturnType<typeof createWriting> }): DashboardHost {
   const open = (to: string, replace = false) => {
+    if (sheetHere(context.stack.current, to)) return
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
   }

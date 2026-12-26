@@ -1,7 +1,7 @@
 import { negotiatePlatformLocale } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
-import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-screen'
+import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-routes'
 import { queryFirst, type DbClient } from '~/server/db'
 import { STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT } from '~/shared/stay-arrival'
 import { formAnswerSnapshotsJsonSchema } from '~/shared/form-questions'

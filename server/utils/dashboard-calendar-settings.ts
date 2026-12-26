@@ -7,7 +7,7 @@ import { changeNightPrice, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STA
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { prepareStayHomeCore, prepareStayHomeNames, stayAccessFor } from '~/server/domain/stays'
-import { finishCatalogDocument } from './dashboard-catalog'
+import { finishCatalogDocument } from './catalog-document'
 import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'

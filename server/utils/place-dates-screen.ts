@@ -12,7 +12,7 @@ import { formatCalendarRange } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { finishCatalogDocument } from '~/server/utils/catalog-document'
 
 const DATES_PATH = '/api/dashboard/places/dates'
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const

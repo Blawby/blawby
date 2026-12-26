@@ -1,4 +1,4 @@
-import { INSIGHTS_QUERY_KEYS } from '~/shared/insights-contract'
+import { INSIGHTS_QUERY_KEYS } from '~/shared/insights-pages'
 import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'

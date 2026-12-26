@@ -12,7 +12,8 @@ import { stayBedTypes, stayPhotoRoomName, stayPhotoRoomTypes, stayPhotoTourTasks
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 /**
  * A listing's photos. A stay's photo tour is rooms and spaces, each with its photos in order; every photo has its own screen

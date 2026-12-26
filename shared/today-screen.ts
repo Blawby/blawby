@@ -25,4 +25,3 @@ export const todayScreenResponseSchema = z.object({
   screen: agendaScreenSchema, has_today_work: z.optional(z.boolean()),
 })
 export type TodayScreenResponse = z.infer<typeof todayScreenResponseSchema>
-export const TODAY_REFRESH_INTERVAL_SECONDS = 60

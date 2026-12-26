@@ -39,7 +39,7 @@ import { validatedInternalPath } from '~/shared/auth/return-target'
 import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { personalWorkspace } from '~/server/utils/workspace-description'
-import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
 /** Where the account settings open their personal information, beside them on a wide screen. */

@@ -13,7 +13,7 @@ import { readDashboardMemberResources } from './dashboard-context'
 import { assertRoleAllows, BATCH_VIEWER, roleAllows } from './member-access'
 import { taskCollectionPath, taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { finishCatalogDocument } from './dashboard-catalog'
+import { finishCatalogDocument } from './catalog-document'
 import type { DashboardLayoutNode } from '~/shared/dashboard-layout'
 
 interface ClaimListing { listing_id: string; label: string }

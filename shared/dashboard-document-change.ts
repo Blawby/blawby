@@ -1,8 +1,7 @@
 import { listingScreenEndpoint } from './catalog-routes'
-import { businessCalendarLink } from './business-calendar'
+import { businessCalendarLink, parseCalendarEditorHomeIds } from './business-calendar'
 import { resolveDashboardLevels, type DashboardLevel } from './dashboard-route'
-import { parseCalendarEditorHomeIds } from './home-calendar-viewport'
-import { INSIGHTS_PAGES } from './insights-contract'
+import { INSIGHTS_PAGES } from './insights-pages'
 import { taskCollectionPath } from './task-form'
 
 /** A write names the documents it changes. The writer takes its response or reloads its own document. */
@@ -12,7 +11,6 @@ export interface DocumentChange {
   kind?: 'order'
   assignmentOrg?: string
   assignmentOrganizationId?: string
-  refreshBeside?: string
   access?: { slug: string | null; organizationId: string | null }
 }
 
@@ -175,8 +173,6 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
       if (organizationId) paths.push(`/api/editor/organizations/${encodeURIComponent(organizationId)}/products/${encodeURIComponent(id)}/agreement-template`)
     }
   }
-  // The visible nights grid already reads its edited dates through the beside notification.
-  const refreshBeside = nights ? parents.find(pane => pane.id === 'org-calendar')?.documentPath : undefined
-  return { documents: [...new Set(paths.filter(path => path !== refreshBeside))], refreshBeside,
+  return { documents: [...new Set(paths)],
     ...(team ? { assignmentOrg: level.org!, assignmentOrganizationId: organizationId ?? undefined } : {}) }
 }

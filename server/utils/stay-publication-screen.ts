@@ -10,7 +10,8 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-setup'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 export function listingBadge(label: string, tone: HomeListingStatus['tone']): NonNullable<CatalogRow['badge']> {
   return { label, tone, dot_only: true }

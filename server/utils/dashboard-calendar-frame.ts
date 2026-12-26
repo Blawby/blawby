@@ -1,4 +1,4 @@
-import { homeCalendarToday } from '~/shared/home-calendar-viewport'
+import { homeCalendarToday } from '~/shared/business-calendar'
 import icons from '#dashboard-frame-icons'
 import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barStretches, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, stayLanes, staysInView, type BarStretch } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
@@ -101,10 +101,10 @@ export function calendarFrame(value: unknown, url: URL) {
       const leaving = homeBars.find(bar => bar.endsHere && bar.stay.check_out_date === day.date)
       const inset = leaving ? leaving.right - index * cellWidth : 0
       const channel = night.channel?.state
-      const selectable = calendarNightSelects(night, Boolean(row.night_editor))
+      const selectable = calendarNightSelects(night, Boolean(row.night_editor), homeToday)
       const tag = !covered && selectable ? 'button' : 'div'
       const action = tag === 'button' ? ' type="button" data-calendar-select aria-pressed="false"' : ''
-      return `<${tag}${action} data-calendar-night="${day.date}" class="cf-night${!covered && blocked ? ` cf-blocked${day.date === homeToday ? ' cf-today-ring' : ''}` : day.date === homeToday ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
+      return `<${tag}${action} data-calendar-night="${day.date}" class="cf-night${day.date < homeToday ? ' cf-past' : ''}${!covered && blocked ? ` cf-blocked${day.date === homeToday ? ' cf-today-ring' : ''}` : day.date === homeToday ? ' cf-today' : ''}"${inset > 0 ? ` style="padding-left:${px(inset)};padding-right:1px"` : ''}>${
         covered ? '' : (minimum && !blocked ? text(minimum, 'cf-minimum') : '') + (blocked ? price ? text(price, 'cf-struck') : '' : text(value, 'cf-amount'))
           + (channel === 'pending' || channel === 'needs_review' ? `<span class="cf-channel cf-${channel}">${icon(channel === 'pending' ? 'arrow-up' : 'triangle-alert', 12)}</span>` : '')
       }</${tag}>`
@@ -156,6 +156,7 @@ ${root} .cf-date{${css(visual.day)}}
 ${root} .cf-weekday{${css(visual.weekday)};color:var(--ink-secondary)}
 ${root} .cf-number{font-size:${visual.dayNumber.fontSize}px;font-weight:${visual.dayNumber.fontWeight};font-variant-numeric:tabular-nums}
 ${root} .cf-today{background:var(--ink-today-fill)}
+${root} .cf-past{opacity:.45}
 ${root} .cf-blocked{background:var(--ink-closed-fill)}
 ${root} .cf-today-ring{box-shadow:inset 0 0 0 2px var(--ink-accent)}
 ${root} .cf-home{width:var(--cf-home);display:flex;${css(visual.home)};${css(visual.compactHome)};flex:none}

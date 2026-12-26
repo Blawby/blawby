@@ -57,11 +57,11 @@ export function usePushTap(userId: string | undefined, ready: boolean) {
     if (destination && 'path' in destination) {
       const opened = followWarmDashboardLink(destination.path)
       if (!opened) return
-      setResponse(current => current === response ? null : current)
       void opened.then(settle).catch(setDefect)
-      return
+    } else {
+      settle(true)
+      if (destination && 'url' in destination) void Linking.openURL(destination.url).catch(setDefect)
     }
-    settle(true)
-    if (destination && 'url' in destination) void Linking.openURL(destination.url).catch(setDefect)
+    setResponse(current => current === response ? null : current)
   }, [navigationKey, pathname, ready, response, userId])
 }

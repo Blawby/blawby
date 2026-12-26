@@ -92,9 +92,10 @@ function NativeRoute() {
     let focused = true
     const unlisten = handleDashboardLinks(async to => {
       if (screenAddress(url) === screenAddress(to)) return true
-      // A push keeps this visit in history, so Expo Router's removal guard does not run.
+      // A push keeps this visit in history, so ask before leaving held edits. A clean visit can enqueue before focus changes.
       try {
-        if (!await writing.leaves(to) || !focused) return false
+        if (writing.held() && !await writing.leaves(to)) return false
+        if (!focused) return false
         router.push(to as Href)
         return true
       } catch (cause) {

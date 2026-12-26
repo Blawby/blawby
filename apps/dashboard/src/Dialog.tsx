@@ -26,7 +26,8 @@ export const dialogSurface = (ink: { card: string; border: string }) => ({
  * reports it dismissed; a turn that stops wanting to show while still waiting is given up at once. A modal opened from inside another is
  * presented by that one, so it does not wait.
  */
-type Turn = { scope: object | undefined; handed: boolean }
+type Scope = { parent?: Scope }
+type Turn = { scope: Scope | undefined; handed: boolean }
 const line: Turn[] = []
 const watchers = new Set<() => void>()
 const changed = () => { for (const watcher of watchers) watcher() }
@@ -42,9 +43,15 @@ const takesTurns = Platform.OS === 'ios'
 export const InModal = createContext<'sheet' | 'dialog' | false>(false)
 /** A dialog is showing, so the keyboard is its own and not the screen's under it. */
 export const useDialogOpen = () => useSyncExternalStore(watch, dialogOpen)
-/** A scoped dialog keeps its screen mounted until iOS finishes dismissing it. */
-export const ModalScope = createContext<object | undefined>(undefined)
-export const useScopeModalShown = (scope: object) => useSyncExternalStore(watch, () => line[0]?.scope === scope && line[0].handed)
+/** A scoped dialog keeps its pane and route mounted until iOS finishes dismissing it. */
+export const ModalScope = createContext<Scope | undefined>(undefined)
+export const useScopeModalShown = (scope: Scope) => useSyncExternalStore(watch, () => {
+  const first = line[0]
+  for (let owner = first?.handed ? first.scope : undefined; owner; owner = owner.parent) {
+    if (owner === scope) return true
+  }
+  return false
+})
 
 /** Children may be a function, so a closed modal builds nothing: it is called only while the modal wants to show. */
 export function Modal({ visible: requested = true, onDismiss, onShow, children, ...props }: Omit<ModalProps, 'children'> & { children?: ReactNode | (() => ReactNode) }) {

@@ -2,9 +2,9 @@ import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { Activity, createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRead } from '../catalog/ink'
-import { BackHandler, Platform, Pressable, View, type ViewStyle } from 'react-native'
+import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
-import { DialogsHidden, InModal, dialogOpen } from '../Dialog'
+import { DialogsHidden, InModal, ModalScope, dialogOpen, useScopeModalShown } from '../Dialog'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
@@ -515,6 +515,31 @@ const stepOf = (head: Head | undefined, exit: string | null) =>
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
+function NativePane({ shown, coveredStep, underSheet, sheet, title, style, children }: {
+  shown: boolean; coveredStep: boolean; underSheet: boolean; sheet: boolean; title?: string; style: ViewStyle; children: ReactNode
+}) {
+  const hidden = useContext(DialogsHidden)
+  const parent = useContext(ModalScope)
+  const scope = useMemo(() => ({ parent }), [parent])
+  const modalShown = useScopeModalShown(scope)
+  const concealed = !shown || coveredStep
+  const dismissing = concealed && modalShown
+  // Fabric detaches a display:none subtree. Keep the modal host attached until UIKit reports dismissal.
+  return <Activity mode={shown || dismissing ? 'visible' : 'hidden'}>
+    <ModalScope.Provider value={scope}>
+      <DialogsHidden.Provider value={hidden || concealed}>
+        <InModal.Provider value={sheet ? 'sheet' : false}>
+          <View accessibilityElementsHidden={underSheet || concealed} importantForAccessibility={underSheet || concealed ? 'no-hide-descendants' : 'auto'}
+            pointerEvents={concealed ? 'none' : undefined} accessibilityViewIsModal={sheet && !concealed} role={sheet ? 'dialog' : undefined} aria-label={sheet ? title : undefined}
+            style={[style, dismissing ? [StyleSheet.absoluteFill, { display: 'flex', opacity: 0 }] : coveredStep && { display: 'none' }]}>
+            {children}
+          </View>
+        </InModal.Provider>
+      </DialogsHidden.Provider>
+    </ModalScope.Provider>
+  </Activity>
+}
+
 export const Panes = memo(function Panes({ host, url, levels, arrangement, foreground, ink, labels, colorScheme, initialDocuments, pendingDocument, store, arrivingDocument, covered, menuTo, organizationName, openSearch, native }: {
   host: DashboardHost
   url: string
@@ -622,7 +647,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const keys = [...new Set(styles.flatMap(style => Object.keys(style)))] as (keyof ViewStyle)[]
     return Object.fromEntries(keys.map(key => [key, across(arrangement => place(index, arrangement)[key], unitless.has(key))]))
   }
-  function pane(index: number) {
+  function pane(index: number, shown = true) {
     const modal = !web && dialog && index === end
     const sheet = modal || over && index === end ? 'flex' : web && lastLeaf && index === end ? at('lg', 'flex', 'none') : 'none'
     const shownAsSheet = modal || web && dialog && index === end
@@ -634,7 +659,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const inside: ViewStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...modal && sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } }
     const content = <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
       frame={native ? inside : frameOf(index)} addressed={index === end} foreground={index === foreground}
-      interactive={!hidden && (dialog ? index === arrangement.sheet : arrangement.inline.includes(index))}
+      interactive={!hidden && shown && (dialog ? index === arrangement.sheet : arrangement.inline.includes(index))}
       backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? levels[end]!.over ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
@@ -651,13 +676,10 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
       paddingBottom: native.bottom, paddingTop: over ? native.top : 0,
     }
     const underSheet = Boolean(nativeSheet && !modal)
-    return <InModal.Provider key={keyOf(level)} value={modal ? 'sheet' : false}>
-      <View accessibilityElementsHidden={underSheet} importantForAccessibility={underSheet ? 'no-hide-descendants' : 'auto'}
-        accessibilityViewIsModal={modal && !hiddenStep} role={modal ? 'dialog' : undefined} aria-label={modal ? sheetHead?.title : undefined}
-        style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderColor: ink.border }, modal ? sheetStyle : inlineStyle, hiddenStep && { display: 'none' }]}>
-        {content}
-      </View>
-    </InModal.Provider>
+    return <NativePane key={keyOf(level)} shown={shown} coveredStep={hiddenStep} underSheet={underSheet} sheet={modal} title={sheetHead?.title}
+      style={{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderColor: ink.border, ...(modal ? sheetStyle : inlineStyle) }}>
+      {content}
+    </NativePane>
   }
   const [failure, setFailure] = useState('')
   const leave = useCallback((to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }, [host, say])
@@ -671,11 +693,9 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     if (!native) return pane(index)
     const key = keyOf(level)
     const shown = index === end || !native.overOpener && arrangement.inline.includes(index)
-    if (!shown && (native.overOpener || !retained.current.has(key))) return null
+    if (!shown && (!retained.current.has(key) || native.overOpener && Platform.OS !== 'ios')) return null
     mounted.add(key)
-    return <Activity key={key} mode={shown ? 'visible' : 'hidden'}>
-      <DialogsHidden.Provider value={hidden || !shown}>{pane(index)}</DialogsHidden.Provider>
-    </Activity>
+    return pane(index, shown)
   })
   useLayoutEffect(() => { retained.current = mounted }, [mounted])
 

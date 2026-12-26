@@ -49,6 +49,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
   const [attempt, setAttempt] = useState(0)
   const [failure, setFailure] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [gridWidth, setGridWidth] = useState(0)
   const listPath = uploadPath.endsWith('/media/upload') ? uploadPath.slice(0, -'/upload'.length) : undefined
   useEffect(() => {
     if (!open || !listPath) return
@@ -75,6 +76,9 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
       if (choice) choose(choice)
     } catch (cause) { setFailure(say(cause)) } finally { setUploading(false) }
   }
+  const gap = 8
+  const columns = Math.max(1, Math.floor((gridWidth + gap) / (96 + gap)))
+  const tileWidth = (gridWidth - (columns - 1) * gap) / columns
   return <>
     {label ? <Button ink={ink} label={label} disabled={disabled} onPress={() => setOpen(true)} /> : <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />}
     {/* The library is a sheet over the one it opens from, as every nested sheet: the dimmed page behind it, its title and its Close. */}
@@ -86,17 +90,19 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
         {listFailure ? <ReadFailure message={listFailure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /> : !assets ? <ActivityIndicator /> : null}
         {assets && !assets.length && !failure ? <Text style={{ color: ink.secondary }}>{labels.empty}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {assets?.map(asset => {
-            const url = mediaStillUrl(asset)
-            const video = asset.kind === 'video'
-            const label = [video ? videoLabel : undefined, asset.alt_text || asset.file_name || asset.id].filter(Boolean).join(' · ')
-            return <Pressable key={asset.id} accessibilityRole="button" disabled={uploading} accessibilityLabel={label}
-              onPress={() => choose({ asset_id: asset.id, url, public_url: asset.public_url ?? null, kind: asset.kind, category: asset.category })} style={{ width: 96, height: 96, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
-              {url ? <Image source={{ uri: url }} accessibilityLabel="" resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}
-              {video ? <VideoMark ink={ink} /> : null}
-            </Pressable>
-          })}
+        <View onLayout={event => setGridWidth(event.nativeEvent.layout.width)} style={{ gap }}>
+          {gridWidth > 0 && assets ? Array.from({ length: Math.ceil(assets.length / columns) }, (_, row) => <View key={row} style={{ flexDirection: 'row', gap }}>
+            {assets.slice(row * columns, (row + 1) * columns).map(asset => {
+              const url = mediaStillUrl(asset)
+              const video = asset.kind === 'video'
+              const label = [video ? videoLabel : undefined, asset.alt_text || asset.file_name || asset.id].filter(Boolean).join(' · ')
+              return <Pressable key={asset.id} accessibilityRole="button" disabled={uploading} accessibilityLabel={label}
+                onPress={() => choose({ asset_id: asset.id, url, public_url: asset.public_url ?? null, kind: asset.kind, category: asset.category })} style={{ width: tileWidth, aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
+                {url ? <Image source={{ uri: url }} accessibilityLabel="" resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}
+                {video ? <VideoMark ink={ink} /> : null}
+              </Pressable>
+            })}
+          </View>) : null}
         </View>
       </View>}
     </DocumentSheet>

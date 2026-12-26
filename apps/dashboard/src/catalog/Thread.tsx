@@ -1,7 +1,9 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text, TextInput } from '../Typography'
+import { Modal } from '../Dialog'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { newRequestId } from '../requestId'
 import { FormSheet } from './CatalogScreen'
@@ -507,6 +509,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
   const sendLabel = requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply')
   const sendDisabled = sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length)
+  const closeViewer = () => setViewer(null)
   return <View style={{ flex: 1, minHeight: 0 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
       {back}
@@ -604,7 +607,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} locale={data.locale} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh(true) }} /> : null}
     {submitted ? <ChecklistDetail {...submitted} locale={data.locale} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setSubmitted(null)}
       message={name => { setSubmitted(null); setDraft(current => current.trim() ? current : L('cms.checklist_message_greeting', { value_1: name })); composer.current?.focus() }} /> : null}
-    {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
+    <Modal visible={viewer !== null} presentationStyle="fullScreen" backdropColor={ink.shadow} accessibilityLabel={L('cms.photo')} onRequestClose={closeViewer}>
+      {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={closeViewer} /> : null}
+    </Modal>
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.report_this_message')}</Text>
       <Text style={{ color: ink.secondary }}>{L('cms.tell_blawby_what_is_wrong_with_value_1_s_message', { value_1: reporting.author })}</Text>
@@ -637,12 +642,12 @@ function DeclineSheet({ L, ink, busy, cancel, submit }: { L: ThreadWords; ink: C
 /** A photo full screen; a message's several photos step through. */
 function PhotoViewer({ photos, at, L, ink, close }: { photos: string[]; at: number; L: ThreadWords; ink: CatalogInk; close(): void }) {
   const [index, setIndex] = useState(at)
-  return <View accessibilityViewIsModal style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ink.shadow }}>
+  return <SafeAreaView accessibilityViewIsModal onAccessibilityEscape={close} style={{ flex: 1, backgroundColor: ink.shadow }}>
     <Image source={{ uri: photos[index] }} resizeMode="contain" style={{ flex: 1 }} />
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
-      <Pressable accessibilityRole="button" disabled={index === 0} onPress={() => setIndex(index - 1)} style={{ padding: 12 }}><Text style={{ color: index === 0 ? ink.disabled : ink.on_scrim }}>‹</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={close} style={{ padding: 12 }}><Text style={{ color: ink.on_scrim }}>{L('cms.close')}</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={index === photos.length - 1} onPress={() => setIndex(index + 1)} style={{ padding: 12 }}><Text style={{ color: index === photos.length - 1 ? ink.disabled : ink.on_scrim }}>›</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={L('cms.previous_photo')} disabled={index === 0} onPress={() => setIndex(index - 1)} style={{ padding: 12 }}><Text style={{ color: index === 0 ? ink.disabled : ink.on_scrim }}>‹</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={L('cms.close')} onPress={close} style={{ padding: 12 }}><Text style={{ color: ink.on_scrim }}>{L('cms.close')}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={L('cms.next_photo')} disabled={index === photos.length - 1} onPress={() => setIndex(index + 1)} style={{ padding: 12 }}><Text style={{ color: index === photos.length - 1 ? ink.disabled : ink.on_scrim }}>›</Text></Pressable>
     </View>
-  </View>
+  </SafeAreaView>
 }

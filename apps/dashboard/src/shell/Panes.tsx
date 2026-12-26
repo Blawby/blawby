@@ -5,7 +5,7 @@ import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRe
 import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { DialogsHidden, InModal, ModalScope, dialogOpen, useScopeModalShown } from '../Dialog'
-import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
@@ -183,7 +183,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const key = keyOf(level)
   const documentPath = level.documentPath
   useEffect(() => { if (drawn) store.visit(documentPath) }, [drawn, documentPath, store])
-  const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ? level.documentPath : undefined)
+  const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ||
+    Platform.OS === 'web' && foreground && !addressed && level.id === CONVERSATION_LEVEL_ID ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
     openRoute: action => { openingFrom(level, action.to); return host.openRoute(action) },

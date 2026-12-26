@@ -5,7 +5,7 @@ import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
 import { Text } from '../Typography'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { CONVERSATION_LEVEL_ID, dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { DialogsHidden, useDialogOpen } from '../Dialog'
 import { KeyboardSpace } from '../KeyboardSpace'
@@ -99,7 +99,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const foreground = arrangement.sheet >= 0 ? arrangement.sheet : arrangement.inline.at(-1) ?? -1
   const foregroundDocument = levels[foreground]?.documentPath
   const destinationDocument = levels.at(-1)?.documentPath
-  useLayoutEffect(() => { store.finishNavigation(destinationDocument) }, [store, url, destinationDocument])
+  useLayoutEffect(() => { store.finishNavigation(destinationDocument, foregroundDocument) }, [store, url, destinationDocument, foregroundDocument])
   const shown = useRef(levels)
   shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.
@@ -113,14 +113,19 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       ? opensNext(chosenLevel, store.held(chosenLevel.documentPath), chosen.to, isShown(chain.at(-2)?.path)) : undefined
     const action = beside ? { ...chosen, to: beside.to } : chosen
     const level = beside?.level ?? chosenLevel
+    // Below the pane breakpoint, a paired reservation address opens the conversation in the foreground.
+    const thread = chain.at(-2)
+    const sameWorkspace = level?.org === shown.current.at(-1)?.org
+    const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
+      !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
     const startsRead = web && level && level.documentPath !== shown.current.at(-1)?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
-    store.open(level?.documentPath, Boolean(startsRead))
+    const cancelRead = store.open(sameWorkspace ? (openingThread ?? level)?.documentPath : undefined, Boolean(openingThread || startsRead))
     if (web && level?.id === 'product-agreement-template') {
       void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
     }
-    await host.openRoute(action)
+    await host.openRoute(cancelRead ? { ...action, onCancelled() { cancelRead(); action.onCancelled?.() } } : action)
   }, [host, store, web])
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined

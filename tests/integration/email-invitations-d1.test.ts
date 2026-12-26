@@ -213,6 +213,13 @@ test('invitation and team links verify only their recorded mailbox and require c
     const detailExpiry = formatTimestamp(String(resent.body.expiresAt), 'en', 'America/Denver', { month: 'long', day: 'numeric', year: 'numeric' })
     assert.equal(screen.title, unsigned.title)
     assert.equal(screen.lead, `Your role will be Cleaner. This invitation is for ${INVITEE} and expires on ${detailExpiry}.`)
+    // Email-code accounts can send invitations before setting a profile name.
+    await db.prepare("UPDATE user SET name = '' WHERE id = 'owner'").run()
+    const unnamed = await readScreen(invitationId, wrongAccount)
+    assert.equal(unnamed.title, 'o•••@••• invited you to join Strut Stays')
+    assert.equal(JSON.stringify(unnamed).includes('owner@invitation-proof.example'), false)
+    assert.equal((await readScreen(invitationId, token)).title, 'owner@invitation-proof.example invited you to join Strut Stays')
+    await db.prepare("UPDATE user SET name = 'owner' WHERE id = 'owner'").run()
     assert.equal(await db.prepare('SELECT role FROM member WHERE "organizationId" = ? AND "userId" = ?').bind(ORG, 'invitee').first(), null)
 
     // While the invitation is open, the invitee cannot start a business of their own.
@@ -283,8 +290,14 @@ test('invitation and team links verify only their recorded mailbox and require c
     assert.deepEqual(await readRecovery(reference, recovered.token), absent)
     assert.equal((await readThread(recovered.token)).status, 404)
     const attempts = mail.length
-    const revoked = await post('/email-otp/send-verification-otp', wrongAccount, { delivery_ref: reference })
-    assert.deepEqual([revoked.status, revoked.body, mail.length], [200, { success: true }, attempts])
+    const previousDeliveryMode = env.EMAIL_DELIVERY_MODE
+    env.EMAIL_DELIVERY_MODE = 'provider'
+    try {
+      const revoked = await post('/email-otp/send-verification-otp', wrongAccount, { delivery_ref: reference })
+      assert.deepEqual([revoked.status, revoked.body, mail.length], [200, { success: true }, attempts])
+    } finally {
+      env.EMAIL_DELIVERY_MODE = previousDeliveryMode
+    }
 
     // Once answered, a business of their own is theirs to start.
     const created = await createBusiness(token, 'cleaner-co')

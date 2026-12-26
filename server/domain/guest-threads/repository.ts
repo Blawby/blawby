@@ -418,7 +418,8 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
       COALESCE(op.timezone, ps.timezone) AS record_timezone,
       (SELECT COALESCE(sc.internal_name, p.name) FROM products p LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
-        WHERE p.organization_id = gt.organization_id AND p.id = COALESCE(json_extract(told_job.payload_json, '$.job.product_id'), op.product_id, ps.product_id, job_task.product_id)) AS record_title,
+        WHERE p.organization_id = gt.organization_id AND p.id = CASE WHEN job_task.kind = 'turnover' THEN job_task.product_id
+          ELSE COALESCE(json_extract(told_job.payload_json, '$.job.product_id'), op.product_id, ps.product_id, job_task.product_id) END) AS record_title,
       -- A buyer's order conversation is about its order, not the branch it ships from.
       (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
       (SELECT ord.status FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_status,

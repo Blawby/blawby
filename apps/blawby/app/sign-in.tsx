@@ -217,10 +217,8 @@ export function InvitationSignIn({ id, deliveryRef, screen, refresh }: { id?: st
       }
       if (result.error) throw new Error(failure)
       setOtp('')
-      if (verify) {
-        await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
-        await refresh()
-      } else setSent(true)
+      if (verify) await refresh()
+      else setSent(true)
     })
   }
 

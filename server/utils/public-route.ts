@@ -46,7 +46,7 @@ function publicLocationBySlug(organization: string | { sql: string }, slug: stri
 }
 
 export interface PublicLocationDocument extends LocationDocumentRoute {
-  organizationId: string
+  organization_id: string
   location: Location | undefined
   plan: ReturnType<typeof preparePublicLocationDocument>
   results: D1Result[]
@@ -103,7 +103,7 @@ export async function readPublicRoute(
   if ((slug || page === 'locations') && !hasPublicLocationPages(organization.vertical)) throw new HTTPError({ statusCode: 404, statusMessage: 'Page not found' })
   const language = await readPublicOrganizationLanguage(event, db, organizationId, locale ?? source.locale, source)
   const documentLocation = event.context.publicLocationDocument as PublicLocationDocument | undefined
-  const locationDocument = !preview && documentLocation?.organizationId === organizationId && documentLocation?.slug === slug
+  const locationDocument = !preview && documentLocation?.organization_id === organizationId && documentLocation.slug === slug
     && documentLocation.page === page && documentLocation.locale === language.locale ? documentLocation : undefined
   const locationQuery = slug && !locationDocument ? publicLocationBySlug(organizationId, slug) : null
   const location = locationDocument ? locationDocument.location

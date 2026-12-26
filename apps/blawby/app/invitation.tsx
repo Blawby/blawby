@@ -21,20 +21,24 @@ export default function Invitation() {
 function InvitationLink({ id, deliveryRef }: { id: string; deliveryRef?: never } | { id?: never; deliveryRef: string }) {
   const [screen, setScreen] = useState<InvitationScreen>()
   const [failure, setFailure] = useState<{ cause: unknown }>()
-  const read = useCallback(async () => invitationScreenSchema.parse(await api(
-    id !== undefined ? '/api/account/invitation?id=' + encodeURIComponent(id) : '/api/account/invitation?delivery_ref=' + deliveryRef,
-  )), [id, deliveryRef])
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
+    setScreen(undefined)
     setFailure(undefined)
-    void read().then(setScreen, (cause: unknown) => setFailure({ cause }))
-  }, [read])
-  useEffect(load, [load])
+    try {
+      setScreen(invitationScreenSchema.parse(await api(
+        id !== undefined ? '/api/account/invitation?id=' + encodeURIComponent(id) : '/api/account/invitation?delivery_ref=' + deliveryRef,
+      )))
+    } catch (cause) {
+      setFailure({ cause })
+    }
+  }, [id, deliveryRef])
+  useEffect(() => { void load() }, [load])
   if (isUnreachable(failure?.cause)) return <OfflineScreen retry={load} />
   if (failure) return <InvitationUnavailableScreen title={message(failure.cause, appWords().unreachable)} />
   if (!screen) return <ActivityIndicator />
   if (screen.return_to) return <Redirect href={screen.return_to as Href} />
   if (!screen.verification && !screen.joined) return <InvitationUnavailableScreen title={screen.title} />
-  return <InvitationSignIn id={id} deliveryRef={deliveryRef} screen={screen} refresh={async () => setScreen(await read())} />
+  return <InvitationSignIn id={id} deliveryRef={deliveryRef} screen={screen} refresh={load} />
 }
 
 export { FailureScreen as ErrorBoundary } from '../src/AppStateScreen'

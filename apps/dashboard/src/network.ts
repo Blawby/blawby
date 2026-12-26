@@ -7,3 +7,7 @@ export const networkFetch: typeof fetch = (input, init) => fetch(input, init).ca
   const requestPath = String(input instanceof Request ? input.url : input).replace(/^[a-z]+:\/\/[^/]+/i, '').split(/[?#]/)[0]
   throw Object.assign(new Error('The request did not reach the server', { cause }), { unreachable: true, requestPath })
 })
+
+/** A refused request's code and the details the server gave with it. */
+export const refusal = (cause: unknown) => cause instanceof Error && 'code' in cause && typeof cause.code === 'string' && 'data' in cause && cause.data && typeof cause.data === 'object'
+  ? { code: cause.code, data: cause.data as Record<string, unknown> } : undefined

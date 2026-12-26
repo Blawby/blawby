@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 import type { DashboardHost } from '../host'
-import { refusal } from '../catalog/ink'
+import { refusal } from '../network'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
 import { resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { responseStatus } from '../../../../shared/error-telemetry'

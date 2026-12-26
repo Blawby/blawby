@@ -112,19 +112,28 @@ export function Modal({ visible: requested = true, onDismiss, onShow, children, 
     const button = from.element
     if (!waitForEnabled || !button?.isConnected || !button.matches(':disabled')) return
     const fallback = document.activeElement
-    const observer = new MutationObserver(() => {
+    const stillWaiting = () => document.activeElement === fallback || document.activeElement === document.body
+    const focusMoved = () => { if (!stillWaiting()) cancel() }
+    const enabled = () => {
       if (button.matches(':disabled')) return
       cancel()
-      if (button.isConnected && document.activeElement === fallback) button.focus()
-    })
+      if (button.isConnected && stillWaiting()) button.focus()
+    }
+    const observer = new MutationObserver(enabled)
     const cancel = () => {
       observer.disconnect()
-      document.removeEventListener('focusin', cancel)
+      document.removeEventListener('focusin', focusMoved)
       cancelRestore.current = undefined
     }
     cancelRestore.current = cancel
-    document.addEventListener('focusin', cancel, { once: true })
-    observer.observe(button, { attributes: true, attributeFilter: ['disabled'] })
+    // Finish the focus trap's dismissal before watching for another control taking focus.
+    queueMicrotask(() => {
+      if (cancelRestore.current !== cancel) return
+      if (!button.isConnected || !stillWaiting()) { cancel(); return }
+      document.addEventListener('focusin', focusMoved)
+      observer.observe(button, { attributes: true, attributeFilter: ['disabled'] })
+      enabled()
+    })
   }
   // Read before the modal's children commit, since a child can focus itself during that commit.
   const beforeShow = useMemo(() => {

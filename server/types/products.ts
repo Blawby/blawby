@@ -80,7 +80,8 @@ export type ProductBookingConfig = Pick<import('~/server/utils/availability').Pr
  * `Product.booking` is a session offering's.
  */
 export interface ProductStayConfig {
-  listing_status?: HomeListingStatus
+  /** Listed only when a guest can book it on the website and every channel Channex reports it on accepts bookings. Read only. */
+  listing_status: HomeListingStatus
   /** The physical unit whose availability this home shares with the other homes carrying it; null for a home on its own. Read only. */
   unit_id?: string | null
   /** Short operator-only home identity; never published or sent as the Airbnb title. */
@@ -139,7 +140,7 @@ export interface ProductStayConfig {
 
 /** What a home is and offers; unsaid when a home is created without them. */
 export type StayListingField = 'property_type_group' | 'property_type' | 'listing_type' | 'total_floors' | 'listing_floor' | 'year_built' | 'property_size' | 'property_size_unit' | 'bedrooms' | 'beds' | 'bathrooms' | 'amenities' | 'amenity_answers' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'
-export type ProductStayConfigInput = Omit<ProductStayConfig, StayListingField | 'internal_name' | 'photo_rooms' | 'accessibility' | 'check_in_end_time' | 'calendar_rules' | 'live' | 'questions' | 'questions_revision' | 'deposit_minor' | 'confirmation_mode'> & Partial<Pick<ProductStayConfig, Exclude<StayListingField, 'amenity_answers'> | 'internal_name' | 'check_in_end_time' | 'calendar_rules' | 'deposit_minor' | 'confirmation_mode'>> & { amenity_answers?: import('~/shared/stay-listing').StayAmenityAnswerPatch[] }
+export type ProductStayConfigInput = Omit<ProductStayConfig, StayListingField | 'internal_name' | 'photo_rooms' | 'accessibility' | 'check_in_end_time' | 'calendar_rules' | 'live' | 'questions' | 'questions_revision' | 'deposit_minor' | 'confirmation_mode' | 'listing_status'> & Partial<Pick<ProductStayConfig, Exclude<StayListingField, 'amenity_answers'> | 'internal_name' | 'check_in_end_time' | 'calendar_rules' | 'deposit_minor' | 'confirmation_mode'>> & { amenity_answers?: import('~/shared/stay-listing').StayAmenityAnswerPatch[] }
 
 /** Who looks after a product: workspace state the public site never carries. */
 export type StaffAssignment = 'assigned_member_id'

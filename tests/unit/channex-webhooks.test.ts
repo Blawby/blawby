@@ -4,7 +4,7 @@ import { ensureChannexWebhook } from '../../server/integrations/channex/webhooks
 
 // The events whose handler changes what a screen shows.
 const MASK = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
-  'new_channel', 'updated_channel', 'activate_channel', 'deactivate_channel', 'disconnect_channel', 'disconnect_listing', 'channel_removal_warning'].join(';')
+  'activate_channel', 'deactivate_channel', 'channel_removal_warning'].join(';')
 
 const env = { CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'test-provider-key' }
 const target = { origin: 'https://staging.blawby.com', secret: 'webhook-secret', propertyId: 'property-1' }

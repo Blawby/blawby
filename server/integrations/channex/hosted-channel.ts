@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { execute, executeBatch, presentProductSql, type DbClient } from '~/server/db'
+import { executeBatch, presentProductSql, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { ChannexConnection } from './channel-connection'
 import { organizationFeaturesFromRow, organizationFeaturesQuery, staysRequired } from '~/server/utils/cms-capabilities'
@@ -73,8 +73,6 @@ export async function startVrboSetup(db: DbClient, env: CloudflareEnv, organizat
     one_time_token: { property_id: propertyId, username },
   })
   const token = string(object(response.data, 'Channex one-time access').token, 'Channex one-time token')
-  const at = new Date().toISOString()
-  await execute(db, "UPDATE product_channel_mappings SET vrbo_setup_at = ? WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND property_id = ?", [at, organizationId, productId, propertyId])
   url.search = new URLSearchParams({
     oauth_session_key: token,
     app_mode: 'headless',

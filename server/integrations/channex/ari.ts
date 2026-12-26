@@ -700,25 +700,6 @@ export async function readAirbnbInventory(env: ChannexEnv, mapping: ChannexMappi
   })
 }
 
-export async function readAirbnbListingStatuses(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<Array<{ listing_id: string; listed: boolean }>> {
-  const mappings = await activeAirbnbMappings(db, organizationId, productId)
-  const results = await Promise.allSettled(mappings.map(async (mapping) => {
-    const account = channexAccount(env, mapping.channel_id)
-    const listing = await airbnbMapping(account, `/channels/${encodeURIComponent(mapping.channel_id)}`, mapping)
-    if (!listing || typeof listing.id !== 'string') throw new ChannexError(MAPPING_MISSING, 404)
-    const kept = await keptBookingSettings(account, mapping.channel_id, mapping.listing_id)
-    return { listing_id: mapping.listing_id, listed: kept.listed }
-  }))
-  const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
-  if (failures.some(error => error instanceof ChannexError && error.providerStatus === 404)) {
-    // From the day before the request clock's UTC date, which covers today in every time zone.
-    await execute(db, `UPDATE channel_night_pushes SET state = 'needs_review', detail = ? WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= ?`,
-      [MAPPING_MISSING, organizationId, productId, new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)])
-  }
-  if (failures.length) throw new AggregateError(failures, 'Channex could not read every Airbnb listing on this home')
-  return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
-}
-
 type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
 
 /**

@@ -1734,6 +1734,8 @@ export const product_channel_mappings = sqliteTable("product_channel_mappings", 
 	rate_plan_id: text(),
 	import_stage: text().$type<'property' | 'room' | 'rate' | 'inventory' | 'verify_inventory' | 'complete'>().notNull(),
 	import_property: text(),
+	// The non-Airbnb channels Channex reports for this home's property, as it reported them: [{ channel_id, channel, is_active, token_invalid, rate_plan_ids, checked_at, not_found_at }].
+	hosted_channels: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
@@ -1762,6 +1764,9 @@ export const product_airbnb_listings = sqliteTable("product_airbnb_listings", {
 	import_content: text(),
 	import_written: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
+	has_availability: integer({ mode: "boolean" }),
+	synchronization_category: text(),
+	checked_at: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [
@@ -1946,6 +1951,12 @@ export const channex_connections = sqliteTable("channex_connections", {
 	authorization_title: text(),
 	authorization_expires_at: text(),
 	channel_id: text(),
+	is_active: integer({ mode: "boolean" }),
+	token_invalid: integer({ mode: "boolean" }),
+	rate_plans: text(),
+	checked_at: text(),
+	// When Channex last answered 404 for this channel; cleared by the next read that finds it.
+	not_found_at: text(),
 	connected_at: text(),
 	// Why the last disconnect failed, shown with the connection; cleared when Disconnect is asked again.
 	disconnect_error: text(),

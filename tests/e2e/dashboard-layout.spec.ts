@@ -863,7 +863,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       expect(order.indexOf(name), JSON.stringify(order)).toBeLessThan(order.indexOf('entry'))
     }
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
-    await expect(grid.getByText('Complete steps to publish', { exact: true }).first()).toBeVisible()
+    await expect(grid.getByText('Unlisted', { exact: true }).first()).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => true))
     const caption = compact.getByTestId('calendar-reservation-caption')
     // A stay with money still to pay says so at the end of its bar, not in the caption, and in full in its description.
@@ -885,7 +885,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       await expect(roomy).toHaveAccessibleDescription(new RegExp(roomyStay.status_label!))
       expect(await wideCaption.evaluate(label => label.scrollWidth)).toBeLessThanOrEqual(await wideCaption.evaluate(label => label.clientWidth))
     }
-    await expectDashboardFont(grid.getByText('Complete steps to publish', { exact: true }).first())
+    await expectDashboardFont(grid.getByText('Unlisted', { exact: true }).first())
     const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
     await expectDashboardFont(checkout, '400')
     expect(await checkout.evaluate(node => node.scrollWidth)).toBe(await checkout.evaluate(node => node.clientWidth))
@@ -895,7 +895,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await checkoutCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-checkout-cell-${viewport.width}.png`) })
     if (viewport.width === 375) {
       const homeRow = grid.getByRole('link', { name: 'Cabin 01', exact: true })
-      const status = homeRow.getByText('Complete steps to publish', { exact: true })
+      const status = homeRow.getByText('Unlisted', { exact: true })
       const dimensions = await status.evaluate(node => {
         const box = node.getBoundingClientRect()
         const unclamped = node.cloneNode(true) as HTMLElement
@@ -911,7 +911,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         }
       })
       console.log('All Homes publication label at 375 px', dimensions)
-      expect(dimensions).toMatchObject({ lines: 2, height: 26, naturalHeight: 26 })
+      // The binary label fits on one line, drawn in full.
+      expect(dimensions).toMatchObject({ lines: 1, height: 13, naturalHeight: 13 })
       await homeRow.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
     }
     await shot(`all-homes-${viewport.width}`)

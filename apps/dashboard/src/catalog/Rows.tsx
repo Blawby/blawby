@@ -11,7 +11,7 @@ import { tones, useInkScheme, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
-import { CardSummary, TileGrid, ValueCardSummary, valueCardFigure } from './OverviewCards'
+import { CardSummary, StatusDot, TileGrid, ValueCardSummary, valueCardFigure } from './OverviewCards'
 import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
 import { useBreakpoints } from '../shell/breakpoints'
@@ -36,6 +36,22 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const valueCard = card && Boolean(row.outlined)
   const bodyText = { color: ink.secondary, fontSize: doc.presentation.body_size }
   const inlineLink = { color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline' as const, fontWeight: '500' as const }
+  if (row.status_rows) {
+    const title = <Text style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{row.label}</Text>
+    return <View testID={testID ?? `catalog-${row.id}`} style={{ backgroundColor: ink.muted, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 16 }}>
+      {row.to ? <Pressable {...link(row.to, () => press(row))}
+        style={{ minHeight: 44, justifyContent: 'center' }}>{title}</Pressable> : title}
+      {row.status_rows.map(channel => {
+        const label = `${channel.label}, ${channel.badge.label}`
+        const content = <><Text style={{ color: ink.text, fontSize: 16 }}>{channel.label}</Text><StatusDot booking tone={channel.badge.tone} ink={ink} /></>
+        const style = { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'center' as const, minHeight: 44 }
+        return channel.to
+          ? <Pressable key={channel.id} testID={`catalog-${channel.id}`} accessibilityLabel={label} style={style}
+            {...link(channel.to, () => press({ id: channel.id, label: channel.label, to: channel.to }))}>{content}</Pressable>
+          : <View key={channel.id} testID={`catalog-${channel.id}`} accessible accessibilityLabel={label} style={style}>{content}</View>
+      })}
+    </View>
+  }
   if (row.explanation) {
     const { title, detail, close_label } = row.explanation
     return <>
@@ -182,7 +198,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   </View>
   // An amount sits on its row's first line when a second one follows, as Airbnb's payments; beside a picture it is centred with it.
   const topped = endValue !== undefined && !card && !row.image && !row.avatar && (shown || row.lines?.length) ? { alignSelf: 'flex-start' as const } : undefined
-  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label, !card && !foot && row.open_label].filter(Boolean).join(' ')}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, row.badge?.dot_only && row.badge.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label, !card && !foot && row.open_label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to && !foot || (!editing && row.external_url) || copying || row.jump)} {...(foot ? {} : nav)} {...(menu ? { role: 'menuitem' as const } : {})}
     style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard
@@ -204,6 +220,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center' }}>{row.label}</Text>
     </View> : valueCard ? <ValueCardSummary row={row} ink={ink} /> : card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {row.badge?.dot_only ? <StatusDot booking tone={row.badge.tone} ink={ink} /> : null}
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
         <Text numberOfLines={row.label_lines} ellipsizeMode="tail" style={{ flexShrink: 1, minWidth: 0, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: foot ? '600' as const : '500' as const }}>{row.label}</Text>
       </View>

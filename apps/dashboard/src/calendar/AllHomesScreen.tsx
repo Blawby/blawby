@@ -153,8 +153,8 @@ type RowProps = {
   row: CalendarRow; to?: string; columns: Column[]; stays: StayParts; bars?: HomeStays
   left: number; homeWidth: number; bodyWidth: number; scale: number; cellWidth: number; rowHeight: number; trackWidth: number
   today: string; compact: boolean; dayLabel: (date: string) => string; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
-  /** Whether nights are selected at any home, so a home's name adds or removes that home. */
-  selecting: boolean
+  /** The first selected night across the grid, if a selection is active. */
+  selectionStart?: string
   press: (home: string, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', home: string, day: string) => void
   keyDown: (event: GridKeyEvent, home: string, day: string, stay?: CalendarStay) => void
@@ -243,13 +243,13 @@ function Crowd({ crowd, testID, label, open, colors }: {
   </>
 }
 
-const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, selecting, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, selectionStart, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
   const picked = selected !== null
   const link = useLink()
   // A home's name adds it to the selected nights or opens its settings; where the viewer can do neither it is only its name.
-  const Name = (selecting ? row.night_editor : to) ? Pressable : View
-  const named = Name === View ? {} : { accessibilityLabel: home.internal_name, ...selecting ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
+  const Name = (selectionStart ? picked || (row.night_editor && selectionStart >= today) : to) ? Pressable : View
+  const named = Name === View ? {} : { accessibilityLabel: home.internal_name, ...selectionStart ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
     : link(to, () => press(home.product_id)) }
   const compactStatus = compact && Boolean(row.status_label)
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
@@ -512,8 +512,8 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     }
     return parts
   }, [data.bookings, data.segments])
-  const displayed = useRef({ rows, stays })
-  useLayoutEffect(() => { displayed.current = { rows, stays } }, [rows, stays])
+  const displayed = useRef({ rows, stays, inventory: data.rows })
+  useLayoutEffect(() => { displayed.current = { rows, stays, inventory: data.rows } }, [rows, stays, data.rows])
   // Lanes come from every stay read, so a bar keeps its own while the one it shares nights with is scrolled away.
   const lanes = useMemo(() => stayLanes([...stays.values()].flat()), [stays])
   const bars = useMemo(() => staysInView([...stays.values()].flat(), lanes, columns, cellWidth, rowHeight), [stays, lanes, columns, cellWidth, rowHeight])
@@ -695,7 +695,11 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     const selected = selection.current
     selectionAnchor.current = undefined
     if (selected?.ids.includes(id)) {
-      select({ ids: selected.ids, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
+      const [start, end] = day < selected.start ? [day, selected.start] : [selected.start, day]
+      // A selected home may be hidden by the filter and still needs to accept the earlier night.
+      const { inventory } = displayed.current
+      if (start < selected.start && !selected.ids.every(id => inventory.some(row => row.home.product_id === id && start >= homeToday(row)))) return
+      select({ ids: selected.ids, start, end })
     } else select({ ids: [id], start: day, end: day })
   }, [])
   const press = useCallback((id: string, day?: string, stay?: CalendarStay) => {
@@ -706,8 +710,9 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
     const selected = selection.current
     if (!day) {
       if (!selected) { const to = homeTo(row); if (to) void open(to); return }
-      if (!row.night_editor) return
-      const ids = selected.ids.includes(id) ? selected.ids.filter(entry => entry !== id) : [...selected.ids, id]
+      const picked = selected.ids.includes(id)
+      if (!picked && (!row.night_editor || selected.start < homeToday(row))) return
+      const ids = picked ? selected.ids.filter(entry => entry !== id) : [...selected.ids, id]
       select(ids.length ? { ...selected, ids } : null)
       return
     }
@@ -816,7 +821,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} to={homeTo(item)} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} bodyWidth={bodyWidth} scale={Math.max(1, fontScale)} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-      today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null} selecting={selected !== null}
+      today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null} selectionStart={selected?.start}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
   ), [homeTo, columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')

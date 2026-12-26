@@ -95,7 +95,9 @@ export function affectedDocument(scope: DocumentChange, path: string): boolean {
   if (target.pathname === calendarEndpoint && target.searchParams.get('view') === 'screen' && target.searchParams.has('path')) {
     const calendar = new URL(target.searchParams.get('path')!, base)
     const workspace = calendar.pathname.split('/')[2]
-    const product = calendar.searchParams.get('product_id')
+    // All Homes uses product_id to scroll to a home, and its document reads the full grid.
+    const mode = calendar.searchParams.get('view')
+    const product = mode === 'homes' || mode === 'all_homes' ? null : calendar.searchParams.get('product_id')
     if (scope.assignmentOrg && workspace === encodeURIComponent(scope.assignmentOrg)) return true
     return scope.documents.some(document => {
       const url = new URL(document, base)

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
-import { waitForNuxtHydration } from './helpers'
+import { saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { testBaseUrl } from './test-env'
@@ -123,6 +123,7 @@ test('the email link offers mailbox verification and only the invited account ca
   }
   const path = '/accept-invitation/' + invitationId
 
+  await page.setViewportSize({ width: 375, height: 812 })
   const unsigned = await page.goto(path)
   expect(unsigned?.status()).toBe(200)
   await expect(page.getByRole('heading', { name: 'Join a workspace' })).toBeVisible()
@@ -136,10 +137,12 @@ test('the email link offers mailbox verification and only the invited account ca
   await waitForNuxtHydration(page)
   await expect(page.getByText(`Continue to send a sign-in code to ${masked}.`)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-mailbox-375.png')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByText(`Enter the sign-in code we sent to ${masked}.`)).toBeVisible()
   await expect(page.getByLabel('Verification code')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-code-375.png')
   // The CI email transport does not retain the message body. The D1 test
   // exercises OTP confirmation, and this browser continues with the seeded session.
   await loginAs(page.request, baseURL!, invitee.id)

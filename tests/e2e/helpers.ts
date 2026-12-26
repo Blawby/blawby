@@ -170,4 +170,3 @@ export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo,
   await mkdir(directory, { recursive: true })
   await copyFile(artifact, `${directory}/${name}`)
 }
-

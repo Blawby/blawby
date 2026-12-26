@@ -191,14 +191,19 @@ export function createRealtime(organizationId: () => string | null, device: Real
       if (socket !== nextSocket) return
       clearHealthTimer()
       socket = null
-      setStatus(path ? 'failed' : 'closed')
-      if (closed.code === 1008 && !receivedAccessChange) {
-        const organization = organizationId()
-        if (organization) {
-          emit({ kind: 'event', event: { type: 'access.changed', organization_id: organization, event_id: uuid.v4(), occurred_at: new Date().toISOString() } })
-        } else emit({ kind: 'access_ended' })
+      if (closed.code === 1008) {
+        refused = true
+        const announceAccessEnd = !receivedAccessChange
+        const organization = announceAccessEnd ? organizationId() : null
+        setStatus(path ? 'failed' : 'closed')
+        if (announceAccessEnd) {
+          if (organization) {
+            emit({ kind: 'event', event: { type: 'access.changed', organization_id: organization, event_id: uuid.v4(), occurred_at: new Date().toISOString() } })
+          } else emit({ kind: 'access_ended' })
+        }
+        return
       }
-      if (closed.code === 1008) refused = true
+      setStatus(path ? 'failed' : 'closed')
       if (stopped || refused || !path) return
       scheduleReconnect()
     })

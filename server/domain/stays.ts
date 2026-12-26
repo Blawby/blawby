@@ -4882,7 +4882,7 @@ export interface ImportedNight {
 /**
  * A channel calendar copied onto a home: each night becomes an `import` row,
  * replacing any earlier import and never a night the host set themselves.
- * One statement, so the calendar lands whole or not at all.
+ * One batch, so the calendar lands whole or not at all.
  */
 export async function importStayNights(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, productId: string, nights: readonly ImportedNight[], readback?: { guard: BatchQuery; confirm: BatchQuery; log: BatchQuery; priceDates: Set<string> }): Promise<void> {
   requireManager(access)

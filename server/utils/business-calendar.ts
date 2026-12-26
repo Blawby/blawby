@@ -187,8 +187,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
   return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
-    // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
-    statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
+    statements: [...page, ...slotStatements, ...(homes?.statements ?? [])] }
 }
 
 /** The calendar screen as a pane: the dashboard page's batch carries its statements. */
@@ -298,7 +297,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const homesScope = view === 'homes' ? bookingOperation('homes') : undefined
   // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
   if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
-  const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages + slotCount), rows[0]!] }) : undefined
+  const read = homesScope ? await homes!.read({ ...source, rows: source.rows.slice(pages + slotCount) }, capabilities) : undefined
   const scope = read?.all_homes === undefined ? undefined : read
   // A month before or after the grid's first day, the day clamped to that month's length.
   const monthFrom = (months: -1 | 1) => { const from = parseDate(anchor).add({ months }).toString(); return root({ from, date: undefined, month: from.slice(0, 7) }).to }

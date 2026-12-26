@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { writeFile, access } from 'node:fs/promises'
-import { devices, expect, test, type Locator, type Page } from '@playwright/test'
+import { devices, expect, test, type Locator, type Page, type Response } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { calendarHomesOperation, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
 import { stayGuestFirstName } from '../../shared/bookings'
 import { brotliCompressSync } from 'node:zlib'
@@ -15,6 +16,7 @@ import { seededTenant } from './seed/manifest'
 
 async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
   await button.evaluate((element, target) => {
+    Reflect.deleteProperty(window, 'calendarArrival')
     element.addEventListener('click', () => {
       const activation = performance.now()
       performance.mark('all-homes-editor-activation')
@@ -37,7 +39,7 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
           (!target.text || node.textContent?.includes(target.text)) && inView(node))
         if (ready) {
           performance.mark('all-homes-editor-visible')
-          Object.defineProperty(window, 'calendarArrival', { value: { visible: performance.now() - activation, placeholder } })
+          Object.defineProperty(window, 'calendarArrival', { configurable: true, value: { visible: performance.now() - activation, placeholder } })
         }
         else requestAnimationFrame(frame)
       }
@@ -172,7 +174,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       ...(width === 375 && devices['Pixel 7']),
       baseURL, storageState, viewport: { width, height: width === 375 ? 812 : 900 },
       isMobile: width === 375, hasTouch: width === 375, deviceScaleFactor: 1,
-      serviceWorkers: 'block' as const, timezoneId: READER_TIMEZONE,
+      timezoneId: READER_TIMEZONE,
     }
     const context = await browser.newContext(options)
     try {
@@ -411,7 +413,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
       }
       const editors: Record<string, unknown> = {}
       {
-        const cold = async (name: string, measure: (page: Page) => Promise<unknown>) => {
+        const cold = async (name: string, measure: (page: Page) => Promise<unknown>, observe?: (page: Page) => () => Promise<void>) => {
           const fresh = await browser.newContext(options)
           try {
             const page = await fresh.newPage()
@@ -425,6 +427,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
               session.on('Tracing.dataCollected', ({ value }) => events.push(...value))
               await session.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,loading,disabled-by-default-v8.cpu_profiler' })
             }
+            const afterCold = observe?.(page)
             await page.goto(path, { waitUntil: 'commit' })
             const result = await measure(page)
             if (finished) {
@@ -432,6 +435,7 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
               await finished
               await writeFile(info.outputPath(`editor-${arm}-${width}-${cpu}-${name}.json`), JSON.stringify({ traceEvents: events }))
             }
+            await afterCold?.()
             return result
           } finally {
             await fresh.close()
@@ -455,7 +459,23 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
             await expect(page.getByTestId(cellId)).toBeVisible()
             return timeTap(page, page.locator('#root').getByRole('link', { name, exact: true }), pane, content, title)
           }
-          editors.today = await cold('tab-today', page => tab(page, 'Today', '#dashboard-panel-today', '[data-testid="today-title"]'))
+          const todayPath = `/dashboard/${encodeURIComponent(tenant.slug)}`
+          const messagesDocument = new URL(resolveDashboardLevels(`${todayPath}/messages`).at(-1)!.documentPath, baseURL).href
+          editors.today = await cold('tab-today', page => tab(page, 'Today', '#dashboard-panel-today', '[data-testid="today-title"]'), page => {
+            let preload: Response | undefined
+            page.on('response', response => {
+              if (response.url() === messagesDocument && response.request().method() === 'GET') preload ??= response
+            })
+            return async () => {
+              await expect.poll(() => preload !== undefined, { message: 'Messages screen document preload', timeout: 15_000 }).toBe(true)
+              expect(preload!.status()).toBe(200)
+              expect(layoutDocumentSchema.parse(await preload!.json()).screen.title).toBe('Messages')
+              await expect(page).toHaveURL(new URL(todayPath, baseURL).href)
+              await expect(page.locator('#dashboard-panel-today').getByTestId('today-title')).toBeVisible()
+              editors.warmMessages = await timeTap(page, page.locator('#root').getByRole('link', { name: 'Messages', exact: true }),
+                '#dashboard-panel-organization-messages', '[data-testid="inbox-title"]:is(h1,h2,[role="heading"])', 'Messages')
+            }
+          })
           editors.messages = await cold('tab-messages', page => tab(page, 'Messages', '#dashboard-panel-organization-messages',
             ':is(h1,h2,[role="heading"])', 'Messages'))
         }

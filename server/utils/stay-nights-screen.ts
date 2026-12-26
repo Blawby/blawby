@@ -301,8 +301,8 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     ...page, title: dates, title_to: screen('dates'), lead: undefined, fields: [], back_to: route, compact_sheet: true, row_style: 'tiles',
     // A stay on the nights selected, at their home, when they are all free and follow one another: Add stay opens with both filled in.
     ...(one && editable && free.length === chosen.length && chosen.every(({ night }, index) => night.date === addLocalDays(chosen[0]!.night.date, index)) ? { header_actions: [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: chosen[0]!.night.date, check_out_date: addLocalDays(chosen[0]!.night.date, chosen.length) })}` }] } : {}),
-    // The two editors share this selection and its permissions. A direct visit still reads its own form.
-    ...(editable && { documents: {
+    // A mixed selection must read which booked nights to exclude when the editor opens.
+    ...(editable && free.length === chosen.length && { documents: {
       ...(prices && { [resolveDashboardRoute(screen('price'))!.documentPath]: priceForm('set') }),
       [resolveDashboardRoute(screen('minimum'))!.documentPath]: minimumForm(),
     } }),

@@ -5,7 +5,8 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { platformAccountsEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { platformAccountsEndpoint } from '~/shared/catalog-routes'
 import { canOpenPlatformAccounts } from '~/server/utils/platform-admin-access'
 
 export const PLATFORM_ACCOUNTS_PAGE_SIZE = 50

@@ -17,9 +17,8 @@ function nativeLabel(locale: string): string {
   return label
 }
 
-// Validating a catalog walks every key and naming a language builds an
-// Intl.DisplayNames, so both happen the first time that language is read rather than for all eleven at Worker startup,
-// which Cloudflare caps in CPU time.
+// Reading a catalog parses it and naming a language builds an Intl.DisplayNames, so both happen the first time that
+// language is read rather than for all eleven at Worker startup, which Cloudflare caps in CPU time.
 function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>): PlatformLocale {
   let messages: Readonly<Record<string, string>> | undefined
   let label: string | undefined
@@ -37,9 +36,7 @@ export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
   ...PLATFORM_CATALOG_LOCALES.map(locale => lazyLocale(locale, () => {
     const catalog = readPlatformCatalog(locale)
     if (catalog === undefined) throw new Error(`The ${locale} platform locale catalog is not loaded`)
-    const validation = validateLocaleCatalog(platformLocale('en')!.messages, catalog, { complete: true })
-    if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
-    return Object.freeze(validation.messages)
+    return Object.freeze(catalog as Record<string, string>)
   })),
 ])
 
@@ -49,9 +46,12 @@ export async function loadPlatformLocale(locale: string): Promise<void> {
   if (locale !== 'en') await loadPlatformCatalog(locale)
 }
 
-/** The build validates every catalog before request-time loading. */
+/** The build checks every catalog against English, so a request reads one as it is. */
 export function validateBundledPlatformLocales() {
-  for (const locale of PLATFORM_LOCALES) void locale.messages
+  for (const { locale, messages } of PLATFORM_LOCALES) {
+    const validation = validateLocaleCatalog(platformLocale('en')!.messages, messages, { complete: true })
+    if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
+  }
 }
 
 export function platformLocale(locale: string): PlatformLocale | null {

@@ -24,7 +24,7 @@ import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
 import { addHomePhotos } from './support/home-photos.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import { insightsIndexSchema, insightsPageSchema, type InsightsPage } from '../../shared/insights.ts'
+import { insightsIndexSchema, insightsPageSchema, type InsightsPage } from '../../shared/insights-contract.ts'
 import { applySchema } from './support/schema.ts'
 
 // The index and overview as the dashboard reads them, scoped to the reader's organization instead of the session's.

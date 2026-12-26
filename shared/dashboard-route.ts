@@ -1,4 +1,4 @@
-import { INSIGHTS_QUERY_KEYS } from './insights-contract'
+import { INSIGHTS_QUERY_KEYS } from './insights-pages'
 import { accountActivityPath } from './account-activity'
 import { DASHBOARD_SCREENS, PRODUCT_SCREENS, type DashboardScreen } from './dashboard-screens'
 import type { DashboardPaneKind } from './dashboard-presentation'
@@ -12,6 +12,9 @@ import {
   inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, quickRepliesLink, quickReplyFormReference, scheduledMessagesLink,
   conversationListEndpoint,
 } from './inbox-screen'
+
+/** How often an open Today reads itself again. */
+export const TODAY_REFRESH_INTERVAL_SECONDS = 60
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {
@@ -64,23 +67,24 @@ export function screenEndpoint(screen: DashboardScreen, org: string | null, cont
   })
 }
 
-interface Matcher<T> { pattern: RegExp; names: string[]; statics: number; entry: T }
+/** `root` is the path's first segment, when it is a fixed one: only the paths under the address's own root are compiled and tried. */
+interface Matcher<T> { root?: string; pattern: () => RegExp; names: string[]; statics: number; entry: T }
 function matcher<T>(path: string, entry: T): Matcher<T> {
-  const names: string[] = []
   const segments = path.split('/')
-  const source = segments.map(segment => {
-    if (!segment.startsWith(':')) return '/' + segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const optional = segment.endsWith('?')
-    names.push(segment.slice(1, optional ? -1 : undefined))
-    return optional ? '(?:/([^/]+))?' : '/([^/]+)'
-  }).join('')
-  return { pattern: new RegExp(`^${source}/?$`), names, statics: segments.filter(segment => !segment.startsWith(':')).length, entry }
+  const params = segments.filter(segment => segment.startsWith(':'))
+  let pattern: RegExp | undefined
+  return {
+    ...segments[0]!.startsWith(':') ? {} : { root: segments[0] }, names: params.map(name => name.replace(/^:|\?$/g, '')), statics: segments.length - params.length, entry,
+    pattern: () => pattern ??= new RegExp(`^${segments.map(segment => !segment.startsWith(':') ? '/' + segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : segment.endsWith('?') ? '(?:/([^/]+))?' : '/([^/]+)').join('')}/?$`),
+  }
 }
 function match<T>(matchers: readonly Matcher<T>[], path: string): { entry: T; params: Record<string, string | undefined> } | undefined {
+  const root = path.split('/')[1]
   let best: { entry: T; params: Record<string, string | undefined>; statics: number } | undefined
   for (const candidate of matchers) {
-    const found = candidate.pattern.exec(path)
-    if (!found || (best && best.statics >= candidate.statics)) continue
+    if ((candidate.root !== undefined && candidate.root !== root) || (best && best.statics >= candidate.statics)) continue
+    const found = candidate.pattern().exec(path)
+    if (!found) continue
     best = { entry: candidate.entry, params: Object.fromEntries(candidate.names.map((name, at) => [name, found[at + 1] === undefined ? undefined : decodeURIComponent(found[at + 1]!)])), statics: candidate.statics }
   }
   return best && { entry: best.entry, params: best.params }
@@ -553,4 +557,15 @@ export function dashboardRedirect(url: string): string | undefined {
   if (panel === 'payments' && target.searchParams.get('stripe_connect') === 'returned') return `/dashboard/${scope}/payments/payout-method${target.search}`
   const preference = /^website\/(status|domains|localization|currency)(\/.*)?$/.exec(panel)
   return preference ? `/dashboard/${scope}/website/preferences/${preference[1]}${preference[2] ?? ''}${target.search}` : undefined
+}
+
+/** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..` (written plainly or as `%2e`), and an optional query. */
+export const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*)?$/.test(path) && path.split('?')[0]!.split('/').slice(2)
+  .every(segment => !['', '.', '..'].includes(segment.replace(/%2e/gi, '.')))
+
+/** A screen's Back to `path`, which must be in the workspace `slug`'s own dashboard: a document never sends its reader to another workspace. */
+export function dashboardBackTo(slug: string, path: string) {
+  const root = '/dashboard/' + encodeURIComponent(slug)
+  if (!isDashboardPath(path) || path !== root && !path.startsWith(root + '/') && !path.startsWith(root + '?')) throw new Error(`Back to ${path} is not in the workspace ${slug}`)
+  return path
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { INSIGHTS_COMPARISONS, INSIGHTS_KINDS, INSIGHTS_LISTING_FILTERS } from '../../shared/insights-contract.ts'
+import { INSIGHTS_COMPARISONS, INSIGHTS_KINDS, INSIGHTS_LISTING_FILTERS } from '../../shared/insights-pages.ts'
 import { ACCOUNT_ACTIVITY_FILTERS } from '../../shared/account-activity.ts'
 import { SETTINGS_CURRENCIES, settingsCurrencySymbolKey } from '../../shared/currencies.ts'
 import { publicationInstructions } from '../../server/utils/post-publication-feedback.ts'

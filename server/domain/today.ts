@@ -38,7 +38,7 @@ import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '
 import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
 import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
-import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
+import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
 
 /*
   Today and Upcoming for the person looking: the bookings they host in the

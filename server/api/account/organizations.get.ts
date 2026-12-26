@@ -4,7 +4,7 @@ import { ACCOUNT_SCREEN_PATHS, ACCOUNT_SCREEN_PATTERNS, ACCOUNT_SETTINGS_DESTINA
 import { ACCOUNT_ACTIVITY_DESTINATION } from '~/shared/account-activity'
 import { businessCalendarPatterns } from '~/shared/business-calendar'
 import { calendarSettingsPatterns } from '~/shared/calendar-settings'
-import { catalogFilterLink, catalogScreenPatterns } from '~/shared/catalog-screen'
+import { catalogFilterLink, catalogScreenPatterns } from '~/shared/catalog-routes'
 import { inboxScreenPattern, scheduledMessagesPattern } from '~/shared/inbox-screen'
 import { personalAgendaFilters, workspaceAgendaFilters } from '~/server/utils/agenda-layout'
 import { applicationLocale } from '~/server/utils/localization'

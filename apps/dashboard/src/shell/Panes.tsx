@@ -1,7 +1,7 @@
 import { openingFrom, type createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { isWritten, readRefused, useMessage, type RefusedRead } from '../catalog/ink'
+import { DocumentReadAddress, isWritten, readRefused, refusedAt, useMessage, type RefusedRead } from '../catalog/ink'
 import { Platform, Pressable, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -36,23 +36,24 @@ type Mode = 'index' | 'pair' | 'yield'
  * A page of this workspace the server refused (403, 404) says so in its pane, with the way back, under the member's own tabs. An ended session or a
  * business the reader is not in goes on to the route, whose screen for it replaces the workspace; so does a failure without the workspace's words.
  */
-class ScreenBoundary extends React.Component<{ children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(error: RefusedRead): ReactNode | null }, { cause?: { error: unknown } }> {
-  state: { cause?: { error: unknown } } = {}
-  static getDerivedStateFromError(error: unknown) { return { cause: { error } } }
-  // A refused read was reported where it was read.
-  componentDidCatch(error: unknown) { if (!readRefused(error)) this.props.failed(error) }
-  render() {
-    if (!this.state.cause) return this.props.children
-    const refused = readRefused(this.state.cause.error)
-    if (refused) {
-      const shown = refused.status === 401 || refused.code === 'ORGANIZATION_NOT_FOUND' ? null : this.props.refused(refused)
-      if (shown === null) throw this.state.cause.error
-      return shown
-    }
-    const shown = this.props.fallback(() => this.setState({ cause: undefined }))
-    if (shown === null) throw this.state.cause.error
+function ScreenBoundary({ address, children, failed, fallback, refused }: { address: string; children: ReactNode; failed(cause: unknown): void; fallback(retry: () => void): ReactNode | null; refused(error: RefusedRead): ReactNode | null }) {
+  return <AddressBoundary address={address} failed={error => { if (!readRefused(error)) failed(error) }} caught={(error, retry) => {
+    // A refused read was reported where it was read.
+    const refusal = readRefused(error)
+    const shown = !refusal ? fallback(() => void retry()) : refusal.status === 401 || refusal.code === 'ORGANIZATION_NOT_FOUND' ? null : refused(refusal)
+    if (shown === null) throw error
     return shown
-  }
+  }}>{children}</AddressBoundary>
+}
+
+/** What a screen threw belongs to its address: another address draws the screen again, as Try again does, without remounting what did not fail. */
+export class AddressBoundary extends React.Component<{ address: string; children: ReactNode; caught(error: Error, retry: () => Promise<void>): ReactNode; failed?(error: Error): void }, { address: string; error?: Error }> {
+  state: { address: string; error?: Error } = { address: this.props.address }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  static getDerivedStateFromProps({ address }: { address: string }, state: { address: string }) { return address === state.address ? null : { address, error: undefined } }
+  componentDidCatch(error: Error) { this.props.failed?.(error) }
+  private retry = () => new Promise<void>(resolve => this.setState({ error: undefined }, resolve))
+  render() { return this.state.error ? this.props.caught(this.state.error, this.retry) : this.props.children }
 }
 
 /** A pane's widths when it stands alone: a single concern, a list read top to bottom, or a record's bounded summary. */
@@ -175,7 +176,7 @@ function Pane({ level, mode, leaf, sheet, dialog, aside, frame, deepest, backSho
     formCommit: setFormCommit,
     formExit: setFormExit,
     heldDocument: store.held,
-    readValues: store.read,
+    readValues: (path, signal) => store.read(path, signal).catch((cause: unknown) => refusedAt(cause, documentPath)),
     subscribeDocument: (path, listener) => store.subscribe(writer, path, listener),
     request: (path, method, body, signal) => {
       const read = async (signal?: AbortSignal) => {
@@ -194,20 +195,23 @@ function Pane({ level, mode, leaf, sheet, dialog, aside, frame, deepest, backSho
         }
         return value
       }
-      const waiting = !method || method === 'GET' ? whenShown() : undefined
-      if (!waiting) return read(signal)
+      if (method && method !== 'GET') return read(signal)
+      // A held read can be asked for again after the pane moves: each asker tags its refusal with the address it asked from.
+      const atAddress = (reading: Promise<unknown>) => reading.catch((cause: unknown) => refusedAt(cause, documentPath))
+      const waiting = whenShown()
+      if (!waiting) return atAddress(read(signal))
       if (signal?.aborted) return Promise.reject(signal.reason)
       const shared = held.current.get(path) ?? waiting.then(() => { held.current.delete(path); return read() })
       held.current.set(path, shared)
-      if (!signal) return shared
+      if (!signal) return atAddress(shared)
       let abort: (() => void) | undefined
-      return new Promise<unknown>((settle, fail) => {
+      return atAddress(new Promise<unknown>((settle, fail) => {
         abort = () => fail(signal.reason)
         signal.addEventListener('abort', abort, { once: true })
         shared.then(settle, fail)
       }).finally(() => {
         if (abort) signal.removeEventListener('abort', abort)
-      })
+      }))
     },
     titled: screen => {
       const stale = heldHead.current
@@ -453,13 +457,16 @@ function Pane({ level, mode, leaf, sheet, dialog, aside, frame, deepest, backSho
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        {drawn ? <ScreenBoundary failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
+        {/* Everything here reads through the pane's request, which tags a refusal with this address. */}
+        <DocumentReadAddress.Provider value={documentPath}>
+        {drawn ? <ScreenBoundary address={documentPath} failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
           <SurfaceBack.Provider value={stepBack ?? close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
         </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
         </View> : null}
+        </DocumentReadAddress.Provider>
       </View>
     </View>
   </View>

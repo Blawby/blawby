@@ -43,9 +43,11 @@ function BrowserTitle({ title }: { title: string }) {
 function WorkspaceLayout() {
   const { state } = Navigator.useContext()
   const [writing] = useState(createWriting)
-  const href = dashboardVisitAddress(state.routes[state.index])
+  const visit = state.routes[state.index]
+  const href = dashboardVisitAddress(visit)
   if (!href) throw new Error('Dashboard layout has no focused visit')
-  const unavailable = dashboardPageUnavailable(href)
+  // Expo keeps the incoming URL on the visit. Rebuilding it from params escapes a malformed percent sequence again.
+  const unavailable = dashboardPageUnavailable(visit?.path ?? href)
   // A dialog and its opener are separate visits to the same layout. Reconcile their panes here so a shared pane keeps its controls and DOM.
   return <WebVisit.Provider value={{ state, writing, unavailable }}>
     {unavailable ? null : <DashboardTitle.Provider value={BrowserTitle}>

@@ -1,6 +1,6 @@
 import { dashboardFrameCommit, dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
 import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
-import React, { memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
 import { Text } from '../Typography'
@@ -156,36 +156,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const tabDocuments = useMemo(() => new Map(tabs
     .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)] as const)
     .filter((entry): entry is readonly [string, DashboardLevel] => Boolean(entry[1]))), [tabs])
-  // A tab's screen draws once, hidden, after its document is read ahead, so the first click on it pays no first-use cost: the browser's style rules,
-  // the document's schema and the screen's code are ready.
-  // On a cold All Homes load, keep other tabs' reads and code warm without rendering their hidden trees beside the interactive grid.
+  // On a cold All Homes load, wait for the calendar frame to commit before reading other tabs.
   const openingCalendar = () => web && document.getElementById(dashboardFrameId)?.hasAttribute('data-calendar-frame')
-  const drawnAhead = useRef(new Set<string>())
-  const shownPaths = useRef(new Set<string>())
-  for (const level of levels) shownPaths.current.add(level.documentPath)
-  // The tab on screen was read with the page or by its panes, and its screen is drawn: reading or drawing it ahead again repeats that work.
   const activeTab = useRef(active)
   activeTab.current = active
-  const warmup = useRef(0)
-  const [drawingAhead, setDrawingAhead] = useState<readonly { level: DashboardLevel; document: unknown }[]>([])
-  const aheadHost = useMemo<DashboardHost>(() => ({
-    ...host, titled: undefined, loaded: undefined, closed: undefined, changed: undefined,
-    openRoute: () => Promise.reject(new Error('A screen drawn ahead of its tab does not navigate')),
-    dismiss: () => Promise.reject(new Error('A screen drawn ahead of its tab does not navigate')),
-  }), [host])
-  useEffect(() => {
-    if (!drawingAhead.length) return
-    for (const { level } of drawingAhead) drawnAhead.current.add(level.documentPath)
-    const timer = setTimeout(() => setDrawingAhead([]), 0)
-    return () => clearTimeout(timer)
-  }, [drawingAhead])
   const [, setInvalidated] = useState(0)
   useEffect(() => subscribeChanges(scope => {
     const documents = seeds.current.documents
     if (documents) seeds.current.documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))
-    for (const path of shownPaths.current) if (affectedDocument(scope, path)) shownPaths.current.delete(path)
-    for (const path of drawnAhead.current) if (affectedDocument(scope, path)) drawnAhead.current.delete(path)
-    setDrawingAhead(current => current.filter(({ level }) => !affectedDocument(scope, level.documentPath)))
     setInvalidated(current => current + 1)
   }), [store])
   const seeded = seeds.current.documents
@@ -218,10 +196,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     })
     return () => controller.abort()
   }, [store, url, seeded])
-  // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
-  const readAhead = async (level: DashboardLevel, draw: boolean, signal: AbortSignal) => {
+  const tabActivity = useRef(0)
+  // Download the screen code alongside its document before a visit.
+  const readAhead = async (level: DashboardLevel, followRows: boolean, signal: AbortSignal) => {
     const mark = store.generation(level.documentPath)
-    const activity = warmup.current
+    const activity = tabActivity.current
     const [value] = await Promise.all([
       store.prefetch(level.documentPath, signal).then(async value => {
         if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
@@ -229,20 +208,16 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }),
       preloadScreen(level.screen, undefined, level.id),
     ])
-    if (!draw || signal.aborted || activity !== warmup.current || store.generation(level.documentPath) !== mark) return
-    if (web && !openingCalendar() && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
-      startTransition(() => setDrawingAhead(drawing => activity === warmup.current && store.generation(level.documentPath) === mark &&
-        !drawing.some(entry => entry.level.documentPath === level.documentPath) ? [...drawing, { level, document: value }] : drawing))
-    }
+    if (!followRows || signal.aborted || activity !== tabActivity.current || store.generation(level.documentPath) !== mark) return
     if (!openingCalendar()) await follow(level, value, level.path, signal)
   }
   const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
   const tabReads = useRef<AbortController>(undefined)
-  const intent = (to: string, draw = false) => {
+  const intent = (to: string, followRows = false) => {
     const level = tabDocuments.get(to)
     const signal = tabReads.current?.signal
     if (!openingCalendar() && level && signal && !signal.aborted && level.tab !== activeTab.current) {
-      void readAhead(level, draw || !web, signal).catch(error => { if (!signal.aborted) readAheadError(error) })
+      void readAhead(level, followRows || !web, signal).catch(error => { if (!signal.aborted) readAheadError(error) })
     }
   }
   useEffect(() => {
@@ -315,7 +290,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (!tabDocuments.size || covered || offline || failure) return
     const controller = new AbortController()
     tabReads.current = controller
-    const ahead = (draw = false) => { if (levels.length === 1) for (const to of tabDocuments.keys()) intent(to, draw) }
+    const ahead = (followRows = false) => { if (levels.length === 1) for (const to of tabDocuments.keys()) intent(to, followRows) }
     const focus = (event: FocusEvent) => {
       const link = event.target
       if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) {
@@ -325,13 +300,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     let timer: ReturnType<typeof setTimeout> | undefined
     let idle: number | undefined
     const schedule = () => {
-      warmup.current++
-      setDrawingAhead(drawing => drawing.length ? [] : drawing)
+      tabActivity.current++
       clearTimeout(timer)
       if (idle !== undefined) cancelIdleCallback(idle)
       if (openingCalendar()) return
-      // An idle callback may run between frames of navigation. Let foreground input settle
-      // before laying out hidden screens or reading the rows they would open.
+      // Let foreground input settle before reading the rows eligible tabs open beside them.
       timer = setTimeout(() => {
         if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => ahead(true))
         else ahead(true)
@@ -347,7 +320,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     schedule()
     return () => {
       controller.abort()
-      warmup.current++
+      tabActivity.current++
       clearTimeout(timer)
       if (idle !== undefined) cancelIdleCallback(idle)
       if (web) {
@@ -433,10 +406,5 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
 
 
     {searchOpen && searchDocument ? <Dashboard screen="search" documentPath={searchDocument} host={searchHost} route={url} colorScheme={scheme} /> : null}
-    {/* Laid out at the page's size but invisible and out of reach, so a screen that sizes itself to its frame draws all of itself. */}
-    {drawingAhead.length ? <View aria-hidden pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, zIndex: -1 }}>
-      {drawingAhead.map(({ level, document }) => <Dashboard key={level.documentPath} screen={level.screen} documentPath={level.documentPath} host={aheadHost}
-        initialDocument={document} colorScheme={scheme} />)}
-    </View> : null}
   </View></DialogsHidden.Provider></EmptyDateLabel.Provider></Unreachable.Provider></CloseLabel.Provider></LinkOrigin.Provider>
 })

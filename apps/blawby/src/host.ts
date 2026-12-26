@@ -5,10 +5,9 @@ import { router } from 'expo-router/build/imperative-api'
 import { resolveHref } from 'expo-router/build/link/href'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { shownDashboardLevels } from '@blawby/dashboard/native'
-import { ACCOUNT_SETTINGS_DESTINATION } from '../../../shared/account-screen'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
-import type { DashboardLevel } from '../../../shared/dashboard-route'
+import { resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -140,10 +139,9 @@ export function dashboardVisitAddress(route: Pick<StackRoute, 'name' | 'params'>
 
 /** The Menu immediately below the native Account settings flow. */
 export function accountMenuOpener({ index, routes }: NavigationState) {
-  const profile = ACCOUNT_SETTINGS_DESTINATION.to
   for (let at = index; at > 0; at--) {
-    const path = dashboardVisitAddress(routes[at])?.split('?')[0]
-    if (path !== profile && !path?.startsWith(profile + '/')) break
+    const url = dashboardVisitAddress(routes[at])
+    if (!url || !resolveDashboardLevels(url).some(level => level.id === 'account-profile')) break
     if (routes[at - 1]?.name === '[scope]/menu') return at - 1
   }
   return -1

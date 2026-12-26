@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expect, test, type APIRequestContext, type WebSocket } from '@playwright/test'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { openTenantPage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
@@ -47,13 +47,23 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     expect(session.status(), await session.text()).toBe(200)
     const { session: { id: sessionId } } = await session.json() as { session: { id: string } }
 
-    const page = await browser.newPage({ baseURL: origin, storageState: await reader.storageState(), viewport: { width: 1280, height: 900 } })
+    const storageState = await reader.storageState()
+    const readerPageOptions = { baseURL: origin, storageState, viewport: { width: 1280, height: 900 } }
+    const threadPath = `/dashboard/${slug}/messages/${conversationId}`
+    const rowId = `inbox-open:${conversationId}`
+    const workspaceSocket = (socket: WebSocket) => {
+      const url = new URL(socket.url())
+      return url.pathname === '/api/dashboard/guest-inbox/socket' && url.searchParams.get('org') === slug
+    }
+    const page = await browser.newPage(readerPageOptions)
+    const offlineReader = await browser.newPage(readerPageOptions)
     try {
-      const socketReady = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
-      await openTenantPage(page, `${origin}/dashboard/${slug}/messages/${conversationId}`, {})
+      await page.bringToFront()
+      const socketReady = page.waitForEvent('websocket', workspaceSocket)
+      await openTenantPage(page, origin + threadPath, {})
       const socket = await socketReady
       await socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
-      const listRow = page.getByTestId(`inbox-open:${conversationId}`)
+      const listRow = page.getByTestId(rowId)
       await expect(listRow).toContainText(message)
       await page.screenshot({ path: testInfo.outputPath('inbox-desktop.png') })
       const offlineClosed = socket.waitForEvent('close')
@@ -64,7 +74,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
         headers, data: { body: missedMessage, idempotency_key: crypto.randomUUID() },
       })
       expect(missed.status(), await missed.text()).toBe(200)
-      const reconnected = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
+      const reconnected = page.waitForEvent('websocket', workspaceSocket)
       await page.context().setOffline(false)
       const activeSocket = await reconnected
       await expect(listRow).toContainText(missedMessage)
@@ -72,20 +82,30 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const nav = page.getByTestId('dashboard-top-nav')
       await nav.getByRole('link', { name: 'Calendar', exact: true }).click()
       await expect(listRow).toHaveCount(0)
+
+      await offlineReader.bringToFront()
+      const offlineSocketReady = offlineReader.waitForEvent('websocket', workspaceSocket)
+      await offlineReader.goto(threadPath)
+      const offlineSocket = await offlineSocketReady
+      await expect(offlineReader.getByTestId(rowId)).toContainText(missedMessage)
+      const offlineSocketClosed = offlineSocket.waitForEvent('close')
+      await offlineReader.context().setOffline(true)
+      await offlineSocketClosed
+      // Exercise a return after the document's short-lived startup scope has expired.
+      // Keep the reader's actual Better Auth session and all its other cookies.
+      await offlineReader.context().clearCookies({ name: `dashboard-socket-${slug}` })
+      await expect(offlineReader.getByTestId('offline-bar')).toBeVisible()
+      await page.bringToFront()
+
       const closed = activeSocket.waitForEvent('close')
-      const retried: string[] = []
-      page.on('websocket', next => {
-        const url = new URL(next.url())
-        if (url.pathname === '/api/dashboard/guest-inbox/socket' && url.searchParams.get('org') === slug) retried.push(url.pathname)
-      })
+      let retries = 0
+      page.on('websocket', socket => { if (workspaceSocket(socket)) retries++ })
       const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })
       expect(revoked.status(), await revoked.text()).toBe(200)
       await closed
       await expect(nav.getByTestId('dashboard-nav-unread-unavailable')).toBeVisible()
-      // A return online can restart an interrupted connection, never one that lost access.
-      await page.context().setOffline(true)
-      await page.context().setOffline(false)
 
+      // Use the existing shell to exercise the Inbox read before any online refresh.
       const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen' && url.searchParams.get('org') === slug
       const releaseDenied = Promise.withResolvers<undefined>()
       await page.route(listUrl, async route => {
@@ -101,12 +121,35 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
         releaseDenied.resolve(undefined)
         expect((await denied).status()).toBe(404)
         await expect(listRow).toHaveCount(0)
-        expect(retried).toEqual([])
       } finally {
         releaseDenied.resolve(undefined)
       }
+
+      // This reader missed the revocation. Playwright reports a socket when Chromium
+      // sends the upgrade, including the first refused one that prompts the membership read.
+      const attempts: WebSocket[] = []
+      offlineReader.on('websocket', socket => { if (workspaceSocket(socket)) attempts.push(socket) })
+      const membership = offlineReader.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/account/organizations')
+      await offlineReader.bringToFront()
+      await offlineReader.context().setOffline(false)
+      const workspaces = await membership
+      expect(workspaces.status()).toBe(200)
+      const { organizations } = await workspaces.json() as { organizations: Array<{ slug: string }> }
+      expect(organizations.some(workspace => workspace.slug === slug)).toBe(false)
+      await expect(offlineReader.getByTestId('dashboard-context-error')).toContainText('Organization not found')
+      await expect(offlineReader.getByTestId(rowId)).toHaveCount(0)
+      expect(attempts).toHaveLength(1)
+      expect(attempts[0]!.isClosed()).toBe(true)
+      await offlineReader.screenshot({ path: testInfo.outputPath('access-ended.png') })
+      await offlineReader.context().setOffline(true)
+      await expect(offlineReader.getByTestId('offline-bar')).toBeVisible()
+      const refreshed = offlineReader.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/context')
+      await offlineReader.context().setOffline(false)
+      expect((await refreshed).status()).toBe(404)
+      expect(attempts).toHaveLength(1)
+      expect(retries).toBe(0)
     } finally {
-      await page.close()
+      await Promise.all([page.close(), offlineReader.close()])
     }
     const removed = await inbox(reader)
     expect(removed.status(), await removed.text()).toBe(404)

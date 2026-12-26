@@ -372,7 +372,7 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       if (socket.readyState !== WebSocket.OPEN) continue
       const attachment: unknown = socket.deserializeAttachment()
       if (!isSocketAttachment(attachment)) {
-        socket.close(1008, 'Authentication required')
+        socket.close(1011, 'Guest inbox connection error')
         continue
       }
       if (accountUserId === null ? attachment.organizationId !== organizationId : attachment.organizationId !== null || attachment.userId !== accountUserId) continue

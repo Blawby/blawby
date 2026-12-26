@@ -291,7 +291,8 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationS
     // Hidden pages can be suspended. Their timers cannot measure socket health.
     clearHealthTimer()
     if (document.hidden) {
-      clearReconnectTimer()
+      if (checkingAccess) disconnect()
+      else clearReconnectTimer()
       return
     }
     if (socket?.readyState === WebSocket.OPEN) scheduleHeartbeat(socket)

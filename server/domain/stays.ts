@@ -920,8 +920,16 @@ function stayHomesFrom<T extends StayHomeSelection>(
   project: (home: StayHomeSelection, row: Record<string, unknown>) => T,
   priceAt?: string,
 ): T[] {
+  return (rows.results as Array<Record<string, unknown>>).map(stayHomeDecoder(prices, project, priceAt))
+}
+
+function stayHomeDecoder<T extends StayHomeSelection>(
+  prices: D1Result,
+  project: (home: StayHomeSelection, row: Record<string, unknown>) => T,
+  priceAt?: string,
+) {
   const pricesByHome = Map.groupBy(prices.results as Array<Price & { product_id: string }>, price => price.product_id)
-  return (rows.results as Array<Record<string, unknown>>).map((row) => {
+  return (row: Record<string, unknown>) => {
     const { product_id, name, internal_name, variant_id, currency } = stayHomeIdentity(row)
     const own = (pricesByHome.get(product_id) ?? []).map(price => ({ ...price, active: Number(price.active) === 1 }))
     const base = selectPrice(own, { currency, location_id: String(row.location_id), at: priceAt })
@@ -935,7 +943,7 @@ function stayHomesFrom<T extends StayHomeSelection>(
       long_term_cancellation_policy: nullableText(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy | null,
       non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
     }, row)
-  })
+  }
 }
 
 function stayHomeDetailsFrom(home: StayHomeSelection, row: Record<string, unknown>): StayHomeCore {
@@ -4582,7 +4590,7 @@ async function settleMonthsOutside(db: DbClient, env: CloudflareEnv, access: Sta
  * price. `reset: true` removes every override in the range instead.
  */
 /** Both snapshots execute inside the calendar write's D1 batch, so concurrent writes cannot contaminate the evidence. */
-function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[], eventType: 'stay.nights_changed' | 'stay.nights_imported', metadata: unknown, receivedNights?: readonly ImportedNight[]) {
+function nightAudit(home: StayHomeCore, access: StayAccess, dates: readonly string[], eventType: 'stay.nights_changed' | 'stay.nights_imported', metadata: unknown, receivedNights?: readonly ImportedNight[]) {
   const id = crypto.randomUUID()
   const snapshot = {
     query: `SELECT json_object('defaults', json(?), 'nights', json_group_array(json_object(
@@ -4601,10 +4609,27 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
   }
 }
 
-/** One home's night write, validated and ready to commit: its statements, what a refused commit means for it, and what follows a committed one. */
+type StayNightInput = Record<string, unknown> & { product_id: string; from: unknown; to: unknown }
 type StayNightWriteOptions = { requireUnbooked: boolean; requireCurrentOrFuture?: boolean; respectWeeklyRules?: true }
 
-async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: StayNightWriteOptions) {
+/** Read settings and offers once for the selection. Decode each home in edit order after its write grant is checked. */
+async function readNightEditHomes(db: DbClient, access: StayAccess, inputs: StayNightInput[]) {
+  const scope = visibleHomes(access)
+  const selected = { query: `SELECT c.product_id FROM product_stay_configs c
+    WHERE c.organization_id = ? AND c.product_id IN (SELECT value FROM json_each(?)) AND ${scope.sql}`,
+  params: [access.organizationId, d1JsonStringSet(inputs.map(input => input.product_id)), ...scope.params] }
+  const [rows, prices] = await executeBatch(db, stayHomeQueries({ query: '?', params: [access.organizationId] }, selected, { sql: '1', params: [] }), { operation: 'Read homes for night edits' })
+  const homes = new Map((rows!.results as Record<string, unknown>[]).map(row => [row.product_id, row]))
+  const decode = stayHomeDecoder(prices!, stayHomeDetailsFrom)
+  return (id: string) => {
+    const row = homes.get(id)
+    if (!row) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
+    return decode(row)
+  }
+}
+
+/** One home's night write, validated and ready to commit: its statements, refusals and completion. */
+async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: StayNightInput, homeFor: (id: string) => StayHomeCore, options?: StayNightWriteOptions) {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
   if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || 'cancellation_policy' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
@@ -4627,7 +4652,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   const excluded = new Set<string>((input.exclude_dates as string[] | undefined) ?? [])
   let dates = Array.from({ length: days(from, to) }, (_, offset) => addLocalDays(from, offset)).filter(night => !excluded.has(night) && (!weekdays || weekdays.includes(stayWeekday(night))))
   if (!dates.length) fail(422, 'INVALID_STAY_FIELD', 'No night in this range falls on the chosen weekdays', 'weekdays')
-  const home = await readStayHome(db, access, input.product_id)
+  const home = homeFor(input.product_id)
   if (input.location_id !== undefined && input.location_id !== home.location_id) {
     fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not at this location', 'location_id')
   }
@@ -4829,18 +4854,19 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
 }
 
 /** Sets a home's nights: one D1 batch, then the channel push. */
-export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: StayNightWriteOptions) {
-  const write = await prepareStayNights(db, env, inputAccess, input, options)
+export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: StayNightInput, options?: StayNightWriteOptions) {
+  const write = await prepareStayNights(db, env, inputAccess, input, await readNightEditHomes(db, inputAccess, [input]), options)
   if (!write) fail(422, 'NO_EDITABLE_NIGHTS', 'The selected nights are restricted by the weekly rule', 'from')
   const results = await executeBatch(db, write.queries, { operation: 'Set stay nights' }).catch(async (cause: unknown) => { await write.refusal(cause); throw cause })
   return write.finish(results, ({ product_id, from, to }) => readHomeCalendar(db, inputAccess, { productId: product_id, from, to, showBookingWindow: false }))
 }
 
 /** The same nights write across several homes: every home's statements in one D1 batch, so a refused night leaves every home as it was. */
-export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: Array<Record<string, unknown> & { product_id: string; from: unknown; to: unknown }>, options?: StayNightWriteOptions) {
+export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: StayNightInput[], options?: StayNightWriteOptions) {
+  const homeFor = await readNightEditHomes(db, inputAccess, inputs)
   const writes: NonNullable<Awaited<ReturnType<typeof prepareStayNights>>>[] = []
   for (const input of inputs) {
-    const write = await prepareStayNights(db, env, inputAccess, input, options)
+    const write = await prepareStayNights(db, env, inputAccess, input, homeFor, options)
     if (write) writes.push(write)
   }
   if (!writes.length) fail(422, 'NO_EDITABLE_NIGHTS', 'The selected nights are restricted by the weekly rule', 'from')

@@ -506,10 +506,13 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     assert.match(String(interrupted.channel_push?.detail), new RegExp(`^Channex did not confirm the restrictions update for .*${day(35)}: Channex could not be reached for POST /restrictions: ${interruptedReason}`))
     assert.deepEqual(interrupted.nights.map(night => [night.date, night.closed, night.available]), [[day(35), true, false]])
     assert.deepEqual(channex.take().map(request => request.path), ['/restrictions', '/availability'])
-    // The pending night goes with the next delivery.
+    // Editing the price of an already pending night retains the delivery and sends the latest price.
     channex.answer['/restrictions'] = undefined
+    const revised = await setStayNightsAtHomes(db, env, manager, [{ product_id: connected, from: day(35), to: day(36), price_minor: 187_00 }])
+    assert.equal(revised[0]!.channel_push?.state, 'pending')
     await retryAtDeadline()
     assert.deepEqual(channex.take().map(request => request.values.map(value => [value.date_from, value.date_to])), [[[day(35), day(35)]]])
+    assert.equal((await sentToChannex(db, connected, day(35))).rate, '187.00')
     assert.deepEqual(await states(connected, day(35), day(36)), [{ state: 'pushed', detail: null }])
 
     // A new base price on a connected home reaches every night ahead that has no price of its own.

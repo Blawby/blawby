@@ -242,13 +242,20 @@ export async function logAriCall(db: DbClient, call: { organizationId: string; p
     VALUES (?, ?, ?, 'channex', 'outbound', ?, ?, ?, ?, ?, ?)`, [crypto.randomUUID(), call.organizationId, call.productId, call.kind, call.propertyId, call.status, call.detail, call.taskId, new Date().toISOString()])
 }
 
+function missingChannelCredential(env: ChannexEnv) {
+  if (!env.CHANNEX_BASE_URL?.trim()) return 'CHANNEX_BASE_URL'
+  if (!env.CHANNEX_API_KEY?.trim()) return 'CHANNEX_API_KEY'
+  return null
+}
+
 async function connectedMapping(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<Mapping | null> {
   const mapping = await queryFirst<Mapping>(db, `SELECT mapping.property_id, mapping.room_type_id, mapping.rate_plan_id FROM product_channel_mappings mapping
     JOIN products product ON product.organization_id = mapping.organization_id AND product.id = mapping.product_id AND product.removed_at IS NULL
     WHERE mapping.organization_id = ? AND mapping.product_id = ? AND mapping.provider = 'channex' AND mapping.enabled = 1`, [organizationId, productId])
-  if (mapping && (!env.CHANNEX_BASE_URL?.trim() || !env.CHANNEX_API_KEY?.trim())) throw new HTTPError({ statusCode: 503,
+  const field = mapping && missingChannelCredential(env)
+  if (field) throw new HTTPError({ statusCode: 503,
     message: 'CHANNEX_BASE_URL and CHANNEX_API_KEY are required to change a home connected to Channex',
-    data: { code: 'CHANNEL_CONFIGURATION_REQUIRED', field: !env.CHANNEX_BASE_URL?.trim() ? 'CHANNEX_BASE_URL' : 'CHANNEX_API_KEY', product_id: productId } })
+    data: { code: 'CHANNEL_CONFIGURATION_REQUIRED', field, product_id: productId } })
   return mapping
 }
 
@@ -257,7 +264,8 @@ async function connectedMapping(db: DbClient, env: ChannexEnv, organizationId: s
  * Called before the write, so a change is never stored without its push.
  */
 export async function requireChannelPush(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<void> {
-  await connectedMapping(db, env, organizationId, productId)
+  // Only missing credentials can refuse a write here. Delivery reads the current mapping after the commit.
+  if (missingChannelCredential(env)) await connectedMapping(db, env, organizationId, productId)
 }
 
 /** Native weekday defaults preserve only actual imported or authored weekday rules. */

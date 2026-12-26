@@ -11,9 +11,9 @@ import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { useNavigation } from 'expo-router/build/useNavigation'
 import { useNavigationState } from 'expo-router/build/react-navigation/core/useNavigationState'
 import { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
-import { DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
+import { AddressBoundary, DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
-import { appWords, BusinessUnavailableScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
+import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost, createWriting, dashboardAddress, dismiss, openerTab } from '../../src/host'
 import { platform } from '../../src/platform'
@@ -71,7 +71,19 @@ export function useDashboardPageUnavailable() {
   return address(page.unavailable.url) === address(href) ? page : null
 }
 
+function useNativeDashboardAddress() {
+  return dashboardAddress(useLocalSearchParams())
+}
+const useDashboardAddress = web ? useUnstableGlobalHref : useNativeDashboardAddress
+
 export function DashboardScreen() {
+  const url = new URL(useDashboardAddress() ?? '/', 'https://dashboard.local')
+  url.searchParams.sort()
+  // The router stays mounted under a failed screen, so the next address draws its own screen.
+  return <AddressBoundary address={url.pathname + url.search} caught={(error, retry) => <DashboardFailureScreen error={error} retry={retry} />}><DashboardContent /></AddressBoundary>
+}
+
+function DashboardContent() {
   const pathname = usePathname()
   const initial = useDashboardPageUnavailable()
   if (initial?.unavailable?.state === 'business') return <BusinessUnavailableScreen />
@@ -143,5 +155,3 @@ function DashboardRoute({ top }: { top: string }) {
 
 // The browser's history moves through this route while the root layout's one screen draws each address.
 export default browserWriting ? () => <HeldWriting writing={browserWriting} /> : DashboardScreen
-
-export { DashboardFailureScreen as ErrorBoundary } from '../../src/AppStateScreen'

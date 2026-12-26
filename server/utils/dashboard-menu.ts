@@ -149,13 +149,14 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
   const personal: CatalogRow = { id: 'switch-personal', label: text('switch_personal'), icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
     native: 'switch-personal', action: { kind: 'switch_workspace', label: text('switch_personal'), organization_id: null, to: '/dashboard/account' } }
+  const signOut = accountSignOutRow(locale)
   const navigation = [
     ...groups,
     ...native ? [
       { id: workspaces.id, label: workspaces.label, subtitle: workspaces.summary, icon: workspaces.icon, native: workspaces.native, action: {} },
       help, ...(payments ? [payments] : []),
     ] : [{ ...personal, action: {} }],
-    { ...accountSignOutRow(locale), action: {} },
+    { ...signOut, action: {} },
   ]
   const primary_action = features.includes('stays') && await roleAllows({ ...principal, permissions: { products: ['create'] } })
     ? { ...destination('add-listing', text('create_listing'), 'i-lucide-plus', 'plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: text('host_home') } : null
@@ -166,7 +167,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const profileTo = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
   const screen: CatalogScreenDocument = {
     title: text('menu'), presentation: dashboardPresentation, fields: [], card_image_size: 48, insights: index, permissions,
-    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), accountSignOutRow(locale)],
+    rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), signOut],
     // Earnings and Insights share a row on a phone, as Airbnb's Menu: Earnings names its month over the month's figure,
     // Insights puts its rating and review count on one line over the listings' photos.
     cards: [

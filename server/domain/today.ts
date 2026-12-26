@@ -7,7 +7,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -97,7 +97,6 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
     checkoutSellerQuery({ query: management.sql, params: [] }),
   ] : []
-  const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
   const queries = [
     membership,
     withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
@@ -118,7 +117,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       FROM bookings b INDEXED BY bookings_org_starts_idx
       WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, wideTo, wideTo, wideFrom] }),
     ...(input.document
-      ? [...(range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : []), withViewer(membership, work.query)]
+      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -136,7 +135,6 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
           .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
       : []
     return presentToday(results.slice(0, count), input, {
-      work,
       payments: results.slice(count, paymentsEnd),
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(paymentsEnd, tasksEnd), viewer) : null,
       homes: homes ? homes.read(homeRows) : null,
@@ -148,7 +146,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 async function presentToday(
   [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
-  context: { work: ReturnType<typeof prepareTodayWork>; payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+  context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     homes: import('~/server/domain/stays').StayHome[] | null; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
@@ -624,7 +622,8 @@ async function presentToday(
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds, event !== undefined && releasedApp(event),
     ),
-    has_today_work: unlistedHomes.length > 0 || context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
+    // The work read includes undated tasks and every local day through today, even when showing Upcoming.
+    has_today_work: unlistedHomes.length > 0 || works.some(work => work.viewer_does && isTodaysWork(work, now)),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

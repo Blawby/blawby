@@ -176,7 +176,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.category === 'string' ? query.category : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf, readMode === 'page')
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
-  if (!pane) return undefined
+  if (!pane || readMode === 'standalone') return pane
   const done = finished(event, pane)
   // Connections opens its first row, Google Calendar sync: first in the registry, behind no feature, so every business's list starts with it.
   return query.view === 'integrations' ? { ...done, opens: `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar` } : done
@@ -524,15 +524,6 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
         image: home.photos[0]?.url ?? null, image_fit: 'cover', to: listing + filter, native: 'stay', query: { product_id: home.product_id },
         badge: listingBadge(status, locale) }
     }
-    const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
-    document.cards = screen.rows.filter(row => row.to).map(row => {
-      const home = row.native === 'stay' ? homes.get(row.id) : undefined
-      if (home) return homeCard(home)
-      const product = offerings.find(entry => entry.product.id === row.id)?.product
-      const status = product && statusOf(product)
-      return { ...row, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}),
-        ...(status ? { badge: listingBadge(status, locale) } : {}) }
-    })
     if (listings) {
       const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
       document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(homeCard)
@@ -548,6 +539,16 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
           submit_path: '/api/dashboard/stay-homes/activate?' + new URLSearchParams({ org: slug }), billing_to: dashboard + '/billing', airbnb_to: dashboard + '/integrations/airbnb',
           targets: drafts } })
       }
+    } else {
+      const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
+      document.cards = screen.rows.filter(row => row.to).map(row => {
+        const home = row.native === 'stay' ? homes.get(row.id) : undefined
+        if (home) return homeCard(home)
+        const product = offerings.find(entry => entry.product.id === row.id)?.product
+        const status = product && statusOf(product)
+        return { ...row, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}),
+          ...(status ? { badge: listingBadge(status, locale) } : {}) }
+      })
     }
     const close_label = t('close_search')
     if (layout === 'listings') {

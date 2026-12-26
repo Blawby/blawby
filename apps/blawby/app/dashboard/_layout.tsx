@@ -4,11 +4,16 @@ import { Navigator } from 'expo-router/build/views/Navigator'
 import { Stack } from 'expo-router/stack'
 import { createWriting, dashboardVisitAddress, screenId } from '../../src/host'
 import { dashboardPageUnavailable } from '../../src/web/dashboard-page'
-import { DashboardRoute, WebVisit } from './[...path]'
+import { DashboardRoute, WebVisit } from '../../src/DashboardRoute'
 
 export default function DashboardLayout() {
   if (Platform.OS !== 'web') return <Stack screenOptions={{ headerShown: false }}>
-    <Stack.Screen name="[...path]" dangerouslySingular={screenId} />
+    <Stack.Screen name="[scope]/index" dangerouslySingular={screenId} />
+    <Stack.Screen name="[scope]/calendar" dangerouslySingular={screenId} />
+    <Stack.Screen name="[scope]/products" dangerouslySingular={screenId} />
+    <Stack.Screen name="[scope]/messages" dangerouslySingular={screenId} />
+    <Stack.Screen name="[scope]/menu" dangerouslySingular={screenId} />
+    <Stack.Screen name="[scope]/[...path]" dangerouslySingular={screenId} />
   </Stack>
   return <Navigator><WorkspaceLayout /></Navigator>
 }

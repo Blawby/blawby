@@ -12,14 +12,14 @@ import { useNavigationState } from 'expo-router/build/react-navigation/core/useN
 import { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
 import { AddressBoundary, DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
-import type { DashboardPage } from '../../../../shared/dashboard-first-paint'
-import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
-import { authClient } from '../../src/auth'
-import { createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress } from '../../src/host'
-import { platform } from '../../src/platform'
-import { readTodayWork, useWorkspace } from '../../src/workspace'
+import type { DashboardPage } from '../../../shared/dashboard-first-paint'
+import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from './AppStateScreen'
+import { authClient } from './auth'
+import { createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress } from './host'
+import { platform } from './platform'
+import { readTodayWork, useWorkspace } from './workspace'
 
-export { DashboardFailureScreen as ErrorBoundary } from '../../src/AppStateScreen'
+export { DashboardFailureScreen as ErrorBoundary } from './AppStateScreen'
 
 export const WebVisit = createContext<{ state: NavigationState; writing: ReturnType<typeof createWriting>; unavailable: DashboardPage | null } | null>(null)
 
@@ -72,11 +72,11 @@ function WebRoute() {
 }
 
 function NativeRoute() {
-  const url = dashboardAddress(useLocalSearchParams())
+  const { key, name } = useRoute()
+  const url = dashboardAddress(name, useLocalSearchParams())
   const activeScope = usePathname().split('/')[2]
   const covered = !useIsFocused()
   const state = useNavigationState(state => state)
-  const { key } = useRoute()
   const [writing] = useState(createWriting)
   return <DashboardRoute url={url} activeScope={activeScope} covered={covered} state={state} writing={writing} visit={key}>
     <HeldWriting state={state} writing={writing} />

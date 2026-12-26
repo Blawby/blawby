@@ -2,6 +2,7 @@ import { Linking, Platform as System } from 'react-native'
 import type { Href, NavigationState } from 'expo-router'
 import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
 import { router } from 'expo-router/build/imperative-api'
+import { resolveHref } from 'expo-router/build/link/href'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { shownDashboardLevels } from '@blawby/dashboard/native'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
@@ -76,21 +77,26 @@ const form = (fields: Record<string, string>) => {
   return body
 }
 
-/**
- * The host of one business's dashboard (or the account's): the device's adapters, Better Auth's account calls and the navigation its screens ask
- * for. It reads the address the reader is at when a call needs it (`here`), so moving between that business's screens keeps the same host.
- */
 /** A dashboard screen's address from its route's params, as the screen draws it: its path and its query. */
-export function dashboardAddress(params: Readonly<Record<string, unknown>>) {
-  const { path, ...rest } = params
+export function dashboardAddress(name: string, params: Readonly<Record<string, unknown>>) {
+  const { scope, ...rest } = params
+  if (typeof scope !== 'string' || !scope) throw new Error('Dashboard route has no scope')
+  const pathParams: Record<string, string | string[]> = { scope }
+  if (name === '[scope]/[...path]') {
+    const path = [rest.path].flat()
+    if (!path.length || !path.every(part => typeof part === 'string')) throw new Error('Dashboard route has no path')
+    pathParams.path = path
+    delete rest.path
+  }
+  const pathname = resolveHref({ pathname: '/dashboard/' + name.replace(/\/index$/, ''), params: pathParams } as Href)
   const query = Object.entries(rest).filter((entry): entry is [string, string] => entry[0] !== '#' && typeof entry[1] === 'string')
-  return '/dashboard/' + [path].flat().filter((part): part is string => typeof part === 'string').map(encodeURIComponent).join('/') + (query.length ? '?' + new URLSearchParams(query) : '')
+  return pathname + (query.length ? '?' + new URLSearchParams(query) : '')
 }
 /**
  * The address Expo Router uses to identify a dashboard screen.
  */
-export function screenId(_name: string, params: Readonly<Record<string, unknown>>) {
-  return screenAddress(dashboardAddress(params))
+export function screenId(name: string, params: Readonly<Record<string, unknown>>) {
+  return screenAddress(dashboardAddress(name, params))
 }
 
 export function screenAddress(address: string) {
@@ -128,7 +134,7 @@ export function createWriting() {
 type StackRoute = NavigationState['routes'][number]
 
 export function dashboardVisitAddress(route: Pick<StackRoute, 'name' | 'params'> | undefined) {
-  return route?.name === '[...path]' ? dashboardAddress({ ...route.params }) : undefined
+  return route?.name.startsWith('[scope]/') ? dashboardAddress(route.name, { ...route.params }) : undefined
 }
 /** The place in `under`, the screens under a record, of the one it was opened over; its own forms are not it. */
 function openedOver(under: readonly StackRoute[], record: string) {
@@ -177,6 +183,7 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
   else router.replace(to as Href)
 }
 
+/** A workspace's device, account and navigation adapters, shared across its visits. */
 export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: NavigationState }; writing: ReturnType<typeof createWriting> }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (!replace) router.push(to as Href)

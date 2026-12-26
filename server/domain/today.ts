@@ -1,3 +1,4 @@
+import { homeListingStatus, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
@@ -127,13 +128,14 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   queries.push(...[...(tasks?.queries ?? []), ...(input.document ? [stayHomesPresenceQuery()] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
-    const presence = !input.document ? null : homeRows[0]!.results[0] as { has_homes: number; connected: number }
+    const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
+      .map(home => ({ ...home, listing_status: homeListingStatus(home.website === 1, home.listing_channels) }))
     return presentToday(results.slice(0, count), input, {
       work,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
       homes: homes ? homes.read(homeRows.slice(presence ? 1 : 0)) : null,
-      hasHomes: presence ? presence.has_homes === 1 : false,
-      connectedHome: presence ? presence.connected === 1 : false,
+      listingHomes: presence ?? [],
+      hasHomes: Boolean(presence?.length),
     })
   } }
 }
@@ -142,7 +144,7 @@ async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, sellerResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { work: ReturnType<typeof prepareTodayWork>; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
-    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; connectedHome: boolean },
+    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: HomeListingStatus }> },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
@@ -523,12 +525,23 @@ async function presentToday(
       refreshSeconds = Math.min(refreshSeconds, Math.ceil((state.expiresAt.getTime() - now.getTime()) / 1000))
     }
   }
+  // The operator's name for each home, whichever read supplied it.
+  const listingHomes = context.homes?.map(home => ({ ...home, name: home.internal_name })) ?? context.listingHomes
+  // A home Airbnb is not taking bookings for is the owner's work until Channex or Airbnb says otherwise; it has no skip, because skipping it would hide the very listing that stopped selling.
+  const unlistedHomes = range === 'today' && administration
+    ? listingHomes.filter(home => home.listing_status.channels.some(channel => channel.channel === 'airbnb' && channel.status === 'unlisted')) : []
+  for (const home of unlistedHomes) {
+    add({ id: `listing:${home.product_id}`, noun: 'task', order: [1, home.name], bookings: [],
+      day: today(home.timezone), when: null, image_url: picture('product', home.product_id),
+      icon: todayIcon('stay'), headline: home.name, line: 'Airbnb',
+      action: { title: platformText(locale, 'cms.listing_status'), detail: '', icon: todayIcon('stay') }, to: `/dashboard/${encodeURIComponent(viewer.slug)}/products/${encodeURIComponent(home.product_id)}/publication`, draft: null })
+  }
   const quiet = cards.length === 0
   const [factResult, unpricedResult, improvementResult, planResult, assigneeResult, listingResult] = input.document ? [] : supportingResults
   const suggestions = input.document ? [] : setupViews(
     factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], planResult!, { now, locale },
   )?.opportunities ?? []
-  const connectedHome = context.homes ? context.homes.some(home => home.live && home.channel?.status === 'connected') : context.connectedHome
+  const connectedHome = listingHomes.some(home => home.listing_status.status === 'listed' && home.listing_status.channels.length > 1)
   const published = input.document && range === 'today' &&
     (supportingResults[0]!.results[0] as { published: number } | undefined)?.published === 1
   const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || published)
@@ -599,7 +612,7 @@ async function presentToday(
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds, event !== undefined && releasedApp(event),
     ),
-    has_today_work: context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
+    has_today_work: unlistedHomes.length > 0 || context.work.read(supportingResults.at(-1)!).has(viewer.organization_id),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

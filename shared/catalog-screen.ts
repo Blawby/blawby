@@ -22,7 +22,7 @@ export const activationReviewSchema = z.object({
 export type ActivationReview = z.infer<typeof activationReviewSchema>
 
 /** A status pill; one that names a step to take opens it. */
-const catalogBadgeSchema = z.object({ label: z.string(), tone: z.enum(['success', 'neutral', 'warning', 'error']), to: z.optional(z.string()) })
+const catalogBadgeSchema = z.object({ label: z.string(), tone: z.enum(['success', 'neutral', 'warning', 'error']), dot_only: z.optional(z.literal(true)), to: z.optional(z.string()) })
 
 const catalogChoiceSchema = z.object({ id: z.string(), label: z.string(), summary: z.optional(z.string()), image: z.optional(z.nullable(z.string())) })
 const catalogListEditSchema = z.object({
@@ -222,6 +222,7 @@ const catalogRowSchema = z.object({
   open_label: z.optional(z.string()),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
   /** A feature with a summary is a record's preview, as Vue's recent articles: its picture, or its icon (a Nuxt UI class) on a muted tile, beside its title over its summary. */
+  status_rows: z.optional(z.array(z.object({ id: z.string(), label: z.string(), badge: catalogBadgeSchema, to: z.optional(z.string()) }))),
   features: z.optional(z.array(z.object({ label: z.string(), icon: z.optional(z.string()), summary: z.optional(z.string()), image: z.optional(z.nullable(z.string())) }))), more_label: z.optional(z.string()),
   /** A line under a card's pictures, led by a dot in its status colour, as Vue's note of the pages' tasks. */
   note: z.optional(z.object({ label: z.string(), status: z.enum(['success', 'neutral', 'warning']) })),

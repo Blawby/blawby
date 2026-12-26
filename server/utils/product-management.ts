@@ -1,3 +1,4 @@
+import { homeListingChannelsSql, homeListingStatus, PUBLIC_STAY_SQL } from '~/server/integrations/channex/listing-status'
 import { isLodgingConfirmationMode, stayConfirmationMode, stayRequestRules } from '~/shared/lodging-booking'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
@@ -175,8 +176,8 @@ export function publicProduct<T extends Product>(product: T): PublicProduct<T> {
     const { assigned_member_id: _member, ...shown } = config
     return shown
   }
-  const publicStay = (config: ProductStayConfig): Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name'> => {
-    const { live: _live, internal_name: _internalName, unit_id: _unitId, ...shown } = strip(config)
+  const publicStay = (config: ProductStayConfig): Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name' | 'listing_status'> => {
+    const { live: _live, internal_name: _internalName, listing_status: _listingStatus, unit_id: _unitId, ...shown } = strip(config)
     return shown
   }
   return { ...rest, booking: booking ? strip(booking) : null, stay: stay ? publicStay(stay) : null }
@@ -324,7 +325,9 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     // How a home is booked is its booking configuration, presented here with what the home is.
     { query: `SELECT c.product_id, c.unit_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
-        b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live
+        b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live,
+        ${PUBLIC_STAY_SQL} AS website,
+        ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
       FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       CROSS JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id AND b.unit = 'nights'
       WHERE c.organization_id = ${org} AND c.product_id IN (${selection.query})`, params },
@@ -403,6 +406,7 @@ function hydrateProductRows(
       ...storedStayListing(row),
       assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id),
       live: Number(row.live) === 1,
+      listing_status: homeListingStatus(Number(row.website) === 1, row.listing_channels as string | null),
       ...storedQuestions(row.questions),
     }
     if (product?.stay) validateStayAlarmDetails(product.details, product.stay.amenity_answers)
@@ -1092,7 +1096,7 @@ interface PlannedProduct {
   variants: PlannedVariant[]
   details: Record<string, ProductDetailValue>
   source: ProductSource
-  stay: Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null
+  stay: Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live' | 'listing_status'> | null
 }
 
 const STAY_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -1105,7 +1109,7 @@ function stayUnitLabel(kind: ProductKind, unitLabel: string | null): string | nu
 }
 
 /** A place to stay is at one location of this organization, with stay settings the calendar and channels enforce. */
-async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }, locale = 'en'): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
+async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }, locale = 'en'): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live' | 'listing_status'> | null> {
   if (kind !== 'stay') {
     if (value !== undefined && value !== null) invalid('Only a place to stay takes stay settings')
     return null

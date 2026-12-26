@@ -1,3 +1,4 @@
+import { listingBadge } from './stay-publication-screen'
 import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
 import { matchesSearch } from '~/shared/search'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
@@ -31,7 +32,7 @@ import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
 import { removeUnfinishedListing } from '~/server/utils/stay-home-setup-draft'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { prepareStayHomeDraftTargets, stayHomeNeeds, stayHomeStatus } from '~/server/domain/stays'
+import { prepareStayHomeDraftTargets, stayHomeNeeds } from '~/server/domain/stays'
 import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -465,7 +466,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   // A draft that cannot be published yet names its first missing step, as Airbnb's listings say Action required.
   const requirement = (home: NonNullable<typeof listing_context>['homes'][number]) => {
     // A home still arriving from Airbnb has its price and host on the way; nothing is asked of the host until the import ends.
-    if (stayHomeStatus(home) !== 'draft' || home.channel?.status === 'importing') return null
+    if (home.published || home.listing_status.channels.some(channel => channel.status === 'in_progress')) return null
     const listing = `${base}/${encodeURIComponent(home.product_id)}`
     const [need] = stayHomeNeeds(home, locale)
     return need ? { label: need.label, ...{
@@ -508,13 +509,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     const homeCard = (home: NonNullable<typeof listing_context>['homes'][number]): CatalogRow => {
       const label = home.internal_name
       const place = [home.address?.city, home.address?.country].filter(Boolean).join(', ')
-      const status = stayHomeStatus(home)
+      const status = home.listing_status
       // The address keeps the list's own filter, so the list behind an open home, and the one Back returns to, is the list it was opened from.
       const listing = `${base}/${encodeURIComponent(home.product_id)}`, filter = kind === 'stay' ? '?kind=stay' : ''
       return { id: home.product_id, label, summary: place || t('address_not_set'), search_text: [label, home.name, home.address?.address, place].filter(Boolean).join(' '),
         image: home.photos[0]?.url ?? null, image_fit: 'cover', to: listing + filter, native: 'stay', query: { product_id: home.product_id },
-        // The pill of a draft that needs action opens its steps to publish, each a link to the step; the tile opens the listing as every tile does.
-        badge: requirement(home) ? { label: t('action_required'), tone: 'error', to: `${listing}/publication${filter}` } : { label: t(status), tone: status === 'listed' ? 'success' : 'neutral' } }
+        badge: listingBadge(t(status.status), status.tone) }
     }
     const homes = new Map(listing_context?.homes.map(home => [home.product_id, home]))
     document.cards = screen.rows.filter(row => row.to).map(row => {
@@ -603,6 +603,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       if (!entry) throw new Error('A collection item could not be read')
       const inScope = location && entry.product.locations.some(binding => binding.location_id === location.id) ? location.id : undefined
       const row = item(entry.product, inScope)
+      const status = entry.product.stay?.listing_status
+      if (status) return { ...row, badge: listingBadge(t(status.status), status.tone), image: mediaStillUrl(entry.image), image_fit: 'cover' }
       const listed = entry.product.publications.some(publication => publication.organization_id === organization.id && publication.published)
       const unavailable = !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
       return { ...row, summary: [unavailable ? t('unavailable') : null, listed ? t('listed') : t('unlisted'), row.summary].filter(Boolean).join(' · '),

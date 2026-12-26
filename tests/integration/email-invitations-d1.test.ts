@@ -187,6 +187,8 @@ test('invitation and team links verify only their recorded mailbox and require c
     rejectMail = false
     env.EMAIL_DELIVERY_MODE = 'log_only'
     const otp = await requestCode({ invitation_id: invitationId })
+    assert.equal(await db.prepare('SELECT count(*) AS count FROM verification WHERE identifier = ?')
+      .bind(`sign-in-otp-${INVITEE}`).first('count'), 1, 'a resend replaces the prior sign-in code')
     const invalid = await post('/sign-in/email-otp', wrongAccount, { invitation_id: invitationId, otp: 'wrong-code' })
     assert.deepEqual([invalid.status, invalid.body.code, invalid.token === null], [400, 'INVALID_OTP', true])
     const switched = await post('/sign-in/email-otp', wrongAccount, { invitation_id: invitationId, otp })

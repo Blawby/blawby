@@ -738,7 +738,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const updatedPreview = `Checkout: ${shortDate.format(at(day(21), '10:00'))}, 10:00 AM MT · Due ${updatedDeadline}`
     assert.equal((await jobRow(eveThread.id, 'cara'))[2], updatedPreview)
     const [installedRow] = await listConversations(db, ORG, { userId: 'cara', releasedApp: true, conversationIds: [eveThread.id] }, upcomingAt)
-    assert.equal(installedRow?.preview, `Clean up after Eve · ${updatedPreview}`)
+    assert.equal(installedRow?.preview, updatedBody)
     assert.equal((await automatic(eveThread.id)).find(message => message.id === assignmentPost.id)?.body, originalBody)
     await declineTask(db, cara, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version, reason: 'Away that week' })
     assert.equal((await taskRow(`turnover:${eve.id}`))!.assigned_member_id, 'm-dot')

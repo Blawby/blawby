@@ -123,8 +123,11 @@ test('unread is a message from someone else after your read position, the same c
       loadConversationPage(db, env, { userId, conversationId }, { before: null, limit: 40 })
     const guestThreads = async (userId: string, mailbox: 'current' | 'past' = 'current') =>
       (await readWorkspaceInbox(db, ORG, { userId, mailbox, kind: 'guest' }, new Date('2026-12-03T00:00:00.000Z'))).threads.map(row => row.id).sort()
+    const bookingLinks = async (userId: string, conversationId: string) =>
+      (await readWorkspaceInbox(db, ORG, { userId, conversationIds: [conversationId], includeReservation: true })).threads.map(row => [row.id, row.booking_id])
     const adminThread = { organizationId: ORG, conversationId: 'booking-conversation', userId: ADMIN }
     assert.deepEqual(await surfaces(ADMIN), ['booking-conversation'], 'admin sees a guest thread without an assigned role or seat')
+    assert.deepEqual(await bookingLinks(ADMIN, adminThread.conversationId), [[adminThread.conversationId, 'booking']])
     const history = await transcript(ADMIN, adminThread.conversationId)
     assert.equal(history.viewer_role, 'member')
     assert(history.entries.some(entry => entry.type === 'message' && entry.body === 'See you then'))
@@ -173,6 +176,8 @@ test('unread is a message from someone else after your read position, the same c
     assert.deepEqual(await guestThreads(ADMIN), assigned)
     assert.deepEqual(await guestThreads(SUCCESSOR), assigned)
     assert.deepEqual(await guestThreads(CLEANER), ['home-conversation'], 'an independent host grant survives reassignment of that home')
+    assert.deepEqual(await bookingLinks(SUCCESSOR, 'home-conversation'), [['home-conversation', 'home-booking']])
+    assert.deepEqual(await bookingLinks(CLEANER, 'home-conversation'), [['home-conversation', undefined]])
     assert.equal((await transcript(CLEANER, 'home-conversation')).viewer_role, 'member')
     await assert.rejects(transcript(CLEANER, 'booking-conversation'), { statusCode: 404 })
     await assert.rejects(markConversationRead(db, { ...adminThread, userId: CLEANER }), { statusCode: 404 })

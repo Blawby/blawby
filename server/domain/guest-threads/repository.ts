@@ -303,7 +303,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   params.push(...mailbox.params)
   const from = `${search ? `(${search.sql}) found CROSS JOIN ` : ''}conversations gt${operationalRecordSql()}
     LEFT JOIN conversation_participants me ON me.conversation_id = gt.id AND me.user_id = ${user}`
-  return { from, where, params }
+  return { from, where, params, user }
 }
 
 type ListRow = {
@@ -404,7 +404,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
   return withClock(now, { query: `
     WITH page AS MATERIALIZED (
-      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, me.user_id AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, ${scope.user} AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
       FROM ${scope.from}
       JOIN organization o ON o.id = gt.organization_id
       WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
@@ -473,7 +473,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     LEFT JOIN messages e ON e.id = listed.latest_message_id
     LEFT JOIN user u ON u.id = e.author_user_id
     ORDER BY listed.last_message_at DESC, listed.id
-  `, params: [...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0, ...unread.params] })
+  `, params: [...typeof opts.userId === 'string' ? [opts.userId] : [], ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0, ...unread.params] })
 }
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {

@@ -2492,14 +2492,24 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.deepEqual(JSON.parse(dates.fields.find(field => field.key === 'ranges')!.value), [
       { start: date(31), end: '' }, { start: date(33), end: date(34) },
     ])
-    const readNightSetting = async (concern: string) => {
+    const readNightSetting = async (concern: string, params = Object.fromEntries(selected.searchParams)) => {
       const response = await hostRequest('GET', '/api/dashboard/stay-homes/nights', undefined, {
-        ...Object.fromEntries(selected.searchParams), concern, calendar,
+        ...params, concern, calendar,
       })
       assert.equal(response.status, 200, await response.clone().text())
       const metrics = getRequestDataMetrics(dashboardEvent!)
       assert.deepEqual([metrics.batchRoundTrips, metrics.singleStatementRoundTrips], [1, 0])
       return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    const summary = await readNightSetting('summary')
+    const editors = Object.entries(summary.documents!)
+    assert.deepEqual(editors.map(([key]) => new URL(key, 'https://proof.example').searchParams.get('concern')), ['price', 'minimum'])
+    for (const [key, editor] of editors) {
+      const query = new URL(key, 'https://proof.example').searchParams
+      assert.equal(query.get('org'), ORG)
+      assert.equal(query.get('calendar'), calendar)
+      assert.equal(query.get('ranges'), selected.searchParams.get('ranges'))
+      assert.deepEqual(catalogScreenDocumentSchema.parse(editor), await readNightSetting(query.get('concern')!))
     }
     const policyDocument = await readNightSetting('cancellation')
     assert.deepEqual(policyDocument.fields[0]!.choices?.map(choice => choice.value), ['flexible', 'moderate', 'limited', 'firm', 'non_refundable'])
@@ -2542,6 +2552,15 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.deepEqual([persisted.status, persisted.check_in_date, persisted.check_out_date], ['confirmed', date(30), date(31)])
     assert.equal(await claims(saved.booking_id), 1)
     assert.equal((await availability()).nights.find(night => night.date === publicWindow.from)?.available, false)
+    const mixed = { product_ids: JSON.stringify([cabin.id]), from: date(30), to: date(32) }
+    const mixedSummary = await readNightSetting('summary', mixed)
+    assert.ok(mixedSummary.rows.find(row => row.id === 'night-price')?.to)
+    assert.equal(mixedSummary.documents, undefined)
+    for (const concern of ['price', 'minimum']) {
+      const { commit } = await readNightSetting(concern, mixed)
+      assert.ok(commit?.kind === 'submit_request')
+      assert.deepEqual(commit.base?.booked, { [cabin.id]: [date(30)] })
+    }
 
     const details = await hostRequest('GET', `/api/dashboard/bookings/${saved.booking_id}`)
     assert.equal(details.status, 200, await details.clone().text())

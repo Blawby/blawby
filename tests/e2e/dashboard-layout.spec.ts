@@ -1008,16 +1008,23 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   expect(timings['x-d1-batch-count']).toBe('1')
   expect(timings['x-d1-single-count']).toBe('0')
   await expect(price).toHaveAttribute('role', 'link')
-  const readAhead = ['price', 'minimum'].map(concern => {
+  const editorPaths = ['price', 'minimum'].map(concern => {
     const url = new URL(selectedRead.url())
     url.searchParams.set('concern', concern)
-    return url.href
+    return url.pathname + url.search
   })
-  await expect.poll(() => reads).toEqual([selectedRead.url(), ...readAhead])
+  const { documents } = catalogScreenDocumentSchema.parse(await selectedRead.json())
+  expect(Object.keys(documents!)).toEqual(editorPaths)
   await shot('selected-nights-375')
+  expect(reads).toEqual([selectedRead.url()])
+  const priceRead = page.waitForResponse(new URL(editorPaths[0]!, selectedRead.url()).href)
   await price.click()
   const amount = formatMinorAmount(night.price_minor!, tenant.currency, 'en', 'omit_whole_fraction')
   await expect(page.getByText(`Current guest total before taxes · ${amount}`, { exact: false })).toBeVisible()
+  const checked = await priceRead
+  expect(checked.status()).toBe(200)
+  expect(catalogScreenDocumentSchema.parse(await checked.json())).toEqual(catalogScreenDocumentSchema.parse(documents![editorPaths[0]!]))
+  expect(reads).toEqual([selectedRead.url(), checked.url()])
   await shot('selected-price-375')
   await page.setViewportSize(desktop)
   await shot('selected-price-1280')
@@ -3294,7 +3301,7 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
   await expect(page.getByTestId('calendar-home-' + home.id)).toBeInViewport({ ratio: 1 })
   await expect(page.getByTestId(`calendar-day-${month}-01`)).toBeInViewport({ ratio: 1 })
 
-  // The night opens as the sheet its document fills, titled by its date, with one read of it and the screens it reads ahead.
+  // One read opens the dated sheet and supplies both editors, even for a home beyond the first page.
   await open(page, `${path}?${new URLSearchParams({ view: 'homes', product_id: home.id, date: night.date })}`)
   await page.getByTestId(`night-${home.id}-${night.date}`).click()
   const nightReads: URL[] = []
@@ -3303,13 +3310,19 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
     if (url.pathname === '/api/dashboard/stay-homes/nights' && request.method() === 'GET') nightReads.push(url)
   }
   page.on('request', countRead)
+  const selection = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'GET')
   await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
   const nights = page.locator('#dashboard-panel-stay-nights')
   const title = formatCalendarRange(night.date, night.date, 'en', tenant.seedDay)
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()
-  await expect.poll(() => nightReads.map(url => url.searchParams.get('concern'))).toEqual([null, 'price', 'minimum'])
-  page.off('request', countRead)
-  expect(nightReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual(Array(3).fill([night.date, addLocalDays(night.date, 1)]))
+  const opened = await selection
+  expect(opened.status()).toBe(200)
+  const summary = catalogScreenDocumentSchema.parse(await opened.json())
+  const editors = Object.entries(summary.documents!)
+  expect(editors.map(([key, document]) => {
+    const query = new URL(key, baseURL).searchParams
+    return [query.get('concern'), query.get('from'), query.get('to'), catalogScreenDocumentSchema.parse(document).fields[0]!.key]
+  })).toEqual([['price', night.date, addLocalDays(night.date, 1), 'price_minor'], ['minimum', night.date, addLocalDays(night.date, 1), 'min_stay_arrival']])
   await expect(nights.getByRole('radio', { name: 'Available', exact: true })).toBeChecked()
   await expect(nights.getByRole('radio', { name: 'Unavailable', exact: true })).not.toBeChecked()
   await expect(nights.locator('[data-testid^="catalog-"]:is([role="link"], a)')).toHaveText([/^Price per night/, /^Custom settings$/])
@@ -3319,10 +3332,22 @@ test('a home’s calendar link opens All Homes at that home, whose night opens i
     return row!.y + row!.height <= sheet!.y
   }).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('calendar-selected-night-375.png') })
-  // Cancel on the price returns to the same nights.
-  await nights.getByTestId('catalog-night-price').click()
+  page.off('request', countRead)
+  expect(nightReads.map(({ searchParams }) => [searchParams.get('concern'), searchParams.get('from'), searchParams.get('to')])).toEqual([[null, night.date, addLocalDays(night.date, 1)]])
+  // The price is already on screen while the normal freshness check is still in flight.
   const setting = page.locator('#dashboard-panel-stay-night-setting')
-  await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
+  const held = Promise.withResolvers<undefined>()
+  const pricePath = new URL(editors[0]![0], baseURL).href
+  await page.route(pricePath, async route => { await held.promise; await route.continue() }, { times: 1 })
+  const fresh = page.waitForResponse(pricePath)
+  try {
+    await nights.getByTestId('catalog-night-price').click()
+    await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
+    const currency = calendar.homes[0]!.home.currency
+    await expect(setting.getByRole('textbox', { name: `Nightly price (${currency})`, exact: true })).toHaveValue(
+      night.price_minor === null ? '' : minorAmountToMajor(night.price_minor, currency))
+  } finally { held.resolve(undefined) }
+  expect((await fresh).status()).toBe(200)
   await setting.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(nights.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('from') === night.date && url.searchParams.get('to') === addLocalDays(night.date, 1))
@@ -3433,11 +3458,17 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     // The price card opens its own screen; a save writes both homes and returns to the summary.
     const [gridDocument, summaryDocument] = resolveDashboardLevels(page.url()).map(level => level.documentPath)
     const priceCard = summary.getByTestId('catalog-night-price')
+    // Leave a second tab on the original selection while the first changes both prices.
+    const earlier = await page.context().newPage()
+    await open(earlier, page.url())
+    const earlierCard = earlier.getByTestId('catalog-night-price')
+    await expect(earlierCard).toHaveText(await priceCard.allTextContents())
     await priceCard.click()
     const setting = page.locator('#dashboard-panel-stay-night-setting')
     await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
     // The homes' currency is part of the price field's name.
     const priceField = setting.getByRole('textbox', { name: 'Nightly price (THB)', exact: true })
+    const originalPrice = await priceField.inputValue()
     await priceField.fill(String(price))
     // A refused save says why in the panel and leaves the grid as it was.
     await page.route('**/api/dashboard/stay-homes/nights?*', route => route.request().method() === 'POST'
@@ -3479,8 +3510,13 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
       `GET ${summaryDocument}`,
       `GET ${gridDocument}`,
     ].sort())
+    const updatedPrice = minorAmountToMajor(price * 10 ** digits, home.currency)
+    expect(originalPrice).not.toBe(updatedPrice)
+    await earlierCard.click()
+    await expect(earlier.getByRole('textbox', { name: 'Nightly price (THB)', exact: true })).toHaveValue(updatedPrice)
+    await earlier.close()
     await priceCard.click()
-    await expect(priceField).toHaveValue(minorAmountToMajor(price * 10 ** digits, home.currency))
+    await expect(priceField).toHaveValue(updatedPrice)
     await setting.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(priceCard.getByText(savedPrice, { exact: true })).toBeVisible()
     await summary.getByTestId('catalog-custom').click()

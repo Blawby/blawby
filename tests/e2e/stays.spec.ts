@@ -1197,6 +1197,10 @@ test('guided home setup exits to its business Catalog on direct loads and resume
       // The released apps' search and confirm steps are one step here.
       await expect(page.getByRole('heading', { name: step.id === 'address-search' || step.id === 'address' ? 'Address' : step.title, exact: true })).toBeVisible()
       if (step.id === 'address-search') await page.screenshot({ path: testInfo.outputPath(`account-setup-address-${entrance}-375.png`) })
+      if (step.id === 'pricing' && entrance === 'direct') {
+        await page.getByText('Friday and Saturday nights', { exact: true }).scrollIntoViewIfNeeded()
+        await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-pricing-375.png'), animations: 'disabled' })
+      }
       if (step.id === 'highlights') {
         for (const name of ['Peaceful', 'Unique']) {
           const choice = page.getByRole('checkbox', { name, exact: true })
@@ -1253,7 +1257,8 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.getByRole('menuitem', { name: 'Remove listing', exact: true }).click()
   const confirm = page.getByRole('dialog')
   await expect(confirm.getByText('Remove this listing?', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-remove-375.png') })
+  await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: testInfo.outputPath('listing-editor-setup-remove-375.png'), animations: 'disabled' })
   await confirm.getByRole('button', { name: 'Remove listing', exact: true }).click()
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
   expect((await read()).draft).toBeNull()

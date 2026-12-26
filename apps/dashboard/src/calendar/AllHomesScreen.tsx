@@ -3,7 +3,7 @@ import { useMessage } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
 import { Modal, dialogOpen } from '../Dialog'
-import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
+import type { LayoutChangeEvent, ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps, HostRoute } from '../host'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ChevronRight, Plus, Search, X } from '../Glyphs'
@@ -70,7 +70,7 @@ function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failur
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
   return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value}
-    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} views={views} actions={actions} reload={reload} />
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} views={views?.choices} activeView={views?.active} actions={actions} reload={reload} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route, unreadable }: Props) {
@@ -291,9 +291,9 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
   </View>
 })
 
-function Calendar({ host, document, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, views, actions, reload }: {
+const Calendar = memo(function Calendar({ host, document, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, views, activeView, actions, reload }: {
   host: DashboardHost; document: Document; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: Props['views']; actions?: Props['actions']; reload?: Props['reload']
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: NonNullable<Props['views']>['choices']; activeView?: string; actions?: Props['actions']; reload?: Props['reload']
 }) {
   const say = useMessage(undefined, host)
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
@@ -663,7 +663,8 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   }, [documentPath, host, jump, openAt, route, routeSearch, scope, search, webRoute])
   // Opening a sheet changes the route. Keep the grid's cell handlers stable as it opens.
   // On the web a home's settings keep the calendar's dates, as Settings does, so closing them returns to the same nights.
-  const homeTo = useCallback((row: CalendarRow) => row.to && webRoute ? calendarHomeTo(row.to, document.settings_to) : row.to, [webRoute, document.settings_to])
+  const linkHomeSettings = Boolean(webRoute)
+  const homeTo = useCallback((row: CalendarRow) => row.to && linkHomeSettings ? calendarHomeTo(row.to, document.settings_to) : row.to, [linkHomeSettings, document.settings_to])
   const gridRoutes = useRef({ open, homeTo, calendarTo, dismiss: host.dismiss, say })
   useLayoutEffect(() => { gridRoutes.current = { open, homeTo, calendarTo, dismiss: host.dismiss, say } }, [open, homeTo, calendarTo, host.dismiss, say])
   const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
@@ -813,6 +814,9 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   }, [focusCell, jump, selectRange])
   const rowLayout = useCallback((_: ArrayLike<CalendarRow> | null | undefined, index: number) =>
     ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight])
+  const layoutRows = useCallback(({ nativeEvent: { layout: box } }: LayoutChangeEvent) => {
+    resizeRows('viewport', box.height)
+  }, [resizeRows])
   const updateRows = useCallback((_: number, height: number) => {
     resizeRows('content', height)
     focusCell()
@@ -828,8 +832,8 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
   const controlSize = p.filter_control_height
   const addStay = !refreshing && document.add_stay_to
   // Another view opens at the month the grid has scrolled to.
-  const viewChoices = views?.choices.map(view => {
-    if (!view.to || view.value === views.active) return { id: view.value, label: view.label, icon: view.icon }
+  const viewChoices = views?.map(view => {
+    if (!view.to || view.value === activeView) return { id: view.value, label: view.label, icon: view.icon }
     const to = new URL(view.to, host.apiBaseUrl)
     to.searchParams.set('month', firstDay.slice(0, 7))
     if (to.searchParams.has('from')) to.searchParams.set('from', firstDay)
@@ -991,7 +995,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
             ListFooterComponent={data.moreError ? <FailureCard origin={host.apiBaseUrl} ink={inkOf(dashboardPresentation, theme)} failure={{
               title: labels.load_error, message: labels.load_error, image: labels.empty_image!, retry_label: labels.retry, retry: data.reload,
             }} /> : data.loadingMore ? <ActivityIndicator accessibilityLabel={labels.loading} /> : undefined}
-            onLayout={({ nativeEvent: { layout: box } }) => resizeRows('viewport', box.height)}
+            onLayout={layoutRows}
             onContentSizeChange={updateRows} renderItem={renderRow}
           />}
         </View>
@@ -1027,7 +1031,7 @@ function Calendar({ host, document, scope, documentPath, first: firstDates, revi
       </View>
     </View>}
   </View>
-}
+})
 
 const styles = StyleSheet.create({
   past: { opacity: 0.45 },

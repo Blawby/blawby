@@ -1,7 +1,7 @@
 import { access, writeFile } from 'node:fs/promises'
 import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
-import { calendarHomesOperation } from '../../shared/dashboard-first-paint'
+import { calendarHomesOperation, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
 import { addLocalDays } from '../../shared/calendar-date'
 import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
@@ -289,9 +289,16 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         const source = step.control(page)
         await expect(source, step.name).toBeVisible()
         if (phase === 'ready') {
-          // Keep the staging source idle too. The candidate's ready sample requires a completed read of the exact destination.
+          // Keep both arms idle for the same interval. Verify how the exact destination arrived before tapping.
           await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900, undefined, { timeout: 15_000 })
-          if (arm === 'candidate') await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
+          if (arm === 'candidate' && step.to === nightly) {
+            const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as DashboardPage
+            const selection = catalogScreenDocumentSchema.parse(payload.paint?.documents[endpoint(step.from)])
+            const form = catalogScreenDocumentSchema.parse(selection.documents?.[target])
+            expect(form.fields[0]?.key).toBe('price_minor')
+            if (!pair) expect(form).toEqual(catalogScreenDocumentSchema.parse(documents[nightly]!.value))
+            expect(counts.filter(request => request.path === target)).toHaveLength(0)
+          } else if (arm === 'candidate') await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
             const url = new URL(entry.name)
             return url.pathname + url.search === path && (entry as PerformanceResourceTiming).responseStatus === 200
           })), targets, { timeout: 12_000 })

@@ -181,7 +181,8 @@ async function presentToday(
     if (day === today(timezone)) return platformText(locale, 'cms_metadata.today.due_today')
     return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
   }
-  const legacy = native || event && releasedApp(event)
+  // Installed Android sends only a bearer session and opens a reservation URL in its booking screen, which has no composer.
+  const legacy = native || event && (releasedApp(event) || !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? ''))
   const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => seated && conversationId && (legacy || !readable)
     ? guestConversationPath(viewer.slug, conversationId)
     : readable ? bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null) : null

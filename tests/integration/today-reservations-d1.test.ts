@@ -272,7 +272,7 @@ async function releasedTaskFormSchema(): Promise<{ safeParse(value: unknown): { 
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
 
 test('Today shows every booking type as one card for its own business, with the welcome as its action only where it applies', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, events, app, token, event, metrics, today } = await boot()
+  const { runtime, db, env, events, app, token, cookie, event, metrics, today } = await boot()
   try {
     const nativeToday = await today('bistro', 'today', true)
     assert.ok(nativeToday.website)
@@ -386,17 +386,22 @@ test('Today shows every booking type as one card for its own business, with the 
     const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
     const night = (date: string) => shortDay.format(new Date(`${date}T00:00:00Z`))
     assert.equal(inn.cards[0]!.when, `${night(inTwoDays)} – ${night(addLocalDays(inTwoDays, 3))}`)
-    const readDocument = async (path: string) => {
+    const readDocument = async (path: string, headers: Record<string, string> = { authorization: `Bearer ${token}`, origin: 'https://proof.example' }) => {
       const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
-        headers: { authorization: `Bearer ${token}`, origin: 'https://proof.example' },
+        headers,
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
       assert.equal(response.status, 200, await response.clone().text())
       return await response.json()
     }
-    const upcoming = todayScreenResponseSchema.parse(await readDocument('/api/dashboard/today?org=inn&range=upcoming&document=true'))
-    const upcomingCard = upcoming.screen.layout.body.children?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:booking:${stay.id}`)
+    const upcomingPath = '/api/dashboard/today?org=inn&range=upcoming&document=true'
+    const stayCard = (document: unknown) => todayScreenResponseSchema.parse(document).screen.layout.body.children?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:booking:${stay.id}`)
+    const upcomingCard = stayCard(await readDocument(upcomingPath, { cookie }))
     assert.deepEqual(upcomingCard?.children?.map(node => node.id.split(':')[0]), ['when', 'guest-initial', 'title', 'line', 'divider', 'action'])
     assert.equal(upcomingCard?.action?.kind === 'route' && upcomingCard.action.to, inn.cards[0]!.to)
+    const androidAction = stayCard(await readDocument(upcomingPath, { authorization: `Bearer ${token}` }))?.action
+    assert.equal(androidAction?.kind, 'route')
+    assert.equal(androidAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
+    assert.ok(androidAction.draft?.includes(directions))
 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
     assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])

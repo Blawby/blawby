@@ -15,6 +15,7 @@ export function dashboardAppWords(word: (key: string, english: string) => string
     notFound: word('page_not_found', en.page_not_found),
     switchAccount: word('sign_in_with_a_different_account', en.sign_in_with_a_different_account),
     back: word('back', en.back),
+    invitationUnavailable: word('invitation_unavailable', en.invitation_unavailable),
     today: word('today', en.today),
     businessUnavailable: {
       action: word('your_businesses', en.your_businesses),

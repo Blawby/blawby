@@ -1349,10 +1349,13 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(record.getByText(left, { exact: true })).toBeVisible()
     page.off('request', observeJourney)
     const bookingId = reservationPath.split('/').at(-1)
+    // The observer starts at the tap, after Today's read-ahead. Entering the
+    // paired visit reads the detail once at either width. Revealing it on the
+    // phone must reuse that response, as checked separately above.
     expect(journeyRequests.filter(path => {
       const query = new URLSearchParams(path.split('?')[1])
       return path.startsWith('/api/dashboard/catalog?') && query.get('booking') === bookingId && query.get('leaf') === 'detail'
-    })).toHaveLength(width === 375 ? 2 : 1)
+    })).toHaveLength(1)
     await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
 
     await expect(record.getByText(left, { exact: true })).toBeVisible()

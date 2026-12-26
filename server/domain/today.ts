@@ -1,4 +1,4 @@
-import { homeListingStatus, type HomeListingStatus } from '~/server/integrations/channex/listing-status'
+import { listingStatus, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
@@ -38,7 +38,7 @@ import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '
 import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
 import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
-import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
+import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
 
 /*
   Today and Upcoming for the person looking: the bookings they host in the
@@ -129,7 +129,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
     const presence = !input.document ? null : (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
-      .map(home => ({ ...home, listing_status: homeListingStatus(home.website === 1, home.listing_channels) }))
+      .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
     return presentToday(results.slice(0, count), input, {
       work,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
@@ -144,7 +144,7 @@ async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, sellerResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { work: ReturnType<typeof prepareTodayWork>; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
-    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: HomeListingStatus }> },
+    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;

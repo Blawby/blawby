@@ -1,6 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { dashboardBackTo } from '~/shared/dashboard-layout'
-import { childAddress } from '~/shared/dashboard-route'
+import { dashboardBackTo, childAddress } from '~/shared/dashboard-route'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -22,7 +21,7 @@ import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } fro
 import { type BatchQuery, executeBatch, withCte } from '~/server/db'
 import { BATCH_VIEWER, memberAccessPrincipal, withViewer } from '~/server/utils/member-access'
 import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
-import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -156,7 +155,8 @@ const styles: DashboardLayout['styles'] = {
     selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     search: { fill_width: true, min_height: 44, padding_x: 12, border_color: 'border', border_width: 1, radius: 22, foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 },
     body: { fill_width: true, align: 'stretch', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
-    list: { fill_width: true, align: 'stretch' }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
+    list: { fill_width: true, align: 'stretch' },
+    section: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, padding_y: p.gap }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
     // A home's photo is a rounded square, as Airbnb's; a person's initial stays a circle.
     photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
     job_art: { width: 56, height: 56, image_fit: 'contain' },
@@ -281,9 +281,12 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const open: Link = { ...link(list + '/' + encodeURIComponent(id) + (listQuery ? '?' + listQuery : ''), thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
     // Every conversation keeps Airbnb's order: the home and dates with the time, the bold title, then the preview.
-    // Blawby's own notices are said by the row's picture and title, so their text is not headed by their sender.
-    const from = thread.preview_notice ? null : thread.preview_from
-    const preview = thread.preview ? [label('inbox-preview:' + id, [from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'preview_unread' : 'preview')] : []
+    // A business reads a guest conversation's notice headed "Blawby update", as Airbnb heads its own. A job's notice is said by its row's picture and
+    // title, and a guest's own list says the business's by its title.
+    const from = thread.preview_notice && (thread.kind === 'team' || !scope) ? null : thread.preview_from
+    // Owed work is said in place of the last message, as Airbnb's Priority row says "Add note for guest request".
+    const said = thread.owed ?? [from, thread.preview].filter(Boolean).join(': ')
+    const preview = said ? [label('inbox-preview:' + id, said, thread.unread ? 'preview_unread' : 'preview')] : []
     const home = thread.home === thread.title ? null : thread.home
     const about = [...home ? [label('inbox-home:' + id, home, 'row_home')] : [], ...thread.when ? [label('inbox-when:' + id, home ? '· ' + thread.when : thread.when, 'row_time')] : []]
     const name = label('inbox-name:' + id, thread.title, 'title')
@@ -325,7 +328,13 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     })
     return row
   })
-  const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
+  // Conversations that owe work come first under Priority, then the rest under Recent, as Airbnb's host inbox; a page loaded below the first adds to Recent.
+  const owed = threads.filter((_, at) => page.threads[at]!.owed)
+  const recent = threads.filter((_, at) => !page.threads[at]!.owed)
+  const listed = owed.length && values.offset === undefined
+    ? [label('inbox-priority', t('priority'), 'section'), ...owed, ...recent.length ? [label('inbox-recent', t('recent'), 'section'), ...recent] : []]
+    : threads
+  const body: Node[] = [{...group('column','inbox-list','list',listed), role:'list'}]
   if (!threads.length) {
     const kind = ['support', 'jobs', 'team'].find(value => value === values.kind)
     const filtered = Boolean(values.q || kind || values.unread === '1')

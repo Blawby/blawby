@@ -11,7 +11,8 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { isOrganizationRole, listingAccessDefinitions, organizationRoleDefinitions } from '~/utils/organization-access'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
 /** Who looks after a listing: its host, which members can reach it, and who cleans it in order. */
 export function teamScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {

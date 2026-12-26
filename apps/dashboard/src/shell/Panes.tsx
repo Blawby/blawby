@@ -133,8 +133,6 @@ interface PaneProps {
   titled(id: string, head: Head): void
   parents: readonly DashboardLevel[]
   store: ReturnType<typeof createDocuments>
-  /** Who to tell when the panel beside a screen saves: the screens beside it. */
-  beside: Set<() => void>
   openSearch(): void
 }
 
@@ -146,7 +144,7 @@ function OpensBeside({ host, to, open }: { host: DashboardHost; to: string; open
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepest, backShown, up, exit, besideEditor, head, host, url, route, ink, labels, colorScheme, initialDocument, served, revalidate, arrivingDocument, titled, parents, store, openSearch }: PaneProps) {
   const say = useMessage()
   const at = useAt()
   const frameRef = useRef<React.ComponentRef<typeof View>>(null)
@@ -246,15 +244,13 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, deepes
     },
     changed: extra => {
       host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer })
-      if (level.aside) for (const listener of beside) listener()
     },
     subscribeRefresh: listener => {
       const stop = host.subscribeRefresh(listener, level.tab === 'messages')
       const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },
-    subscribeBeside: listener => { beside.add(listener); return () => { beside.delete(listener) } },
-  }), [host, key, documentPath, titled, beside, level.aside, level.tab, arrivingDocument, store, writer, whenShown])
+  }), [host, key, documentPath, titled, level.tab, arrivingDocument, store, writer, whenShown])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).
@@ -547,7 +543,6 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
       return open.length === Object.keys(all).length ? all : Object.fromEntries(open)
     })
   }, [levels])
-  const [beside] = useState(() => new Set<() => void>())
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
   // record is the module's, not this shell's: the apps push a new shell for each screen, and the screen under it is where the row was chosen.
@@ -644,7 +639,7 @@ export const Panes = memo(function Panes({ host, url, levels, ink, labels, color
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? levels[end]!.over ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}
-      revalidate={served === undefined && (earlier !== undefined || pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
+      revalidate={served === undefined && (earlier !== undefined || pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }

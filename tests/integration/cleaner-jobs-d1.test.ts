@@ -21,7 +21,7 @@ import { prepareToday } from '../../server/domain/today.ts'
 import { captureEvents } from './support/events.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
-import { formatCalendarRange, formatTimestamp, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { formatTimestamp, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { groupConversationEntries, messageTimes } from '../../shared/message-times.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
@@ -207,11 +207,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // Jobs lists the conversations their jobs were posted in, for the cleaner and the hosts; one a member started, about a stay too, is in Team.
     const chat = await createTeamThread(env, db, owner, { member_user_ids: ['cleaner'] })
     const aboutStay = await createTeamThread(env, db, owner, { member_user_ids: ['admin'], booking_id: dee.id })
-    // "Check out tomorrow" is said on the home's last night, whatever day it is for the business. At 23:30 there, the business is a day ahead.
-    const nights = formatCalendarRange(day(1), day(3), 'en')
+    // The stay's day is the home's, whatever day it is for the business. At 23:30 there, the business is a day ahead.
     const labels = await Promise.all([at(day(1), '23:30'), at(day(2), '23:30'), at(day(3), '00:30')].map(async instant =>
       (await listConversations(db, ORG, { userId: 'owner', conversationIds: [aboutStay.id] }, instant))[0]!.when))
-    assert.deepEqual(labels, [nights, 'Check out tomorrow', nights])
+    assert.deepEqual(labels, ['Check in today', 'Check out tomorrow', 'Check out today'])
     const listed = async (userId: string, kind: 'job' | 'team') => (await listConversations(db, ORG, { userId, kind })).map(row => row.id).sort()
     assert.deepEqual([await listed('cleaner', 'job'), await listed('cleaner', 'team')], [threads.map(item => item.id).sort(), [chat.id]])
     assert.deepEqual([await listed('owner', 'job'), await listed('owner', 'team')], [threads.map(item => item.id).sort(), [chat.id, aboutStay.id].sort()])

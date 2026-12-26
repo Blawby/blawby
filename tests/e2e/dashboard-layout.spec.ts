@@ -12,7 +12,8 @@ import { countCatalog, type CatalogCounts } from '../../utils/product-presentati
 import { daysSinceSeed, seed, seededTenant } from './seed/manifest'
 import { devLoginHeaders, localSql, readLocalTenant, seededSiteHeaders, seededSiteURL } from './test-env'
 import { addLocalDays, calendarDayOffset, lastYearBoundary, VIEWER_TIMEZONE_COOKIE } from '../../shared/calendar-date'
-import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarScopeSchema, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { homeCalendarScopeSchema, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS } from '../../shared/business-calendar'
 import { formatCalendarDate, formatCalendarRange, localDateAt, localDateTimeToInstant, localPartsAt } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
@@ -20,7 +21,7 @@ import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
-import { insightsPageSchema } from '../../shared/insights'
+import { insightsPageSchema } from '../../shared/insights-contract'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { DASHBOARD_PAYLOAD_ELEMENT } from '../../shared/dashboard-first-paint'
 import { layoutDocumentSchema } from '../../shared/dashboard-layout'
@@ -3416,7 +3417,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByText('These nights could not be saved')).toBeVisible()
     await expect(start).toHaveText(cell!)
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
-    // The save is one write; of the dashboard's documents the grid reads only the saved dates again and redraws their cells, not the calendar.
+    // The save is one write; the calendar is read again once, its document carrying the dates on screen, and the grid redraws their cells.
     const requests: URL[] = []
     const seen = (request: import('@playwright/test').Request) => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/dashboard/')) requests.push(url) }
     page.on('request', seen)
@@ -3427,7 +3428,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(start).toContainText(String(price))
     page.off('request', seen)
     const gridReads = requests.filter(url => url.pathname === '/api/dashboard/bookings/calendar')
-    expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[window.from, window.to]])
+    expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[null, null]])
     expect(requests.filter(url => url.pathname !== '/api/dashboard/bookings/calendar' && url.pathname !== '/api/dashboard/stay-homes/nights').map(url => url.pathname)).toEqual([])
     await summary.getByTestId('catalog-custom').click()
     await setting.getByTestId('catalog-minimum').click()
@@ -5201,13 +5202,19 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(catalogService).toHaveAttribute('href', `${services}/products/${productId}`)
       await expect(catalogService).toContainText(renamed)
       await expect(catalogService).toContainText('Add a photo')
-      await expect(catalogService).toContainText('Unlisted')
+      await expect(catalogService).toHaveAccessibleName(/ Unlisted$/)
+      await page.screenshot({ path: info.outputPath('catalog-paged-offerings.png'), animations: 'disabled' })
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()
       // The editor opens on its rows, with no concern chosen, as when the service was made.
       await expect(page).toHaveURL(`${services}/products/${productId}`)
       await expectPanes(page, ['product'])
+      const listingStatus = page.locator('#dashboard-panel-product').getByTestId('catalog-publication')
+      await expect(listingStatus).toContainText('Unlisted')
+      await expect(listingStatus.getByTestId('catalog-channel-website')).toHaveAccessibleName('Your website, Unlisted')
+      await listingStatus.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath('catalog-paged-offering-editor.png'), animations: 'disabled' })
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },
@@ -5280,7 +5287,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   }
   const loaded = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))
   expect(loaded.length).toBeGreaterThan(15)
-  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva Novak')
+  await expect(page.getByTestId(`inbox-open:${read}`)).toContainText('Eva’s group of 2')
   await expectCleanRow()
   const pane = page.locator('#dashboard-panel-organization-messages')
   const scroller = await pane.evaluateHandle(root => [...root.querySelectorAll<HTMLElement>('div')].find(element => element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))

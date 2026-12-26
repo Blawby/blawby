@@ -3,6 +3,7 @@ import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
 import { matchesSearch } from '~/shared/search'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
+import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
 import { hostawayScreenPane } from '~/server/utils/hostaway-screen'
@@ -23,7 +24,6 @@ import { bookingLeafPane, bookingNewPane, stayNewPane } from '~/server/utils/boo
 import { tasksScreenPane } from '~/server/utils/tasks-screen'
 import { purchaseScreenPane } from '~/server/utils/purchase-screen'
 import { bookingAgreementPane } from '~/server/utils/booking-agreement-screen'
-import type { AgreementScreen } from '~/shared/booking-agreement-screen'
 import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { productCreatePane } from '~/server/utils/product-create-screen'
@@ -49,10 +49,12 @@ import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type CheckedKind, type TeamLeaf, type BillingLeaf, type EarningsLeaf, type ShippingLeaf, isCheckedKind } from '~/shared/catalog-screen'
+import type { CatalogListEdit, CatalogRow, DeleteCatalogSection, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type TeamLeaf, type BillingLeaf, type EarningsLeaf, type ShippingLeaf } from '~/shared/catalog-routes'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
+import { cloudflareEnv } from '~/server/utils/api-response'
 
 const kinds = [
   { value: 'menu', label: 'menu', empty: 'no_menu_yet' }, { value: 'experience', label: 'experiences', empty: 'no_experiences_yet' },
@@ -194,37 +196,6 @@ const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): Memb
     ...typeof opens === 'function' ? { opens: () => finished(event, opens() as MemberPane<CatalogScreenDocument>) } : {} }
 }
 
-/**
- * The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be
- * saved. A screen that uses a kind for another unit (a weight or a rate kept as a fixed decimal) names its own words, which are kept.
- */
-export function finishCatalogDocument<T extends CatalogScreenDocument | AgreementScreen>(event: H3Event, document: T): T {
-  if (!('fields' in document)) return document
-  const locale = applicationLocale(event)
-  document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
-  document.required_label = platformText(locale, 'cms.this_field_is_required')
-  const invalid = {
-    money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), email: platformText(locale, 'cms.please_enter_a_valid_email_address'), number: platformText(locale, 'cms.enter_a_valid_number'),
-    date: platformText(locale, 'cms.choose_a_valid_calendar_date'), time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
-    navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
-  } satisfies Record<CheckedKind, string>
-  for (const field of document.fields) {
-    if (field.figure?.money) field.invalid_label ??= invalid.money
-    else if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
-    if (field.text_editor && field.max_length) {
-      field.invalid_label ??= platformText(locale, 'cms.text_is_too_long')
-      field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })
-      field.text_editor.over_limit = platformText(locale, 'cms.value_1_over_the_limit_of_value_2', { value_1: '{over}', value_2: '{limit}' })
-    }
-    if (field.max_length || field.max_items || field.accepted_value !== undefined) field.invalid_label ??= platformText(locale, 'cms.check_this_field_value')
-    if (field.suffix) field.accessible_label ??= platformText(locale, 'cms.label_with_unit_value_1_value_2', { value_1: field.label, value_2: field.suffix })
-  }
-  // A field that could stop Save without saying why is a screen built wrong: the request fails naming it, rather than sending a Save left off in silence.
-  const unexplained = document.fields.find(field => !field.disabled && (!field.optional && !document.required_label || isCheckedKind(field.kind) && !field.invalid_label))
-  if (unexplained) throw new HTTPError({ statusCode: 500, message: `The ${unexplained.kind} field ${unexplained.key} cannot be saved and does not say why` })
-  return document
-}
-
 async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
@@ -287,6 +258,13 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const isMenu = query.view === 'menu' || query.view === 'section'
   const page = catalogPage(query, isMenu)
   const { catalog: { products, collections, scopedProducts, scopedCollections, menu, hasMenu }, locations, offerings } = data
+  const env = cloudflareEnv(event)
+  const listing = await data.listing?.(env.DB, env, organization.id)
+  const statusOf = (product: Product) => {
+    const status = listing?.get(product.id)
+    if (!status) throw new Error('The offering listing status could not be read')
+    return status
+  }
   const location = locations.find(item => item.id === query.location_id)
   if (query.location_id !== undefined && !location) throw new HTTPError({ statusCode: 404, message: 'Location not found' })
   const offers = (value: string) => value === 'menu' ? hasMenu : scopedProducts.some(product => product.kind === value)
@@ -551,9 +529,9 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const home = row.native === 'stay' ? homes.get(row.id) : undefined
       if (home) return homeCard(home)
       const product = offerings.find(entry => entry.product.id === row.id)?.product
-      const listed = product?.publications.some(publication => publication.organization_id === organization.id && publication.published)
+      const status = product && statusOf(product)
       return { ...row, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}),
-        ...(product ? { badge: { label: t(listed ? 'listed' : 'unlisted'), tone: listed ? 'success' as const : 'neutral' as const } } : {}) }
+        ...(status ? { badge: listingBadge(t(status.status), status.tone) } : {}) }
     })
     if (listings) {
       const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
@@ -633,11 +611,9 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       if (!entry) throw new Error('A collection item could not be read')
       const inScope = location && entry.product.locations.some(binding => binding.location_id === location.id) ? location.id : undefined
       const row = item(entry.product, inScope)
-      const status = entry.product.stay?.listing_status
-      if (status) return { ...row, badge: listingBadge(t(status.status), status.tone), image: mediaStillUrl(entry.image), image_fit: 'cover' }
-      const listed = entry.product.publications.some(publication => publication.organization_id === organization.id && publication.published)
-      const unavailable = !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
-      return { ...row, summary: [unavailable ? t('unavailable') : null, listed ? t('listed') : t('unlisted'), row.summary].filter(Boolean).join(' · '),
+      const status = statusOf(entry.product)
+      const unavailable = entry.product.kind !== 'stay' && !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
+      return { ...row, badge: listingBadge(t(status.status), status.tone), ...(unavailable ? { summary: [t('unavailable'), row.summary].filter(Boolean).join(' · ') } : {}),
         image: mediaStillUrl(entry.image), image_fit: 'cover' }
     }
     if (query.view === 'menu') {
@@ -783,10 +759,10 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
     const catalog = menuRead.read(catalogRows.slice(0, menuRead.queries.length))
     const offeringStart = menuRead.queries.length + locationRead.queries.length
     const { locations } = locationRead.read(catalogRows.slice(menuRead.queries.length, offeringStart), organizationId)
-    const offerings = offeringRead?.read(catalogRows.slice(offeringStart, offeringStart + offeringRead.queries.length)) ?? []
+    const { offerings, listing } = offeringRead?.read(catalogRows.slice(offeringStart, offeringStart + offeringRead.queries.length)) ?? { offerings: [], listing: undefined }
     const homeStart = offeringStart + (offeringRead?.queries.length ?? 0)
     const draftRows = drafts ? catalogRows[homeStart + homes.queries.length]!.results as Array<{ product_id: string; label: string; airbnb_listing_ids: string }> : []
-    return { catalog, locations, offerings,
+    return { catalog, locations, offerings, listing,
       drafts: draftRows.map(draft => ({ ...draft, airbnb_listing_ids: JSON.parse(draft.airbnb_listing_ids) as string[] })),
       counts: counts ? Object.fromEntries((catalogRows.at(-1)!.results as Array<{ kind: string; total: number }>).map(row => [row.kind, row.total])) : undefined,
       listingContext: (organization: DashboardOrganizationRow) => homes.read(catalogRows.slice(homeStart, homeStart + homes.queries.length), organization),

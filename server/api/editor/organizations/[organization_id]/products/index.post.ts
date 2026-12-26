@@ -1,4 +1,4 @@
-import { catalogProductDocument } from '~/shared/catalog-screen'
+import { catalogProductDocument } from '~/shared/catalog-routes'
 import { productEditorPath } from '~/server/utils/dashboard-links'
 import type { CreateProductInput } from '~/server/types/products'
 import { jsonResponse, readRequiredBody, rethrowHttpError } from '~/server/utils/api-response'

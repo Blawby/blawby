@@ -1,4 +1,4 @@
-import type { HomeListingStatus } from '~/server/integrations/channex/listing-status'
+import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import { HTTPError, type H3Event } from 'nitro'
 import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
 import type { ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
@@ -10,14 +10,15 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SETUP_MIN_PHOTOS, stayListingPhotos } from '~/shared/stay-home-setup'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint } from '~/shared/catalog-routes'
 
-export function listingBadge(label: string, tone: HomeListingStatus['tone']): NonNullable<CatalogRow['badge']> {
+export function listingBadge(label: string, tone: ListingStatus['tone']): NonNullable<CatalogRow['badge']> {
   return { label, tone, dot_only: true }
 }
 
 /** One row per place the home should be bookable; a red or amber row opens what fixes it, the website's its visibility (Accept bookings sits beside it). */
-export function listingChannelRows(status: HomeListingStatus, slug: string, base: string, locale: string, manage: boolean): NonNullable<CatalogRow['status_rows']> {
+export function listingChannelRows(status: ListingStatus, slug: string, base: string, locale: string, manage: boolean): NonNullable<CatalogRow['status_rows']> {
   const dashboard = `/dashboard/${encodeURIComponent(slug)}`
   return status.channels.map(row => {
     const channel = row.channel

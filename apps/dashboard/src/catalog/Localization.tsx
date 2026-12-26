@@ -78,11 +78,13 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   })
   const allowed = languages?.some(item => !item.is_source && item.locale === locale)
   const loaded = target && translation?.url === target ? translation : undefined
+  const loadedUrl = loaded?.url
+  useEffect(() => { setFailure(''); setMissing(undefined) }, [target])
   useEffect(() => {
     setValuesFailure('')
     if (!target) { setTranslation(undefined); return }
-    if (allowed && !loaded) return readValues(target)
-  }, [target, allowed, loaded, valuesAttempt])
+    if (allowed && !loadedUrl) return readValues(target)
+  }, [target, allowed, loadedUrl, valuesAttempt])
   if (!control) return null
   const source = languages?.find(item => item.is_source)?.label ?? ''
   const options = languages?.filter(item => !item.is_source) ?? []

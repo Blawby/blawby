@@ -246,13 +246,17 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const current = levels.at(-1)
       const targets = new Set(sources)
       while (queued.size && !controller.signal.aborted) {
-        const destinations = [...queued.values()].flat()
+        // A paired address opens the conversation and its reservation. Keep the same document budget per source.
+        const destinations = [...queued.values()].flatMap(routes => routes.flatMap(to => {
+          if (!to.startsWith('/dashboard/')) return []
+          const chain = resolveDashboardLevels(to)
+          const leaf = chain.at(-1)
+          return chain.slice(leaf?.beside && leaf.thirdPane ? -2 : -1)
+        }).slice(0, DASHBOARD_READ_AHEAD_LIMIT))
         queued.clear()
-        for (const to of destinations) {
+        for (const level of destinations) {
           if (controller.signal.aborted) return
-          if (!to.startsWith('/dashboard/')) continue
-          const level = resolveDashboardRoute(to)
-          if (!level || level.org !== current?.org || targets.has(level.documentPath)) continue
+          if (level.org !== current?.org || targets.has(level.documentPath)) continue
           targets.add(level.documentPath)
           try { await readAhead(level, false, controller.signal) } catch (error) {
             if (!controller.signal.aborted) readAheadError(error)

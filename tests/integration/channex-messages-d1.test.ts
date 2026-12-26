@@ -20,6 +20,7 @@ import { createDeliveryReceipt } from '../../server/domain/guest-threads/deliver
 import { getGuestRequest } from '../../server/domain/requests.ts'
 import { registerDevice } from '../../server/domain/devices.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import webhookRoute from '../../server/api/integrations/channex/webhook.post.ts'
 import moveStayRoute from '../../server/api/dashboard/bookings/[booking_id]/home.post.ts'
 import selectNightDatesRoute from '../../server/api/dashboard/stay-homes/nights/dates.post.ts'
 import { joinedMemberPrincipal, memberAccessPrincipal } from '../../server/utils/member-access.ts'
@@ -76,6 +77,7 @@ class Provider {
   /** The files Channex serves behind its attachment links, by path: the guest's photo, and each photo uploaded with a reply. */
   files = new Map<string, Uint8Array<ArrayBuffer>>([['/attachment/file', GUEST_PHOTO]])
   fileReads: string[] = []
+  photoUnavailable = false
   messages = [this.message('first', 'guest', 'Hello'), this.message('second', 'system', null, ['/attachment/file'])]
 
   thread() {
@@ -84,7 +86,8 @@ class Provider {
   }
 
   message(id: string, sender: string, text: string | null, attachments: string[] = [], at = RAW) {
-    return { id, type: 'message', attributes: { sender, message: text, attachments, inserted_at: at, updated_at: at, meta: sender === 'system' ? { inquiry: true } : null },
+    const meta: Record<string, unknown> | null = sender === 'system' ? { inquiry: true } : null
+    return { id, type: 'message', attributes: { sender, message: text, attachments, inserted_at: at, updated_at: at, meta },
       relationships: { message_thread: { data: { type: 'message_thread', id: this.threadId } } } }
   }
 
@@ -119,13 +122,6 @@ class Provider {
       assert.equal(url.searchParams.get('order[inserted_at]'), 'asc')
       return json({ data: this.messages, meta: { total: this.messages.length } })
     }
-    // A message read by id, as Channex serves it: no thread relationship.
-    const single = url.pathname.match(/^\/api\/v1\/messages\/([^/]+)$/)
-    if (method === 'GET' && single) {
-      const found = this.messages.find(message => message.id === single[1])
-      if (!found) return Response.json({ errors: { code: 'resource_not_found', title: 'Resource Not Found' } }, { status: 404 })
-      return json({ data: { id: found.id, type: found.type, attributes: found.attributes } })
-    }
     if (method === 'POST' && url.pathname === '/api/v1/attachments') {
       const body = JSON.parse(String(init.body)) as { attachment: { file: string; file_name: string; file_type: string } }
       this.uploads.push(body.attachment)
@@ -136,7 +132,11 @@ class Provider {
     }
     // An attachment link answers with the file itself once Channex's redirect to its signed download is followed.
     const file = method === 'GET' && url.hostname === 'channex.test' ? this.files.get(url.pathname) : undefined
-    if (file) { this.fileReads.push(url.pathname); return new Response(file, { headers: { 'content-type': 'application/octet-stream' } }) }
+    if (file) {
+      if (this.photoUnavailable) return new Response(null, { status: 503 })
+      this.fileReads.push(url.pathname)
+      return new Response(file, { headers: { 'content-type': 'application/octet-stream' } })
+    }
     if (method === 'POST' && url.pathname === `/api/v1/message_threads/${this.threadId}/messages`) {
       this.sends += 1
       if (this.refuseMessage) return Response.json({ errors: { code: 'not_supported', title: 'Message refused' } }, { status: 422 })
@@ -205,7 +205,15 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     // A first message event for a thread whose history does not list that message yet answers 503, so Channex sends it again.
     await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-listed-yet', property_id: 'property', message_thread_id: 'thread' } }),
       { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.id' } })
-    assert.deepEqual(await backfillChannexMessages(db, env, 'property', ORG), { threads: 1 })
+    assert.equal(await db.prepare('SELECT count(*) FROM channel_threads').first('count(*)'), 0)
+    const event = { event: 'message', property_id: 'property', payload: { id: 'first', property_id: 'property', message_thread_id: 'thread' } }
+    provider.photoUnavailable = true
+    await assert.rejects(mirrorChannexMessageEvent(db, env, event), { status: 502, data: { code: 'CHANNEL_ATTACHMENT_UNAVAILABLE', field: 'attachments' } })
+    assert.equal(await db.prepare('SELECT count(*) FROM channel_threads').first('count(*)'), 1)
+    assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 0)
+    provider.photoUnavailable = false
+    const imported = await mirrorChannexMessageEvent(db, env, event)
+    assert.equal(imported.status, 'mirrored')
     const rows = await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'current' })
     assert.equal(rows.length, 1)
     // An unbooked Airbnb conversation with no guest name reads as the title Airbnb gave it, on the home it was asked about, with no dates invented.
@@ -249,14 +257,14 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     await assertConversationAccess(db, principal(OWNER, 'owner'), rows[0]!.id)
     await assertConversationAccess(db, principal(OWNER, 'member'), rows[0]!.id)
     await assert.rejects(assertConversationAccess(db, principal('unassigned-user', 'member'), rows[0]!.id), code('THREAD_NOT_FOUND'))
-    await mirrorChannexThread(db, env, 'thread', 'property')
+    assert.deepEqual(await backfillChannexMessages(db, env, 'property', ORG), { threads: 1 })
     assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
     // Mirrored again, the message finds its photo already placed: nothing is downloaded or stored twice.
     assert.deepEqual(provider.fileReads, ['/attachment/file'])
     assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 1)
     assert.equal(await db.prepare('SELECT count(*) FROM media_assets').first('count(*)'), 1)
-    // A message Channex cannot serve yet fails as Channex's answer, so the event comes back.
-    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), { status: 502, providerStatus: 404, data: { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response' } })
+    // A known thread still has to contain the named message before any mirroring.
+    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.id' } })
     provider.propertyId = 'another-property'
     await assert.rejects(mirrorChannexThread(db, env, 'thread', 'property'), code('INVALID_PROVIDER_RESPONSE'))
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
@@ -266,20 +274,34 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     await mirrorChannexThread(db, env, 'thread', 'property')
     assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
 
-    // The inquiry webhook supplies the dates shown in the inbox, even on an already-known conversation.
+    // The inquiry can arrive with an older guest message already present. Its own system entry must establish its provenance.
+    const bookingDetails = { property_id: 'property', checkin_date: '2027-01-10', checkout_date: '2027-01-13', nights: 3,
+      number_of_adults: 2, number_of_children: 0, number_of_infants: 0, number_of_pets: 0,
+      guest_name: 'Guest', non_response_at: '2027-01-09T12:00:00Z' }
     const inquiry = { event: 'inquiry', property_id: 'property', payload: {
       property_id: 'property', message_thread_id: 'thread', live_feed_event_id: 'inquiry',
-      booking_details: { checkin_date: '2027-01-10', checkout_date: '2027-01-13', nights: 3,
-        number_of_adults: 2, number_of_children: 0, number_of_infants: 0, number_of_pets: 0,
-        guest_name: 'Guest', non_response_at: '2027-01-09T12:00:00Z' },
+      booking_details: { ...bookingDetails, number_of_adults: 3 },
     } }
+    await assert.rejects(mirrorChannexMessageEvent(db, env, inquiry),
+      { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.live_feed_event_id' } })
+    const withoutInquiry = await getGuestRequest(db, thread.id, ORG)
+    assert(withoutInquiry?.kind === 'booking')
+    assert.equal(withoutInquiry.payload.inquiry, undefined)
+    const entry = provider.message('inquiry-message', 'system', 'inquiry')
+    provider.messages.push({ ...entry, attributes: { ...entry.attributes,
+      meta: { live_feed_event_id: 'inquiry', booking_details: bookingDetails },
+    } })
     await mirrorChannexMessageEvent(db, env, inquiry)
     await mirrorChannexMessageEvent(db, env, inquiry)
     const updated = await getGuestRequest(db, thread.id, ORG)
     assert(updated?.kind === 'booking')
     assert.deepEqual(updated.payload.inquiry, { live_feed_event_id: 'inquiry', check_in_date: '2027-01-10', check_out_date: '2027-01-13',
       nights: 3, adults: 2, children: 0, infants: 0, pets: 0, respond_by: '2027-01-09T12:00:00.000Z' })
-    assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
+    assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 3)
+    const inquiryReceipts = await db.prepare(`SELECT m.dedupe_key, d.channel FROM guest_thread_deliveries d
+      JOIN messages m ON m.id = d.message_id WHERE m.conversation_id = ? AND d.purpose = 'owner_alert'
+        AND json_extract(m.payload_json, '$.meta.live_feed_event_id') = ?`).bind(thread.id, 'inquiry').all()
+    assert.deepEqual(inquiryReceipts.results, [{ dedupe_key: 'channex-message:inquiry-message', channel: 'email' }])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
@@ -875,6 +897,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const url = new URL(String(input))
     requests.push(url.pathname + url.search)
     if (url.pathname === '/api/v1/reviews/revealed') return Response.json({ data: updated })
+    if (url.pathname === '/api/v1/reviews/pending-delivery') return Response.json({ errors: { code: 'resource_not_found' } }, { status: 404 })
     if (url.pathname === '/api/v1/reviews/odd-score') return Response.json({ data: airbnbReviewResource('odd-score', { overall_score: 9, scores }) })
     assert.equal(url.pathname, '/api/v1/reviews')
     const page = Number(url.searchParams.get('pagination[page]'))
@@ -915,6 +938,7 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     const token = login.headers.get('set-auth-token')
     assert.ok(token)
     const app = new H3()
+    app.post('/api/integrations/channex/webhook', webhookRoute)
     app.get('/api/dashboard/catalog', catalogRoute)
     app.get('/api/dashboard/insights/:section/:page', async event => {
       const response = await insightsRoute(event)
@@ -951,6 +975,14 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.equal(await unchanged(), unchangedAt)
     assert.equal(await invalidations(), cacheBefore)
     assert.equal(requests.length, 17)
+    const webhookSecret = 'fixture-webhook-secret'
+    const unavailable = await app.request(Object.assign(new Request('https://proof.example/api/integrations/channex/webhook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-channex-webhook-secret': webhookSecret },
+      body: JSON.stringify({ event: 'review', property_id: 'property', payload: { id: 'pending-delivery' } }),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env: { ...env, CHANNEX_WEBHOOK_SECRET: webhookSecret } } } }))
+    assert.equal(unavailable.status, 503)
+    assert.deepEqual((await unavailable.json() as { data: unknown }).data, { code: 'REVIEW_NOT_IMPORTED', field: 'payload.id' })
     // An invalid rating is terminal and never becomes a stored review.
     await assert.rejects(mirrorChannexGuestReview(db, env, 'property', { id: 'odd-score' }, new Date()), { status: 422, data: { code: 'REVIEW_NOT_IMPORTED', field: 'payload.id' } })
     assert.equal(await db.prepare("SELECT id FROM reviews WHERE id = 'channex:odd-score'").first(), null)
@@ -1028,6 +1060,6 @@ test('Airbnb review sync and update feed the same rated reviews to Quality and t
     assert.equal(published.find(review => review.id === 'channex:later-import')?.status, 'approved')
     const pages = Array.from({ length: 16 }, (_, i) => i + 1)
     const path = (page: number) => `/api/v1/reviews?filter%5Bproperty_id%5D=property&order%5Breceived_at%5D=desc&pagination%5Bpage%5D=${page}&pagination%5Blimit%5D=100`
-    assert.deepEqual(requests, [...pages.map(path), path(1), '/api/v1/reviews/odd-score', '/api/v1/reviews/revealed', ...pages.map(path)])
+    assert.deepEqual(requests, [...pages.map(path), path(1), '/api/v1/reviews/pending-delivery', '/api/v1/reviews/odd-score', '/api/v1/reviews/revealed', ...pages.map(path)])
   } finally { await runtime.dispose() }
 })

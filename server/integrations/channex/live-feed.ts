@@ -65,10 +65,8 @@ export function alterationRequest(event: Resource): AlterationRequest {
 /**
  * An Airbnb guest asking about dates before booking: a live feed `inquiry`
  * event whose `payload.booking_details` states the dates, party, listing and
- * the time Airbnb counts as the host's response deadline. The `inquiry`
- * webhook's payload is that event's payload (docs.channex.io Webhook
- * Collection), read as Channex served it on 2026-11-01; the field formats are
- * not documented.
+ * the time Airbnb counts as the host's response deadline. The Messages
+ * Collection documents the corresponding system message and its metadata.
  */
 export interface AirbnbInquiry {
   id: string
@@ -86,17 +84,17 @@ export interface AirbnbInquiry {
   respondBy: string
 }
 
-/** An `inquiry` webhook's own payload: its live feed event id and the inquiry's booking_details. */
-export function airbnbInquiry(propertyId: string, payload: JsonRecord): AirbnbInquiry {
-  const id = string(payload.live_feed_event_id, 'inquiry.payload.live_feed_event_id')
-  if (payload.property_id !== propertyId) throw new ChannexDataError(`inquiry ${id} names another property`)
-  const details = object(payload.booking_details, 'inquiry.payload.booking_details')
+/** The metadata of the inquiry system message listed under the event's thread. */
+export function airbnbInquiry(propertyId: string, messageThreadId: string, meta: JsonRecord): AirbnbInquiry {
+  const id = string(meta.live_feed_event_id, 'inquiry.meta.live_feed_event_id')
+  const details = object(meta.booking_details, 'inquiry.meta.booking_details')
+  if (details.property_id !== propertyId) throw new ChannexDataError(`inquiry ${id} names another property`)
   const respondBy = string(details.non_response_at, 'booking_details.non_response_at')
   if (Number.isNaN(Date.parse(respondBy))) throw new ChannexDataError(`inquiry ${id} has an unreadable non_response_at`)
   return {
     id,
     propertyId,
-    messageThreadId: string(payload.message_thread_id, 'inquiry.payload.message_thread_id'),
+    messageThreadId,
     guestName: string(details.guest_name, 'booking_details.guest_name'),
     checkInDate: string(details.checkin_date, 'booking_details.checkin_date'),
     checkOutDate: string(details.checkout_date, 'booking_details.checkout_date'),

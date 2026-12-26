@@ -16,7 +16,7 @@ import { takeAlterationRequestEvent } from '~/server/domain/guest-threads/stay-c
  * Channex's account webhook: every event it subscribes to
  * (CHANNEX_WEBHOOK_EVENTS) is applied from what its payload names before this
  * answers 200. A booking event's revision is landed and acknowledged; a
- * message is mirrored on its own; an inquiry is recorded from its payload; an
+ * message or inquiry is verified against its thread; an
  * Airbnb change request is read by the live feed event it names; a channel's
  * health and warnings are recorded by channel-observations.ts.
  */

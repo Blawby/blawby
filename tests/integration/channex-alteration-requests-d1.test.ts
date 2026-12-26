@@ -258,7 +258,11 @@ test('a guest change request lands once in the stay conversation, survives a rel
     assert.deepEqual(channex.resolutions, [])
 
     failNextPublication()
-    await denied(await answer(stay.id, request!.id, 'accept_change'), 503, 'STAY_CHANGE_INCOMPLETE')
+    const incomplete = await answer(stay.id, request!.id, 'accept_change')
+    assert.equal(incomplete.status, 503)
+    assert.deepEqual((await incomplete.json() as { data: unknown }).data, {
+      code: 'STAY_CHANGE_INCOMPLETE', field: 'message_id', committed: true, message_id: request!.id, outcome: 'accepted',
+    })
     assert.deepEqual(channex.resolutions, [{ id: 'alt-1', body: { resolution: { accept: 'accept' } } }])
     assert.deepEqual(await decision(db, request!.id), { event_name: 'booking_change.accepted', author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, author_user_id: OWNER, body: 'Accepted the guest’s change on Airbnb.' })
     // The stay waits for Airbnb's confirmed revision, which arrives as its own booking webhook.

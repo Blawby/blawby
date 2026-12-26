@@ -355,7 +355,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, pr
     await importReviewById(db, env, home, ref.data.id, result, now.toISOString())
   } catch (error) {
     if (!(error instanceof ChannexError) || error.providerStatus !== 404) throw error
-    reportReviewFailure(result, 'Airbnb could not find the review.')
+    throw reviewError(503, 'REVIEW_NOT_IMPORTED', 'Airbnb could not find the review.', 'payload.id')
   }
   if (result.could_not_import) throw reviewError(422, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
   return { status: 'mirrored', review_sync: result }

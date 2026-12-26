@@ -2001,30 +2001,25 @@ async function conversationRecord(db: DbClient, thread: GuestRequest): Promise<C
     infants: payload.infants, pets: payload.pets, respondBy: payload.respond_by })
 }
 
-/** An Airbnb guest asked about dates: the owners, and the members who look after the home, are told the guest's words, the request and Airbnb's deadline. */
-/** `messageId` is the guest's message that asked, which carries the inquiry. */
+/** Tell the owners about the request and Airbnb's deadline, using the inquiry system message for delivery receipts. */
 export async function notifyAirbnbInquiry(env: NotificationEnv, db: DbClient, input: { threadId: string; messageId: string; inquiry: AirbnbInquiry }) {
   const thread = await getGuestRequest(db, input.threadId)
   if (!thread) throw new Error(`Inquiry conversation ${input.threadId} does not exist`)
   if (thread.blocked_at !== null) return
-  const asked = await getMessage(db, input.messageId)
-  if (!asked || asked.conversation_id !== thread.id || asked.author_kind !== 'guest' || !asked.body?.trim()) throw new HTTPError({ statusCode: 500, message: 'The inquiry conversation has no message from the guest', data: { code: 'CHANNEL_INQUIRY_MESSAGE_MISSING', field: 'conversation_id', conversation_id: thread.id } })
-  const [home, record, replyUrl, photos] = await Promise.all([
+  const [home, record, replyUrl] = await Promise.all([
     channelHome(db, thread),
     inquiryRecord(db, thread, input.inquiry),
     buildOwnerThreadInboxUrl(env, db, { organizationId: thread.organization_id, threadId: thread.id }),
-    listMessagePhotos(db, env, [asked.id]).then(found => found.get(asked.id) ?? []),
   ])
   const message = inquiryReceivedMessage({
-    guestName: input.inquiry.guestName, message: asked.body.trim(), record, replyUrl,
-    photos: photos.map(photo => ({ imageUrl: photo.url, alt: photo.alt ?? `Photo from ${input.inquiry.guestName}` })),
+    guestName: input.inquiry.guestName, record, replyUrl,
     organizationName: organizationName({ organizationId: thread.organization_id, organizationName: home.organization_name }),
   })
   await notifyOwner(env, db, {
     organizationId: thread.organization_id, organizationName: message.organizationName, locationId: thread.location_id,
     criticalEmail: true,
     template: 'channel_inquiry', title: message.title, payload: { request_id: thread.id, live_feed_event_id: input.inquiry.id, deep_link: replyUrl },
-    source: { conversationId: thread.id, messageId: asked.id }, message, whatsappTemplate: 'guest_thread_reply_whatsapp',
+    source: { conversationId: thread.id, messageId: input.messageId }, message, whatsappTemplate: 'guest_thread_reply_whatsapp',
   })
 }
 

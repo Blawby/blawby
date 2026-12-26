@@ -414,13 +414,23 @@ function platformSearchStatements(dashboard = false): BatchQuery[] {
   ]
 }
 
+let publishedPlatformSearch: { key: string; documents: PlatformKnowledgeDocument[] } | undefined
+
 async function buildPlatformKnowledgeDocuments([identity, articles, blocks]: D1Result[]): Promise<{
   documents: PlatformKnowledgeDocument[]; platformOrganizationId: string
 }> {
   const platform = identity!.results[0] as PlatformTenantIdentity | undefined
   if (!platform) throw new Error('No active organization runs the platform site')
   const posts = articles!.results as TenantBlogDocRow[]
-  const contentBodies = await readScopedBodies(blocks!.results as ScopedContentBlockRow[], platform.id, platform.id)
+  const blockRows = blocks!.results as ScopedContentBlockRow[]
+  // Site revision rows expire. Match the current ordered public inputs from the
+  // batch instead. The generated MCP reference belongs to this Worker's build.
+  const key = JSON.stringify([platform.id, posts, blockRows])
+  if (publishedPlatformSearch?.key === key) {
+    return { documents: publishedPlatformSearch.documents, platformOrganizationId: platform.id }
+  }
+
+  const contentBodies = await readScopedBodies(blockRows, platform.id, platform.id)
   const docRecords: PlatformKnowledgeDocument[] = posts.filter(post => post.collection === 'docs').map((doc) => {
     const path = collectionArticlePath('docs', doc.slug)
     const canonicalBody = contentBodies.get(doc.id) ?? ''
@@ -504,7 +514,9 @@ async function buildPlatformKnowledgeDocuments([identity, articles, blocks]: D1R
     surfaces: page.surfaces,
   }))
 
-  return { documents: [...docRecords, ...blogRecords, ...faqRecords, ...routeRecords, ...pageRecords], platformOrganizationId: platform.id }
+  const documents = [...docRecords, ...blogRecords, ...faqRecords, ...routeRecords, ...pageRecords]
+  publishedPlatformSearch = { key, documents }
+  return { documents, platformOrganizationId: platform.id }
 }
 
 const STATIC_NAV_TYPES = new Set<PublicSearchType>(['route', 'platform_page'])

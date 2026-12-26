@@ -479,7 +479,7 @@ const catalogFieldSchema = z.object({
   })),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.optional(z.literal(true)),
-  /** A money field that may be negative: a refund recorded on a stay. */
+  /** Allow a negative adjustment, such as a weekend price reduction. */
   signed: z.optional(z.literal(true)),
   /** An optional field left empty is left out of the request, where an empty value would be refused. */
   omit_empty: z.optional(z.literal(true)),

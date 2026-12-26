@@ -26,13 +26,12 @@ const web = Platform.OS === 'web'
 const browserWriting = web ? createWriting() : undefined
 
 interface Routes { key: string; index: number; routes: readonly { key: string; name: string; params?: object; state?: object }[] }
-/** Where a step back leads: how many screens it closes, and the address left on top. The browser's Back names the whole navigation it returns to. */
-function wayBack(state: Routes, action: { payload?: object }) {
+/** The address a step back leaves for. The browser's Back names the whole navigation it returns to; the device's names how many screens it closes. */
+function leavingFor(state: Routes, action: { payload?: object }) {
   let to = action.payload as Partial<Routes> | undefined
   while (to?.routes && to.key !== state.key) to = to.routes[to.index!]?.state as Partial<Routes> | undefined
-  const count = to?.routes ? state.index - to.index! : (action.payload as { count?: number } | undefined)?.count ?? 1
-  const route = state.routes[state.index - count]
-  return { count, to: route?.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined }
+  const route = to?.routes ? to.routes[to.index!] : state.routes[state.index - ((action.payload as { count?: number } | undefined)?.count ?? 1)]
+  return route?.name === 'dashboard/[...path]' ? dashboardAddress({ ...route.params }) : undefined
 }
 
 /** Keeps the reader on what is not saved when they leave by the device's or the browser's own Back, or close the page. */
@@ -40,12 +39,7 @@ function HeldWriting({ writing }: { writing: ReturnType<typeof createWriting> })
   const navigation = useNavigation()
   const held = useSyncExternalStore(writing.subscribe, writing.held, () => false)
   const release = usePreventRemove(held, ({ data, repeat }) => {
-    const { count, to } = wayBack(navigation.getState() as Routes, data.action)
-    void writing.leaves(to).then(leaves => {
-      if (!leaves) return
-      if (count > 0) navigation.dispatch({ type: 'POP', payload: { count } })
-      else repeat()
-    })
+    void writing.leaves(leavingFor(navigation.getState() as Routes, data.action)).then(leaves => { if (leaves) repeat() })
   })
   useLayoutEffect(() => {
     writing.release = release

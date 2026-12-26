@@ -270,7 +270,7 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(nativeTurnover.kind, 'turnover')
     assert.equal(nativeTurnover.status, 'open')
     assert.deepEqual(inn.cards.map(shape), [
-      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/inn/messages/${stay.conversation_id}` },
+      { id: `booking:${stay.id}`, headline: 'Diana’s group of 2 checks in', line: 'Seaview Cottage', action: { title: 'Share info about your place', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/inn/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside` },
       // The owner's own clean opens the job's conversation, where its Done is.
       { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '', icon: 'i-lucide-brush-cleaning' },
         to: `/dashboard/inn/messages/${await db.prepare("SELECT id FROM conversations WHERE kind = 'team' AND booking_id = ?").bind(stay.id).first('id')}` },
@@ -337,7 +337,7 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(hours?.lines, hoursEditor.rows.slice(1).map(row => `${row.label} · ${row.summary}`))
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [
-      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
+      { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4 arrives', line: 'bistro office', action: { title: 'Say hello to your guests', detail: '', icon: 'i-lucide-messages-square' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}/reservation/${table.body.booking_id}?pane=beside` },
     ])
     assert.equal(bistro.title, 'You have 1 upcoming reservation')
     // Upcoming bookings are not today's: Today holds only the setup a business that cannot take payment has left.

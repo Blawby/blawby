@@ -4,7 +4,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import type { HomeCalendarViewport, HomeCalendarWindow } from '~/shared/home-calendar-viewport'
 import { homeCalendarToday, parseCalendarEditorHomeIds, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, allHomesFirstReadRange, allHomesFirstWindow, allHomesMonthStart } from '~/shared/business-calendar'
 import { platformText } from '~/shared/platform-locales'
-import { bookingConversationOrRecordPath, bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
+import { guestConversationPath, bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { calendarShowsBookingWindow, releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
@@ -412,7 +412,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
         // The web opens the guest's thread for a cleaner, who has no reservation page, and nothing for one outside the thread; the released apps open the turnover.
         ...(input.native ? { to: bookingEditorPath(input.slug, record.id) } : record.viewer_can_read_details ? { to: calendarReservationPath(input.slug, record.id) }
-          : record.viewer_seated ? { to: bookingConversationOrRecordPath(input.slug, record.id, record.conversation_id) } : {}),
+          : record.viewer_seated && record.conversation_id ? { to: guestConversationPath(input.slug, record.conversation_id) } : {}),
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
@@ -539,7 +539,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
       }
       return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), ...(record.segments_json ? { version: record.version } : {}), accessibility_label: stay.guest_name || platformText(locale, 'cms.reserved'), label: stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: (native ? bookingEditorPath : calendarReservationPath)(slug, stay.booking_id) }
-          : native ? { to: bookingEditorPath(slug, stay.booking_id) } : stay.conversation_id ? { to: bookingConversationOrRecordPath(slug, stay.booking_id, stay.conversation_id) } : {}) }
+          : native ? { to: bookingEditorPath(slug, stay.booking_id) } : stay.conversation_id ? { to: guestConversationPath(slug, stay.conversation_id) } : {}) }
     }
     // A stay that checks out on the first morning is in the window: without it the grid takes a stay it already had as cancelled.
     const inWindow = (stay: { check_in_date: string; check_out_date: string }) => stay.check_in_date < shown.to && stay.check_out_date >= shown.from

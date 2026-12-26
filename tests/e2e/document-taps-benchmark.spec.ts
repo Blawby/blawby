@@ -3,7 +3,7 @@ import { expect, test, type CDPSession, type Locator, type Page } from '@playwri
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { calendarHomesOperation } from '../../shared/dashboard-first-paint'
 import { addLocalDays } from '../../shared/calendar-date'
-import { resolveDashboardRoute } from '../../shared/dashboard-route'
+import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout'
 import { loginAs } from './helpers/auth'
@@ -142,7 +142,9 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   if (!threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and a Today conversation for an in-progress stay')
   const todayThread = todayConversation.to
   let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
-  for (const thread of new Set([todayThread, ...threads])) {
+  for (const address of new Set([todayThread, ...threads])) {
+    const thread = resolveDashboardLevels(address).find(level => level.id === CONVERSATION_LEVEL_ID)?.path
+    if (!thread) continue
     const doc = catalogScreenDocumentSchema.parse(await read(thread)).thread
     const reservation = doc?.reservation_to
     const scheduled = doc?.scheduled_to

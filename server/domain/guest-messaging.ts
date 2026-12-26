@@ -2,9 +2,9 @@ import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVa
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
-import { BATCH_VIEWER, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, conversationBookingDetailsSql, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { assertConversationAccess, type ConversationRow } from '~/server/domain/conversations'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, assertConversationAccess, conversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { BOOKING_RECORDS_SQL, bookedRecordWindow, type BookedRecord } from '~/server/domain/requests'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
@@ -385,6 +385,9 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
   const manages = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
   return {
     statement: { query: `SELECT scheduled.*, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone,
+      CASE WHEN c.kind = 'booking' AND c.booking_id = b.id AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')}
+        AND ${conversationMemberSql('c', BATCH_VIEWER.user, 'booking')} AND ${conversationBookingDetailsSql('b', BATCH_VIEWER.member, BATCH_VIEWER.role!)}
+        THEN b.id END AS readable_booking_id,
       CASE WHEN scheduled.booking_id IS NULL THEN NULL ELSE ${guestMessageBookingJsonSql('b')} END AS booking, sent.body AS sent_body
     FROM (${SCHEDULED_MESSAGE_VIEW_SQL}
     WHERE m.organization_id = ${BATCH_VIEWER.organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${BATCH_VIEWER.user})
@@ -399,11 +402,11 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
     LEFT JOIN messages sent ON sent.organization_id = scheduled.organization_id AND sent.id = scheduled.message_id
     ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
     read(result: D1Result) {
-      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; booking: string | null; sent_body: string | null })[]
+      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; booking: string | null; sent_body: string | null; readable_booking_id: string | null })[]
       const page = messageListPage(rows.map(row => {
         if (row.display_timezone === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no time zone', 'timezone')
-        const { booking, sent_body, ...message } = row
-        return { ...scheduledGuestMessage(message), display_timezone: row.display_timezone, booking_cancelled: row.booking_cancelled === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking, sent_body }
+        const { booking, sent_body, readable_booking_id, ...message } = row
+        return { ...scheduledGuestMessage(message), readable_booking_id, display_timezone: row.display_timezone, booking_cancelled: row.booking_cancelled === 1, booking: booking === null ? null : JSON.parse(booking) as GuestMessageBooking, sent_body }
       }), query)
       return { messages: page.items, pagination: page.pagination }
     },

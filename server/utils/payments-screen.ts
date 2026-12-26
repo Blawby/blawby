@@ -52,7 +52,7 @@ export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsL
   const connect = prepareConnect()
   // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
   const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery, prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).query]
-    : leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
+    : leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization }, undefined, BATCH_VIEWER)] : []
   return { slug, statements: [...connect.queries, ...detail], read: resources => paymentsScreen(event, slug, leaf, resources, connect, opened),
     // Payments opens how the business gets paid beside it, its first row.
     ...leaf === 'index' ? { opens: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` } : {} }

@@ -57,7 +57,7 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
     // With no month asked for, the plan reads the business's month now in its own clock.
     const plan = prepareDashboardEarnings({ month: query(event, 'month'), ...(leaf === 'performance' ? { comparison: 'previous_year' } : {}) }, locale, now)
     // Earnings leads with the payments still to collect: the balances its reservations owe, read in the same batch for the people who see who owes.
-    const owed = leaf === 'index' ? [unpaidQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ settings: ['update'] }))} THEN ${BATCH_VIEWER.organization} END` })] : []
+    const owed = leaf === 'index' ? [unpaidQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ settings: ['update'] }))} THEN ${BATCH_VIEWER.organization} END` }, undefined, BATCH_VIEWER)] : []
     return { slug, statements: [...plan.queries, ...owed], read: async resources => {
       const performance = await plan.read({ ...resources, rows: resources.rows.slice(0, plan.queries.length) })
       const owing = owed.length ? resources.rows.at(-1)!.results as UnpaidRow[] : []

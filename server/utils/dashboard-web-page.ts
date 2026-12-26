@@ -3,10 +3,10 @@ import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
 import { calendarDocumentRenderers, calendarHomesOperation, dashboardInitialUnread, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
-import { resolveDashboardLevels } from '~/shared/dashboard-route'
+import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, resolveDashboardLevels } from '~/shared/dashboard-route'
 import type { DashboardLayoutNode, LayoutDocument } from '~/shared/dashboard-layout'
 import { dashboardFontFamily, dashboardPresentation } from '~/shared/dashboard-presentation'
-import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
+import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss, dashboardWidthQueries } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardNavCss } from '~/shared/dashboard-web-nav'
 import { dashboardNavSymbols, writeDashboardStaticFrame } from './dashboard-static-frame'
@@ -50,6 +50,17 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
+  // Consume the server's destination before Expo reads window.location. The actual viewport decides whether a beside pane fits.
+  const entryAddress = level && (level.id === CONVERSATION_LEVEL_ID || level.id === ACCOUNT_CONVERSATION_LEVEL_ID || level.id === 'organization-billing') && 'paint' in answer && answer.paint.opened[0]
+  const entryScript = entryAddress ? `<script>
+if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) {
+  const element = document.getElementById(${JSON.stringify(DASHBOARD_PAYLOAD_ELEMENT)})
+  const payload = JSON.parse(element.textContent)
+  payload.paint.url = payload.paint.opened.shift()
+  history.replaceState(history.state, '', payload.paint.url)
+  element.textContent = JSON.stringify(payload)
+}
+</script>` : ''
   const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
   const screenTitle = dashboardDocumentTitle(document)
   const title = dashboardTabTitle(screenTitle, level?.org ? answer.context?.organization.name : undefined)
@@ -102,7 +113,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // The mode the reader chose, on the root before anything is drawn: the head's last element, alone, so a browser that refuses storage stops
     // only this script.
     .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
-    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`)
+    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>${entryScript}</body>`)
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
     const editorScripts = homes ? expo.screens.catalog!.filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src)) : []

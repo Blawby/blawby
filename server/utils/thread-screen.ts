@@ -2,7 +2,7 @@ import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { loadConversationPage, prepareConversationPage } from '~/server/domain/conversation-history'
 import type { BatchQuery } from '~/server/db'
-import type { MemberPane } from '~/server/utils/dashboard-context'
+import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { messageSession } from '~/server/utils/conversation-request'
 import { applicationLocale } from '~/server/utils/localization'
@@ -10,7 +10,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformLocale, platformText } from '~/shared/platform-locales'
 import { THREAD_LABEL_KEYS, threadLabel } from '~/shared/thread-labels'
-import { accountReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
+import { accountReservationPath, conversationReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
 import { CONVERSATION_MAILBOXES, conversationPath, quickRepliesLink } from '~/shared/inbox-screen'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 
@@ -18,6 +18,8 @@ const THREAD_WINDOW = { before: null, limit: 40 } as const
 
 /** The conversation as a catalog document: its first page, read once, and every word the thread shows in the reader's language. */
 export async function readThreadScreen(event: H3Event, conversationId: string, query: URLSearchParams): Promise<CatalogScreenDocument> {
+  const org = query.get('org')
+  if (org !== null) return readMemberPane(event, threadScreenPane(event, org, conversationId, query))
   const { db, env, user } = await messageSession(event)
   const locale = applicationLocale(event)
   return threadDocument(locale, query, await loadConversationPage(db, env, { conversationId, userId: user.id, locale }, THREAD_WINDOW), user.id)
@@ -29,7 +31,7 @@ export async function readThreadScreen(event: H3Event, conversationId: string, q
  */
 export function threadScreenPane(event: H3Event, slug: string, conversation: string | BatchQuery, query: URLSearchParams): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
-  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, locale }, THREAD_WINDOW)
+  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, organizationId: { query: BATCH_VIEWER.organization }, locale }, THREAD_WINDOW)
   return { slug, statements: page.queries, read: async ({ db, env, rows, userId }) => {
     const read = await page.read(db, env, rows, userId)
     if (!('conversation' in read)) throw new Error('A conversation pane reads its first page')
@@ -60,15 +62,14 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
     labels['cms.block_this_guest'] = platformText(locale, 'cms.block_value_1', { value_1: party.guestLabel })
     labels['cms.the_guest_could_not_be_removed'] = labels['cms.the_conversation_could_not_be_updated']!
   }
-  // The booking's reservation opens beside its conversation, unless the guest came to ask for a change.
   const reservation = bookingId
-    ? personal ? accountReservationPath(conversationId) : `${path}/reservation/${encodeURIComponent(bookingId)}` : undefined
+    ? personal ? accountReservationPath(conversationId) : conversationReservationPath(path, bookingId) : undefined
   const conversation = page.conversation
   // A guest's conversation is headed by the guest, as its inbox row is; a team's and Airbnb Support's keep their own title.
   const title = conversation.customer_name ?? conversation.title
   const scheduled = !personal && conversation.kind !== 'team' ? path + '/scheduled' : undefined
   return {
-    title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation && !(personal && query.get('intent') === 'booking-change') ? { auto_open: reservation } : {}),
+    title, rows: [], fields: [], presentation: dashboardPresentation,
     read_ahead: [reservation, scheduled].filter((to): to is string => Boolean(to)),
     thread: { conversation_id: conversationId, path, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, { conversationId, ...mailbox && { mailbox } }).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
   }

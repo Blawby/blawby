@@ -173,24 +173,21 @@ export async function wantsNotification(
   channel: NotificationChannel,
 ): Promise<boolean> {
   if (channel === 'email' && isMandatoryEmailCategory(category)) return true
-  const { setting } = await resolveNotificationPreference(db, userId, category)
+  const setting = await resolveNotificationPreference(db, userId, category)
   return setting[channel]
 }
 
-export async function resolveNotificationPreference(db: DbClient, userId: string, category: NotificationCategory) {
+export async function resolveNotificationPreference(db: DbClient, userId: string, category: NotificationCategory): Promise<NotificationCategorySetting> {
   const row = await queryFirst<PreferenceRow>(
     db,
     'SELECT category, email_enabled, whatsapp_enabled, push_enabled FROM user_notification_preferences WHERE user_id = ? AND category = ?',
     [userId, category],
   )
-  return {
-    setting: row ? {
-      email: isMandatoryEmailCategory(category) || Boolean(row.email_enabled),
-      whatsapp: Boolean(row.whatsapp_enabled),
-      push: Boolean(row.push_enabled),
-    } : NOTIFICATION_CATEGORY_DEFAULTS[category],
-    emailExplicitlyEnabled: Boolean(row?.email_enabled),
-  }
+  return row ? {
+    email: isMandatoryEmailCategory(category) || Boolean(row.email_enabled),
+    whatsapp: Boolean(row.whatsapp_enabled),
+    push: Boolean(row.push_enabled),
+  } : NOTIFICATION_CATEGORY_DEFAULTS[category]
 }
 
 /**
@@ -205,17 +202,12 @@ export function wantsCategoryEmailSql(userIdColumn: string, category: Notificati
   if (isMandatoryEmailCategory(category)) return { sql: '1 = 1', params: [] }
   // A booking made without an account can still receive its guest review invitation.
   // A saved opt-out takes precedence, including one recorded from the email's unsubscribe link.
-  if (category === 'review_requests') {
-    return {
-      sql: `COALESCE((SELECT pref.email_enabled FROM user_notification_preferences pref
-              WHERE pref.user_id = ${userIdColumn} AND pref.category = ?),
-              EXISTS (SELECT 1 FROM user guest WHERE guest.id = ${userIdColumn} AND guest.isAnonymous = 1)) = 1`,
-      params: [category],
-    }
-  }
+  const defaultEmail = category === 'review_requests'
+    ? `(? OR EXISTS (SELECT 1 FROM user guest WHERE guest.id = ${userIdColumn} AND guest.isAnonymous = 1))`
+    : '?'
   return {
     sql: `COALESCE((SELECT pref.email_enabled FROM user_notification_preferences pref
-            WHERE pref.user_id = ${userIdColumn} AND pref.category = ?), ?) = 1`,
+            WHERE pref.user_id = ${userIdColumn} AND pref.category = ?), ${defaultEmail}) = 1`,
     params: [category, NOTIFICATION_CATEGORY_DEFAULTS[category].email ? 1 : 0],
   }
 }

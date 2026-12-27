@@ -346,7 +346,6 @@ async function resolveOwnerRecipients(
     organizationId: string
     category: NotificationCategory
     emailPurpose: NotificationMessage['emailPurpose']
-    emailOptInOnly?: boolean
     requiredBillingEmail?: boolean
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
@@ -360,9 +359,9 @@ async function resolveOwnerRecipients(
     hasOrganizationEntitlement(env, opts.organizationId, 'messaging'),
   ])
   const recipients = await Promise.all(members.map(async (member) => {
-    const { setting, emailExplicitlyEnabled } = await resolveNotificationPreference(db, member.userId, opts.category)
+    const setting = await resolveNotificationPreference(db, member.userId, opts.category)
     const requiredBillingEmail = opts.category === 'organization_and_billing' && opts.requiredBillingEmail === true
-    const wantsEmail = requiredBillingEmail || (setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled))
+    const wantsEmail = requiredBillingEmail || setting.email
     const pushDevices = setting.push ? await listUserDevices(db, member.userId) : []
     const unsubscribe = wantsEmail ? await buildUnsubscribeUrls(env, { userId: member.userId, category: opts.category }, opts.emailPurpose) : null
     return {
@@ -787,7 +786,6 @@ export async function notifyOwner(
      * two channels cannot describe the event differently.
      */
     message: MemberAlertMessage
-    emailOptInOnly?: boolean
     requiredBillingEmail?: boolean
     /** The approved template the same facts are mapped onto. */
     whatsappTemplate?: WhatsAppTemplate
@@ -858,7 +856,6 @@ export async function notifyOwner(
     organizationId: opts.organizationId,
     category: opts.message.category,
     emailPurpose: opts.message.emailPurpose,
-    emailOptInOnly: opts.emailOptInOnly,
     requiredBillingEmail: opts.requiredBillingEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
@@ -923,7 +920,6 @@ export async function notifyFinancialNotification(
     organizationId: string | null
     eventKey: string
     ownerMessage?: MemberAlertMessage
-    ownerEmailOptInOnly?: boolean
     ownerRequiredBillingEmail?: boolean
     guest?: { email: string | null; message: NotificationMessage }
     /** The payment's message in its booking's conversation. */
@@ -950,7 +946,6 @@ export async function notifyFinancialNotification(
       title: input.ownerMessage.subject,
       payload: { deep_link: input.deepLink ?? input.ownerMessage.primaryAction.url },
       message: input.ownerMessage,
-      emailOptInOnly: input.ownerEmailOptInOnly,
       requiredBillingEmail: input.ownerRequiredBillingEmail,
       source: input.source ?? undefined,
       idempotencyKey: `${input.eventKey}:owner`,
@@ -2062,7 +2057,7 @@ export async function notifyOrganizationInvitationAccepted(
   const entry = await queryFirst<{ id: string }>(db, 'SELECT id FROM activity_entries WHERE dedupe_key = ? AND organization_id = ?', [eventKey, opts.organizationId])
   if (!entry) throw new Error('Invitation acceptance delivery has no organization receipt')
 
-  const { setting } = await resolveNotificationPreference(db, inviter.userId, 'organization_and_billing')
+  const setting = await resolveNotificationPreference(db, inviter.userId, 'organization_and_billing')
   if (!setting.push) return
   const devices = (await listUserDevices(db, inviter.userId)).filter(device => device.kind === 'web')
   const context = { conversationId: null, subject: { activityEntryId: entry.id } }

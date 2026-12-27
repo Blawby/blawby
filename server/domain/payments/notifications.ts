@@ -163,7 +163,6 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
     ? {url:new URL(await buyerPaymentActivityPath(db,buyer,payment.id),env.NUXT_PUBLIC_PLATFORM_DOMAIN).toString(),label:'View details'}
     : receiptUrl?{url:receiptUrl,label:'View receipt'}:null
   await notifyFinancialNotification(env, db, {
-    ownerEmailOptInOnly: input.kind === 'payment_captured',
     ownerRequiredBillingEmail: input.kind === 'dispute_needs_response',
     organizationId: organization ? payment.organization_id : null,
     eventKey,
@@ -227,7 +226,6 @@ export async function notifyPayoutState(db: DbClient, env: CloudflareEnv, scope:
         failureCode: payout.failure_code,
       }
   await notifyFinancialNotification(env, db, {
-    ownerEmailOptInOnly: payout.status === 'paid',
     ownerRequiredBillingEmail: payout.status === 'failed',
     organizationId: scope.organizationId,
     eventKey: `payments:${scope.stripeAccountId}:${Number(scope.livemode)}:${payout.id}:${payout.status}`,

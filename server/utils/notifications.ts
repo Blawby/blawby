@@ -374,7 +374,6 @@ async function resolveOwnerRecipients(
     organizationId: string
     category: NotificationCategory
     emailPurpose: NotificationMessage['emailPurpose']
-    emailOptInOnly?: boolean
     /** Email that goes out whatever the member chose for the category: work someone must act on. */
     requiredBillingEmail?: boolean
     /** The team member a booking is assigned to hears about it alongside the owners. */
@@ -401,9 +400,9 @@ async function resolveOwnerRecipients(
   const silenced = new Set(muted.map(row => row.user_id))
   const members = listed.filter(member => !silenced.has(member.userId))
   const recipients = await Promise.all(members.map(async (member) => {
-    const { setting, emailExplicitlyEnabled } = await resolveNotificationPreference(db, member.userId, opts.category)
+    const setting = await resolveNotificationPreference(db, member.userId, opts.category)
     const requiredBillingEmail = opts.category === 'organization_and_billing' && opts.requiredBillingEmail === true
-    const wantsEmail = requiredBillingEmail || (setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled))
+    const wantsEmail = requiredBillingEmail || setting.email
     const pushDevices = setting.push ? await listUserDevices(db, member.userId) : []
     const unsubscribe = wantsEmail ? await buildUnsubscribeUrls(env, { userId: member.userId, category: opts.category }, opts.emailPurpose) : null
     return {
@@ -587,7 +586,7 @@ async function sendPushThreadNotification(
   env: NotificationEnv,
   db: DbClient,
   opts: { organizationId: string; userId: string; device: UserDevice; alert: PushAlert; delivery: ThreadDeliveryContext },
-): Promise<void> {
+): Promise<'sent' | 'skipped'> {
   const delivery = await createDeliveryReceipt(db, {
     subject: opts.delivery.subject,
     channel: 'push',
@@ -595,11 +594,12 @@ async function sendPushThreadNotification(
     purpose: opts.delivery.purpose,
     idempotencyKey: opts.delivery.idempotencyKey,
   })
-  if (isDeliverySent(delivery) || delivery.status === 'skipped') return
+  if (isDeliverySent(delivery)) return 'sent'
+  if (delivery.status === 'skipped') return 'skipped'
   if (await isDemoNotificationOrganization(db, opts.organizationId)) {
     await recordDeliveryOutcome(db, { deliveryId: delivery.id, status: 'skipped', error: 'Demo push delivery is disabled' })
     await publishReceipt(env, db, opts.delivery)
-    return
+    return 'skipped'
   }
 
   const record = async (outcome: { status: 'sent'; providerMessageId: string | null } | { status: 'failed'; error: string }) => {
@@ -616,7 +616,7 @@ async function sendPushThreadNotification(
   }
   if (result.status === 'sent') {
     await record({ status: 'sent', providerMessageId: result.providerMessageId })
-    return
+    return 'sent'
   }
   if (result.deviceGone) await retireDevice(db, { userId: opts.userId, device: opts.device })
   await record({ status: 'failed', error: result.deviceGone ? `${result.error}; device removed` : result.error })
@@ -720,7 +720,7 @@ function memberNotificationSends(
     })
   }
   const fallback = (async () => {
-    let reached = (await Promise.allSettled(reaching)).some(result => result.status === 'fulfilled')
+    let reached = (await Promise.allSettled(reaching)).some(result => result.status === 'fulfilled' && result.value === 'sent')
     let whatsAppFailure: unknown = null
     const toPhone = recipient.phone
     const template = input.whatsappTemplate
@@ -880,7 +880,6 @@ export async function notifyOwner(
      * two channels cannot describe the event differently.
      */
     message: MemberAlertMessage
-    emailOptInOnly?: boolean
     requiredBillingEmail?: boolean
     /** The approved template the same facts are mapped onto. */
     whatsappTemplate?: WhatsAppTemplate
@@ -948,7 +947,6 @@ export async function notifyOwner(
     organizationId: opts.organizationId,
     category: opts.message.category,
     emailPurpose: opts.message.emailPurpose,
-    emailOptInOnly: opts.emailOptInOnly,
     requiredBillingEmail: opts.requiredBillingEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
@@ -1061,7 +1059,6 @@ export async function notifyFinancialNotification(
     organizationId: string | null
     eventKey: string
     ownerMessage?: MemberAlertMessage
-    ownerEmailOptInOnly?: boolean
     ownerRequiredBillingEmail?: boolean
     guest?: { email: string | null; message: NotificationMessage }
     /** The payment's message in its booking's conversation. */
@@ -1088,7 +1085,6 @@ export async function notifyFinancialNotification(
       title: input.ownerMessage.subject,
       payload: { deep_link: input.deepLink ?? input.ownerMessage.primaryAction.url },
       message: input.ownerMessage,
-      emailOptInOnly: input.ownerEmailOptInOnly,
       requiredBillingEmail: input.ownerRequiredBillingEmail,
       source: input.source ?? undefined,
       idempotencyKey: `${input.eventKey}:owner`,
@@ -2209,7 +2205,7 @@ export async function notifyOrganizationInvitationAccepted(
   const entry = await queryFirst<{ id: string }>(db, 'SELECT id FROM activity_entries WHERE dedupe_key = ? AND organization_id = ?', [eventKey, opts.organizationId])
   if (!entry) throw new Error('Invitation acceptance delivery has no organization receipt')
 
-  const { setting } = await resolveNotificationPreference(db, inviter.userId, 'organization_and_billing')
+  const setting = await resolveNotificationPreference(db, inviter.userId, 'organization_and_billing')
   if (!setting.push) return
   const devices = (await listUserDevices(db, inviter.userId)).filter(device => device.kind === 'web')
   const context = { conversationId: null, subject: { activityEntryId: entry.id } }

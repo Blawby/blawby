@@ -78,12 +78,13 @@ type TodayReadInput = { slug: string; range: Range; now: Date; locale?: string; 
 
 export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
   const { range, now, staffAccessWrites = true } = input
+  const isToday = range === 'today'
   const utcDay = now.toISOString().slice(0, 10)
-  const from = utcDay, to = range === 'today' ? utcDay : addLocalDays(utcDay, UPCOMING_RESERVATION_DAYS + 1)
+  const from = utcDay, to = isToday ? utcDay : addLocalDays(utcDay, UPCOMING_RESERVATION_DAYS + 1)
   const wideFrom = `${addLocalDays(from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
   const membership = 'membership' in input ? input.membership : membershipBySlugQuery(input.slug, input.userId)
   const org = BATCH_VIEWER.organization
-  const window = `(starts_at <= ? AND ends_at >= ?${range === 'today' ? " OR status = 'pending'" : ''})`
+  const window = `(starts_at <= ? AND ends_at >= ?${isToday ? " OR status = 'pending'" : ''})`
   // What only an owner or admin reads: a member's statements name no organization and read nothing.
   const managed = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${org} END` }
   const management = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN ${org} END` }
@@ -91,14 +92,14 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
   const homes = input.document && !input.stayEditorHomes ? null : prepareStayHomesDocument(null)
   const homePresence = input.document && !homes ? stayHomesPresenceQuery() : null
-  const paymentQueries = range === 'today' ? [
+  const paymentQueries = isToday ? [
     unpaidQuery(management, {
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
     checkoutSellerQuery({ query: management.sql, params: [] }),
   ] : []
   const queries = [
     membership,
-    withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
+    withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: true, includeStaySegments: isToday })),
     withViewer(membership, openWorkQuery(BATCH_VIEWER, to, now.toISOString())),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
@@ -112,13 +113,13 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
           WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
     withViewer(membership, bookingWelcomesQuery(managed, { now })),
-    // Only arrivals need readiness, and only departures need their following clean. The wide UTC window includes every home's local day.
-    withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before,
-      CASE WHEN COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS after
+    // Both ranges show arrivals, but only Today shows departures with their following clean.
+    withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before${isToday ? `,
+      CASE WHEN COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS after` : ''}
       FROM bookings b INDEXED BY bookings_org_starts_idx
-      WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, wideTo, wideTo, wideFrom] }),
+      WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, ...(isToday ? [wideTo] : []), wideTo, wideFrom] }),
     ...(input.document
-      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
+      ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -199,7 +200,7 @@ async function presentToday(
     : record.party_size === 1 ? platformText(locale, 'cms_metadata.today.say_hello_to_your_guest') : platformText(locale, 'cms_metadata.today.say_hello_to_your_guests')
 
 
-  const turnovers = new Map((readinessResult!.results as Array<{ id: string; before: string | null; after: string | null }>).map(row => [row.id, row]))
+  const turnovers = new Map((readinessResult!.results as Array<{ id: string; before: string | null; after?: string | null }>).map(row => [row.id, row]))
   const works = workResult!.results as OpenWorkRow[]
   const requests = new Set(works.filter(work => work.kind === 'booking_review' && work.viewer_does).map(work => work.booking_id))
   const cards: Card[] = []

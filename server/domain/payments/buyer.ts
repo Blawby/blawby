@@ -40,15 +40,12 @@ function buyerActivityScope(userId: string | BatchQuery) {
  }
 }
 
-export function prepareBuyerActivityPresence(userId: string | BatchQuery) {
+export function prepareBuyerActivityPresence(userId: string | BatchQuery): BatchQuery {
  const scope = buyerActivityScope(userId)
  return {
-  query: {
-   query: `SELECT 1 FROM payments p WHERE ${scope.paymentOwner}
-    UNION ALL SELECT 1 ${scope.visits} WHERE ${scope.visitOwner} LIMIT 1`,
-   params: [...scope.params, ...scope.params],
-  },
-  read: (result: D1Result) => result.results.length > 0,
+  query: `SELECT 1 FROM payments p WHERE ${scope.paymentOwner}
+   UNION ALL SELECT 1 ${scope.visits} WHERE ${scope.visitOwner} LIMIT 1`,
+  params: [...scope.params, ...scope.params],
  }
 }
 

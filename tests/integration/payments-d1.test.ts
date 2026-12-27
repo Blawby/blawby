@@ -12,6 +12,7 @@ import Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
+import { preparePostLoginRoute } from '../../server/utils/post-login-routing.ts'
 import { claimSessionCapacity, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
@@ -823,9 +824,13 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   const booking = await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env,organizationId:ORG,productId:'product',sessionId:'session',productVariantId:'variant',partySize:1,userId:'verified' })
   await nameConversationBooking(db, opening.id, booking.bookingId)
   assert.notEqual(booking.bookingId,opening.id)
+  const buyerRoute = preparePostLoginRoute('verified')
+  assert.deepEqual(buyerRoute.read(null, await executeBatch(db, buyerRoute.queries)), { kind: 'enter', destination: '/dashboard/account' })
   await payable(db,'visit-payment')
   await db.prepare("UPDATE payments SET buyer_user_id='verified',subject_id=?,captured_amount=10000 WHERE id='visit-payment'").bind(booking.bookingId).run()
   await db.prepare("UPDATE payment_checkout_holds SET buyer_user_id='verified',conversation_id=?,status='converted' WHERE payment_id='visit-payment'").bind(opening.id).run()
+  const recipientRoute = preparePostLoginRoute('other')
+  assert.deepEqual(recipientRoute.read(null, await executeBatch(db, recipientRoute.queries)), { kind: 'onboard', destination: '/dashboard/onboarding' })
   await db.prepare("INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,currency,amount,captured_amount,price_snapshot_json,created_at,updated_at) VALUES('other-payment',?,'other','acct_seller',0,'booking',?,'USD',10000,10000,?,?,?)").bind(ORG,booking.bookingId,JSON.stringify({title:'Other private purchase'}),NOW,NOW).run()
   const visits=(await buyerActivities(db,'verified')).activities
   assert.deepEqual(visits.map(({kind,id,conversation_id,booking_id})=>({kind,id,conversation_id,booking_id})),[{kind:'booking',id:opening.id,conversation_id:opening.id,booking_id:booking.bookingId}])
@@ -861,6 +866,8 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   assert.equal(retainedPayment.conversation_id,null)
   assert.equal(retainedPayment.payments![0]!.payment.id,'visit-payment')
   assert.equal(await db.prepare("SELECT buyer_user_id FROM payments WHERE id='visit-payment'").first('buyer_user_id'),'verified')
+  assert.deepEqual(buyerRoute.read(null, await executeBatch(db, buyerRoute.queries)), { kind: 'enter', destination: '/dashboard/account' })
+  assert.deepEqual(recipientRoute.read(null, await executeBatch(db, recipientRoute.queries)), { kind: 'enter', destination: '/dashboard/account' })
   await assert.rejects(conversationPageFor(db,env,'verified',opening.id), {statusCode:404})
   assert.deepEqual(await listConversations(db,null,{userId:'verified',buyerAudience:true}),[])
  }finally{await runtime.dispose()}

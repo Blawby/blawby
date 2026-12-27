@@ -1,4 +1,4 @@
-import { bound, type BatchQuery } from '~/server/db'
+import { bound, mergeStatements, type BatchQuery } from '~/server/db'
 import { prepareBuyerActivityPresence } from '~/server/domain/payments/buyer'
 import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { WEBSITE_ONBOARDING_EXIT_PATH, WEBSITE_ONBOARDING_PATH } from '~/shared/onboarding-flow'
@@ -28,27 +28,39 @@ function organizationDestination(organization: { slug: string }): PostLoginDesti
 }
 
 export function preparePostLoginRoute(user: string | BatchQuery) {
-  const member = bound(user)
-  const draft = prepareActiveOnboardingDraft(user, true)
-  const activity = prepareBuyerActivityPresence(user)
-  const memberships: BatchQuery = {
-    query: `SELECT o.id, o.slug FROM member m JOIN organization o ON o.id = m.organizationId
-      WHERE m.userId = ${member.query}`,
-    params: member.params,
-  }
+  const id = bound(user)
+  const loginUser = { query: '(SELECT id FROM login_user)' }
+  const draft = prepareActiveOnboardingDraft(loginUser, true)
+  const activity = prepareBuyerActivityPresence(loginUser)
+  const routing = mergeStatements(null, [
+    { query: 'SELECT id, organization_id, status, created_at FROM unfinished_draft', order: 'created_at, id' },
+    { query: 'SELECT id, slug FROM eligible_memberships' },
+    {
+      query: `SELECT CASE WHEN ${loginUser.query} IS NULL OR EXISTS (SELECT 1 FROM eligible_memberships) THEN 0
+        ELSE EXISTS (${activity.query}) END AS has_buyer_activity`,
+      params: activity.params,
+    },
+  ], [
+    { query: `login_user AS MATERIALIZED (SELECT ${id.query} AS id)`, params: id.params },
+    { query: `unfinished_draft AS MATERIALIZED (${draft.query.query})`, params: draft.query.params },
+    { query: `eligible_memberships AS MATERIALIZED (
+        SELECT o.id, o.slug FROM member m JOIN organization o ON o.id = m.organizationId
+        WHERE m.userId = ${loginUser.query} AND o.id IS NOT (SELECT organization_id FROM unfinished_draft LIMIT 1)
+      )` },
+  ])
   return {
-    queries: [draft.query, memberships, activity.query],
-    read(activeOrganizationId: string | null, [draftResult, membershipResult, activityResult]: D1Result[]): PostLoginRoute {
+    queries: [routing.query],
+    read(activeOrganizationId: string | null, [result]: D1Result[]): PostLoginRoute {
+      const [draftResult, membershipResult, activityResult] = routing.read(result!)
       const unfinished = draft.read(draftResult!)
-      const organizations = (membershipResult!.results as Array<{ id: string; slug: string }>)
-        .filter(organization => organization.id !== unfinished?.organization_id)
+      const organizations = membershipResult!.results as Array<{ id: string; slug: string }>
       const active = organizations.find(organization => organization.id === activeOrganizationId)
       if (active) return { kind: 'enter', destination: organizationDestination(active) }
 
       const [only, another] = organizations
       if (another) return { kind: 'choose', destination: '/dashboard/select-organization' }
       if (only) return { kind: 'activate', organizationId: only.id, destination: organizationDestination(only) }
-      if (activity.read(activityResult!)) return { kind: 'enter', destination: '/dashboard/account' }
+      if ((activityResult!.results[0] as { has_buyer_activity: number }).has_buyer_activity) return { kind: 'enter', destination: '/dashboard/account' }
       return { kind: 'onboard', destination: unfinished?.status === 'active' ? WEBSITE_ONBOARDING_EXIT_PATH : WEBSITE_ONBOARDING_PATH }
     },
   }

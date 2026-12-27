@@ -420,7 +420,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {failedRead ? <ReadFailure {...failedRead} disabled={busy} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text selectable accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
-      {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
+      {raw?.business_calendar && <BusinessCalendarControls doc={raw} control={raw.business_calendar} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} />}
       {/* The review opens under the button that asks for it, above the listings. */}
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
@@ -429,7 +429,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Artwork doc={doc} ink={ink} />
       <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />
       {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); setBox(current => ({ ...current, open: false })); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
-      <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
+      {doc.card_layout && <Tiles doc={doc} layout={doc.card_layout} ink={ink} query={cardPage ? '' : query} go={go} route={route} />}
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
         title: cardPage.failed_label, message: failedCards.message, retry_label: cardPage.retry_label, image: doc.empty_illustration,
         retry: () => void readCards(failedCards.path, failedCards.path !== firstCardPage),

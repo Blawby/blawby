@@ -13,7 +13,7 @@ import { formatFormAnswer } from '~/shared/form-questions'
 import type { BookingStatus } from '~/shared/bookings'
 import { mediaStillUrl, type MediaPresentation } from '~/shared/media-placement-contract'
 import type { ProductKind } from '~/shared/product-details'
-import { formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { dateTimeFormat, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { conversationBookingDetailsSql, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
@@ -89,7 +89,12 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
     else if (ongoing) status = platformText(locale, 'cms.rent_month_to_month')
     else if (today > checkout) status = platformText(locale, 'stay.phase_past')
     else status = stayWhen(from, checkout, now, facts.timezone, locale) ?? platformText(locale, 'cms.confirmed')
-    reservation.trip = { location, status, dates: formatCalendarRange(from, ongoing ? from : checkout, locale, today), name: context.record_title, image: mediaStillUrl(cover) }
+    const end = ongoing ? from : checkout
+    const year = today.slice(0, 4)
+    const range = dateTimeFormat(locale, { calendar: 'gregory', timeZone: 'UTC', month: 'short', day: 'numeric',
+      ...(!from.startsWith(year) || !end.startsWith(year) ? { year: 'numeric' } : {}) })
+    const tripDates = range.formatRange(new Date(from), new Date(end))
+    reservation.trip = { location, status, dates: tripDates, name: context.record_title, image: mediaStillUrl(cover) }
   }
   return reservation
 }

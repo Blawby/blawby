@@ -1224,7 +1224,10 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expect(show).toBeVisible()
   await expect(show.getByText('Krabi', { exact: true })).toBeVisible()
   await expect(show.getByText('Cabin 01', { exact: true })).toBeVisible()
-  await expect(show).toContainText(` · ${formatCalendarRange(stay.check_in_date, stay.check_out_date, 'en', today)}`)
+  const tripDates = new Intl.DateTimeFormat('en', { timeZone: 'UTC', month: 'short', day: 'numeric',
+    ...([stay.check_in_date, stay.check_out_date].some(day => day.slice(0, 4) !== today.slice(0, 4)) ? { year: 'numeric' } : {}),
+  }).formatRange(new Date(stay.check_in_date), new Date(stay.check_out_date))
+  await expect(show).toContainText(` · ${tripDates}`)
   await expect.poll(() => show.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await expect(people).toBeVisible()
   // Wait for the sheet to finish sliding before comparing positions from separate browser reads.

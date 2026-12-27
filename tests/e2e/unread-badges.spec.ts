@@ -138,6 +138,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
 
       const nav = page.getByTestId('dashboard-nav')
       const calendar = nav.getByRole('link', { name: 'Calendar', exact: true })
+      const messages = nav.getByRole('link', { name: 'Messages', exact: true })
       // Tabbing onto a tab reads its document ahead; once the idle read of every tab has gone stale, a focus reads it again.
       await expect.poll(async () => {
         await calendar.blur()
@@ -147,6 +148,12 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       }, { timeout: 20_000 }).toBe(true)
       const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen'
         && url.searchParams.get('org') === slug && !url.searchParams.has('conversation_id')
+      await calendar.click()
+      await expect(listRow).toHaveCount(0)
+      // Open the plain Inbox before removal. The thread above has its own list document.
+      await messages.click()
+      await expect(page).toHaveURL(`/dashboard/${slug}/messages`)
+      await expect(listRow).toContainText(missedMessage)
       await calendar.click()
       await expect(listRow).toHaveCount(0)
 
@@ -181,7 +188,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       }, { times: 1 })
       try {
         const pending = page.waitForRequest(request => request.method() === 'GET' && listUrl(new URL(request.url())))
-        await nav.getByRole('link', { name: 'Messages', exact: true }).click()
+        await messages.click()
         const request = await pending
         await expect(page.locator('#dashboard-panel-organization-messages')).toBeVisible()
         await expect(listRow).toHaveCount(0)

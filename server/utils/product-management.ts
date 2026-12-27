@@ -1730,7 +1730,6 @@ export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: Cloud
   }
   return { writes, changed: changedIds.length > 0, airbnb_unsynced, async complete() {
     if (!changedIds.length) return
-    await publishBusinessInvalidation(env, organizationId)
     const products = await readProductBatch(db, organizationId, changedIds)
     await publishStayProducts(env, products)
     await Promise.all(products.flatMap(product => {

@@ -598,16 +598,13 @@ async function attemptOrganizationUpdate(
     }
     throw error
   }
+  if (organizationWrites.length > 0) await publishBusinessInvalidation(env, organizationId)
   await homeBooking?.complete()
 
   // A guarded question write that lost the race changed nothing; saying it saved would hide that.
   if (inquiryQuestions !== null) {
     const saved = await readFormQuestions(db, { kind: 'inquiry', organizationId })
     if (formQuestionsRevision(saved) !== formQuestionsRevision(inquiryQuestions)) return { status: 409, data: { error: 'The inquiry questions changed before saving. Read them again.', code: 'questions_changed' } }
-  }
-
-  if ((setParts.length || mediaWrites.length) && !homeBooking?.changed) {
-    await publishBusinessInvalidation(env, organizationId)
   }
 
   // Zaraz serves analytics only for tenants that are Live, so taking one to

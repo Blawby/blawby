@@ -654,6 +654,8 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const aliasSlug = environmentTenantAliasSlug(host, env)
   const requestedSlug = previewSlug ?? aliasSlug
   const isPlatformRequest = requestedSlug === null && isPlatformHost(host, env)
+  // Sign-in needs no platform site. Tenant addresses still resolve their successor or return Gone.
+  if (isPlatformRequest && tenantPath === '/api/post-login') return
   const workspaceSlug = isPlatformRequest && event.method === 'GET'
     ? /^\/dashboard\/([^/]+)(?:\/|$)/.exec(tenantPath)?.[1] : undefined
   const workspaceDocument = workspaceSlug && !DASHBOARD_SEGMENTS.includes(workspaceSlug)

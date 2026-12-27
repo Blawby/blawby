@@ -1249,6 +1249,8 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if (renamed !== null) patch.name = renamed
   if ('description' in body) patch.description = (body.description as string).trim()
   if (Object.keys(stay).length) patch.stay = stay
+  // Select channel changes against the same revision the product writer replaces.
+  if (stay.calendar_rules !== undefined) patch.updated_at = home.updated_at
   const pricing = 'base_price_minor' in body
   if (pricing) {
     const price = basePrice()

@@ -10,6 +10,7 @@ import { prepareStayCalendar, setStayNightsAtHomes, stayAccessFor, stayNightPric
 import { parseCalendarEditorHomeIds, businessCalendarLink } from '~/shared/business-calendar'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookedPolicyFor, bookedPolicyTerms, STAY_NIGHT_CANCELLATION_POLICIES } from '~/shared/stay-cancellation'
+import { stayAvailabilityWindowLabel } from '~/shared/lodging-booking'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, stayPricingDiscount, stayWeekday } from '~/shared/bookings'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { changeNightPrice, formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -288,9 +289,16 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const availability: CatalogScreenDocument['rows'][number] = free.length ? { id: 'availability', label: t(open === undefined ? 'mixed_availability' : open ? 'available' : 'unavailable'), ...(open && { status: 'success' as const }),
     ...(access.manage && !outsideWindow ? { segments: [{ id: 'off', label: t('unavailable'), ...(closed === true && { selected: true as const }), action: setClosed(true) }, { id: 'on', label: t('available'), ...(closed === false && { selected: true as const }), action: setClosed(false) }] } : {}) }
     : { id: 'availability', label: chosen.length ? t('unavailable') : t('no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: t('night') }) }
-  // A home that shares availability and holds these nights is named under their state.
-  const heldBy = new Set(chosen.flatMap(({ night }) => night.sibling_closure?.reason ?? []))
-  if (heldBy.size) availability.summary = [...heldBy].join(' · ')
+  const reasons = new Set(chosen.flatMap(({ night }) => night.sibling_closure?.reason ?? []))
+  const windowDays = one?.calendar_rules?.max_days_notice
+  if (prices && one && outsideWindow && typeof windowDays === 'number') {
+    reasons.add(t('value_1_dot_value_2', { value_1: t('stay_availability_window'), value_2: stayAvailabilityWindowLabel(windowDays, locale) }))
+    Object.assign(availability, {
+      icon: 'i-lucide-chevron-right',
+      ...calendarSettingsLink(slug, { ...Object.fromEntries(new URLSearchParams(route.split('?')[1])), date: from, product_id: one.product_id, category: 'availability' }, '/stay/availability-window'),
+    })
+  }
+  if (reasons.size) availability.summary = [...reasons].join(' · ')
   // What a guest booking today gets off these nights whatever the length of their stay: the home's early-bird or last-minute discount.
   const guestPrices = new Set(free.map(({ home, night }) => {
     const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, 1, (Date.parse(night.date) - Date.parse(localDateAt(new Date(), home.timezone))) / 86_400_000)

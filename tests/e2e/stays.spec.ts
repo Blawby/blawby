@@ -156,6 +156,7 @@ test('selected nights show the booking window without turning it into a manual b
   const { slug, productId } = await createStayHome(page, baseURL!)
   const editor = `/dashboard/${slug}/products/${productId}/availability`
   await page.goto(`${editor}/availability-window`)
+  await expect(page.getByRole('radio', { name: 'All future dates', exact: true })).toBeChecked()
   await page.getByRole('radio', { name: 'Dates unavailable by default', exact: true }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(url => url.pathname === editor)
@@ -172,9 +173,32 @@ test('selected nights show the booking window without turning it into a manual b
   await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
   const availability = page.locator('#dashboard-panel-stay-nights').getByTestId('catalog-availability')
   await expect(availability).toContainText('Unavailable')
+  await expect(availability).toContainText('Availability window · Dates unavailable by default')
   // Availability is chosen with radios; closed dates offer neither those nor the switch they replaced.
   await expect(availability.getByRole('radio').or(availability.getByRole('switch'))).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('calendar-unavailable-booking-window.png'), animations: 'disabled' })
+
+  const rollingWindow = page.getByRole('radio', { name: '3 months in advance', exact: true })
+  await page.goto(`${editor}/availability-window`)
+  await rollingWindow.click()
+  await commitListingLeaf(page)
+  await expect(page).toHaveURL(url => url.pathname === editor)
+
+  const outside = localDay(92)
+  await page.setViewportSize({ width: 375, height: 844 })
+  await page.goto(`/dashboard/${slug}/calendar?view=homes&date=${outside}`)
+  await page.getByTestId(`night-${productId}-${outside}`).click()
+  await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+  await expect(availability).toContainText('Unavailable')
+  await expect(availability).toContainText('Availability window · 3 months in advance')
+  await expect(availability.getByRole('radio').or(availability.getByRole('switch'))).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('calendar-outside-rolling-window.png'), animations: 'disabled' })
+
+  await availability.click()
+  await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/calendar/settings/stay/availability-window`
+    && url.searchParams.get('product_id') === productId && url.searchParams.get('category') === 'availability'
+    && url.searchParams.get('view') === 'homes' && url.searchParams.get('date') === outside)
+  await expect(rollingWindow).toBeChecked()
 })
 
 test('a home saves its booking method and each request exception at 375 px', async ({ page, baseURL }) => {

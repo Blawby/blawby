@@ -391,7 +391,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site', member: `m-${CLEANER}` })
     assert.equal(cabin.kind, 'stay')
     assert.equal(cabin.unit_label, 'night')
-    assert.deepEqual(cabin.stay, { unit_id: null, internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, confirmation_mode: 'instant', min_nights: 2, calendar_rules: null, deposit_minor: null,
+    assert.deepEqual(cabin.stay, { unit_id: null, internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, confirmation_mode: 'instant', min_nights: 2, calendar_rules: { max_days_notice: -1 }, deposit_minor: null,
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
       bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, assigned_member_id: `m-${CLEANER}`, live: false, listing_status: { status: 'unlisted', tone: 'error', channels: [{ channel: 'website', status: 'unlisted' }] }, photo_rooms: [],
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
@@ -1711,7 +1711,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const cases = [
       { from: 10, to: 39, boundary: [10, 38], field: 'allow_rtb_above_max_nights', code: 'STAY_MAX_NIGHTS' },
       { from: 6, to: 8, boundary: [7, 9], field: 'allow_rtb_below_booking_lead_time', code: 'STAY_ADVANCE_NOTICE_REQUIRED' },
-      { from: 61, to: 63, boundary: [59, 61], field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
+      { from: 61, to: 63, boundary: [60, 62], field: 'allow_rtb_beyond_max_days_notice', code: 'STAY_OUTSIDE_AVAILABILITY_WINDOW' },
     ] as const
 
     // Exactly 168 hours before day seven's check-in.
@@ -1752,14 +1752,30 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     }
     const windowCode = 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
     for (const [product, method] of [[instant, 'instant'], [cabin, 'review']] as const) {
-      await refusal(await quote(product.slug, 60, 62), windowCode)
-      await refusal(await submit(product.slug, method, 60, 62, `cross-window-${method}`), windowCode)
-      const windowNights = await calendar(product.slug, 60, 63)
-      assert.deepEqual(windowNights.nights.slice(0, 3).map(night => [night.available, night.closed_to_departure]), [[true, false], [false, false], [false, false]])
+      const boundary = await quote(product.slug, 60, 62)
+      assert.equal(boundary.status, 200, await boundary.clone().text())
+      assert.partialDeepStrictEqual((await boundary.json()).quote, {
+        check_in_date: date(60), check_out_date: date(62), confirmation_mode: method, nights: 2,
+        nightly: [60, 61].map(day => ({ date: date(day), price_minor: 15_000 })),
+      })
+      for (const response of [await quote(product.slug, 61, 63), await submit(product.slug, method, 61, 63, `past-window-${method}`)]) {
+        assert.equal(response.status, 422, await response.clone().text())
+        assert.deepEqual((await response.json()).data, { code: windowCode, field: 'check_in_date' })
+      }
+      const windowNights = await calendar(product.slug, 60, 62)
+      assert.deepEqual(windowNights.nights.map(({ date, available, closed_to_arrival, closed_to_departure, arrival_refusal }) =>
+        [date, available, closed_to_arrival, closed_to_departure, arrival_refusal]), [
+        [date(60), true, false, false, undefined],
+        [date(61), true, true, false, windowCode],
+        [date(62), true, true, false, windowCode],
+      ])
     }
-    await saveRules(cabin.id, { ...rules, allow_rtb_beyond_max_days_notice: true })
-    await accepted(await quote(cabin.slug, 60, 62), 2)
-    assert.equal((await calendar(cabin.slug, 61, 63)).nights[0]?.available, true)
+    await saveRules(cabin.id, { ...rules, max_days_notice: 0, allow_rtb_beyond_max_days_notice: true })
+    await refusal(await quote(cabin.slug, 60, 62), windowCode)
+    await refusal(await submit(cabin.slug, 'review', 60, 62, 'closed-window'), windowCode)
+    assert.partialDeepStrictEqual((await calendar(cabin.slug, 60, 62)).nights[0], {
+      date: date(60), available: false, closed_to_arrival: true, arrival_refusal: windowCode,
+    })
     // One millisecond later day seven is inside the notice: a request while the home takes them, and refused at the quote and the booking write once it does not.
     t.mock.timers.setTime(Date.now() + 1)
     await accepted(await quote(instant.slug, 7, 9), 2, 'review')
@@ -1799,7 +1815,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     await refusal(await quote(instant.slug, 10, 39), 'STAY_MAX_NIGHTS')
     await refusal(await submit(instant.slug, 'instant', 10, 39, 'instant-longer-refused'), 'STAY_MAX_NIGHTS')
     assert.equal((await calendar(instant.slug, 10, 39)).nights[0]?.max_stay, 28)
-    await saveRules(cabin.id, {})
+    await saveRules(cabin.id, rules)
     await saveRules(instant.id, { turnover_days: 2 })
     await createStay(db, env, manager, { product_id: instant.id, idempotency_key: 'preparation-stay', check_in_date: date(20), check_out_date: date(22), ...guest })
     const preparation = await calendar(instant.slug, 16, 26)
@@ -1955,7 +1971,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     })
 
     const requestBody = {
-      guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123', check_in_date: date(10), check_out_date: date(12),
+      guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123', check_in_date: date(60), check_out_date: date(62),
       adults: 2, idempotency_key: 'stay-request', confirmation_mode: 'review',
     }
     const submitStayRequest = (session: string, body = requestBody) => createProductBooking(new H3Event(Object.assign(new Request('https://proof.example/api/public/stays/cabin/bookings', {
@@ -1980,6 +1996,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
 
     assert.equal(await db.prepare('SELECT user_id FROM bookings WHERE id=?').bind(bookingId).first('user_id'), anonymous.response!.user.id)
     const awaitingApproval = await read()
+    assert.partialDeepStrictEqual(awaitingApproval.booking, { check_in_date: date(60), check_out_date: date(62) })
     assert.equal(awaitingApproval.booking.request_status, 'awaiting_approval')
     assert.deepEqual(awaitingApproval.booking.available_actions, ['withdraw'])
     assert.equal(await scheduledReservationMessage(), null)
@@ -1987,7 +2004,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal((await call(payPath, {})).status, 409)
     assert.equal(intentCount, 0)
     const originalClaims = await db.prepare('SELECT date,booking_id FROM stay_nights WHERE booking_id=? ORDER BY date').bind(bookingId).all()
-    assert.deepEqual(originalClaims.results, [date(10), date(11)].map(date => ({ date, booking_id: bookingId })))
+    assert.deepEqual(originalClaims.results, [date(60), date(61)].map(date => ({ date, booking_id: bookingId })))
 
     // A stay inside an Instant Book home's advance notice is held as a request, never confirmed.
     await saveRules(instant.id, { ...rules, allow_rtb_below_booking_lead_time: true })
@@ -2176,7 +2193,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     ])
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
     await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
-    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: true })
+    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'flexible', non_refundable_option: true, calendar_rules: { max_days_notice: 30 } })
     await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
     const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'separate' })
@@ -2257,7 +2274,8 @@ test('a non-refundable stay booked through the site is charged and frozen at its
       return { stayId, paymentId, chargedAmount }
     }
 
-    const guestStay = await book('non-refundable-guest', '2027-02-10', '2027-02-12', 270)
+    const guestStay = await book('non-refundable-guest', '2027-02-09', '2027-02-11', 270)
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: {} })
     const hostStay = await book('non-refundable-host', '2027-02-20', '2027-02-22')
     await updateStayHome(env, db, manager, cabin.id, { non_refundable_option: false })
     const nextQuote = await call(`/api/public/products/${cabin.slug}/quote?check_in_date=2027-02-15&check_out_date=2027-02-17&adults=2`)
@@ -2265,6 +2283,7 @@ test('a non-refundable stay booked through the site is charged and frozen at its
     const { quote } = await nextQuote.json() as { quote: StayQuote }
     assert.deepEqual([quote.rates, quote.cancellation_policy, quote.total_minor], [null, 'flexible', 30_000])
     const frozen = await getStay(db, manager, guestStay.stayId)
+    assert.partialDeepStrictEqual(frozen, { check_in_date: '2027-02-09', check_out_date: '2027-02-11' })
     assert.deepEqual([frozen.cancellation_policy, frozen.total_minor], ['non_refundable', 27_000])
     const recorded = await requirePayment(db, ORG, guestStay.paymentId)
     assert.equal(recorded.captured_amount - recorded.surcharge_amount, frozen.total_minor)

@@ -1186,6 +1186,7 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     invalidStayField(error.field, error.readerMessage(locale))
   }
   calendarRules = stayRequestRules(confirmationMode, calendarRules)
+  if (!stored) calendarRules = { max_days_notice: -1, ...calendarRules }
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')
   // An edit names the responsibility it changes; the stored target it keeps is carried, not re-checked.
@@ -2054,9 +2055,10 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   if (typeof plan.settings !== 'object' || Array.isArray(plan.settings)) throw invalidPlan
   const settings = plan.settings as Record<string, unknown>
   // A plan saved before a home's discounts and listing settings were sent names neither.
-  const sections = ['booking', 'cancellation', 'availability', 'discounts', 'listing', 'non_refundable'] as const
-  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
-  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing: settings.listing === true, non_refundable: settings.non_refundable === true } }
+  const sections = ['booking', 'cancellation', 'availability', 'discounts', 'non_refundable'] as const
+  const listing = settings.listing ?? false
+  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || (typeof listing !== 'boolean' && listing !== 'window') || (!listing && sections.every(section => !settings[section]))) throw invalidPlan
+  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing, non_refundable: settings.non_refundable === true } }
 }
 
 /**
@@ -2170,7 +2172,7 @@ async function planProductUpdate(db: DbClient, input: {
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
   // Changing the direct booking method must not restate Airbnb's settings.
   const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
-  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, resendListing)
+  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined && patch.stay?.calendar_rules !== undefined, resendListing)
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })

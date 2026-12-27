@@ -281,7 +281,6 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     const minimum = arrival.min_stay_arrival
     for (let day = checkIn.value; day < date; day = addLocalDays(day, 1)) {
       const stayed = night(day)
-      if (stayed?.arrival_refusal === 'STAY_OUTSIDE_AVAILABILITY_WINDOW') return stayRuleReason(stayed.arrival_refusal)
       if (stayed?.preparation) return stayRuleReason('STAY_PREPARATION_TIME')
       if (!stayed?.available) return t('stay.error_unavailable')
       nights++

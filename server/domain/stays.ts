@@ -2470,8 +2470,9 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
     return [{
       query: nightsByHome(NIGHT_FIELDS, `SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory, NULL AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable
         FROM ${page} CROSS JOIN product_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
-        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks('product_stay_configs target')} AND target.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`),
-      params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
+        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL)
+        UNION ALL ${siblingBlocks(`${page} CROSS JOIN product_stay_configs target ON target.product_id = page_home.product_id`)} AND n.date >= ? AND n.date < ?`),
+      params: [...products.params!, ...around, ...organization.params!, from, to, ...products.params!, ...organization.params!, ...around],
     }, {
       query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at
         FROM occupied_stay_nights n

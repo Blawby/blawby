@@ -9,7 +9,7 @@ import { seededTenant } from './seed/manifest'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { devLoginHeaders, seededSiteHeaders } from './test-env'
 
-test('native email replies retain their RFC ancestry through repeated dashboard replies and reject changed addresses', async ({ request, playwright, baseURL }, testInfo) => {
+test('native email replies retain their RFC ancestry through repeated dashboard replies and reject changed addresses', async ({ request, playwright, baseURL, page }, testInfo) => {
   test.skip(!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname), 'native email injection requires disposable local data')
   test.slow()
   const fetchPhase = async (phase: string, path: string, options: Parameters<typeof request.fetch>[1], client = request) => {
@@ -43,6 +43,20 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   try {
   const name = `E5 ${randomUUID().slice(0, 12)}`
   const guestEmail = 'guest@e2e.example.test'
+  await test.step('authenticate owner and select organization', () => loginAs(request, baseURL!, 'user-e2e-demo-owner'), { timeout: 30_000 })
+  const preferences = await fetchPhase('read owner notification preferences', notificationPath, {})
+  expect(preferences.status()).toBe(200)
+  messagesPreference = (await preferences.json()).preferences.messages as NotificationCategorySetting
+  const disabled = await fetchPhase('turn off owner Messages email', notificationPath, {
+    method: 'PATCH', headers: authRequestHeaders(baseURL!), data: { category: 'messages', email: false, whatsapp: false, push: false },
+  })
+  expect(disabled.status()).toBe(200)
+  await page.context().addCookies((await request.storageState()).cookies)
+  await page.goto('/dashboard/account/profile/notifications')
+  await expect(page.getByText('Messages', { exact: true })).toBeVisible()
+  const screenshot = testInfo.outputPath('notification-preferences.png')
+  await page.screenshot({ path: screenshot })
+  await testInfo.attach('notification-preferences', { path: screenshot, contentType: 'image/png' })
   const submitted = await fetchPhase('create contact', '/api/public/contact', {
     method: 'POST',
     // The public routes resolve their tenant from the host, and this runs against
@@ -52,14 +66,6 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   }, guest)
   expect(submitted.status(), await submitted.text()).toBe(201)
   const { conversation_id: conversationId } = await submitted.json() as { conversation_id: string }
-  await test.step('authenticate owner and select organization', () => loginAs(request, baseURL!, 'user-e2e-demo-owner'), { timeout: 30_000 })
-  const preferences = await fetchPhase('read owner notification preferences', notificationPath, {})
-  expect(preferences.status()).toBe(200)
-  messagesPreference = (await preferences.json()).preferences.messages as NotificationCategorySetting
-  const subscribed = await fetchPhase('enable owner message email for the ingestion check', notificationPath, {
-    method: 'PATCH', headers: authRequestHeaders(baseURL!), data: { category: 'messages', ...messagesPreference, email: true },
-  })
-  expect(subscribed.status()).toBe(200)
   // This asked for ?search=<name> and asserted the whole inbox held one thread.
   // The route never implemented search, so the filter was dropped and the
   // assertion held only while the tenant happened to contain exactly one thread.
@@ -97,7 +103,15 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
     const { deliveries } = await response.json() as { deliveries: EmailReceipt[] }
     return deliveries.filter(delivery => delivery.conversation_id === initial.conversation.id)
   }
-  const acknowledgements = (await readDeliveries('read initial email receipt')).filter(delivery => delivery.purpose === 'guest_acknowledgement')
+  const openingDeliveries = await readDeliveries('read initial email receipts')
+  const ownerAddress = findE2eAuthFixture('user-e2e-demo-owner').email
+  expect(openingDeliveries.filter(delivery => delivery.purpose === 'owner_alert' && delivery.email_json !== null)
+    .map(delivery => (JSON.parse(delivery.email_json!) as FrozenEmail).message.to)).not.toContain(ownerAddress)
+  const subscribed = await fetchPhase('enable owner Messages email for the reply check', notificationPath, {
+    method: 'PATCH', headers: authRequestHeaders(baseURL!), data: { category: 'messages', ...messagesPreference, email: true },
+  })
+  expect(subscribed.status()).toBe(200)
+  const acknowledgements = openingDeliveries.filter(delivery => delivery.purpose === 'guest_acknowledgement')
   expect(acknowledgements).toHaveLength(1)
   const acknowledgement = acknowledgements[0]!
   expect(acknowledgement.status).toBe('sent')
@@ -226,7 +240,6 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   const alerts = (await readDeliveries('read owner alerts')).filter(delivery => delivery.purpose === 'owner_alert' && delivery.email_json !== null)
     .map(delivery => JSON.parse(delivery.email_json!) as FrozenEmail).filter(email => email.message.replyTo?.startsWith('rm'))
   // The signed-in owner replies, so the inbox labels the reply "You"; every other member alerted is someone else.
-  const ownerAddress = findE2eAuthFixture('user-e2e-demo-owner').email
   const ownerAlerts = alerts.filter(email => email.message.to === ownerAddress)
   expect(ownerAlerts.length).toBeGreaterThanOrEqual(2)
   // The contact's place, when it has one, follows the sender's name.

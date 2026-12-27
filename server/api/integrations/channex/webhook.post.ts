@@ -11,9 +11,9 @@ import { runAlterationRequestFeed } from '~/server/domain/guest-threads/stay-cha
 /**
  * Channex's account webhook. A booking event's revision is landed and
  * acknowledged before this answers 200; anything short of that answers an
- * error so Channex can retry. Messaging events
- * pull the current provider conversation and await its canonical ledger write;
- * an Airbnb change request pulls its property's live feed the same way.
+ * error so Channex can retry. A message webhook contains the message to save.
+ * Inquiry, booking assignment, and alteration events read the provider data
+ * their payload names.
  */
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)

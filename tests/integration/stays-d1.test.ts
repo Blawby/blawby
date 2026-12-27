@@ -1352,6 +1352,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
 test('stay request decisions and expiry reconcile the host task and the exact nights', { timeout: 120_000 }, async (t) => {
   const { runtime, db, env: bindings, queue } = await boot()
   try {
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'reservations_bookings', 1, 0, 0)").bind(OWNER).run()
     const env = {
       ...bindings, ...JOB_ALERT_ENV, NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_SECRET: 'local-stay-reply', EMAIL_DELIVERY_MODE: 'log_only',
     }

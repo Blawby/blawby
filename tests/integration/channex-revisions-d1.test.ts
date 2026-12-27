@@ -158,6 +158,7 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
   try {
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'reservations_bookings', 1, 0, 0)").bind(OWNER).run()
     const booking: Booking = { id: 'bk-1', property_id: 'prop-1', status: 'new', arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: '' }
     // A block the import brought stays a block when a booking made later covers it.
     await db.prepare("INSERT INTO product_nights (organization_id, product_id, date, closed, source, updated_by) VALUES (?, ?, '2027-01-11', 1, 'import', ?)").bind(ORG, productId, OWNER).run()
@@ -558,6 +559,7 @@ test('shared homes route revisions and inventory through their own Channex accou
     await setStayUnit(db, split, manager, b, a)
     const today = localDateAt(new Date(), 'America/Denver')
     const [arrival, middle, departure] = [10, 11, 12].map(offset => addLocalDays(today, offset)) as [string, string, string]
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'reservations_bookings', 1, 0, 0)").bind(OWNER).run()
     const booking: Booking = { id: 'unit-first', property_id: sourceId, status: 'new', arrival, departure, amount: '300.00', revision: 'unit-revision-first', customer: { name: 'First guest' } }
     const at = Date.now()
     source.revise('unit-revision-first', booking, new Date(at).toISOString())

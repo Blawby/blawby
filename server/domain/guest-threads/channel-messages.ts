@@ -2,13 +2,13 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from 
 import { CHANNEX_PROPERTY_HOME } from '~/server/integrations/channex/listing-mappings'
 import { initialConversationParticipants, initialListingParticipants, reconcileGuestListingParticipants } from '~/server/domain/conversation-participants'
 import { HTTPError } from 'nitro'
-import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishConversationEvent, publishStayInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { channexAccount, channexList, ChannexError, productionTransfer, type ChannexEnv } from '~/server/integrations/channex/client'
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
-import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
+import { getChannexThread, listChannexMessages, listChannexThreads, parseChannexMessageWebhook, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
-import { getDeliveryById, getDeliveryByProviderMessageId, isDeliverySent, recordDeliveryOutcome } from './deliveries'
+import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, type ProviderReplyOutcome } from './deliveries'
 import { resolveScheduledDeliveryFailure } from './repository'
 import { assertMessagePhotos, attachGuestPhotos, hasMessagePhotos, isMessagePhoto, sortGuestFiles, type MessagePhoto } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
@@ -382,25 +382,30 @@ async function reimportedThread(db: DbClient, env: ChannexEnv, home: HomeMapping
   return meta?.thread_id === thread.otaThreadId && meta.listing_id === row.listing_id ? row : null
 }
 
-export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, expectedMessageId?: string): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }> {
+export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, webhookMessage?: ChannexMessage): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }> {
   const home = await homeMapping(db, expectedPropertyId)
   if (!home || home.enabled !== 1) {
     if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) fail(503, 'CHANNEL_PROPERTY_NOT_READY', 'The message property is awaiting account transfer', 'property_id')
     return { status: 'ignored_disconnected' }
   }
-  // The thread its conversation left when Airbnb moved the reservation to another listing: the conversation goes on at its new address.
-  const moved = await queryFirst<{ conversation_id: string }>(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND moved_from_thread_id = ?", [threadId])
+  // A thread retired by an alteration still points to the conversation on its new home.
+  const moved = await queryFirst<{ conversation_id: string }>(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND moved_from_thread_id = ? AND organization_id = ?", [threadId, home.organization_id])
   if (moved) return { status: 'moved', conversation_id: moved.conversation_id }
   const account = channexAccount(env, expectedPropertyId)
-  const thread = await getChannexThread(account, threadId)
-  if (thread.propertyId !== expectedPropertyId) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
-  const original = thread.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, thread.channelId])
-    ? await reimportedThread(db, env, home, thread) : undefined
-  if (original === null) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
-  if (assignedBookingId !== undefined && thread.bookingId !== assignedBookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The assignment event does not match the provider conversation', 'payload.booking_id')
-  const messages = await listChannexMessages(account, threadId)
-  if (expectedMessageId !== undefined && !messages.some(message => message.id === expectedMessageId)) fail(409, 'CHANNEL_MESSAGE_NOT_READY', 'The provider conversation does not yet contain the webhook message', 'payload.id')
-  const mapping = original ?? await adoptThread(db, env, home, thread)
+  let original: Awaited<ReturnType<typeof reimportedThread>> | undefined
+  let mapping = webhookMessage ? await queryFirst<ChannelThreadMapping>(db, `SELECT * FROM channel_threads
+    WHERE provider = 'channex' AND external_thread_id = ? AND organization_id = ? AND product_id = ?`,
+    [threadId, home.organization_id, home.product_id]) : null
+  if (!mapping) {
+    const thread = await getChannexThread(account, threadId)
+    if (thread.propertyId !== expectedPropertyId) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+    original = thread.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, thread.channelId])
+      ? await reimportedThread(db, env, home, thread) : undefined
+    if (original === null) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+    if (assignedBookingId !== undefined && thread.bookingId !== assignedBookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The assignment event does not match the provider conversation', 'payload.booking_id')
+    mapping = original ?? await adoptThread(db, env, home, thread)
+  }
+  const messages = webhookMessage ? [webhookMessage] : await listChannexMessages(account, threadId)
   // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
   // ordering by converting offset-free timestamps through the server's timezone.
   for (const message of messages) await mirrorMessage(db, env, mapping, message)
@@ -419,12 +424,8 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
 }
 
 /**
- * Webhooks are pull triggers; guest data in their payload is never an authority.
- *
- * A `message` event is Channex telling us a guest wrote ("triggered when new
- * chat message from a guest is registered at Channex"), so the message it
- * names is the one the owners are told about, once its mirrored entry says a
- * guest sent it. An `inquiry` event is a guest asking about dates before
+ * A verified `message` event carries the message it adds to the connected
+ * workspace’s inbox. An `inquiry` event is a guest asking about dates before
  * booking: the owners are told the dates and Airbnb's reply deadline, read from
  * the live feed event it names, beside the alert for its first message. A
  * backfill and a booking assignment alert nothing; a conversation's history
@@ -444,10 +445,10 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   const payload = body.payload as Record<string, unknown>
   const threadId = required(payload.message_thread_id, 'payload.message_thread_id')
   if (body.event !== 'message_thread_booking_assigned' && required(payload.property_id, 'payload.property_id') !== propertyId) fail(400, 'INVALID_WEBHOOK', 'Webhook property IDs disagree', 'payload.property_id')
-  const messageId = body.event === 'message' ? required(payload.id, 'payload.id') : undefined
+  const message = body.event === 'message' ? parseChannexMessageWebhook(payload, body.timestamp, threadId, channexAccount(env, propertyId)) : undefined
   const inquiryId = body.event === 'inquiry' ? required(payload.live_feed_event_id, 'payload.live_feed_event_id') : undefined
   const mirrored = await mirrorChannexThread(db, env, threadId, propertyId,
-    body.event === 'message_thread_booking_assigned' ? required(payload.booking_id, 'payload.booking_id') : undefined, messageId)
+    body.event === 'message_thread_booking_assigned' ? required(payload.booking_id, 'payload.booking_id') : undefined, message)
   if (mirrored.status !== 'mirrored') return mirrored
   if (inquiryId !== undefined) {
     // The inquiry's own facts come from the event Channex holds, not the webhook body.
@@ -477,9 +478,9 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
     await notifyAirbnbInquiry(env, db, { threadId: mirrored.conversation_id, messageId: message.id, inquiry })
     return mirrored
   }
-  if (messageId === undefined) return mirrored
+  if (!message) return mirrored
   // A moved conversation's history redelivered under new ids records no entry: there is nothing new to tell.
-  const entry = await findMessageByDedupeKey(db, `channex-message:${messageId}`)
+  const entry = await findMessageByDedupeKey(db, `channex-message:${message.id}`)
   // The guest's and Airbnb Support's messages alert the owners; the host's own Airbnb messages do not.
   if (!entry || (entry.author_kind !== 'guest' && !isAirbnbSupportMessage(entry)) || entry.conversation_id !== mirrored.conversation_id) return mirrored
   // An inquiry opens with the guest's message, and Channex raises the inquiry
@@ -514,11 +515,7 @@ export async function backfillChannexMessages(db: DbClient, env: ChannelEnv, pro
 }
 
 /** Channel replies use the same canonical ledger, photo owner and delivery receipts as every inbox reply. */
-export type ChannelReplyOutcome = { ok: true; message: MessageRow } | {
-  ok: false; status: 409 | 502; code: 'CHANNEL_REPLY_FAILED'; field: 'delivery.status'; message: string
-  mutation_applied: true; operation_completed: false; request_id: string; retry_with_same_idempotency_key: true
-  provider_error?: ChannexError['data']
-}
+type ChannelReplyOutcome = ProviderReplyOutcome & { provider_error?: ChannexError['data'] }
 
 export async function replyThroughChannex(db: DbClient, env: ChannexEnv & UploadResolvedMediaInput['env'] & { MEDIA_BUCKET?: R2Bucket }, input: {
   mapping: ChannelThreadMapping & { property_id: string | null }; body: string; guard: ConversationGuard
@@ -526,14 +523,11 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   commit: () => Promise<MessageRow>
   receipt: GuestThreadDeliveryRow | null
   deliveryId: string
+  messageId: string
   photoCount: number
 }): Promise<ChannelReplyOutcome> {
   const { deliveryId } = input
-  if (input.receipt && isDeliverySent(input.receipt)) {
-    const entry = await input.commit()
-    if (!input.receipt.provider_message_id?.trim()) fail(500, 'CHANNEL_RECEIPT_INVALID', 'A successful channel reply has no provider message ID', 'delivery.provider_message_id')
-    return { ok: true, message: entry }
-  }
+  if (input.receipt) return recordedProviderReply(await input.commit(), input.receipt)
   // Whether the home may still be written to is the caller's (guestReplyDestination);
   // proven accepted replays above remain safe even after it is disconnected.
   if (!input.mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before replying', 'property_id')
@@ -551,12 +545,9 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
     fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
   }
   const entry = await input.commit()
-  const receipt = input.receipt ?? await getDeliveryById(db, deliveryId)
+  const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) fail(500, 'CHANNEL_RECEIPT_INVALID', 'The reply has no matching delivery receipt', 'delivery')
-  if (isDeliverySent(receipt)) {
-    if (!receipt.provider_message_id?.trim()) fail(500, 'CHANNEL_RECEIPT_INVALID', 'A successful channel reply has no provider message ID', 'delivery.provider_message_id')
-    return { ok: true, message: entry }
-  }
+  if (entry.id !== input.messageId || receipt.status !== 'pending') return recordedProviderReply(entry, receipt)
   let photo: ReturnType<typeof assertMessagePhotos>[number] | undefined
   if (input.photoCount) {
     const placed = await queryAll<{ asset_id: string }>(db, "SELECT mp.asset_id FROM media_placements mp JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active' WHERE mp.organization_id = ? AND mp.owner_type = 'message' AND mp.owner_id = ? AND mp.slot = 'attachments' AND mp.status = 'active'", [input.mapping.organization_id, entry.id])
@@ -580,26 +571,15 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
     photo = assertMessagePhotos([{ filename: asset.file_name, bytes }])[0]!
     if (asset.provider === 'cloudflare_r2' && photo.contentType !== asset.mime_type) fail(409, 'CHANNEL_REPLY_PHOTO_UNAVAILABLE', 'The saved reply photo type differs from its recorded file', 'photos')
   }
-  // One send at a time per reply: a pending or failed reply is claimed; one already being sent is not.
-  const claim = await execute(db, `UPDATE guest_thread_deliveries SET status = 'sending', error = NULL, updated_at = ?
-    WHERE id = ? AND status IN ('pending', 'failed')
-      AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = ? AND (${input.guard.sql}))`,
-  [new Date().toISOString(), deliveryId, input.mapping.conversation_id, ...input.guard.params])
-  if (claim.meta.changes !== 1) {
-    await assertMessageWriteAccess(db, input.mapping.conversation_id, input.guard)
-    return { ok: false, status: 409, code: 'CHANNEL_REPLY_FAILED', field: 'delivery.status', message: 'This reply is already being sent.',
-      mutation_applied: true, operation_completed: false, request_id: input.mapping.conversation_id, retry_with_same_idempotency_key: true }
-  }
+  await assertMessageWriteAccess(db, input.mapping.conversation_id, input.guard)
   // Store acceptance and remove any copy that arrived before the provider replied
   // in one batch. Future webhooks see the same receipt at their write boundary.
   let message: ChannexMessage
   try {
     message = await sendChannexMessage(account, input.mapping.external_thread_id, input.body, photo)
   } catch (error) {
-    await recordDeliveryOutcome(db, { deliveryId, status: 'failed', error: error instanceof Error ? error.message : String(error) })
-    return { ok: false, status: 502, code: 'CHANNEL_REPLY_FAILED', field: 'delivery.status', message: 'This reply was not sent. You can retry the same reply.',
-      mutation_applied: true, operation_completed: false, request_id: input.mapping.conversation_id, retry_with_same_idempotency_key: true,
-      ...(error instanceof ChannexError ? { provider_error: error.data } : {}) }
+    const failed = await recordDeliveryOutcome(db, { deliveryId, status: 'failed', error: error instanceof Error ? error.message : String(error) })
+    return { ...recordedProviderReply(entry, failed), ...(error instanceof ChannexError ? { provider_error: error.data } : {}) }
   }
   const echo = `channex-message:${message.id}`
   const echoed = "SELECT id FROM messages WHERE dedupe_key = ? AND conversation_id = ? AND author_kind = 'member' AND event_name = ?"

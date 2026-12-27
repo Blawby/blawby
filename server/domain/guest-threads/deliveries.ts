@@ -3,7 +3,7 @@ import type { WebhookEventPayload } from 'resend'
 import { groupMessagePhotos, messagePhotosQuery, type MessagePhotoRow } from './attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import type { ReplyEmailEnv } from '~/server/utils/submission-messages'
-import { MessageStateConflictError, type ConversationGuard } from '~/server/domain/conversations'
+import { MessageStateConflictError, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { buildReplyToAddress } from '~/server/utils/reply-address'
 import { emailSender, getEmailDeliveryMode, isEmailMessageId, sendEmail, type EmailInput } from '~/server/utils/email-delivery'
 import { isRecord } from '~/server/utils/type-guards'
@@ -19,6 +19,25 @@ import type {
 /** The provider took it: its answer carried the message's id. */
 export function isDeliverySent(delivery: Pick<GuestThreadDeliveryRow, 'status'>): boolean {
   return delivery.status === 'accepted' || delivery.status === 'sent' || delivery.status === 'delivered' || delivery.status === 'read'
+}
+
+export type ProviderReplyOutcome = { ok: true; message: MessageRow } | {
+  ok: false; status: 409 | 502; code: 'CHANNEL_REPLY_FAILED'; field: 'delivery.status'; message: string
+  mutation_applied: true; operation_completed: false; request_id: string; retry_with_same_idempotency_key: false
+}
+
+export function recordedProviderReply(message: MessageRow, delivery: GuestThreadDeliveryRow | null): ProviderReplyOutcome {
+  if (!delivery || delivery.message_id !== message.id) throw new Error('The reply has no matching delivery receipt')
+  if (isDeliverySent(delivery)) {
+    if (!delivery.provider_message_id) throw new Error('The provider accepted a reply without a recorded message ID')
+    return { ok: true, message }
+  }
+  if (delivery.status === 'failed' && !delivery.error) throw new Error('The failed reply has no recorded provider error')
+  return {
+    ok: false, status: delivery.status === 'failed' ? 502 : 409, code: 'CHANNEL_REPLY_FAILED', field: 'delivery.status',
+    message: delivery.error ?? 'The provider has not confirmed this reply.',
+    mutation_applied: true, operation_completed: false, request_id: message.conversation_id, retry_with_same_idempotency_key: false,
+  }
 }
 
 interface EmailSnapshot {
@@ -205,10 +224,10 @@ export async function createDeliveryReceipt(
     purpose: GuestThreadDeliveryPurpose
     idempotencyKey: string
   },
-): Promise<GuestThreadDeliveryRow> {
+): Promise<GuestThreadDeliveryRow & { created: boolean }> {
   const id = input.idempotencyKey
   const now = new Date().toISOString()
-  await execute(db, `
+  const inserted = await execute(db, `
       INSERT INTO guest_thread_deliveries
         (id, message_id, activity_entry_id, task_id, channel, provider, purpose, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
@@ -225,9 +244,9 @@ export async function createDeliveryReceipt(
       now,
     ])
 
-  const created = await getDeliveryById(db, id)
-  if (!created) throw new Error('Failed to load created guest thread delivery')
-  return created
+  const delivery = await getDeliveryById(db, id)
+  if (!delivery) throw new Error('Failed to load created guest thread delivery')
+  return { ...delivery, created: inserted.meta.changes === 1 }
 }
 
 export async function getDeliveryById(db: DbClient, id: string): Promise<GuestThreadDeliveryRow | null> {

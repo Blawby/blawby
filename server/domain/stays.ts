@@ -4708,6 +4708,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   }
   const reset = input.reset === true
   if (reset === (Object.keys(patch).length > 0 || price !== undefined || percent !== null)) fail(422, 'INVALID_STAY_FIELD', reset ? 'reset cannot be combined with night settings' : 'Name at least one night setting to change, or reset')
+  const shareUnit = reset || patch.closed !== undefined
   // Homes of a unit share availability, so a block is the unit's: opening or resetting a night opens it on every home of the unit.
   const unitOpening = (reset || patch.closed === 0) && Boolean(home.unit_id)
   // The dashboard only edits endpoint flags on nights the weekly rule leaves open.
@@ -4753,7 +4754,13 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     ...(weekdays ? { weekdays: weekdays.join(',') } : {}), ...(percent === null ? {} : { price_change_percent: percent }),
   })
   // A night with no price of its own moves from the listing's price as read above; the batch refuses if the listing changed since.
-  const listingGuard = { query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM products WHERE organization_id = ? AND id = ? AND updated_at = ?) THEN NULL ELSE json('Stay listing changed') END", params: [access.organizationId, home.product_id, home.updated_at] }
+  const listingGuard = {
+    query: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM products WHERE organization_id = ? AND id = ? AND updated_at = ?)
+      THEN json('Stay listing changed')
+      WHEN ? THEN EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ? AND product_id = ? AND unit_id IS NOT NULL)
+      END AS has_unit`,
+    params: [access.organizationId, home.product_id, home.updated_at, Number(shareUnit), access.organizationId, home.product_id],
+  }
   const datesSql = "SELECT json_extract(value, '$.date') FROM json_each(?)"
   // Opening a night another home of the unit blocked changes that home too, which needs access to every home of the unit.
   const siblingClosed = unitOpening && Boolean(await queryFirst(db, `SELECT 1 FROM product_nights n
@@ -4836,7 +4843,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
         WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date IN (${datesSql}) AND date >= ? AND date < ?`,
       params: [access.organizationId, home.product_id, nights, localToday, channelEnd],
     }] : []),
-    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday && day < channelEnd), now, null, reset || patch.closed !== undefined ? 'unit' : 'home')] : []),
+    ...(touchesChannel ? [pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday && day < channelEnd), now, null, shareUnit ? 'unit' : 'home')] : []),
   ]
   /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
   const refusal = async (cause: unknown) => {
@@ -4867,10 +4874,11 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       if (last?.[1] === night) last[1] = addLocalDays(night, 1)
       else ranges.push([night, addLocalDays(night, 1)])
     }
-    // The last statement queues connected targets. Availability edits also notify sibling calendars without a channel.
+    // The last statement queues connected targets. Availability edits also notify siblings when the home had a unit in the write batch.
     const queued = touchesChannel && results.at(-1)!.meta.changes > 0
-    const shareUnit = reset || patch.closed !== undefined
-    const channelPush = queued || shareUnit ? await pushNights(db, env, access, home.product_id, ranges, 'saved', shareUnit) : null
+    const hasUnit = shareUnit && (results[clearingPolicy ? 1 : 0]!.results as [{ has_unit: number }])[0].has_unit === 1
+    const channelPush = queued || hasUnit
+      ? await pushNights(db, env, access, home.product_id, ranges, 'saved', shareUnit) : null
     const result = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
       return buildResult({ product_id: home.product_id, from, to })

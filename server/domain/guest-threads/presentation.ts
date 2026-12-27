@@ -82,9 +82,9 @@ export function jobNotice(job: JobFacts, titled: boolean, locale: string): strin
  * Where a stay stands, as Airbnb's host inbox heads its row: "Check in today",
  * "Check in tomorrow", "In 3 days" before an arrival this week, "Check out in
  * 18 days" while the guest is there, "Check out tomorrow" on the last night,
- * else its dates.
+ * else no relative label.
  */
-export function stayWhen(checkIn: string, checkOut: string, now: Date, timeZone: string, locale: string = 'en'): string {
+export function stayWhen(checkIn: string, checkOut: string, now: Date, timeZone: string, locale: string = 'en'): string | null {
   const today = localDateAt(now, timeZone)
   const until = (date: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
   const arrival = until(checkIn)
@@ -95,7 +95,7 @@ export function stayWhen(checkIn: string, checkOut: string, now: Date, timeZone:
   if (arrival < 0 && departure === 0) return platformText(locale, 'cms_metadata.messages.check_out_today')
   if (arrival < 0 && departure === 1) return platformText(locale, 'cms_metadata.messages.check_out_tomorrow')
   if (arrival < 0 && departure > 1) return platformText(locale, 'cms_metadata.messages.check_out_in_count_days', { count: departure })
-  return formatCalendarRange(checkIn, checkOut, locale)
+  return null
 }
 
 /** When a timed booking is, in its own zone: "Today, 7:00 PM", "Tomorrow, 7:00 PM", else "Dec 24, 7:00 PM". */

@@ -142,7 +142,7 @@ const [NAME, COUNT] = ['\uE000', '\uE001']
 const straightQuotes = (text: string) => text.replaceAll('’', "'")
 /** Scripts written without spaces, where two characters already say as much as three letters. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u
-type CleanTitleForm = { named: number; many: number; tokens: string[][] }
+type CleanTitleForm = { named: number; many: number; tokens: string[][]; countPhrase: string | undefined }
 const cleanTitleForms = new Map<string, CleanTitleForm[]>()
 /** The forms a clean's title takes in a language ("Clean up after a guest", "… Omar’s group of 2"), each word split around the name and the number. */
 function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
@@ -153,7 +153,11 @@ function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
       { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count: COUNT }) },
       { named: 1, many: 0, group: NAME },
       { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: NAME, count: COUNT }) },
-    ].map(({ group, ...form }) => ({ ...form, tokens: straightQuotes(foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }))).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)) }))
+    ].map(({ group, ...form }) => ({
+      ...form,
+      tokens: straightQuotes(foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }))).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)),
+      countPhrase: straightQuotes(foldSearchText(group)).split(/\S*\uE000\S*/).find(part => part.includes(COUNT))?.trim(),
+    }))
     cleanTitleForms.set(locale, forms)
   }
   return forms
@@ -171,10 +175,20 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
   const anyOf = (texts: string[]) => `(?:${texts.map(escaped).join('|')})`
   type Answer = { named: number; many: number; word: number; party: string | null; name: string | null; /** Said in full, or the word being typed. */ whole: boolean }
+  // A number in the localized group phrase belongs to the title. A checkout on the 30th must not make "group of 3" match two guests.
+  const phrase = ` ${straightQuotes(foldSearchText(query)).trim().replace(/\s+/g, ' ')} `
+  const party = words.find(word => /^\d+$/.test(word) && forms.some(({ countPhrase }) => {
+    if (!countPhrase || countPhrase === COUNT) return false
+    if (phrase.includes(` ${countPhrase.replace(COUNT, word)} `)) return true
+    // A partial “grupo de Dee de 3” still says “grupo”. “Limpiar después de 10” can refer to the checkout time.
+    const before = countPhrase.split(COUNT)[0]!
+    return before !== '' && phrase.endsWith(` ${before}${word} `) && words.some(term =>
+      forms.every(form => form.tokens.some(parts => parts.includes(term)) === Boolean(form.many)))
+  }))
   const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((typed, word): Answer[] => {
     const text = straightQuotes(typed)
     const typing = word === words.length - 1 && Array.from(text).length >= (UNSPACED.test(text) ? 2 : 3)
-    const answer = { named, many, word, party: null, name: null, whole: true }
+    const answer = { named, many, word, party: party ? `*${party}*` : null, name: null, whole: true }
     const said = parts.filter(part => part !== NAME && part !== COUNT && part.includes(text))
     if (said.length) return [{ ...answer, whole: said.some(part => part === text || typing && part.startsWith(text)) }]
     if (parts.includes(COUNT) && /^\d+$/.test(text)) return [{ ...answer, party: `*${text}*` }]
@@ -187,7 +201,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
       const match = new RegExp(`^${pattern}$`, 'du').exec(text)
       if (!match) continue
       const found = match.groups!, name = match.indices!.groups!.name
-      readings.push({ ...answer, name: name ? typed.slice(...name) : null, whole: (found.start ?? parts[from]) === parts[from] && (typing || (found.end ?? parts[to]) === parts[to]), party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` })
+      readings.push({ ...answer, name: name ? typed.slice(...name) : null, whole: (found.start ?? parts[from]) === parts[from] && (typing || (found.end ?? parts[to]) === parts[to]), party: found.count === undefined ? answer.party : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` })
     }
     return readings
   })))
@@ -512,7 +526,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const checkOut = start && row.record_unit === 'nights' && row.record_stored_ends_at ? bookingDay(row.record_stored_ends_at, start.zone) : null
     // A live booking is said from today, "Check in tomorrow"; one that stands apart is said by its dates.
     const dated = !start ? null : checkOut
-      ? standing ? formatCalendarRange(start.day, checkOut, locale) : stayWhen(start.day, checkOut, now, start.zone, locale)
+      ? (standing ? null : stayWhen(start.day, checkOut, now, start.zone, locale)) ?? formatCalendarRange(start.day, checkOut, locale)
       : standing ? `${calendarDate(start.day, locale)}, ${clockTime(start.at, start.zone, locale)}` : visitWhen(start.at, start.day, now, start.zone, locale)
     const when = dated && [standing, dated].filter(Boolean).join(' · ')
     const sentAt = message ? message.sentAt : row.created_at
@@ -740,14 +754,17 @@ export async function unreadBadge(db: DbClient, userId: string): Promise<number>
 export function prepareUnreadMailboxes(now = new Date()) {
   const userId = { sql: 'badge_viewer.user_id' }
   const guest = currentUnreadScope(null, userId, now)
-  const workspace = currentUnreadScope(undefined, userId, now)
-  // A member's unread conversations are always in a workspace they belong to, so the badge is the guest count plus every row's count.
-  return { queries: [{ query: `SELECT (SELECT COUNT(*) FROM ${guest.from} WHERE ${guest.where}) AS count FROM viewer badge_viewer`, params: guest.params }, {
-    query: `WITH unread_workspaces AS MATERIALIZED (
-        SELECT gt.organization_id, COUNT(*) AS unread_count FROM viewer badge_viewer CROSS JOIN ${workspace.from} WHERE ${workspace.where} GROUP BY gt.organization_id
-      ) SELECT mailbox_member.organizationId AS organization_id, COALESCE(unread_workspaces.unread_count, 0) AS unread_count
-      FROM member mailbox_member CROSS JOIN viewer badge_viewer LEFT JOIN unread_workspaces ON unread_workspaces.organization_id=mailbox_member.organizationId
-      WHERE mailbox_member.userId=${userId.sql} ORDER BY mailbox_member.organizationId`, params: workspace.params,
+  const workspace = currentUnreadScope({ sql: 'mailbox_member.organizationId' }, userId, now)
+  // A guest has a seat in the same organization, including a booking seat for a shared session. The inbox still checks each conversation.
+  return { queries: [{
+    query: `SELECT (SELECT COUNT(*) FROM ${guest.from}
+      WHERE gt.organization_id IN (SELECT organization_id FROM conversation_participants WHERE user_id = ${userId.sql} AND role = 'guest')
+        AND ${guest.where}) AS count FROM viewer badge_viewer`, params: guest.params,
+  }, {
+    query: `SELECT mailbox_member.organizationId AS organization_id,
+        (SELECT COUNT(*) FROM ${workspace.from} WHERE ${workspace.where}) AS unread_count
+      FROM viewer badge_viewer CROSS JOIN member mailbox_member
+      WHERE mailbox_member.userId = ${userId.sql} ORDER BY mailbox_member.organizationId`, params: workspace.params,
   }], read([guestRows, organizationRows]: D1Result[]) {
     const guestCount = unreadBadgeFrom(guestRows)
     const organizations = organizationRows!.results as { organization_id: string; unread_count: number }[]

@@ -1183,7 +1183,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
     org: tenant.slug, view: 'all_homes', unit: 'nights', product_ids: JSON.stringify([home.id, otherHome.id]), from: today, to: addLocalDays(today, 30),
   } })
   expect(response.status(), await response.text()).toBe(200)
-  const { bookings } = homeCalendarWindowSchema.parse(await response.json())
+  const { bookings, homes } = homeCalendarWindowSchema.parse(await response.json())
   const stay = bookings.find(entry => entry.product_id === home.id && entry.status === 'confirmed' && entry.check_in_date > today && entry.conversation_id)
   if (!stay?.conversation_id) throw new Error('The lodging fixture needs a confirmed stay with a conversation')
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`stay-host-parity-${name}.png`) })
@@ -1216,7 +1216,33 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expect(details).toBeVisible()
   await shot('conversation-375')
   await details.click()
-  await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
+  const sheet = page.getByTestId('conversation-sheet')
+  const trip = sheet.getByRole('heading', { name: 'Trip details', exact: true })
+  const show = sheet.getByRole('button', { name: /Show reservation/ })
+  const people = sheet.getByRole('heading', { name: 'In this conversation', exact: true })
+  await expect(trip).toBeVisible()
+  await expect(show).toBeVisible()
+  await expect(show.getByText('Krabi', { exact: true })).toBeVisible()
+  await expect(show.getByText('Cabin 01', { exact: true })).toBeVisible()
+  const homeYear = localDateAt(new Date(), homes.find(row => row.home.product_id === stay.product_id)!.home.timezone).slice(0, 4)
+  const tripDates = new Intl.DateTimeFormat('en', { timeZone: 'UTC', month: 'short', day: 'numeric',
+    ...([stay.check_in_date, stay.check_out_date].some(day => day.slice(0, 4) !== homeYear) ? { year: 'numeric' } : {}),
+  }).formatRange(new Date(stay.check_in_date), new Date(stay.check_out_date))
+  await expect(show).toContainText(` · ${tripDates}`)
+  await expect.poll(() => show.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  await expect(people).toBeVisible()
+  // Let the sheet slide fully into view without scrolling any of its contents.
+  await expect(sheet).toBeInViewport({ ratio: 1 })
+  await expect(trip).toBeInViewport({ ratio: 1 })
+  await expect(show).toBeInViewport({ ratio: 1 })
+  await expect(people).toBeInViewport({ ratio: 1 })
+  const titleBox = (await trip.boundingBox())!
+  const cardBox = (await show.boundingBox())!
+  const peopleBox = (await people.boundingBox())!
+  expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(cardBox.y)
+  expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(peopleBox.y)
+  await shot('trip-details-375')
+  await show.click()
   const record = page.locator('#dashboard-panel-booking-details')
   await expect(record.getByRole('heading', { name: 'Reservation', exact: true })).toBeVisible()
   await record.getByTestId('catalog-added').scrollIntoViewIfNeeded()

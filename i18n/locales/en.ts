@@ -2929,6 +2929,7 @@ export default {
     "contact_information": "Contact information",
     "tenant_information": "Tenant information",
     "trip_information": "Trip information",
+    "trip_details": "Trip details",
     "booking_information": "Booking information",
     "consultation_information": "Consultation information",
     "home_information": "Home information",

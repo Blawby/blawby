@@ -249,8 +249,9 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
   const link = useLink()
   // A home's name adds it to the selected nights or opens its settings; where the viewer can do neither it is only its name.
   const Name = (selectionStart ? picked || (row.night_editor && selectionStart >= today) : to) ? Pressable : View
-  const named = Name === View ? {} : { accessibilityLabel: home.internal_name, ...selectionStart ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
-    : link(to, () => press(home.product_id)) }
+  const named = Name === View ? { accessible: true, role: 'group' as const }
+    : selectionStart ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
+    : link(to, () => press(home.product_id))
   const homeMinimum = homeMinimumLabel(labels.minimum_nights, home.min_nights)
   const hint = [row.status_label, homeMinimum].filter(Boolean).join(', ')
   const hintId = Platform.OS === 'web' && hint ? 'calendar-home-hint-' + home.product_id : undefined
@@ -276,7 +277,7 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} {...named}
+      <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityLabel={home.internal_name} {...named}
         {...hintId ? { 'aria-describedby': hintId } : { accessibilityHint: hint }}>
         <View style={[styles.cover, compact && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />

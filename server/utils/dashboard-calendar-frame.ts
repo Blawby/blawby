@@ -124,7 +124,8 @@ export function calendarFrame(value: unknown, url: URL) {
     const minimum = homeMinimumLabel(labels.minimum_nights, home.min_nights)
     const dot = row.status_tone ? `<span class="cf-status-dot" aria-hidden="true" style="background:var(${dashboardInkVariable(bookingStatusInk[row.status_tone])})"></span>` : ''
     const hint = [row.status_label, minimum].filter(Boolean).join(', ')
-    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${row.to ? `a href="${destination(calendarHomeTo(row.to, document.settings_to))}" aria-label="${esc(home.internal_name)}" aria-description="${esc(hint)}"` : 'div'} class="cf-home">
+    const name = row.to ? `a href="${destination(calendarHomeTo(row.to, document.settings_to))}"` : 'div role="group"'
+    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${name} class="cf-home" aria-label="${esc(home.internal_name)}"${hint ? ` aria-description="${esc(hint)}"` : ''}>
       <span class="cf-cover">${photo ? `<img alt="" src="${esc(photo.url)}">` : esc(home.internal_name.slice(0, 1).toUpperCase())}</span>
       <span class="cf-home-text"><span class="cf-home-title">${text(home.internal_name, 'cf-name')}${dot}</span>
       ${minimum ? text(minimum, 'cf-minimum-label') : ''}</span></${row.to ? 'a' : 'div'}>

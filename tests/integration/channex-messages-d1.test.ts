@@ -77,6 +77,7 @@ class Provider {
   /** The files Channex serves behind its attachment links, by path: the guest's photo, and each photo uploaded with a reply. */
   files = new Map<string, Uint8Array<ArrayBuffer>>([['/attachment/file', GUEST_PHOTO]])
   fileReads: string[] = []
+  historyReads = 0
   photoUnavailable = false
   messages = [this.message('first', 'guest', 'Hello'), this.message('second', 'system', null, ['/attachment/file'])]
 
@@ -89,6 +90,14 @@ class Provider {
     const meta: Record<string, unknown> | null = sender === 'system' ? { inquiry: true } : null
     return { id, type: 'message', attributes: { sender, message: text, attachments, inserted_at: at, updated_at: at, meta },
       relationships: { message_thread: { data: { type: 'message_thread', id: this.threadId } } } }
+  }
+
+  messageWebhook(message: ReturnType<Provider['message']>) {
+    const { sender, message: body, meta, attachments, inserted_at } = message.attributes
+    return {
+      event: 'message', property_id: this.propertyId, timestamp: inserted_at,
+      payload: { id: message.id, property_id: this.propertyId, message_thread_id: this.threadId, sender, message: body, meta, attachments },
+    }
   }
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -119,6 +128,7 @@ class Provider {
     const ack = url.pathname.match(/^\/api\/v1\/booking_revisions\/([^/]+)\/ack$/)
     if (method === 'POST' && ack) { this.acked.push(ack[1]!); return json({ meta: { message: 'Success' } }) }
     if (method === 'GET' && url.pathname === `/api/v1/message_threads/${this.threadId}/messages`) {
+      this.historyReads += 1
       assert.equal(url.searchParams.get('order[inserted_at]'), 'asc')
       return json({ data: this.messages, meta: { total: this.messages.length } })
     }
@@ -202,18 +212,40 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.deepEqual(await backfillChannexMessages(db, env, 'property', ORG), { threads: 0 })
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 0)
     provider.empty = false
-    // A first message event for a thread whose history does not list that message yet answers 503, so Channex sends it again.
-    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-listed-yet', property_id: 'property', message_thread_id: 'thread' } }),
-      { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.id' } })
+    const app = new H3()
+    app.post('/api/integrations/channex/webhook', webhookRoute)
+    const webhookSecret = 'fixture-webhook-secret'
+    const receive = (event: object) => app.request(Object.assign(new Request('https://proof.example/api/integrations/channex/webhook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-channex-webhook-secret': webhookSecret },
+      body: JSON.stringify(event),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env: { ...env, CHANNEX_WEBHOOK_SECRET: webhookSecret } } } }))
+    const [guest, photoMessage] = provider.messages
+    // A verified webhook already carries the guest’s words. The thread listing has no messages yet.
+    provider.messages = []
+    const historyReads = provider.historyReads
+    const event = provider.messageWebhook(guest!)
+    const mismatched = await receive({ ...event, payload: { ...event.payload, property_id: 'another-property' } })
+    assert.equal(mismatched.status, 400)
+    const disconnected = await receive({ ...event, property_id: 'unmapped-property', payload: { ...event.payload, property_id: 'unmapped-property' } })
+    assert.equal(disconnected.status, 200)
+    assert.deepEqual(await disconnected.json(), { status: 'ignored_disconnected' })
     assert.equal(await db.prepare('SELECT count(*) FROM channel_threads').first('count(*)'), 0)
-    const event = { event: 'message', property_id: 'property', payload: { id: 'first', property_id: 'property', message_thread_id: 'thread' } }
+    const imported = await receive(event)
+    assert.equal(imported.status, 200)
+    assert.equal((await imported.json() as { status: string }).status, 'mirrored')
+    assert.equal((await receive(event)).status, 200)
+    assert.equal(await db.prepare("SELECT count(*) FROM messages WHERE dedupe_key = 'channex-message:first'").first('count(*)'), 1)
+    assert.equal(provider.historyReads, historyReads)
+    const photoEvent = provider.messageWebhook(photoMessage!)
     provider.photoUnavailable = true
-    await assert.rejects(mirrorChannexMessageEvent(db, env, event), { status: 502, data: { code: 'CHANNEL_ATTACHMENT_UNAVAILABLE', field: 'attachments' } })
+    await assert.rejects(mirrorChannexMessageEvent(db, env, photoEvent), { status: 502, data: { code: 'CHANNEL_ATTACHMENT_UNAVAILABLE', field: 'attachments' } })
     assert.equal(await db.prepare('SELECT count(*) FROM channel_threads').first('count(*)'), 1)
     assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 0)
     provider.photoUnavailable = false
-    const imported = await mirrorChannexMessageEvent(db, env, event)
-    assert.equal(imported.status, 'mirrored')
+    assert.equal((await receive(photoEvent)).status, 200)
+    assert.equal(provider.historyReads, historyReads)
+    provider.messages = [guest!, photoMessage!]
     const rows = await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'current' })
     assert.equal(rows.length, 1)
     // An unbooked Airbnb conversation with no guest name reads as the title Airbnb gave it, on the home it was asked about, with no dates invented.
@@ -263,8 +295,6 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.deepEqual(provider.fileReads, ['/attachment/file'])
     assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 1)
     assert.equal(await db.prepare('SELECT count(*) FROM media_assets').first('count(*)'), 1)
-    // A known thread still has to contain the named message before any mirroring.
-    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.id' } })
     provider.propertyId = 'another-property'
     await assert.rejects(mirrorChannexThread(db, env, 'thread', 'property'), code('INVALID_PROVIDER_RESPONSE'))
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
@@ -610,10 +640,10 @@ test('guest and Support messages honor the selected delivery channels', async t 
         await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 0, 0, 1)").bind(OWNER).run()
       }
       const message = provider.message(id, sender, id)
-      provider.messages.push(sender === 'agent' ? {
-        ...message, attributes: { ...message.attributes, meta: { role: 'AGENT' } },
-      } : message)
-      await mirrorChannexMessageEvent(db, pushEnv, { event: 'message', property_id: 'property', payload: { id, property_id: 'property', message_thread_id: 'thread' } })
+      if (sender === 'agent') message.attributes.meta = { role: 'AGENT' }
+      const historyReads = provider.historyReads
+      await mirrorChannexMessageEvent(db, pushEnv, provider.messageWebhook(message))
+      assert.equal(provider.historyReads, historyReads)
       const { results } = await db.prepare(`SELECT d.channel, d.status FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
         WHERE m.dedupe_key = ? AND d.purpose = 'owner_alert' ORDER BY d.channel`).bind(`channex-message:${id}`).all()
       assert.deepEqual(results, expected)

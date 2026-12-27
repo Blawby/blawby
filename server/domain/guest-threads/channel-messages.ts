@@ -5,7 +5,7 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishConversationEvent, publishStayInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { channexAccount, channexList, ChannexError, productionTransfer, type ChannexEnv } from '~/server/integrations/channex/client'
-import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
+import { getChannexThread, listChannexMessages, listChannexThreads, parseChannexMessageWebhook, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, type ProviderReplyOutcome } from './deliveries'
 import { resolveScheduledDeliveryFailure } from './repository'
@@ -260,7 +260,7 @@ function inquiryMarker(message: ChannexMessage) {
   return message.sender === 'system' && message.text === 'inquiry' && typeof message.meta?.live_feed_event_id === 'string' ? message.meta : null
 }
 
-/** One message listed by Channex under the thread being mirrored. */
+/** One message from Channex, received by webhook or read from its thread. */
 async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThreadMapping, message: ChannexMessage): Promise<boolean> {
   const alreadySent = async () => {
     const delivery = await getDeliveryByProviderMessageId(db, 'channex', message.id)
@@ -490,7 +490,7 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
   return { status: 'mirrored', conversation_id: address.mapping.conversation_id, messages: messages.length }
 }
 
-/** Apply the named event to the thread Channex lists its resource under. */
+/** Apply Channex’s event to the conversation on the connected home. */
 export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(400, 'INVALID_WEBHOOK', 'The webhook body must be an object', 'body')
   const body = value as Record<string, unknown>
@@ -504,17 +504,14 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   const payload = body.payload as Record<string, unknown>
   const threadId = required(payload.message_thread_id, 'payload.message_thread_id')
   if (body.event !== 'message_thread_booking_assigned' && required(payload.property_id, 'payload.property_id') !== propertyId) fail(400, 'INVALID_WEBHOOK', 'Webhook property IDs disagree', 'payload.property_id')
-  const messageId = body.event === 'message' ? required(payload.id, 'payload.id') : null
   const inquiryId = body.event === 'inquiry' ? required(payload.live_feed_event_id, 'payload.live_feed_event_id') : null
   const bookingId = body.event === 'message_thread_booking_assigned' ? required(payload.booking_id, 'payload.booking_id') : undefined
   const home = await threadHome(db, env, propertyId, threadId)
   if ('status' in home) return home
 
-  // Channex's thread-scoped collection proves membership. Its standalone message read has no thread relationship.
-  const messages = await listChannexMessages(channexAccount(env, propertyId), threadId)
-  if (messageId !== null && !messages.some(message => message.id === messageId)) {
-    fail(503, 'CHANNEL_MESSAGE_NOT_READY', 'The provider conversation does not yet contain the webhook message', 'payload.id')
-  }
+  const account = channexAccount(env, propertyId)
+  const message = body.event === 'message' ? parseChannexMessageWebhook(payload, body.timestamp, threadId, account) : null
+  const messages = message ? [message] : await listChannexMessages(account, threadId)
   const marker = inquiryId === null ? null : messages.map(inquiryMarker).find(meta => meta?.live_feed_event_id === inquiryId)
   if (inquiryId !== null && !marker) fail(503, 'CHANNEL_MESSAGE_NOT_READY', 'The provider conversation does not yet contain the inquiry', 'payload.live_feed_event_id')
   const inquiry = marker ? airbnbInquiry(propertyId, threadId, marker) : null
@@ -522,7 +519,7 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   const known = bookingId === undefined ? await knownThread(db, home, threadId) : null
   const address = known ?? await adoptProviderThread(db, env, home, threadId, bookingId)
   const { conversation_id: conversationId } = address.mapping
-  const hostWrote = await mirrorHistory(db, env, address.mapping, messages)
+  const hostWrote = message ? await mirrorMessage(db, env, address.mapping, message) : await mirrorHistory(db, env, address.mapping, messages)
   const mirrored = { status: 'mirrored' as const, conversation_id: conversationId, messages: messages.length }
   if (inquiry) {
     const asked = await queryFirst<{ inquiry: string | null }>(db, "SELECT json_extract(payload_json, '$.inquiry') AS inquiry FROM conversations WHERE id = ? AND organization_id = ?", [conversationId, home.organization_id])
@@ -546,9 +543,9 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
     return { ...mirrored, messages: 0 }
   }
   await settleThread(db, env, address, hostWrote)
-  if (messageId === null) return mirrored
+  if (!message) return mirrored
   // A moved conversation's history redelivered under new IDs records no entry: there is nothing new to tell.
-  const entry = await findMessageByDedupeKey(db, `channex-message:${messageId}`)
+  const entry = await findMessageByDedupeKey(db, `channex-message:${message.id}`)
   if (!entry || (entry.author_kind !== 'guest' && !isAirbnbSupportMessage(entry)) || entry.conversation_id !== conversationId) return mirrored
   const request = await getGuestRequest(db, conversationId)
   if (!request) fail(500, 'CHANNEL_THREAD_MISSING', 'The mirrored conversation could not be read', 'conversation_id')

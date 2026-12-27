@@ -254,9 +254,14 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const pendingLocations = await page.request.get('/api/dashboard/locations', { params: { org: subdomain, organization: 'true', status: 'all' } })
   expect(pendingLocations.status(), await pendingLocations.text()).toBe(200)
   expect(await pendingLocations.json()).toMatchObject({ title: 'Locations', can_create: false })
-  const draftDestination = await page.request.get('/api/post-login?format=json')
+  const draftDestination = await page.request.get('/api/post-login?format=json', { maxRedirects: 0 })
   expect(draftDestination.status()).toBe(200)
   expect(await draftDestination.json()).toEqual({ destination: WEBSITE_ONBOARDING_EXIT_PATH })
+  expect(draftDestination.headers()).toMatchObject({
+    'x-d1-round-trip-count': '1',
+    'x-d1-batch-count': '1',
+    'x-d1-single-count': '0',
+  })
   const webDraftDestination = await page.request.get('/api/post-login', { maxRedirects: 0 })
   expect(webDraftDestination.status()).toBe(302)
   expect(webDraftDestination.headers().location).toBe(WEBSITE_ONBOARDING_EXIT_PATH)
@@ -591,7 +596,15 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   const established = seededTenant('restaurant')
   const owner = await playwright.request.newContext({ baseURL })
   try {
-    await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
+    await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner', established.organizationId)
+    const activeDestination = await owner.get('/api/post-login?format=json', { maxRedirects: 0 })
+    expect(activeDestination.status()).toBe(200)
+    expect(await activeDestination.json()).toEqual({ destination: `/dashboard/${established.slug}` })
+    expect(activeDestination.headers()).toMatchObject({
+      'x-d1-round-trip-count': '1',
+      'x-d1-batch-count': '1',
+      'x-d1-single-count': '0',
+    })
     const firstMenu = await owner.get('/api/dashboard/catalog', { params: { org: established.slug, view: 'offering_setup', document: 'true' } })
     expect(firstMenu.status()).toBe(200)
     expect((await firstMenu.json()).redirect_to).toBe(`/dashboard/${established.slug}/products?kind=menu`)

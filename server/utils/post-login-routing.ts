@@ -1,18 +1,9 @@
-import type { CloudflareEnv } from '~/server/utils/auth'
-import { listUserOrganizations, resolveUserOrganization } from '~/server/utils/member-access'
-import { buyerActivities } from '~/server/domain/payments/buyer'
-import { readActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
+import { bound, type BatchQuery } from '~/server/db'
+import { prepareBuyerActivityPresence } from '~/server/domain/payments/buyer'
+import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { WEBSITE_ONBOARDING_EXIT_PATH, WEBSITE_ONBOARDING_PATH } from '~/shared/onboarding-flow'
 
 export type PostLoginDestination = `/dashboard/${string}`
-
-export interface PostLoginPrincipal {
-  userId: string
-  // Better Auth's session-wide active organization (organization plugin,
-  // POST /organization/set-active). It is the only authority for which
-  // organization a browser session is in.
-  activeOrganizationId: string | null
-}
 
 /**
  * Where a signed-in session belongs, and whether Better Auth has to be told
@@ -36,28 +27,29 @@ function organizationDestination(organization: { slug: string }): PostLoginDesti
   return `/dashboard/${encodeURIComponent(organization.slug)}`
 }
 
-export async function resolvePostLoginRoute(
-  env: CloudflareEnv,
-  { userId, activeOrganizationId }: PostLoginPrincipal,
-): Promise<PostLoginRoute> {
-  const draft = await readActiveOnboardingDraft(env.DB, userId, true)
-  if (activeOrganizationId && activeOrganizationId !== draft?.organization_id) {
-    // Membership-checked: a stale active organization the user was removed from
-    // must not route them into a dashboard they can no longer open. A stale one
-    // is not an error — the membership list below answers again from scratch.
-    const active = await resolveUserOrganization(env, { userId, organizationId: activeOrganizationId })
-    if (active) return { kind: 'enter', destination: organizationDestination(active) }
+export function preparePostLoginRoute(user: string | BatchQuery) {
+  const member = bound(user)
+  const draft = prepareActiveOnboardingDraft(user, true)
+  const activity = prepareBuyerActivityPresence(user)
+  const memberships: BatchQuery = {
+    query: `SELECT o.id, o.slug FROM member m JOIN organization o ON o.id = m.organizationId
+      WHERE m.userId = ${member.query}`,
+    params: member.params,
   }
+  return {
+    queries: [draft.query, memberships, activity.query],
+    read(activeOrganizationId: string | null, [draftResult, membershipResult, activityResult]: D1Result[]): PostLoginRoute {
+      const unfinished = draft.read(draftResult!)
+      const organizations = (membershipResult!.results as Array<{ id: string; slug: string }>)
+        .filter(organization => organization.id !== unfinished?.organization_id)
+      const active = organizations.find(organization => organization.id === activeOrganizationId)
+      if (active) return { kind: 'enter', destination: organizationDestination(active) }
 
-  // A provisioned draft can already have an owner membership. Finish is what
-  // makes the organization a dashboard destination.
-  const organizations = (await listUserOrganizations(env, userId)).filter(org => org.id !== draft?.organization_id)
-  if (organizations.length === 0) {
-    if ((await buyerActivities(env.DB, userId)).activities.length) return { kind: 'enter', destination: '/dashboard/account' }
-    return { kind: 'onboard', destination: draft?.status === 'active' ? WEBSITE_ONBOARDING_EXIT_PATH : WEBSITE_ONBOARDING_PATH }
+      const [only, another] = organizations
+      if (another) return { kind: 'choose', destination: '/dashboard/select-organization' }
+      if (only) return { kind: 'activate', organizationId: only.id, destination: organizationDestination(only) }
+      if (activity.read(activityResult!)) return { kind: 'enter', destination: '/dashboard/account' }
+      return { kind: 'onboard', destination: unfinished?.status === 'active' ? WEBSITE_ONBOARDING_EXIT_PATH : WEBSITE_ONBOARDING_PATH }
+    },
   }
-  if (organizations.length > 1) return { kind: 'choose', destination: '/dashboard/select-organization' }
-
-  const only = organizations[0]!
-  return { kind: 'activate', organizationId: only.id, destination: organizationDestination(only) }
 }

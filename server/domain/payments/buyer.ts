@@ -1,6 +1,6 @@
 import {transferBookingGuestSeat} from '~/server/domain/conversation-participants'
 import {HTTPError} from 'nitro'
-import {executeBatch,queryAll,queryFirst,type BatchQuery,type DbClient} from '~/server/db'
+import {bound,executeBatch,queryAll,queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {CURRENT_GUEST_SQL} from '~/server/domain/conversations'
 import {ownerPicturesFromRows} from '~/server/notifications/hero'
 import {mediaPlacementsQuery} from '~/server/utils/media-asset-manager'
@@ -29,14 +29,37 @@ type ActivityRow = {
  location_title:string|null; product_id:string; party_size:number
 }
 type BuyerPaymentRow = {id:string;organization_id:string;organization_name:string|null;organization_slug:string|null;currency:string;captured_amount:number;refunded_amount:number;subject_type:string;subject_id:string;price_snapshot_json:string;created_at:string;hold_conversation_id:string|null;hold_starts_at:string|null;hold_ends_at:string|null;hold_timezone:string|null;payment_timezone:string}
+function buyerActivityScope(userId: string | BatchQuery) {
+ const user = bound(userId)
+ return {
+  visits: `FROM bookings b LEFT JOIN conversations r ON r.booking_id=b.id AND r.kind='booking'
+   JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id`,
+  visitOwner: `b.user_id=${user.query} AND b.owner='app' AND (r.id IS NULL OR (r.organization_id=b.organization_id AND r.user_id=b.user_id AND ${CURRENT_GUEST_SQL('r')}))`,
+  paymentOwner: `p.buyer_user_id=${user.query}`,
+  params: user.params,
+ }
+}
+
+export function prepareBuyerActivityPresence(userId: string | BatchQuery) {
+ const scope = buyerActivityScope(userId)
+ return {
+  query: {
+   query: `SELECT 1 FROM payments p WHERE ${scope.paymentOwner}
+    UNION ALL SELECT 1 ${scope.visits} WHERE ${scope.visitOwner} LIMIT 1`,
+   params: [...scope.params, ...scope.params],
+  },
+  read: (result: D1Result) => result.results.length > 0,
+ }
+}
+
 function prepareBuyerActivityRows(userId:string | BatchQuery) {
- const user = typeof userId === 'string' ? {query:'?',params:[userId]} : userId
+ const scope = buyerActivityScope(userId)
  // Every booking the account made on a business's site, one row each: a stay's ends are its stored instants, or its days where its home had no time.
  const queries=[
   {query:`SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END kind,COALESCE(r.id,b.id) id,r.id conversation_id,b.id booking_id,b.organization_id,o.name organization_name,o.slug organization_slug,p.name title,b.status,b.starts_at,COALESCE(b.actual_check_out_date,b.ends_at) AS ends_at,${ONGOING_RENT_SQL} AS ongoing_rent,b.timezone,b.created_at,b.location_id,l.title location_title,b.product_id,b.party_size
-   FROM bookings b LEFT JOIN conversations r ON r.booking_id=b.id AND r.kind='booking' JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id LEFT JOIN business_locations l ON l.id=b.location_id AND l.organization_id=b.organization_id
-   WHERE b.user_id=${user.query} AND b.owner='app' AND (r.id IS NULL OR (r.organization_id=b.organization_id AND r.kind='booking' AND r.user_id=${user.query} AND ${CURRENT_GUEST_SQL('r')}))`,params:[...user.params ?? [],...user.params ?? []]},
-  {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone,${paymentTimezoneSql('p')} payment_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE p.buyer_user_id=${user.query} ORDER BY p.created_at DESC`,params:user.params},
+   ${scope.visits} LEFT JOIN business_locations l ON l.id=b.location_id AND l.organization_id=b.organization_id
+   WHERE ${scope.visitOwner}`,params:scope.params},
+  {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone,${paymentTimezoneSql('p')} payment_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE ${scope.paymentOwner} ORDER BY p.created_at DESC`,params:scope.params},
  ]
  return {queries,read([visits,payments]:D1Result[]) {
   return {visits:visits!.results as ActivityRow[],payments:payments!.results as BuyerPaymentRow[]}

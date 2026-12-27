@@ -217,9 +217,22 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
   const under = routes.slice(0, index)
   const opener = record !== undefined ? openedOver(under, record)
     : System.OS !== 'web' && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : inboxOpener(state, to)
-  const destination = opener >= 0 ? opener : under.findLastIndex(route => {
+  const destination = opener >= 0 ? opener : under.findLastIndex((route, at) => {
     const address = dashboardVisitAddress(route)
-    return address !== undefined && matchesVisit(address, to)
+    if (address === undefined) return false
+    if (matchesVisit(address, to)) return true
+    if (System.OS === 'web' || at !== index - 1 || widthNow('lg')) return false
+
+    // On a phone the paired reservation visit shows the thread, with its composer still mounted.
+    const levels = resolveDashboardLevels(address)
+    const reservation = levels.at(-1)
+    const thread = levels.at(-2)
+    if (reservation?.id !== 'booking-details' || !reservation.beside || thread?.id !== CONVERSATION_LEVEL_ID) return false
+    const active = dashboardVisitAddress(routes[index])
+    if (active === undefined) return false
+    const current = new URL(active, 'https://blawby.invalid')
+    return current.pathname === reservation.path && !current.searchParams.has('pane') &&
+      matchesVisit(paneAddress(thread.path, new URL(address, current.origin).searchParams, reservation.query), to)
   })
   // Pop to the visit itself, with its filters and state, even when multiple visits share its address.
   if (destination >= 0) router.dismiss(index - destination)

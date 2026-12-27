@@ -1621,7 +1621,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   const saved = Object.keys(patch).length || withProduct ? await updateProduct(db, { organizationId: access.organizationId, productId,
     patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport, locale,
     ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) }) : null
-  const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }, !pricing && stay.calendar_rules !== undefined) : null
+  const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }, pricing ? undefined : body.calendar_rules) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   // Airbnb's own non-refundable option read in by an import is not sent back either.
   const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false, non_refundable: false } : null) : touched
@@ -2943,9 +2943,9 @@ export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; a
   non_refundable?: boolean }
 
 /** Compare complete normalized snapshots to select the sections this write changes. */
-export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput, rulesOnly: boolean, resendListing = true): AirbnbSettingSections | null {
+export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput, submittedRules: unknown, resendListing = true): AirbnbSettingSections | null {
   const changed = (field: 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option') => patch.stay?.[field] !== undefined && patch.stay[field] !== previous.stay?.[field]
-  const { max_days_notice: window, ...rules } = patch.stay?.calendar_rules ?? {}
+  const { max_days_notice: _window, ...rules } = patch.stay?.calendar_rules ?? {}
   const { max_days_notice: previousWindow, ...previousRules } = previous.stay?.calendar_rules ?? {}
   const booking = (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
     || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key])
@@ -2954,9 +2954,9 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
   const availability = (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
     || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules)))
   // A repeat of the same window save also leaves Airbnb’s own prices and other settings intact.
-  if (rulesOnly && !booking && !cancellation && !non_refundable && !availability
+  if (submittedRules !== undefined && (previousWindow !== undefined || Object.hasOwn(submittedRules ?? {}, 'max_days_notice'))
+    && !booking && !cancellation && !non_refundable && !availability
     && JSON.stringify(rules) === JSON.stringify(previousRules)) {
-    if (window === undefined && previousWindow === undefined) return null
     return { booking, cancellation, availability, discounts: false, listing: 'window' }
   }
   // Other listing changes send the home’s settings together, including the house rules required for pet fees.

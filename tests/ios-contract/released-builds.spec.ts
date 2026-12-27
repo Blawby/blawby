@@ -187,7 +187,13 @@ test.describe('bundled dashboards', () => {
       const decoded = new Set<string>()
       for (const { label, version, revision } of await bundledDashboards()) {
         const { schemas, icons } = await bundledSchemas(revision)
-        const read = (path: string) => get(path, version)
+        // Today and Upcoming link back to the same agendas. Decode every link against this build’s response.
+        const responses = new Map<string, Promise<unknown>>()
+        const read = (path: string) => {
+          const response = responses.get(path) ?? get(path, version)
+          responses.set(path, response)
+          return response
+        }
         const decode = async (schema: string, path: string, value?: unknown) => {
           const parsed = schemas[schema]!.safeParse(value ?? await read(path))
           decoded.add(schema)

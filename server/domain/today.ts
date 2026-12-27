@@ -512,7 +512,7 @@ async function presentToday(
     // A deposit is not paid through a request, so a card about nothing else does not offer one.
     const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
       : !ask && refusal !== 'guest_email' ? null
-        : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), rentScreen)
+        : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), `${rentScreen}?rent_action=history`)
           : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
               to: `${bookingEditorPath(viewer.slug, bookingId)}/guest?${new URLSearchParams({ back: `/dashboard/${encodeURIComponent(viewer.slug)}` })}` }
             : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)

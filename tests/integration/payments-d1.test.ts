@@ -1780,7 +1780,7 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   assert.deepEqual(await owed(), [{ owed: 300000, requested: 150000 }])
   const requested = await card()
   assert.match(requested.title, /^Money requested · /)
-  assert.deepEqual([requested.detail, requested.to], ['$1,500', editor])
+  assert.deepEqual([requested.detail, requested.to], ['$1,500', `${editor}?rent_action=history`])
   await pay('in_1')
   assert.deepEqual(await months(), [100000, 50000, 0, 0, 0])
   assert.deepEqual(await owed(), [{ owed: 150000, requested: null }])

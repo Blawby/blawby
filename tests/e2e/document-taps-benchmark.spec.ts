@@ -31,7 +31,7 @@ function composer(to: string) {
   return { to, markerDocument: level.documentPath, marker: '[aria-label^="Write a message"]' }
 }
 
-async function markTap(page: Page, control: Locator, marker: string, editable?: string) {
+async function markTap(page: Page, control: Locator, marker: string, editable?: string, captureScripts = false) {
   await page.evaluate(({ target, editable }) => {
     window.addEventListener('pointerdown', event => {
       const input = performance.now() - event.timeStamp
@@ -63,7 +63,18 @@ async function markTap(page: Page, control: Locator, marker: string, editable?: 
     const state = await page.evaluate(target => ({ tapped: Reflect.has(window, 'tapStarted'), marker: target, matches: document.querySelectorAll(target).length, path: location.pathname }), marker)
     throw new Error(`Destination did not paint after the tap ${JSON.stringify(state)}`, { cause })
   }
-  return page.evaluate(() => Reflect.get(window, 'tapResult') as { elapsed: number; editable?: number; input: number; start: number })
+  return page.evaluate(captureScripts => {
+    const tap = Reflect.get(window, 'tapResult') as { elapsed: number; editable?: number; input: number; start: number }
+    if (!captureScripts) return tap
+    // Read the browser's completed script timings after the composer paint measurement.
+    const scripts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).flatMap(entry => {
+      const url = new URL(entry.name)
+      const name = url.origin === location.origin && /^\/_expo\/static\/js\/web\/([^/]+\.js)$/.exec(url.pathname)?.[1]
+      return name ? [{ name, initiator: entry.initiatorType, status: entry.responseStatus,
+        start: entry.startTime - tap.start, end: entry.responseEnd - tap.start }] : []
+    })
+    return { ...tap, scripts }
+  }, captureScripts)
 }
 
 function captureRequests(session: CDPSession, origin: string) {
@@ -313,7 +324,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
           return { origin: performance.timeOrigin, paint, ahead: completion.every(end => end !== undefined) ? Math.max(...completion as number[]) : undefined, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
         }, targets)
         if (phase === 'early') expect(before.ahead, step.name + ' read completed before the early tap').toBeUndefined()
-        const tap = await markTap(page, source, step.marker, step.editable)
+        const tap = await markTap(page, source, step.marker, step.editable, step.markerDocument !== undefined)
         let revisit
         if (phase === 'ready') {
           if (step.back) await step.back(page)

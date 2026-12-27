@@ -71,7 +71,7 @@ function sessionInThread(value: string | null, locale: string): ConversationHead
   }
 }
 
-function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind'>, context: MessageContext, input: {
+function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind' | 'channel'>, context: MessageContext, input: {
   author: string; viewerRole: ConversationViewerRole; guestName: string; authorUserId: string | null
   side: ConversationMessage['side']; body: string | null; sentAt: string; automatic: boolean; showAlerts: boolean
   unshownFiles?: number

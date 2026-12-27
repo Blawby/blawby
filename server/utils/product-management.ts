@@ -1105,6 +1105,7 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     if (!(error instanceof TypeError)) throw error
     invalidStayField('calendar_rules', error.message)
   }
+  if (!stored) calendarRules = { max_days_notice: -1, ...calendarRules }
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')
   // An edit names the responsibility it changes; the stored target it keeps is carried, not re-checked.
@@ -1394,7 +1395,7 @@ const STAY_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_ti
 async function stayBookingWrites(db: DbClient, input: {
   organizationId: string; planned: PlannedProduct; actorId: string; env?: CloudflareEnv
   /** Absent on creation; an edit's named stay fields, with the questions as sent and the revision they replace. */
-  edit?: { fields: readonly string[]; questions?: unknown; expectedQuestionsRevision?: unknown }
+  edit?: { fields: readonly string[]; windowOnly: boolean; questions?: unknown; expectedQuestionsRevision?: unknown }
 }): Promise<BatchQuery[]> {
   const stay = input.planned.stay
   if (!stay) return []
@@ -1413,7 +1414,7 @@ async function stayBookingWrites(db: DbClient, input: {
   if (input.edit?.fields.includes('questions')) Object.assign(patch, { questions: input.edit.questions, expected_questions_revision: input.edit.expectedQuestionsRevision })
   else if (!input.edit && stay.questions.length) Object.assign(patch, { questions: stay.questions, expected_questions_revision: formQuestionsRevision([]) })
   const { queries } = await prepareProductBookingConfig(db, { organizationId: input.organizationId, productId: input.planned.id, actorId: input.actorId, env: input.env, productInSameBatch: !input.edit, productKind: 'stay', patch })
-  if (!named('calendar_rules')) return queries
+  if (!named('calendar_rules') || input.edit?.windowOnly) return queries
   const [variant] = input.planned.variants
   if (!variant || input.planned.variants.length !== 1) throw new Error('A home must have exactly one variant before setting its weekend price')
   const amount = stay.calendar_rules?.weekend_price_minor
@@ -1917,9 +1918,10 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   if (typeof plan.settings !== 'object' || Array.isArray(plan.settings)) throw invalidPlan
   const settings = plan.settings as Record<string, unknown>
   // A plan saved before a home's discounts and listing settings were sent names neither.
-  const sections = ['booking', 'cancellation', 'availability', 'discounts', 'listing'] as const
-  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
-  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing: settings.listing === true } }
+  const sections = ['booking', 'cancellation', 'availability', 'discounts'] as const
+  const listing = settings.listing ?? false
+  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || (typeof listing !== 'boolean' && listing !== 'window') || (!listing && sections.every(section => !settings[section]))) throw invalidPlan
+  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing } }
 }
 
 /**
@@ -2029,7 +2031,7 @@ async function planProductUpdate(db: DbClient, input: {
   planned.source = current.source
   assertVariantPricesConsistent(planned)
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
-  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details })
+  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? patch.stay?.calendar_rules : undefined)
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings)
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
@@ -2089,7 +2091,7 @@ async function planProductUpdate(db: DbClient, input: {
     }),
     // A home's questions are replaced whole by the booking writer, against the revision the caller read.
     ...await stayBookingWrites(db, { organizationId, planned, actorId: input.actor.actorId, env: input.env,
-      edit: { fields: Object.keys(patch.stay ?? {}), questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
+      edit: { fields: Object.keys(patch.stay ?? {}), windowOnly: airbnbSettings?.listing === 'window', questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
   ] : [{
     // An unchanged save still names the Product it read, but must not
     // replace its revision, editor or child rows merely to check that fact.

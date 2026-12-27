@@ -280,8 +280,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       if (idle && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle)
     }
   }, [store, url, destinationDocument, foregroundDocument, arrangement, lg, covered, offline, failure])
-  const initialTodayDocument = !web && native?.initial && levels.length === 1 && leaf?.screen === 'today' ? foregroundDocument : undefined
-  const initialTodayUrl = initialTodayDocument && url
   useEffect(() => {
     if (!tabDocuments.size || covered || offline || failure) return
     const controller = new AbortController()
@@ -295,11 +293,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     let idle: number | undefined
-    let unwatch: (() => void) | undefined
-    const whenIdle = () => {
-      if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => ahead(true))
-      else ahead(true)
-    }
     const schedule = () => {
       tabActivity.current++
       clearTimeout(timer)
@@ -307,16 +300,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       if (openingCalendar()) return
       // Let foreground input settle before reading the rows eligible tabs open beside them.
       timer = setTimeout(() => {
-        if (initialTodayDocument && store.drawn(initialTodayDocument) === undefined) {
-          unwatch = store.watch(path => {
-            if (path !== initialTodayDocument) return
-            unwatch?.()
-            unwatch = undefined
-            whenIdle()
-          })
-          return
-        }
-        whenIdle()
+        if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => ahead(true))
+        else ahead(true)
       }, 1000)
     }
     if (web) {
@@ -328,7 +313,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (web && !openingCalendar()) ahead()
     schedule()
     return () => {
-      unwatch?.()
       controller.abort()
       tabActivity.current++
       clearTimeout(timer)
@@ -340,7 +324,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         window.removeEventListener(dashboardFrameCommit, schedule)
       }
     }
-  }, [tabDocuments, store, active, levels.length, covered, offline, failure, initialTodayDocument, initialTodayUrl])
+  }, [tabDocuments, store, active, levels.length, covered, offline, failure])
   const go = (to: string) => { open({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint

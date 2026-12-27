@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Linking, Platform } from 'react-native'
+import { ActivityIndicator, Linking } from 'react-native'
 import type { Href } from 'expo-router'
 import { Redirect } from 'expo-router/build/link/Redirect'
 import { clearInitialURL, getLinkingURL } from 'expo-linking'
@@ -9,7 +9,6 @@ import { OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'
 import { authClient } from '../src/auth'
 import { tapDestination } from '../src/use-push-tap'
-import { useInitialWorkspaces } from '../src/workspace'
 import { linkedDashboardPath } from './+native-intent'
 
 /**
@@ -18,8 +17,7 @@ import { linkedDashboardPath } from './+native-intent'
  * active organization on the session, which is the one the person was last in, or what the post-login route answers for a session with none.
  */
 export default function Index() {
-  const { data } = authClient.useSession()
-  const userId = data?.user.id
+  const userId = authClient.useSession().data?.user.id
   // Links that reach the running app are cleared as the router takes them (app/+native-intent.ts), so this is only the link that started it.
   const [linked] = useState(() => linkedDashboardPath(getLinkingURL()))
   const response = useLastNotificationResponse()
@@ -27,8 +25,6 @@ export default function Index() {
   const [tapped, setTapped] = useState<string>()
   const [session, setSession] = useState<string>()
   const [failure, setFailure] = useState<{ cause: unknown }>()
-  // An ordinary signed-in launch needs the workspace list whichever dashboard page opens.
-  useInitialWorkspaces(Platform.OS !== 'web' && !linked && response === null && tapped === undefined ? data?.session.id : undefined)
   function load() {
     setFailure(undefined)
     api('/api/post-login?format=json').then(value => setSession((value as { destination: string }).destination), (cause: unknown) => setFailure({ cause }))

@@ -800,7 +800,7 @@ export interface BookedRecordInRange {
   currency: string | null
   /** Recorded payments and captured online payments, net of refunds, in the booking's currency. */
   paid_minor: number
-  /** Read with `includePayments` by someone who manages the business: what `bookingDues` needs. Null otherwise. */
+  /** Additional inputs for the calendar's `bookingDues` calculation. */
   created_at?: string
   deposit_minor?: number | null
   deposit_received_minor?: number
@@ -833,7 +833,9 @@ export interface BookedRecordInRange {
  */
 export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string; to: string; search?: undefined } | { search: BookingSearch; from?: undefined; to?: undefined }) & {
   pending?: boolean; cancelled?: boolean; guest?: boolean;
-  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includePayments?: boolean; includeOverbooking?: boolean;
+  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includeOverbooking?: boolean;
+  /** Include payment amounts and the rent ledger. Only the full read also includes deposit dues inputs. */
+  includePayments?: boolean | 'summary';
   includeStaySegments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
   calendarHomes?: BatchQuery & { includeTimed?: boolean; paged?: boolean };
@@ -935,8 +937,9 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
       + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
     ELSE 0 END` : '0'
-  const owed = management ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
-    CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor, ${stayMoneyColumns('b', management)}` : ''
+  const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
+    CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''
+  const ledger = management ? `, ${stayMoneyColumns('b', management)}` : ''
   const when = range.search ? bookingSearchSql(range.search.q, { sql: viewer.organization }) : (() => {
     const wideFrom = `${addLocalDays(range.from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
     return { sql: `((b.starts_at <= ? AND b.ends_at >= ?)${range.pending ? " OR (b.status = 'pending' AND b.ends_at >= ?)" : ''})`, params: [wideTo, wideFrom, ...(range.pending ? [wideFrom] : [])] }
@@ -984,7 +987,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
         ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}${range.includeStaySegments === false ? '' : `CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, `}b.version, b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
-        ${paid} AS paid_minor${owed},
+        ${paid} AS paid_minor${dues}${ledger},
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
           WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, r.id AS conversation_id,
         ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,

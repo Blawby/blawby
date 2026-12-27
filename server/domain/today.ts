@@ -99,7 +99,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   ] : []
   const queries = [
     membership,
-    withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: true, includeStaySegments: isToday })),
+    withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: 'summary', includeStaySegments: isToday })),
     withViewer(membership, openWorkQuery(BATCH_VIEWER, to, now.toISOString())),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}

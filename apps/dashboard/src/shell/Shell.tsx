@@ -109,10 +109,13 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const level = beside?.level ?? chosenLevel
     // Below the pane breakpoint, a paired reservation address opens the conversation in the foreground.
     const thread = chain.at(-2)
-    const sameWorkspace = level?.org === shown.current.at(-1)?.org
+    const current = shown.current.at(-1)
+    const sameWorkspace = level?.org === current?.org
+    // Native pushes a new visit to reveal the reservation already read beside this conversation.
+    if (!web && current?.beside && level?.thirdPane && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
     const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
       !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
-    const startsRead = web && level && level.documentPath !== shown.current.at(-1)?.documentPath &&
+    const startsRead = web && level && level.documentPath !== current?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     const cancelRead = store.open(sameWorkspace ? (openingThread ?? level)?.documentPath : undefined, Boolean(openingThread || startsRead))

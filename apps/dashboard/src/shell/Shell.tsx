@@ -367,7 +367,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         arrivingDocument={store.arriving} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}</PaneSpace>
     </View>
-    {native && nav ? <View accessibilityElementsHidden={sheet} importantForAccessibility={sheet ? 'no-hide-descendants' : 'auto'} style={{ position: 'absolute', left: 0, right: 0, zIndex: sheet ? 0 : 2,
+    {/* The bottom tabs must not inherit the header's measured label widths when the window narrows. */}
+    {native && nav ? <View key={navFirst ? 'header' : 'tabs'} accessibilityElementsHidden={sheet} importantForAccessibility={sheet ? 'no-hide-descendants' : 'auto'} style={{ position: 'absolute', left: 0, right: 0, zIndex: sheet ? 0 : 2,
       ...(navFirst ? { top: native.top } : { bottom: native.bottom }) }}>{nav}</View> : navFirst ? null : nav}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 2, left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at('sm', 16, 0) }}>

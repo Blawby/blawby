@@ -1,6 +1,6 @@
 import { homeCalendarToday } from '~/shared/business-calendar'
 import icons from '#dashboard-frame-icons'
-import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barStretches, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightWords, reservationCorners, stayLanes, staysInView, type BarStretch } from '~/shared/all-homes-layout'
+import { allHomesBreakpoints, allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual as visual, barStretches, calendarHomeTo, calendarNightSelects, calendarOpensReservation, homeMinimumLabel, nightWords, reservationCorners, stayLanes, staysInView, type BarStretch } from '~/shared/all-homes-layout'
 import { calendarDayOffset } from '~/shared/calendar-date'
 import type { CalendarStay } from '~/shared/home-calendar-viewport'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -8,8 +8,8 @@ import { dashboardFrameId } from '~/shared/dashboard-frame'
 import { calendarHomesOperation } from '~/shared/dashboard-first-paint'
 import { escapeDashboardHtml as esc } from '~/shared/dashboard-web-nav'
 import { AIRBNB_MARK, DIRECT_MARK, type StayChannel } from '~/shared/stay-channels'
-import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
-import { dashboardHeaderButton } from '~/shared/dashboard-presentation'
+import { dashboardInkVariable, dashboardWidthQueries } from '~/shared/dashboard-web-css'
+import { bookingStatusInk, dashboardHeaderButton, dashboardStatusDot } from '~/shared/dashboard-presentation'
 import { yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '~/shared/year-calendar'
 
 const root = '#' + dashboardFrameId
@@ -121,10 +121,13 @@ export function calendarFrame(value: unknown, url: URL) {
     }).join('')
     const counters = crowds.map(crowd => `<div class="cf-bar cf-crowd" style="left:${px(crowd.left)};top:${px(crowd.top)};width:${px(crowd.right - crowd.left)};height:${px(crowd.height)}">+${crowd.count}</div>`).join('')
     const photo = home.photos[0]
-    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${row.to ? `a href="${destination(calendarHomeTo(row.to, document.settings_to))}"` : 'div'} class="cf-home${row.status_label ? ' cf-status' : ''}">
+    const minimum = homeMinimumLabel(labels.minimum_nights, home.min_nights)
+    const dot = row.status_tone ? `<span class="cf-status-dot" aria-hidden="true" style="background:var(${dashboardInkVariable(bookingStatusInk[row.status_tone])})"></span>` : ''
+    const hint = [row.status_label, minimum].filter(Boolean).join(', ')
+    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${row.to ? `a href="${destination(calendarHomeTo(row.to, document.settings_to))}" aria-label="${esc(home.internal_name)}" aria-description="${esc(hint)}"` : 'div'} class="cf-home">
       <span class="cf-cover">${photo ? `<img alt="" src="${esc(photo.url)}">` : esc(home.internal_name.slice(0, 1).toUpperCase())}</span>
-      <span class="cf-home-text">${text(home.internal_name, 'cf-name')}${row.status_label ? text(row.status_label, 'cf-status-label') : ''}
-      ${labels.minimum_nights ? text(labels.minimum_nights.replace('{value_1}', String(home.min_nights)), 'cf-minimum-label') : ''}</span></${row.to ? 'a' : 'div'}>
+      <span class="cf-home-text"><span class="cf-home-title">${text(home.internal_name, 'cf-name')}${dot}</span>
+      ${minimum ? text(minimum, 'cf-minimum-label') : ''}</span></${row.to ? 'a' : 'div'}>
       <div class="cf-track">${cells}${reservations}${counters}</div></div>`
   }).join('')
   const compact = p.compact_home_column_width ?? p.home_column_width
@@ -163,11 +166,11 @@ ${root} .cf-home{width:var(--cf-home);display:flex;${css(visual.home)};${css(vis
 ${root} .cf-cover{display:flex;flex:none;background:var(--ink-border);${css(visual.cover)};${css(visual.compactCover)};${css(visual.coverInitial)}}
 ${root} .cf-cover img{width:100%;height:100%;object-fit:cover}
 ${root} .cf-home-text{flex:1;flex-shrink:1!important;min-width:0}
-${root} .cf-name,${root} .cf-status-label,${root} .cf-minimum-label{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:1}
-${root} .cf-name{${css(visual.homeName)};-webkit-line-clamp:2}
-${root} .cf-status .cf-minimum-label{display:none}
-${root} .cf-status-label,${root} .cf-minimum-label{${css(visual.homeMinimum)};color:var(--ink-secondary)}
-${root} .cf-status-label{-webkit-line-clamp:2}
+${root} .cf-home-title{display:flex;${css(visual.homeTitle)}}
+${root} .cf-name,${root} .cf-minimum-label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+${root} .cf-name{${css(visual.homeName)};min-width:0}
+${root} .cf-status-dot{${css(dashboardStatusDot)}}
+${root} .cf-minimum-label{${css(visual.homeMinimum)};color:var(--ink-secondary)}
 ${root} .cf-night{position:relative;justify-content:center;${css(visual.nightValue)};font-size:${visual.nightAmount.fontSize}px;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink-secondary)}
 ${root} .cf-calendar a{text-decoration:none}
 ${root} .cf-home,${root} a.cf-control{color:inherit}
@@ -211,8 +214,6 @@ ${root} .cf-crowd{display:flex;align-items:center;justify-content:center;border-
   ${root} .cf-dates{border-top:1px solid var(--ink-border)}
   ${root} .cf-home{${css(visual.home)};flex:none}
   ${root} .cf-cover{width:${visual.cover.width}px;height:${visual.cover.height}px}
-  ${root} .cf-status .cf-minimum-label{display:-webkit-box}
-  ${root} .cf-status-label{-webkit-line-clamp:1}
 }
 `
   return { css: `<style>${rules}</style>`, content: `<main class="cf-calendar" data-first-calendar>${header}<div class="cf-dates"><div class="cf-track">${dates}</div></div>${rows}</main>` }

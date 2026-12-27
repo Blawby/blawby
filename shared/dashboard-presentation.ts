@@ -23,6 +23,9 @@ export const dashboardFontFamily = 'Poppins'
 /** Every calendar view's header actions (view, add, settings, search, filters): filled circles, five beside a whole short month label at 375. */
 export const dashboardHeaderButton = { size: 40, icon: 20 } as const
 
+export const dashboardStatusDot = { width: 8, height: 8, borderRadius: 4 } as const
+export const bookingStatusInk = { success: 'success_accent', warning: 'warning_accent', error: 'accent', neutral: 'secondary' } as const
+
 /** The one filter pill, used by the dashboard renderer and its first frame: filled in the `border` grey with no edge, as Airbnb's, and in the text colour when chosen. */
 export const dashboardFilterChip = {
   min_height: 44, padding_x: 16, radius: 22,

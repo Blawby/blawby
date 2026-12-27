@@ -15,14 +15,14 @@ import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarHomeTo, calendarNightSelects, calendarOpensReservation, homeMinimumLabel, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { pullControl } from '../pull'
 import { SearchField } from '../FormControls'
 import { AnchoredMenu } from '../MenuPopover'
-import { EmptyPanel, RoundButton } from '../catalog/Chrome'
+import { EmptyPanel, RoundButton, StatusDot } from '../catalog/Chrome'
 import { useLink } from '../catalog/link'
 import { FailureCard } from '../FailureCard'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -251,8 +251,9 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
   const Name = (selectionStart ? picked || (row.night_editor && selectionStart >= today) : to) ? Pressable : View
   const named = Name === View ? {} : { accessibilityLabel: home.internal_name, ...selectionStart ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
     : link(to, () => press(home.product_id)) }
-  const compactStatus = compact && Boolean(row.status_label)
-  const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
+  const homeMinimum = homeMinimumLabel(labels.minimum_nights, home.min_nights)
+  const hint = [row.status_label, homeMinimum].filter(Boolean).join(', ')
+  const hintId = Platform.OS === 'web' && hint ? 'calendar-home-hint-' + home.product_id : undefined
   const cells = columns.map((column, index) => {
     const night = row.nights.get(column.date)
     const departing = bars?.bars.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
@@ -275,17 +276,20 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} {...named}>
+      <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} {...named}
+        {...hintId ? { 'aria-describedby': hintId } : { accessibilityHint: hint }}>
         <View style={[styles.cover, compact && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          {/* Every title wraps to the same two lines; on a phone a status takes the minimum's line, which stays in the hint. */}
-          <Text numberOfLines={2} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
-          {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
-          {compactStatus || !homeMinimum ? null : <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>}
+          <View style={styles.homeTitle}>
+            <Text numberOfLines={1} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+            {row.status_tone ? <StatusDot booking tone={row.status_tone} ink={colors} /> : null}
+          </View>
+          {homeMinimum ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text> : null}
         </View>
+        {hintId ? <Text nativeID={hintId} style={styles.homeHint}>{hint}</Text> : null}
       </Name>
     </Animated.View>
   </View>
@@ -1099,8 +1103,10 @@ const styles = StyleSheet.create({
   coverInitial: allHomesVisual.coverInitial,
   coverImage: { width: '100%', height: '100%' },
   homeText: { flex: 1, minWidth: 0 },
+  homeTitle: allHomesVisual.homeTitle,
   homeName: allHomesVisual.homeName,
   homeMinimum: allHomesVisual.homeMinimum,
+  homeHint: { display: 'none' },
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
   nightValue: allHomesVisual.nightValue,
   nightAmount: allHomesVisual.nightAmount,

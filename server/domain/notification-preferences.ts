@@ -203,6 +203,16 @@ export async function resolveNotificationPreference(db: DbClient, userId: string
  */
 export function wantsCategoryEmailSql(userIdColumn: string, category: NotificationCategory): { sql: string; params: unknown[] } {
   if (isMandatoryEmailCategory(category)) return { sql: '1 = 1', params: [] }
+  // A booking made without an account can still receive its guest review invitation.
+  // A saved opt-out takes precedence, including one recorded from the email's unsubscribe link.
+  if (category === 'review_requests') {
+    return {
+      sql: `COALESCE((SELECT pref.email_enabled FROM user_notification_preferences pref
+              WHERE pref.user_id = ${userIdColumn} AND pref.category = ?),
+              EXISTS (SELECT 1 FROM user guest WHERE guest.id = ${userIdColumn} AND guest.isAnonymous = 1)) = 1`,
+      params: [category],
+    }
+  }
   return {
     sql: `COALESCE((SELECT pref.email_enabled FROM user_notification_preferences pref
             WHERE pref.user_id = ${userIdColumn} AND pref.category = ?), ?) = 1`,

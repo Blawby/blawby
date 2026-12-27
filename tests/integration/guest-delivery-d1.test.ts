@@ -715,6 +715,8 @@ test('financial notification replay records each send once on the event it is ab
     assert.equal(await db.prepare('SELECT count(*) n FROM user').first('n'), 6)
     assert.deepEqual((await db.prepare("SELECT userId,role FROM member WHERE organizationId='merchant' ORDER BY userId").all()).results,
       [{ userId: 'owner-a', role: 'owner' }, { userId: 'owner-b', role: 'admin' }, { userId: 'owner-off', role: 'owner' }, { userId: 'staff', role: 'member' }])
+    await setNotificationPreference(db, env, 'owner-a', 'organization_and_billing', { email: true, whatsapp: false, push: false })
+    await setNotificationPreference(db, env, 'owner-b', 'organization_and_billing', { email: true, whatsapp: false, push: false })
     await setNotificationPreference(db, env, 'owner-off', 'organization_and_billing', { email: false, whatsapp: false, push: false })
     assert.deepEqual(await db.prepare("SELECT email_enabled,whatsapp_enabled,push_enabled FROM user_notification_preferences WHERE user_id='owner-off' AND category='organization_and_billing'").first(), { email_enabled: 0, whatsapp_enabled: 0, push_enabled: 0 })
 

@@ -558,6 +558,7 @@ test('shared homes route revisions and inventory through their own Channex accou
     await setStayUnit(db, split, manager, b, a)
     const today = localDateAt(new Date(), 'America/Denver')
     const [arrival, middle, departure] = [10, 11, 12].map(offset => addLocalDays(today, offset)) as [string, string, string]
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'reservations_bookings', 1, 0, 0)").bind(OWNER).run()
     const booking: Booking = { id: 'unit-first', property_id: sourceId, status: 'new', arrival, departure, amount: '300.00', revision: 'unit-revision-first', customer: { name: 'First guest' } }
     const at = Date.now()
     source.revise('unit-revision-first', booking, new Date(at).toISOString())

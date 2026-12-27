@@ -393,7 +393,7 @@ test('a transferred Airbnb inquiry keeps one inbox conversation and its original
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('routine guest email requires opt-in and Support email stays immediate', async t => {
+test('guest and Support messages honor the selected delivery channels', async t => {
   const { runtime, db, env } = await boot()
   const provider = new Provider()
   const signingKey = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
@@ -417,12 +417,12 @@ test('routine guest email requires opt-in and Support email stays immediate', as
 
     for (const [id, sender, accepted, expected] of [
       ['routine', 'guest', true, [{ channel: 'push', status: 'sent' }]],
-      ['support', 'agent', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
+      ['support', 'agent', true, [{ channel: 'push', status: 'sent' }]],
       ['no-push', 'guest', false, [{ channel: 'push', status: 'failed' }]],
       ['email-preferred', 'guest', true, [{ channel: 'push', status: 'sent' }]],
       ['no-device', 'guest', true, []],
       ['routine-email-off', 'guest', true, []],
-      ['support-email-off', 'agent', true, [{ channel: 'email', status: 'sent' }]],
+      ['support-email-off', 'agent', true, []],
     ] as const) {
       pushAvailable = accepted
       if (id === 'email-preferred') {

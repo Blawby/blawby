@@ -1741,6 +1741,7 @@ test('payout failures email owners and admins while successful payouts require a
   await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',?,?)").bind(ORG, NOW, NOW).run()
   await ownersAndAdmins(db)
   await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('owner', 'organization_and_billing', 1, 0, 0)").run()
+  await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) SELECT userId, 'organization_and_billing', 0, 0, 0 FROM member WHERE organizationId = ? AND role = 'admin'").bind(ORG).run()
   const emails = resendOutbox(t)
   fakeStripe(t, (url) => {
    const payout = /^\/v1\/payouts\/po_(paid|failed)$/u.exec(url.pathname)?.[1]

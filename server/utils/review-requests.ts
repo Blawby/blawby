@@ -1,6 +1,6 @@
 import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
-import { wantsNotification } from '~/server/domain/notification-preferences'
+import { wantsCategoryEmailSql } from '~/server/domain/notification-preferences'
 import { reviewSubject, type ReviewSubject } from '~/shared/review-questions'
 import type { ProductKind } from '~/shared/product-details'
 
@@ -202,7 +202,11 @@ export async function createReviewRequest(
   now = new Date().toISOString(),
 ): Promise<{ request: ReviewRequestRow; token: string }> {
   if (!reviewInvitationDue(context, new Date(now))) throw new Error('This visit is not due a review invitation')
-  if (context.user_id && !await wantsNotification(db, context.user_id, 'review_requests', 'email')) throw new Error('Guest has opted out of review requests')
+  if (context.user_id) {
+    const wantsReview = wantsCategoryEmailSql('recipient.id', 'review_requests')
+    const recipient = await queryFirst(db, `SELECT 1 FROM user recipient WHERE recipient.id = ? AND ${wantsReview.sql}`, [context.user_id, ...wantsReview.params])
+    if (!recipient) throw new Error('Guest has opted out of review requests')
+  }
 
   const entitled = await hasOrganizationEntitlement(env, context.organization_id, 'review_requests')
   if (!entitled) throw new Error('Review requests are not enabled for this organization')

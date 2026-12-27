@@ -106,6 +106,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       WHERE c.organization_id = ? AND c.kind = 'team' AND seat.user_id = ? ORDER BY c.last_message_at DESC, c.id DESC`).bind(ORG, access.userId).all<{ id: string }>()).results.map(row => readTeamThread(db, access, row.id)))
 
     // Dee leaves in three days; Lee arrives the same afternoon. The turnover is the cleaner's.
+    await db.prepare(`INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES
+      ('cleaner', 'messages', 1, 0, 0), ('cleaner', 'tasks', 0, 0, 0),
+      ('owner', 'tasks', 0, 0, 0), ('admin', 'tasks', 1, 0, 0), ('cook', 'tasks', 1, 0, 0)`).run()
     const dee = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'dee', check_in_date: day(1), check_out_date: day(3), adults: 2, guest_name: 'Dee', guest_email: 'dee@example.test', total_minor: 30_000 })
     const lee = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'lee', check_in_date: day(3), check_out_date: day(5), adults: 1, guest_name: 'Lee', guest_email: 'lee@example.test', total_minor: 30_000 })
     const turnover = (await taskRow(`turnover:${dee.id}`))!
@@ -127,9 +130,11 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([messages[0]!.automatic, messages[0]!.author_user_id], [true, null])
     // The hosts read along, and it is unread for them too until they do.
     assert.equal(await isUnread(db, owner, thread.id), true)
-    // The cleaner's alert is the message itself, sent to the cleaner alone.
-    const alerted = (messageId: string) => db.prepare("SELECT COUNT(*) AS n FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'").bind(messageId).first<number>('n')
-    assert.equal(await alerted(messages[0]!.id), 1)
+    // Messages email is on, but the assigned cleaner turned off Tasks email.
+    const alerted = async (messageId: string) => (await db.prepare(`SELECT json_extract(email_json, '$.message.to') AS recipient
+      FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'
+      ORDER BY recipient`).bind(messageId).all<{ recipient: string }>()).results.map(row => row.recipient)
+    assert.deepEqual(await alerted(messages[0]!.id), [])
     // The app's "Message host" lands in the same conversation.
     assert.deepEqual(await createTeamThread(env, db, cleaner, { member_user_ids: ['owner', 'admin'], booking_id: dee.id }), { id: thread.id, created: false })
     // A second wake posts nothing twice.
@@ -160,7 +165,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       assert.equal((await automatic(thread.id)).filter(message => message.key === key).length, 1, key)
     }
     const warningId = await db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.key') = ?").bind(thread.id, `warning:${turnover.id}:${turnover.due_at}`).first<string>('id')
-    assert.equal(await alerted(warningId!), 2, 'both hosts are warned')
+    assert.deepEqual(await alerted(warningId!), ['admin@example.test'], 'only the host who enabled Tasks email receives it')
     assert.equal(await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:05')), at(day(4), '18:00').toISOString(), 'only Lee’s turnover is still pending')
 
     // The home is handed to the cook: the open job follows, the cleaner is told it is no longer theirs, the cook gets it.

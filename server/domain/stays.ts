@@ -1618,10 +1618,11 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
   // The arrival guide is written in the product's batch: both save, or neither does. An import writes its guide on its own, with its edit guard.
   const withProduct = arrival !== null && !stayImport
-  const saved = Object.keys(patch).length || withProduct ? await updateProduct(db, { organizationId: access.organizationId, productId,
-    patch: { ...patch, updated_at: updatedAt ?? (stay.calendar_rules !== undefined ? home.updated_at : undefined) }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport, locale,
-    ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) }) : null
-  const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }, pricing ? undefined : body.calendar_rules) : null
+  const deferred = { nights: false, settings: null as AirbnbSettingSections | null, submittedRules: pricing ? undefined : body.calendar_rules }
+  if (Object.keys(patch).length || withProduct) await updateProduct(db, { organizationId: access.organizationId, productId,
+    patch: { ...patch, updated_at: updatedAt ?? (stay.calendar_rules !== undefined ? home.updated_at : undefined) }, actor: { actorId: access.actorId }, env, deferStayNightPush: deferred, stayImport, locale,
+    ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) })
+  const touched = deferred.settings
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   // Airbnb's own non-refundable option read in by an import is not sent back either.
   const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false, non_refundable: false } : null) : touched
@@ -1643,13 +1644,14 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     if (stayImport && (!results[importWrittenIndex] || results[importWrittenIndex].meta.changes !== 1)) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.', undefined, { committed: true, product_id: productId })
   }
   if (arrival?.dropped.length) await finishHomeArrivalGuide(db, env, access, arrival.dropped)
-  const product = pushes || settings !== null ? await getProduct(db, access.organizationId, productId) : null
+  const sendNights = pushes || deferred.nights
+  const product = sendNights || settings !== null ? await getProduct(db, access.organizationId, productId) : null
   const alreadyQueued = (patch.variants !== undefined || settings?.availability === true) && (zone === null || zone === home.timezone)
-  const channelPush = product ? await pushStayHomeChannel(db, env, access, product, { nights: pushes, settings }, alreadyQueued) : null
+  const channelPush = product ? await pushStayHomeChannel(db, env, access, product, { nights: sendNights, settings }, alreadyQueued) : null
   return completeChannelPush(channelPush, { product_id: productId, ...(product ? { updated_at: product.updated_at } : {}) }, async () => {
     const updated = await readStayHome(db, access, productId)
     if (zone !== null && zone !== home.timezone) await planHomeMessages(db, access.organizationId, home.location_id)
-    if (product && pushes && channelPush !== null) {
+    if (product && sendNights && channelPush !== null) {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, product_id: productId, location_id: updated.location_id, booking_id: null }, { updated_at: product.updated_at })
     }
     // A product or location change already announced itself; the arrival guide and the listing switch do here.

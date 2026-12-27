@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:19c7a42bb783b9edbebd61ba80484ae519ca2b04a42cd546448b6691475a03dc",
-  "documentationFingerprint": "sha256:5e798a2e3f53a7965f665c6fe7f07847ced845bc3b259e957c4fcfc18794b724",
+  "fingerprint": "sha256:99e3604adb2cd7a5ef9b9eb6f01968c0fe68e474fe2fed95a5f6c137fcd97661",
+  "documentationFingerprint": "sha256:282951d5c3ebe0a8bc3bdd0bdaa92e7a0cd5f5342dc7ed500740d303620aac8f",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -16593,7 +16593,7 @@
                     ]
                   },
                   "max_days_notice": {
-                    "description": "Days ahead guests can book; -1: any.",
+                    "description": "How many days ahead guests can book. Use -1 for all future dates.",
                     "enum": [
                       -1,
                       0,
@@ -16611,6 +16611,7 @@
                       365,
                       null
                     ],
+                    "minimum": -1,
                     "type": [
                       "integer",
                       "null"
@@ -18888,24 +18889,8 @@
                         ]
                       },
                       "max_days_notice": {
-                        "description": "Days ahead guests can book; -1: any.",
-                        "enum": [
-                          -1,
-                          0,
-                          30,
-                          60,
-                          90,
-                          120,
-                          150,
-                          180,
-                          210,
-                          240,
-                          270,
-                          300,
-                          330,
-                          365,
-                          null
-                        ],
+                        "description": "How many days ahead guests can book. Use -1 for all future dates.",
+                        "minimum": -1,
                         "type": [
                           "integer",
                           "null"
@@ -44903,24 +44888,8 @@
                         ]
                       },
                       "max_days_notice": {
-                        "description": "Days ahead guests can book; -1: any.",
-                        "enum": [
-                          -1,
-                          0,
-                          30,
-                          60,
-                          90,
-                          120,
-                          150,
-                          180,
-                          210,
-                          240,
-                          270,
-                          300,
-                          330,
-                          365,
-                          null
-                        ],
+                        "description": "How many days ahead guests can book. Use -1 for all future dates.",
+                        "minimum": -1,
                         "type": [
                           "integer",
                           "null"
@@ -47740,24 +47709,8 @@
                           ]
                         },
                         "max_days_notice": {
-                          "description": "Days ahead guests can book; -1: any.",
-                          "enum": [
-                            -1,
-                            0,
-                            30,
-                            60,
-                            90,
-                            120,
-                            150,
-                            180,
-                            210,
-                            240,
-                            270,
-                            300,
-                            330,
-                            365,
-                            null
-                          ],
+                          "description": "How many days ahead guests can book. Use -1 for all future dates.",
+                          "minimum": -1,
                           "type": [
                             "integer",
                             "null"
@@ -60807,24 +60760,8 @@
                     ]
                   },
                   "max_days_notice": {
-                    "description": "Days ahead guests can book; -1: any.",
-                    "enum": [
-                      -1,
-                      0,
-                      30,
-                      60,
-                      90,
-                      120,
-                      150,
-                      180,
-                      210,
-                      240,
-                      270,
-                      300,
-                      330,
-                      365,
-                      null
-                    ],
+                    "description": "How many days ahead guests can book. Use -1 for all future dates.",
+                    "minimum": -1,
                     "type": [
                       "integer",
                       "null"
@@ -90542,24 +90479,8 @@
                         ]
                       },
                       "max_days_notice": {
-                        "description": "Days ahead guests can book; -1: any.",
-                        "enum": [
-                          -1,
-                          0,
-                          30,
-                          60,
-                          90,
-                          120,
-                          150,
-                          180,
-                          210,
-                          240,
-                          270,
-                          300,
-                          330,
-                          365,
-                          null
-                        ],
+                        "description": "How many days ahead guests can book. Use -1 for all future dates.",
+                        "minimum": -1,
                         "type": [
                           "integer",
                           "null"
@@ -92172,24 +92093,8 @@
                     ]
                   },
                   "max_days_notice": {
-                    "description": "Days ahead guests can book; -1: any.",
-                    "enum": [
-                      -1,
-                      0,
-                      30,
-                      60,
-                      90,
-                      120,
-                      150,
-                      180,
-                      210,
-                      240,
-                      270,
-                      300,
-                      330,
-                      365,
-                      null
-                    ],
+                    "description": "How many days ahead guests can book. Use -1 for all future dates.",
+                    "minimum": -1,
                     "type": [
                       "integer",
                       "null"
@@ -110266,7 +110171,7 @@
                     ]
                   },
                   "max_days_notice": {
-                    "description": "Days ahead guests can book; -1: any.",
+                    "description": "How many days ahead guests can book. Use -1 for all future dates.",
                     "enum": [
                       -1,
                       0,
@@ -110284,6 +110189,7 @@
                       365,
                       null
                     ],
+                    "minimum": -1,
                     "type": [
                       "integer",
                       "null"
@@ -112765,24 +112671,8 @@
                         ]
                       },
                       "max_days_notice": {
-                        "description": "Days ahead guests can book; -1: any.",
-                        "enum": [
-                          -1,
-                          0,
-                          30,
-                          60,
-                          90,
-                          120,
-                          150,
-                          180,
-                          210,
-                          240,
-                          270,
-                          300,
-                          330,
-                          365,
-                          null
-                        ],
+                        "description": "How many days ahead guests can book. Use -1 for all future dates.",
+                        "minimum": -1,
                         "type": [
                           "integer",
                           "null"
@@ -123783,8 +123673,8 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use update_collection (product_ids, sort_order) only when the user requests a new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:010b9fa7ba2308c54bafe76a2de88f054aa01e041a1759efe4b61ee6e1064efd",
-        "get_product": "sha256:79d7523a9aa98166679c44e7b0ed5d09c6cb6174dcf59c1b8cce1ecafc08a4b2",
+        "create_product": "sha256:051f6ad7be6b20de2e3ceac5e9faa9932bcc2bbea837592aec1fe97bd3fa4850",
+        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
@@ -123792,7 +123682,7 @@
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "update_collection": "sha256:765175d7661b620a58f024f0ec6504167cbb167c194ec780877276d9acefa01e",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_product": "sha256:6b2bc71d25fdbeb25d355220be8c0e16393ba00fec18254f095dd58461908ca0"
+        "update_product": "sha256:8cbb3567d934a0780cd08a5380ce605e7708e598c92fd42d0f4b3c8242046fc0"
       }
     },
     {
@@ -123835,8 +123725,8 @@
         "text": "Create a bookable offering from: <description> Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices. Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID. Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or set_media for existing assets. Open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:010b9fa7ba2308c54bafe76a2de88f054aa01e041a1759efe4b61ee6e1064efd",
-        "get_product": "sha256:79d7523a9aa98166679c44e7b0ed5d09c6cb6174dcf59c1b8cce1ecafc08a4b2",
+        "create_product": "sha256:051f6ad7be6b20de2e3ceac5e9faa9932bcc2bbea837592aec1fe97bd3fa4850",
+        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
@@ -123899,7 +123789,7 @@
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
         "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
-        "get_product": "sha256:79d7523a9aa98166679c44e7b0ed5d09c6cb6174dcf59c1b8cce1ecafc08a4b2",
+        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:cc9e636a26151074c36e81f9b3b7e06c8d9141f9712e50abed3101aea1be3a2e",
@@ -123915,7 +123805,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:010b9fa7ba2308c54bafe76a2de88f054aa01e041a1759efe4b61ee6e1064efd",
+        "create_product": "sha256:051f6ad7be6b20de2e3ceac5e9faa9932bcc2bbea837592aec1fe97bd3fa4850",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
@@ -123941,12 +123831,12 @@
       },
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
-        "get_product": "sha256:79d7523a9aa98166679c44e7b0ed5d09c6cb6174dcf59c1b8cce1ecafc08a4b2",
+        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "update_product": "sha256:6b2bc71d25fdbeb25d355220be8c0e16393ba00fec18254f095dd58461908ca0"
+        "update_product": "sha256:8cbb3567d934a0780cd08a5380ce605e7708e598c92fd42d0f4b3c8242046fc0"
       }
     },
     {
@@ -123964,7 +123854,7 @@
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a",
-        "update_product": "sha256:6b2bc71d25fdbeb25d355220be8c0e16393ba00fec18254f095dd58461908ca0",
+        "update_product": "sha256:8cbb3567d934a0780cd08a5380ce605e7708e598c92fd42d0f4b3c8242046fc0",
         "update_site_page": "sha256:f89ab6e53d3bf2716d233f0be4b2ce144633aeb21846e442208100e8dcb20311"
       }
     },
@@ -123980,14 +123870,14 @@
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
-        "get_product": "sha256:79d7523a9aa98166679c44e7b0ed5d09c6cb6174dcf59c1b8cce1ecafc08a4b2",
+        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "update_product": "sha256:6b2bc71d25fdbeb25d355220be8c0e16393ba00fec18254f095dd58461908ca0"
+        "update_product": "sha256:8cbb3567d934a0780cd08a5380ce605e7708e598c92fd42d0f4b3c8242046fc0"
       }
     }
   ]

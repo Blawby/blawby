@@ -1089,6 +1089,21 @@ test('window-only MCP and host edits change only the mapped Airbnb availability 
     }
     const { max_days_notice: _window, ...remainingRules } = before.calendar_rules!
     assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules, remainingRules)
+
+    // A mixed edit that committed before mapping failed must send the discount as well as the window on resubmission.
+    const discounts = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 20 }]
+    const mixed = { calendar_rules: { ...rules, max_days_notice: 180, pricing_rules: discounts } }
+    channex.missingMapping = '1'
+    await assert.rejects(updateStayHome(env, db, manager, connected, mixed), (error: { status: number; data: unknown }) => {
+      assert.equal(error.status, 503)
+      assert.partialDeepStrictEqual(error.data, { code: 'CHANNEL_PUSH_FAILED', committed: true, product_id: connected })
+      return true
+    })
+    assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules?.pricing_rules, discounts)
+    channex.missingMapping = null
+    await updateStayHome(env, db, manager, connected, mixed)
+    assert.deepEqual(channex.listingSettings.get(pricingPath)?.default_pricing_rules, discounts)
+    assert.equal(channex.listingSettings.get(availabilityPath)?.max_days_notice, 180)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

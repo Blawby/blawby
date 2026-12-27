@@ -2079,6 +2079,7 @@ async function planProductUpdate(db: DbClient, input: {
   now: string
   env?: CloudflareEnv
   booking?: ProductBookingSetupInput
+  homeEdit?: { submittedRules: unknown }
   /** Product-owned child changes committed in the same transaction. */
   additionalChangedFields?: string[]
   defaultCurrency?: CurrencyCode | null
@@ -2172,7 +2173,7 @@ async function planProductUpdate(db: DbClient, input: {
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
   // Changing the direct booking method must not restate Airbnb's settings.
   const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
-  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? patch.stay?.calendar_rules : undefined, resendListing)
+  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? (input.homeEdit ? input.homeEdit.submittedRules : patch.stay?.calendar_rules) : undefined, resendListing)
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
@@ -2465,7 +2466,7 @@ export async function updateProduct(db: DbClient, input: {
   booking?: { data: ProductBookingSetupInput; env: CloudflareEnv }
   idempotencyKey?: string
   /** updateStayHome completes once after its optional location timezone write. */
-  deferStayNightPush?: true
+  deferStayNightPush?: { nights: boolean; settings: AirbnbSettingSections | null; submittedRules: unknown }
   /** Only fields committed by this Product patch advance the import's edit guard. */
   stayImport?: StayImportWrite
   /** A home's photo rooms: added, removed, their details and their photos, all in this Product transaction. */
@@ -2520,7 +2521,11 @@ export async function updateProduct(db: DbClient, input: {
     })
   }
   const dedupeKey = input.idempotencyKey ? `product-update:${input.organizationId}:${input.productId}:${input.idempotencyKey}` : null
-  const requestHash = dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(rooms ? { stayRooms: rooms } : {}), ...(input.bookingChange ? { bookingChange: input.bookingChange } : {}), ...(input.additionalWrites ? { additional: input.additionalWrites.request } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
+  // The host PATCH has no request key. Its product.updated receipt belongs to one saved revision.
+  const rulesEdit = !dedupeKey && !input.stayImport && input.patch.stay?.calendar_rules !== undefined
+  const rulesKey = (revision: string) => `product-rules:${input.organizationId}:${input.productId}:${revision}`
+  const requestHash = rulesEdit ? await creationRequestHash({ actor: input.actor.actorId, patch: { ...input.patch, updated_at: undefined } })
+    : dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(rooms ? { stayRooms: rooms } : {}), ...(input.bookingChange ? { bookingChange: input.bookingChange } : {}), ...(input.additionalWrites ? { additional: input.additionalWrites.request } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
   const replay = async () => {
     if (!dedupeKey) return null
     const record = await readCreationRecord(db, dedupeKey)
@@ -2588,11 +2593,21 @@ export async function updateProduct(db: DbClient, input: {
   // guard. Only room amenity assignments also author the Product's global set.
   const plan = rooms && !roomAmenities.length ? null : await planProductUpdate(db, {
     organizationId: input.organizationId, current, patch, actor: input.actor, now,
-    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency, locale: input.locale,
+    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency, locale: input.locale, homeEdit: input.deferStayNightPush,
     cacheInvalidations: rooms ? [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')] : [publicResourceCacheInvalidationQuery(input.organizationId, 'product_updated')],
   })
   settings = plan?.airbnbSettings ?? null
   reprice = input.patch.variants !== undefined || settings?.availability === true
+  // An identical resubmission can follow a failed provider write. Keep the original scope, including removed discounts.
+  if (rulesEdit && settings?.listing === 'window' && plan?.changedFields.length === 0) {
+    const prior = await readCreationRecord(db, rulesKey(current.updated_at))
+    if (prior?.requestHash === requestHash && prior.entityId === current.id) {
+      const completion = readProductChannelCompletion(prior.metadata.channel_completion, current)
+      settings = completion.settings
+      reprice = completion.nights
+    }
+  }
+  if (input.deferStayNightPush) Object.assign(input.deferStayNightPush, { nights: reprice, settings })
   if (plan?.product.stay && current.stay) {
     requireUnusedHomeVariables({ stay: { ...current.stay }, details: current.details }, { stay: { ...plan.product.stay }, details: plan.product.details }, currentRows.at(-2)!.results as HomeMessageRow[], input.locale ?? 'en')
   }
@@ -2731,7 +2746,8 @@ export async function updateProduct(db: DbClient, input: {
     if (roomsChanged) changedFields.push('stay.photo_rooms')
   }
   if (dedupeKey || changedFields.length) writes.push(organizationEventQuery({ organizationId: input.organizationId, actorId: input.actor.actorId,
-    eventType: 'product.updated', entityType: 'product', entityId: input.productId, ...(dedupeKey ? { dedupeKey } : {}),
+    eventType: 'product.updated', entityType: 'product', entityId: input.productId,
+    dedupeKey: dedupeKey ?? (rulesEdit && plan && plan.updatedAt !== current.updated_at ? rulesKey(plan.updatedAt) : undefined),
     beforeState: { updated_at: current.updated_at }, afterState: { updated_at: plan?.updatedAt ?? current.updated_at },
     metadata: { operation: changedFields.length ? 'updated' : 'unchanged', changed_fields: changedFields, evidence_basis: 'persisted_change', request_hash: requestHash, channel_completion: { nights: reprice, settings } } }))
   const importWrittenIndex = writes.length

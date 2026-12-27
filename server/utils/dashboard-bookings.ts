@@ -398,7 +398,10 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
   const offset = query.offset === undefined ? 0 : Number(query.offset)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
-  const found = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true, includeCleaningCalendar })
+  const found = bookedRecordsInRange(BATCH_VIEWER, {
+    search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true, includeCleaningCalendar,
+    includeStaySegments: false, sessionConversations: false,
+  })
   // Each result carries the cover photo of what was booked, so its card shows the home; never the business's logo in its place.
   const pictures = mediaPlacementsJsonSql({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product',
     owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')}` } })

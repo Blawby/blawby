@@ -2159,6 +2159,7 @@
   "cms.contact_information": "ข้อมูลผู้ติดต่อ",
   "cms.tenant_information": "ข้อมูลผู้เช่า",
   "cms.trip_information": "ข้อมูลการเดินทาง",
+  "cms.trip_details": "รายละเอียดการเดินทาง",
   "cms.booking_information": "ข้อมูลการจอง",
   "cms.consultation_information": "ข้อมูลการปรึกษา",
   "cms.home_information": "ข้อมูลที่พัก",

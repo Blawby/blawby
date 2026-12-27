@@ -171,6 +171,12 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
   const anyOf = (texts: string[]) => `(?:${texts.map(escaped).join('|')})`
   type Answer = { named: number; many: number; word: number; party: string | null; name: string | null; /** Said in full, or the word being typed. */ whole: boolean }
+  // A number in the localized group phrase belongs to the title. A checkout on the 30th must not make "group of 3" match two guests.
+  const phrase = straightQuotes(foldSearchText(query)).trim().split(/\s+/)
+  const party = phrase.find((word, at) => /^\d+$/.test(word) && forms.some(({ tokens }) => {
+    const slot = tokens.findIndex(parts => parts.length === 1 && parts[0] === COUNT)
+    return slot >= 0 && [slot - 1, slot + 1].some(index => tokens[index]?.length === 1 && tokens[index]![0] === phrase[at + index - slot])
+  }))
   const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((typed, word): Answer[] => {
     const text = straightQuotes(typed)
     const typing = word === words.length - 1 && Array.from(text).length >= (UNSPACED.test(text) ? 2 : 3)
@@ -199,7 +205,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const everyClean = !indexed.length && forms.some(form => words.every((_, word) => answers.some(answer => answer.word === word && answer.whole && answer.name === null && answer.named === form.named && answer.many === form.many)))
   const terms = [...names.map(name => `${name} ${cleanPostWords()}`), ...everyClean ? [cleanPostWords()] : []]
   const candidates = indexed.length ? `SELECT id FROM matched WHERE word IN (${indexed.join()}) GROUP BY id HAVING count(DISTINCT word) = ${indexed.length}` : `SELECT DISTINCT id FROM matched WHERE word >= ${words.length}`
-  return { terms, params: [`[${[...new Set(answers.map(answer => JSON.stringify([answer.named, answer.many, answer.word, answer.party, answer.name === null ? null : words.length + names.indexOf(answer.name)])))].join()}]`], sql: `SELECT id, word FROM (
+  return { terms, params: [`[${[...new Set(answers.map(answer => JSON.stringify([answer.named, answer.many, answer.word, answer.party ?? (party ? `*${party}*` : null), answer.name === null ? null : words.length + names.indexOf(answer.name)])))].join()}]`], sql: `SELECT id, word FROM (
       WITH candidate AS MATERIALIZED (${candidates}), clean AS MATERIALIZED (
         SELECT thread.rowid AS id, thread.id AS thread_id, thread.organization_id, thread.booking_id, EXISTS (SELECT 1 FROM ${postedJobsSql('thread')} AND ${jobVisibleSql('t', user)}) AS visible
         FROM candidate CROSS JOIN conversations thread ON thread.rowid = candidate.id WHERE thread.kind = 'team' AND thread.booking_id IS NOT NULL AND thread.name IS NULL
@@ -512,7 +518,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const checkOut = start && row.record_unit === 'nights' && row.record_stored_ends_at ? bookingDay(row.record_stored_ends_at, start.zone) : null
     // A live booking is said from today, "Check in tomorrow"; one that stands apart is said by its dates.
     const dated = !start ? null : checkOut
-      ? standing ? formatCalendarRange(start.day, checkOut, locale) : stayWhen(start.day, checkOut, now, start.zone, locale)
+      ? (standing ? null : stayWhen(start.day, checkOut, now, start.zone, locale)) ?? formatCalendarRange(start.day, checkOut, locale)
       : standing ? `${calendarDate(start.day, locale)}, ${clockTime(start.at, start.zone, locale)}` : visitWhen(start.at, start.day, now, start.zone, locale)
     const when = dated && [standing, dated].filter(Boolean).join(' · ')
     const sentAt = message ? message.sentAt : row.created_at
@@ -740,14 +746,13 @@ export async function unreadBadge(db: DbClient, userId: string): Promise<number>
 export function prepareUnreadMailboxes(now = new Date()) {
   const userId = { sql: 'badge_viewer.user_id' }
   const guest = currentUnreadScope(null, userId, now)
-  const workspace = currentUnreadScope(undefined, userId, now)
+  const workspace = currentUnreadScope({ sql: 'mailbox_member.organizationId' }, userId, now)
   // A member's unread conversations are always in a workspace they belong to, so the badge is the guest count plus every row's count.
   return { queries: [{ query: `SELECT (SELECT COUNT(*) FROM ${guest.from} WHERE ${guest.where}) AS count FROM viewer badge_viewer`, params: guest.params }, {
-    query: `WITH unread_workspaces AS MATERIALIZED (
-        SELECT gt.organization_id, COUNT(*) AS unread_count FROM viewer badge_viewer CROSS JOIN ${workspace.from} WHERE ${workspace.where} GROUP BY gt.organization_id
-      ) SELECT mailbox_member.organizationId AS organization_id, COALESCE(unread_workspaces.unread_count, 0) AS unread_count
-      FROM member mailbox_member CROSS JOIN viewer badge_viewer LEFT JOIN unread_workspaces ON unread_workspaces.organization_id=mailbox_member.organizationId
-      WHERE mailbox_member.userId=${userId.sql} ORDER BY mailbox_member.organizationId`, params: workspace.params,
+    query: `SELECT mailbox_member.organizationId AS organization_id,
+        (SELECT COUNT(*) FROM ${workspace.from} WHERE ${workspace.where}) AS unread_count
+      FROM viewer badge_viewer CROSS JOIN member mailbox_member
+      WHERE mailbox_member.userId = ${userId.sql} ORDER BY mailbox_member.organizationId`, params: workspace.params,
   }], read([guestRows, organizationRows]: D1Result[]) {
     const guestCount = unreadBadgeFrom(guestRows)
     const organizations = organizationRows!.results as { organization_id: string; unread_count: number }[]

@@ -2,6 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
+import { executeBatch } from '../../server/db/index.ts'
 import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { appendMessage, markConversationRead, markConversationUnread, type ConversationRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
@@ -12,9 +13,9 @@ import { claimSessionCapacity } from '../../server/utils/availability.ts'
 import { buildReplyToAddress, parseReplyToAddress } from '../../server/utils/reply-address.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
-import { archiveConversation, listConversations, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
+import { archiveConversation, listConversations, prepareUnreadMailboxes, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
-import { joinedMemberPrincipal, listOrganizationNotificationMembers } from '../../server/utils/member-access.ts'
+import { joinedMemberPrincipal, listOrganizationNotificationMembers, withViewer } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
 
 // Unread is one statement (conversations.ts unreadSql): a message from someone
@@ -47,10 +48,16 @@ test('unread is a message from someone else after your read position, the same c
       `INSERT INTO bookings (id,organization_id,product_id,product_session_id,product_variant_id,location_id,starts_at,ends_at,timezone,user_id,party_size,policy_json,status,created_at,updated_at)
         SELECT 'booking','${ORG}','class',id,'seat',location_id,starts_at,ends_at,timezone,'${GUEST}',1,'{"advance_notice_minutes":null,"party_size_min":null,"party_size_max":null,"minimum_guest_age":null,"accessibility_contact_required":false,"payment":null,"cancellation":null}','confirmed','${NOW}','${NOW}' FROM product_sessions WHERE id = 'session'`,
     ].map(statement => db.prepare(statement)))
+    const mailboxes = async (userId: string) => {
+      const plan = prepareUnreadMailboxes()
+      const viewer = { query: 'SELECT ? AS user_id', params: [userId] }
+      return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))))
+    }
     const guestUnread = async (userId: string) => {
       const inbox = await readGuestInbox(db, { userId, mailbox: 'current' })
       const unread = inbox.threads.filter(row => row.unread).length
       assert.equal(inbox.has_unread, unread > 0, 'the dot is the rows marked unread')
+      assert.deepEqual(await mailboxes(userId), { account_has_unread: unread > 0, organizations: [], badge_count: unread })
       return unread
     }
     /** Every surface's reading of one person's unread state, which must agree. */
@@ -64,6 +71,9 @@ test('unread is a message from someone else after your read position, the same c
       assert.deepEqual(inbox.threads.filter(row => row.unread).map(row => row.id), unread, 'the inbox response lists the same rows')
       assert.equal(inbox.has_unread, unread.length > 0, 'the dot is the rows marked unread')
       assert.equal(badge, unread.length, 'the app badge counts the same rows')
+      assert.deepEqual(await mailboxes(userId), {
+        account_has_unread: false, organizations: [{ organization_id: ORG, has_unread: unread.length > 0 }], badge_count: badge,
+      })
       return unread.sort()
     }
 

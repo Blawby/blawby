@@ -10,9 +10,12 @@ import { sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localiza
 import { scheduledMessagesLink } from '~/shared/inbox-screen'
 import { accountActivityPath } from '~/shared/account-activity'
 import { formatFormAnswer } from '~/shared/form-questions'
+import type { BookingStatus } from '~/shared/bookings'
+import { mediaStillUrl, type MediaPresentation } from '~/shared/media-placement-contract'
 import type { ProductKind } from '~/shared/product-details'
-import { formatCalendarRange, formatTimestamp } from '~/utils/timezone'
+import { formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
+import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { conversationBookingDetailsSql, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,
@@ -21,12 +24,13 @@ import {
 } from './conversations'
 import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
 import { conversationGroupCapabilities } from './team-messages'
-import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant } from './guest-threads/presentation'
+import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen } from './guest-threads/presentation'
 import { conversationHistorySql, conversationMessage, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
+import { ONGOING_RENT_SQL } from './payments'
 import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
-import { bookingDay, parseGuestRequest, participantLabel } from './requests'
+import { bookingDay, parseGuestRequest, participantLabel, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql } from './requests'
 import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, jobReminderText, owedTaskSql, owedWork, type OwedTask, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TurnoverTiming } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
@@ -46,7 +50,8 @@ type ConversationTurnover = TurnoverTiming & { home: string | null; guest: strin
 type ConversationJob = { task_id: string; version: number; post: { id: string; turnover: ConversationTurnover | null } | null; respond: 0 | 1; has_checklist: 0 | 1 }
 
 type ReservationFacts = {
-  created_at: string; starts_at: string; ends_at: string; timezone: string; party_size: number; status: string; stay: 0 | 1; product_kind: ProductKind; vertical: string | null
+  created_at: string; starts_at: string; ends_at: string; timezone: string; party_size: number; status: BookingStatus; stay: 0 | 1; product_kind: ProductKind; vertical: string | null
+  trip: { location: string | null; cover: MediaPresentation | null; actual_check_out_date: string | null; ongoing_rent: 0 | 1; respond_by: string | null; pay_by: string | null } | null
   confirmation: { at: string; message_id: string; event: 'booking.confirm' | 'payment.payment_captured' } | null
 }
 
@@ -68,7 +73,25 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
       ? platformText(locale, 'cms_metadata.messages.your_booking_is_confirmed_for_party_on_dates', { booking, party, dates })
       : platformText(locale, 'cms_metadata.messages.booking_confirmed_for_party_on_dates', { booking: words?.label ?? platformText(locale, 'cms_metadata.stay.reservation'), party, dates }) }
   }
-  return { at, summary, day: messageTimes(context.timezone, now, locale, messageDayWords(locale)).day(new Date(at)), confirmation }
+  const reservation: NonNullable<ConversationHeader['reservation']> = {
+    at, summary, day: messageTimes(context.timezone, now, locale, messageDayWords(locale)).day(new Date(at)), confirmation,
+  }
+  if (facts.trip) {
+    if (!context.record_title) throw new Error('The reservation has no listing name')
+    const { location, cover, actual_check_out_date, ongoing_rent, respond_by, pay_by } = facts.trip
+    const checkout = actual_check_out_date ?? bookingDay(facts.ends_at, facts.timezone)
+    const today = localDateAt(now, facts.timezone)
+    const ongoing = ongoing_rent === 1
+    const { request_status } = stayRequestProgress({ status: facts.status, respond_by, pay_by })
+    let status: string
+    if (facts.status === 'cancelled') status = platformText(locale, 'stay.phase_cancelled')
+    else if (facts.status === 'pending') status = platformText(locale, request_status ? `stay.${request_status}` : role === 'member' ? 'stay.phase_pending' : 'cms_metadata.messages.request')
+    else if (ongoing) status = platformText(locale, 'cms.rent_month_to_month')
+    else if (today > checkout) status = platformText(locale, 'stay.phase_past')
+    else status = stayWhen(from, checkout, now, facts.timezone, locale) ?? platformText(locale, 'cms.confirmed')
+    reservation.trip = { location, status, dates: formatCalendarRange(from, ongoing ? from : checkout, locale, today), name: context.record_title, image: mediaStillUrl(cover) }
+  }
+  return reservation
 }
 
 /** The class or experience date a session's conversation is for, and when it is, in its own clock. */
@@ -307,6 +330,19 @@ export function prepareConversationPage({ conversationId, userId, organizationId
           'created_at', b.created_at, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'timezone', b.timezone,
           'party_size', b.party_size, 'status', b.status, 'stay', b.product_session_id IS NULL, 'vertical', o.vertical,
           'product_kind', (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id),
+          'trip', CASE WHEN c.kind = 'booking' AND o.vertical = 'lodging' AND b.product_session_id IS NULL THEN json((
+            SELECT json_object(
+              'location', CASE WHEN c.viewer_role = 'member' OR b.status = 'confirmed' THEN NULLIF(TRIM(json_extract(place.address, '$.locality')), '') END,
+              'cover', json((SELECT json_object('kind', ma.kind, 'public_url', ma.public_url, 'thumbnail_url', ma.thumbnail_url)
+                FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
+                WHERE mp.id = ${productCoverPlacementIdSql('b.organization_id', 'b.product_id')})),
+              'actual_check_out_date', b.actual_check_out_date, 'ongoing_rent', ${ONGOING_RENT_SQL},
+              'respond_by', CASE WHEN b.status = 'pending' THEN ${stayRequestRespondBySql('b')} END,
+              'pay_by', CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN ${stayRequestPayBySql('c.id')} END)
+            FROM product_stay_configs home
+            LEFT JOIN business_locations place ON place.organization_id = home.organization_id AND place.id = home.location_id
+            WHERE home.organization_id = b.organization_id AND home.product_id = b.product_id
+          )) END,
           'confirmation', CASE WHEN c.kind = 'booking' AND b.status = 'confirmed' THEN
             (SELECT json_object('at', m.occurred_at, 'message_id', m.id, 'event', m.event_name) FROM messages m
               WHERE m.organization_id = c.organization_id AND m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})

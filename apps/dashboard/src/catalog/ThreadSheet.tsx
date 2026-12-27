@@ -5,7 +5,7 @@ import { Text, TextInput } from '../Typography'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import { isAirbnbSupport, type ConversationDetails, type ConversationPage, type ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
-import { useMessage, Said, type CatalogInk } from './ink'
+import { alpha, useMessage, Said, type CatalogInk } from './ink'
 import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
 import { Avatar } from './Rows'
 import { ChoicePicker } from './CatalogForm'
@@ -14,6 +14,7 @@ import { DocumentSheet } from '../DocumentSheet'
 import { Picture } from '../Picture'
 import { ChevronRight } from '../Glyphs'
 import { SectionHeading } from '../FormControls'
+import { useImage } from './link'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
@@ -28,6 +29,8 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
   const say = useMessage(undefined, host)
   const conversation = page.conversation
+  const image = useImage()
+  const trip = reservationTo && conversation.reservation?.trip
   const [details, setDetails] = useState<ConversationDetails | null>(null)
   const [memberFailure, setMemberFailure] = useState('')
   const [readError, setReadError] = useState('')
@@ -163,10 +166,18 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
   const can = details?.actions
   const photos = details ? allPhotos ? details.photos : details.photos.slice(0, 3) : []
   const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
+  const showReservation = reservationTo ? () => { close(); void host.openRoute({ to: reservationTo, presentation: 'page' }) } : null
+  const reservationLabel = L('cms.show_reservation')
+  const gallery = () => details?.photos.length ? <>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>{heading(L('cms.gallery'))}
+      {details.photos.length > 3 ? <Text accessibilityRole="button" style={{ ...text, fontWeight: '500' }} onPress={() => setAllPhotos(!allPhotos)}>{allPhotos ? L('cms.show_less') : L('cms.show_all')}</Text> : null}</View>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={L('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })} onPress={() => { close(); view(details.photos.map(each => each.url), details.photos.indexOf(photo)) }}>
+      <Image source={{ uri: photo.thumbnail_url }} style={{ width: 104, height: 104, borderRadius: 12, backgroundColor: ink.card }} /></Pressable>)}</View>
+  </> : null
 
   // The shared sheet, as Airbnb's: a bottom sheet on a phone and a centred dialog on a wider screen, under the header every sheet has.
   // A photo opens in the thread's viewer once the sheet has closed.
-  return <DocumentSheet visible={visible} sheet={{ id: 'conversation-sheet', accessibility_label: L('cms.in_this_conversation'), close_label: L('cms.close'), compact_below: 768, max_width: 560, corner_radius: 20 }}
+  return <DocumentSheet visible={visible} sheet={{ id: 'conversation-sheet', accessibility_label: L(trip ? 'cms.details' : 'cms.in_this_conversation'), close_label: L('cms.close'), compact_below: 768, max_width: 560, corner_radius: 20 }}
     ink={ink} busy={busy} dismiss={close}
     footer={reporting ? () => <View accessibilityRole="alert" style={{ padding: 16, gap: 12, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ ...text, fontSize: 18, fontWeight: '600' }}>{reporting.block ? L('cms.block_this_guest') : L('cms.report_this_conversation')}</Text>
@@ -176,6 +187,24 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
       <View style={{ flexDirection: 'row', gap: 8 }}>{button(reporting.block ? L('cms.block_this_guest') : L('cms.report'), () => void move(reporting.block ? 'block' : 'report', reason.trim()), true, !reason.trim())}{button(L('cms.cancel'), () => setReporting(null))}</View>
     </View> : undefined}>
     {() => <View testID="conversation-details" style={{ width: '100%', paddingHorizontal: 24, paddingBottom: 16, gap: 4 }}>
+      {trip && showReservation ? <>
+        <SectionHeading label={L('cms.trip_details')} ink={ink} style={{ marginBottom: 8 }} />
+        <Pressable accessibilityRole="button" disabled={busy} onPress={showReservation}
+          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 134, padding: 16, borderRadius: 16, backgroundColor: ink.card,
+            boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, color: alpha(ink.shadow, 0.18) }] }}>
+          {trip.image ? <Image accessible={false} source={image(trip.image)} style={{ width: 72, height: 72, borderRadius: 12 }} /> : null}
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={{ ...text, fontSize: 16, fontWeight: '700' }}>{trip.location || trip.name}</Text>
+            <Text style={{ color: ink.secondary, fontSize: 14 }}>{trip.status} · {trip.dates}</Text>
+            {trip.location ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 14 }}>{trip.name}</Text> : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 }}>
+              <Text style={{ color: busy ? ink.disabled : ink.text, fontWeight: '600', flexShrink: 1 }}>{reservationLabel}</Text>
+              <ChevronRight size={16} color={busy ? ink.disabled : ink.text} />
+            </View>
+          </View>
+        </Pressable>
+        {heading(L('cms.in_this_conversation'))}
+      </> : null}
       {page.capabilities.can_manage_participants ? <View style={{ gap: 8, marginBottom: 12 }}>
         <Text style={text}>{L('cms.conversation_name')}</Text>
         <TextInput accessibilityLabel={L('cms.conversation_name')} maxLength={100} value={name} onChangeText={setName} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
@@ -192,7 +221,8 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
         </View> : null}
       </View>)}
       {isAirbnbSupport(conversation) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><SupportAvatar name={L('cms.airbnb_support')} image={null} ink={ink} size={48} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
-      {reservationTo ? row(L('cms.show_reservation'), 'i-lucide-calendar-days', () => { close(); void host.openRoute({ to: reservationTo, presentation: 'page' }) }, { opens: true }) : null}
+      {trip ? gallery() : null}
+      {!trip && showReservation ? row(reservationLabel, 'i-lucide-calendar-days', showReservation, { opens: true }) : null}
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), 'i-lucide-users', () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
         {memberFailure ? <ReadFailure message={memberFailure} retry={() => void loadMembers()} color={ink.accent} label={L('cms.retry')} /> : picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
@@ -230,12 +260,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
         {can?.report ? row(L('cms.report'), 'i-lucide-flag', () => { setReason(''); setReporting({ block: false }) }) : null}
         {can?.block ? row(L('cms.block_this_guest'), 'i-lucide-ban', () => { setReason(''); setReporting({ block: true }) }, { danger: true }) : null}
         {can?.unblock ? row(L('cms.unblock'), 'i-lucide-ban', () => void move('unblock')) : null}
-        {details.photos.length ? <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>{heading(L('cms.gallery'))}
-            {details.photos.length > 3 ? <Text accessibilityRole="button" style={{ ...text, fontWeight: '500' }} onPress={() => setAllPhotos(!allPhotos)}>{allPhotos ? L('cms.show_less') : L('cms.show_all')}</Text> : null}</View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={L('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })} onPress={() => { close(); view(details.photos.map(each => each.url), details.photos.indexOf(photo)) }}>
-            <Image source={{ uri: photo.thumbnail_url }} style={{ width: 104, height: 104, borderRadius: 12, backgroundColor: ink.card }} /></Pressable>)}</View>
-        </> : null}
+        {!trip ? gallery() : null}
       </> : null}
     </View>}
   </DocumentSheet>

@@ -2124,6 +2124,7 @@
   "cms.contact_information": "Informations sur le contact",
   "cms.tenant_information": "Informations sur le locataire",
   "cms.trip_information": "Informations sur le voyage",
+  "cms.trip_details": "Détails du voyage",
   "cms.booking_information": "Informations sur la réservation",
   "cms.consultation_information": "Informations sur la consultation",
   "cms.home_information": "Informations sur le logement",

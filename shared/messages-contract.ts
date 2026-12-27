@@ -163,6 +163,7 @@ export interface ConversationHeader {
     summary: string
     day: Extract<ConversationEntry, { type: 'day' }>
     confirmation: { message_id: string | null; text: string } | null
+    trip?: { location: string | null; status: string; dates: string; name: string; image: string | null }
   }
   participants: ConversationParticipant[]
   composer: { channel: 'airbnb' | 'instagram' | 'facebook' | 'email' | 'team' }

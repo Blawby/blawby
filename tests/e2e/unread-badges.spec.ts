@@ -175,27 +175,34 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const closed = resumedSocket.waitForEvent('close')
       let retries = 0
       page.on('websocket', socket => { if (workspaceSocket(socket)) retries++ })
-      // Calendar refreshes on the access event. Hold it too, or its 404 replaces the entire
-      // workspace before we can check the cached Inbox during the first denied read.
+      // The access event can start the Inbox read ahead of the click. Hold Calendar
+      // until the Inbox answers, so its 404 cannot dismiss the workspace first.
+      const releaseCalendar = Promise.withResolvers<undefined>()
       const releaseDenied = Promise.withResolvers<undefined>()
-      await page.route(url => url.pathname === '/api/dashboard/bookings/calendar' || listUrl(url), async route => {
+      await page.route(url => url.pathname === '/api/dashboard/bookings/calendar', async route => {
+        await releaseCalendar.promise
+        await route.continue()
+      })
+      await page.route(listUrl, async route => {
         await releaseDenied.promise
         await route.continue()
       })
       try {
+        const pending = page.waitForRequest(request => request.method() === 'GET' && listUrl(new URL(request.url())))
         const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })
         expect(revoked.status(), await revoked.text()).toBe(200)
         await closed
         await expect(nav.getByTestId('dashboard-nav-unread-unavailable')).toBeVisible()
-        const pending = page.waitForRequest(request => request.method() === 'GET' && listUrl(new URL(request.url())))
         await messages.click()
-        const request = await pending
+        await pending
         await expect(page.locator('#dashboard-panel-organization-messages')).toBeVisible()
         await expect(listRow).toHaveCount(0)
+        const denied = page.waitForResponse(response => response.request().method() === 'GET' && listUrl(new URL(response.url())))
         releaseDenied.resolve(undefined)
-        expect((await request.response())?.status()).toBe(404)
+        expect((await denied).status()).toBe(404)
       } finally {
         releaseDenied.resolve(undefined)
+        releaseCalendar.resolve(undefined)
       }
 
       const unavailable = page.getByTestId('dashboard-not-found')

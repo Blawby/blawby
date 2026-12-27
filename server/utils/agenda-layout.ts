@@ -7,6 +7,7 @@ import { deviceNotificationStates } from './device-notifications'
 import type { BusinessToday, TodayCard, TodayGlyph, TodayItem } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { AgendaScreen, NotificationSheet } from '~/shared/today-screen'
+import type { StayHomeWithPhotos } from '~/server/domain/stays'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
@@ -54,6 +55,7 @@ export function businessTodayScreen(
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
   sections: ReadonlyArray<{ id: string; title: string | null; count: number }>,
+  stayEditorHomes: StayHomeWithPhotos[] | null,
   refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS,
   released = false,
 ): AgendaScreen {
@@ -66,7 +68,7 @@ export function businessTodayScreen(
       presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range) } })
   if (data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
     action: { ...route(base + '/bookings/stay/new', 'create_stay'),
-      ...(data.home_context ? { context: { homes: data.home_context.homes.map(home => ({ ...dashboardStayHome(home) })) } } : {}) } })
+      ...(stayEditorHomes ? { context: { homes: stayEditorHomes.map(home => dashboardStayHome(home)) } } : {}) } })
   if (operations.length) {
     const only = operations.length === 1 ? operations[0] : undefined
     const trigger = group('row', only?.action.kind === 'route' && only.action.presentation === 'dialog' ? 'today-add-task' : 'today-add', 'launcher', [glyph('today-add-icon', 'i-lucide-plus', 'plus')])

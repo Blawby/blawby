@@ -27,7 +27,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom } from '~/server/domain/stays'
+import { prepareStayEditorHomes, prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom, type StayHome, type StayHomeWithPhotos } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
 import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
@@ -89,9 +89,9 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const managed = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${org} END` }
   const management = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN ${org} END` }
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
-  // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
-  const homes = input.document && !input.stayEditorHomes ? null : prepareStayHomesDocument(null)
-  const homePresence = input.document && !homes ? stayHomesPresenceQuery() : null
+  const homes = input.document ? null : prepareStayHomesDocument(null)
+  const editorHomes = input.document && input.stayEditorHomes ? prepareStayEditorHomes() : null
+  const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery() : null
   const paymentQueries = isToday ? [
     unpaidQuery(management, {
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
@@ -129,7 +129,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const count = queries.length
   const paymentsEnd = count + paymentQueries.length
   const tasksEnd = paymentsEnd + (tasks?.queries.length ?? 0)
-  queries.push(...[...paymentQueries, ...(tasks?.queries ?? []), ...(homePresence ? [homePresence] : []), ...(homes?.queries ?? [])].map(query => withViewer(membership, query)))
+  queries.push(...[...paymentQueries, ...(tasks?.queries ?? []), ...(homePresence ? [homePresence] : []), ...((homes ?? editorHomes)?.queries ?? [])].map(query => withViewer(membership, query)))
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(tasksEnd)
     const presence = homePresence
@@ -140,6 +140,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       payments: results.slice(count, paymentsEnd),
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(paymentsEnd, tasksEnd), viewer) : null,
       homes: homes ? homes.read(homeRows) : null,
+      editorHomes: editorHomes ? editorHomes.read(homeRows) : null,
       listingHomes: presence,
     })
   } }
@@ -149,7 +150,8 @@ async function presentToday(
   [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
-    homes: import('~/server/domain/stays').StayHome[] | null; listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
+    homes: StayHome[] | null; editorHomes: StayHomeWithPhotos[] | null;
+    listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }> },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
@@ -538,7 +540,7 @@ async function presentToday(
     }
   }
   // The operator's name for each home, whichever read supplied it.
-  const listingHomes = context.homes?.map(home => ({ ...home, name: home.internal_name })) ?? context.listingHomes
+  const listingHomes = (context.homes ?? context.editorHomes)?.map(({ product_id, internal_name: name, timezone, listing_status }) => ({ product_id, name, timezone, listing_status })) ?? context.listingHomes
   // A home Airbnb is not taking bookings for is the owner's work until Channex or Airbnb says otherwise; it has no skip, because skipping it would hide the very listing that stopped selling.
   const unlistedHomes = range === 'today' && administration
     ? listingHomes.filter(home => home.listing_status.channels.some(channel => channel.channel === 'airbnb' && channel.status === 'unlisted')) : []
@@ -622,7 +624,8 @@ async function presentToday(
   const feed = { ...response, website }
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
-      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections, refreshSeconds, event !== undefined && releasedApp(event),
+      viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections,
+      context.editorHomes, refreshSeconds, event !== undefined && releasedApp(event),
     ),
     // The work read includes undated tasks and every local day through today, even when showing Upcoming.
     has_today_work: unlistedHomes.length > 0 || works.some(work => work.viewer_does && isTodaysWork(work, now)),

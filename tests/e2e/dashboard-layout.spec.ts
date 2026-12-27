@@ -1227,8 +1227,13 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expect(show).toContainText(` · ${formatCalendarRange(stay.check_in_date, stay.check_out_date, 'en', today)}`)
   await expect.poll(() => show.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await expect(people).toBeVisible()
-  expect((await trip.boundingBox())!.y).toBeLessThan((await show.boundingBox())!.y)
-  expect((await show.boundingBox())!.y).toBeLessThan((await people.boundingBox())!.y)
+  // Wait for the sheet to finish sliding before comparing positions from separate browser reads.
+  await show.click({ trial: true })
+  const titleBox = (await trip.boundingBox())!
+  const cardBox = (await show.boundingBox())!
+  const peopleBox = (await people.boundingBox())!
+  expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(cardBox.y)
+  expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(peopleBox.y)
   await shot('trip-details-375')
   await show.click()
   const record = page.locator('#dashboard-panel-booking-details')

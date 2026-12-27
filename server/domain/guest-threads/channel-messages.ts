@@ -6,7 +6,7 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { publishConversationEvent, publishStayInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { channexAccount, channexList, ChannexError, productionTransfer, type ChannexEnv } from '~/server/integrations/channex/client'
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
-import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
+import { getChannexThread, listChannexMessages, listChannexThreads, parseChannexMessageWebhook, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, type ProviderReplyOutcome } from './deliveries'
 import { resolveScheduledDeliveryFailure } from './repository'
@@ -382,25 +382,30 @@ async function reimportedThread(db: DbClient, env: ChannexEnv, home: HomeMapping
   return meta?.thread_id === thread.otaThreadId && meta.listing_id === row.listing_id ? row : null
 }
 
-export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, expectedMessageId?: string): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }> {
+export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadId: string, expectedPropertyId: string, assignedBookingId?: string, webhookMessage?: ChannexMessage): Promise<{ status: 'mirrored'; conversation_id: string; messages: number } | { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }> {
   const home = await homeMapping(db, expectedPropertyId)
   if (!home || home.enabled !== 1) {
     if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) fail(503, 'CHANNEL_PROPERTY_NOT_READY', 'The message property is awaiting account transfer', 'property_id')
     return { status: 'ignored_disconnected' }
   }
-  // The thread its conversation left when Airbnb moved the reservation to another listing: the conversation goes on at its new address.
-  const moved = await queryFirst<{ conversation_id: string }>(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND moved_from_thread_id = ?", [threadId])
+  // A thread retired by an alteration still points to the conversation on its new home.
+  const moved = await queryFirst<{ conversation_id: string }>(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND moved_from_thread_id = ? AND organization_id = ?", [threadId, home.organization_id])
   if (moved) return { status: 'moved', conversation_id: moved.conversation_id }
   const account = channexAccount(env, expectedPropertyId)
-  const thread = await getChannexThread(account, threadId)
-  if (thread.propertyId !== expectedPropertyId) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
-  const original = thread.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, thread.channelId])
-    ? await reimportedThread(db, env, home, thread) : undefined
-  if (original === null) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
-  if (assignedBookingId !== undefined && thread.bookingId !== assignedBookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The assignment event does not match the provider conversation', 'payload.booking_id')
-  const messages = await listChannexMessages(account, threadId)
-  if (expectedMessageId !== undefined && !messages.some(message => message.id === expectedMessageId)) fail(409, 'CHANNEL_MESSAGE_NOT_READY', 'The provider conversation does not yet contain the webhook message', 'payload.id')
-  const mapping = original ?? await adoptThread(db, env, home, thread)
+  let original: Awaited<ReturnType<typeof reimportedThread>> | undefined
+  let mapping = webhookMessage ? await queryFirst<ChannelThreadMapping>(db, `SELECT * FROM channel_threads
+    WHERE provider = 'channex' AND external_thread_id = ? AND organization_id = ? AND product_id = ?`,
+    [threadId, home.organization_id, home.product_id]) : null
+  if (!mapping) {
+    const thread = await getChannexThread(account, threadId)
+    if (thread.propertyId !== expectedPropertyId) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+    original = thread.channelId !== null && !await queryFirst(db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND channel_id = ? AND enabled = 1', [home.organization_id, home.product_id, thread.channelId])
+      ? await reimportedThread(db, env, home, thread) : undefined
+    if (original === null) fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
+    if (assignedBookingId !== undefined && thread.bookingId !== assignedBookingId) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The assignment event does not match the provider conversation', 'payload.booking_id')
+    mapping = original ?? await adoptThread(db, env, home, thread)
+  }
+  const messages = webhookMessage ? [webhookMessage] : await listChannexMessages(account, threadId)
   // The provider query explicitly asks for ascending order. Keep its order; do not invent an absolute
   // ordering by converting offset-free timestamps through the server's timezone.
   for (const message of messages) await mirrorMessage(db, env, mapping, message)
@@ -419,12 +424,8 @@ export async function mirrorChannexThread(db: DbClient, env: ChannelEnv, threadI
 }
 
 /**
- * Webhooks are pull triggers; guest data in their payload is never an authority.
- *
- * A `message` event is Channex telling us a guest wrote ("triggered when new
- * chat message from a guest is registered at Channex"), so the message it
- * names is the one the owners are told about, once its mirrored entry says a
- * guest sent it. An `inquiry` event is a guest asking about dates before
+ * A verified `message` event carries the message it adds to the connected
+ * workspace’s inbox. An `inquiry` event is a guest asking about dates before
  * booking: the owners are told the dates and Airbnb's reply deadline, read from
  * the live feed event it names, beside the alert for its first message. A
  * backfill and a booking assignment alert nothing; a conversation's history
@@ -444,10 +445,10 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   const payload = body.payload as Record<string, unknown>
   const threadId = required(payload.message_thread_id, 'payload.message_thread_id')
   if (body.event !== 'message_thread_booking_assigned' && required(payload.property_id, 'payload.property_id') !== propertyId) fail(400, 'INVALID_WEBHOOK', 'Webhook property IDs disagree', 'payload.property_id')
-  const messageId = body.event === 'message' ? required(payload.id, 'payload.id') : undefined
+  const message = body.event === 'message' ? parseChannexMessageWebhook(payload, body.timestamp, threadId, channexAccount(env, propertyId)) : undefined
   const inquiryId = body.event === 'inquiry' ? required(payload.live_feed_event_id, 'payload.live_feed_event_id') : undefined
   const mirrored = await mirrorChannexThread(db, env, threadId, propertyId,
-    body.event === 'message_thread_booking_assigned' ? required(payload.booking_id, 'payload.booking_id') : undefined, messageId)
+    body.event === 'message_thread_booking_assigned' ? required(payload.booking_id, 'payload.booking_id') : undefined, message)
   if (mirrored.status !== 'mirrored') return mirrored
   if (inquiryId !== undefined) {
     // The inquiry's own facts come from the event Channex holds, not the webhook body.
@@ -477,9 +478,9 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
     await notifyAirbnbInquiry(env, db, { threadId: mirrored.conversation_id, messageId: message.id, inquiry })
     return mirrored
   }
-  if (messageId === undefined) return mirrored
+  if (!message) return mirrored
   // A moved conversation's history redelivered under new ids records no entry: there is nothing new to tell.
-  const entry = await findMessageByDedupeKey(db, `channex-message:${messageId}`)
+  const entry = await findMessageByDedupeKey(db, `channex-message:${message.id}`)
   // The guest's and Airbnb Support's messages alert the owners; the host's own Airbnb messages do not.
   if (!entry || (entry.author_kind !== 'guest' && !isAirbnbSupportMessage(entry)) || entry.conversation_id !== mirrored.conversation_id) return mirrored
   // An inquiry opens with the guest's message, and Channex raises the inquiry

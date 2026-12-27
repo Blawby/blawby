@@ -29,7 +29,7 @@ export interface ChannexMessage {
   text: string | null
   attachments: string[]
   insertedAt: string
-  updatedAt: string
+  updatedAt?: string
   meta?: JsonRecord | null
 }
 
@@ -129,11 +129,7 @@ function attachmentUrl(value: unknown, env: ChannexEnv, label: string, field: st
   return url.href
 }
 
-export function parseChannexMessage(value: unknown, env: ChannexEnv): ChannexMessage {
-  const row = read('message', 'data', () => resource(value, 'message'))
-  if (!row.id.trim()) fail('message', 'id', 'Expected a nonblank message ID')
-  const label = `message:${row.id}`
-  const attributes = row.attributes
+function messageContent(attributes: JsonRecord, env: ChannexEnv, label: string) {
   if (!Array.isArray(attributes.attachments)) fail(label, 'attachments', 'Expected an attachment-link array')
   const attachments = attributes.attachments.map((link, index) => attachmentUrl(link, env, label, `attachments[${index}]`))
   const text = attributes.message
@@ -146,15 +142,29 @@ export function parseChannexMessage(value: unknown, env: ChannexEnv): ChannexMes
   const meta = attributes.meta === undefined || attributes.meta === null
     ? attributes.meta
     : read(label, 'meta', () => object(attributes.meta, 'meta'))
+  return { sender, text, attachments, ...(meta === undefined ? {} : { meta }) } satisfies Pick<ChannexMessage, 'sender' | 'text' | 'attachments' | 'meta'>
+}
+
+export function parseChannexMessage(value: unknown, env: ChannexEnv): ChannexMessage {
+  const row = read('message', 'data', () => resource(value, 'message'))
+  if (!row.id.trim()) fail('message', 'id', 'Expected a nonblank message ID')
+  const label = `message:${row.id}`
   return {
     id: row.id,
     threadId: relation(row, 'message_thread')!,
-    sender,
-    text,
-    attachments,
-    insertedAt: providerTimestamp(attributes.inserted_at, label, 'inserted_at'),
-    updatedAt: providerTimestamp(attributes.updated_at, label, 'updated_at'),
-    ...(meta === undefined ? {} : { meta }),
+    ...messageContent(row.attributes, env, label),
+    insertedAt: providerTimestamp(row.attributes.inserted_at, label, 'inserted_at'),
+    updatedAt: providerTimestamp(row.attributes.updated_at, label, 'updated_at'),
+  }
+}
+
+export function parseChannexMessageWebhook(payload: JsonRecord, timestamp: unknown, threadId: string, env: ChannexEnv): ChannexMessage {
+  const id = read('message webhook', 'payload.id', () => string(payload.id, 'payload.id'))
+  return {
+    id,
+    threadId,
+    ...messageContent(payload, env, `message webhook:${id}`),
+    insertedAt: providerTimestamp(timestamp, 'message webhook', 'timestamp'),
   }
 }
 

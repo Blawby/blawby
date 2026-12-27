@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { getIcons } from '@iconify/utils'
 import { visualizer } from 'rollup-plugin-visualizer'
@@ -316,6 +317,10 @@ export default defineNuxtConfig({
     },
     async 'nitro:build:before'(nitro) {
       if (nitro.options.dev) return
+      if (nitro.options.preset === 'cloudflare-module' && nitro.options.builder === 'rolldown') {
+        // Match only the bare import. Workers have no terminal to initialize.
+        nitro.options.alias['consola$'] = fileURLToPath(import.meta.resolve('consola/basic'))
+      }
       // Run with the catalog check's Node resolver, isolated from Nuxt's build process.
       const { stdout } = await promisify(execFile)(process.execPath, [
         '--import', './tests/unit/support/register-aliases.mjs',

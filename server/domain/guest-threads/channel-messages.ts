@@ -8,7 +8,7 @@ import { channexAccount, channexList, ChannexError, productionTransfer, type Cha
 import { landBookingRevision, pendingBookingRevisions } from '~/server/integrations/channex/booking-revisions'
 import { getChannexThread, listChannexMessages, listChannexThreads, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
-import { getDeliveryById, getDeliveryByProviderMessageId, isDeliverySent, recordDeliveryOutcome } from './deliveries'
+import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, type ProviderReplyOutcome } from './deliveries'
 import { resolveScheduledDeliveryFailure } from './repository'
 import { assertMessagePhotos, attachGuestPhotos, hasMessagePhotos, isMessagePhoto, sortGuestFiles, type MessagePhoto } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
@@ -514,11 +514,7 @@ export async function backfillChannexMessages(db: DbClient, env: ChannelEnv, pro
 }
 
 /** Channel replies use the same canonical ledger, photo owner and delivery receipts as every inbox reply. */
-export type ChannelReplyOutcome = { ok: true; message: MessageRow } | {
-  ok: false; status: 409 | 502; code: 'CHANNEL_REPLY_FAILED'; field: 'delivery.status'; message: string
-  mutation_applied: true; operation_completed: false; request_id: string; retry_with_same_idempotency_key: true
-  provider_error?: ChannexError['data']
-}
+type ChannelReplyOutcome = ProviderReplyOutcome & { provider_error?: ChannexError['data'] }
 
 export async function replyThroughChannex(db: DbClient, env: ChannexEnv & UploadResolvedMediaInput['env'] & { MEDIA_BUCKET?: R2Bucket }, input: {
   mapping: ChannelThreadMapping & { property_id: string | null }; body: string; guard: ConversationGuard
@@ -526,14 +522,11 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   commit: () => Promise<MessageRow>
   receipt: GuestThreadDeliveryRow | null
   deliveryId: string
+  messageId: string
   photoCount: number
 }): Promise<ChannelReplyOutcome> {
   const { deliveryId } = input
-  if (input.receipt && isDeliverySent(input.receipt)) {
-    const entry = await input.commit()
-    if (!input.receipt.provider_message_id?.trim()) fail(500, 'CHANNEL_RECEIPT_INVALID', 'A successful channel reply has no provider message ID', 'delivery.provider_message_id')
-    return { ok: true, message: entry }
-  }
+  if (input.receipt) return recordedProviderReply(await input.commit(), input.receipt)
   // Whether the home may still be written to is the caller's (guestReplyDestination);
   // proven accepted replays above remain safe even after it is disconnected.
   if (!input.mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before replying', 'property_id')
@@ -551,12 +544,9 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
     fail(502, 'INVALID_PROVIDER_RESPONSE', 'The provider conversation is outside its local property mapping', 'relationships.property')
   }
   const entry = await input.commit()
-  const receipt = input.receipt ?? await getDeliveryById(db, deliveryId)
+  const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) fail(500, 'CHANNEL_RECEIPT_INVALID', 'The reply has no matching delivery receipt', 'delivery')
-  if (isDeliverySent(receipt)) {
-    if (!receipt.provider_message_id?.trim()) fail(500, 'CHANNEL_RECEIPT_INVALID', 'A successful channel reply has no provider message ID', 'delivery.provider_message_id')
-    return { ok: true, message: entry }
-  }
+  if (entry.id !== input.messageId || receipt.status !== 'pending') return recordedProviderReply(entry, receipt)
   let photo: ReturnType<typeof assertMessagePhotos>[number] | undefined
   if (input.photoCount) {
     const placed = await queryAll<{ asset_id: string }>(db, "SELECT mp.asset_id FROM media_placements mp JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active' WHERE mp.organization_id = ? AND mp.owner_type = 'message' AND mp.owner_id = ? AND mp.slot = 'attachments' AND mp.status = 'active'", [input.mapping.organization_id, entry.id])
@@ -580,26 +570,15 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
     photo = assertMessagePhotos([{ filename: asset.file_name, bytes }])[0]!
     if (asset.provider === 'cloudflare_r2' && photo.contentType !== asset.mime_type) fail(409, 'CHANNEL_REPLY_PHOTO_UNAVAILABLE', 'The saved reply photo type differs from its recorded file', 'photos')
   }
-  // One send at a time per reply: a pending or failed reply is claimed; one already being sent is not.
-  const claim = await execute(db, `UPDATE guest_thread_deliveries SET status = 'sending', error = NULL, updated_at = ?
-    WHERE id = ? AND status IN ('pending', 'failed')
-      AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = ? AND (${input.guard.sql}))`,
-  [new Date().toISOString(), deliveryId, input.mapping.conversation_id, ...input.guard.params])
-  if (claim.meta.changes !== 1) {
-    await assertMessageWriteAccess(db, input.mapping.conversation_id, input.guard)
-    return { ok: false, status: 409, code: 'CHANNEL_REPLY_FAILED', field: 'delivery.status', message: 'This reply is already being sent.',
-      mutation_applied: true, operation_completed: false, request_id: input.mapping.conversation_id, retry_with_same_idempotency_key: true }
-  }
+  await assertMessageWriteAccess(db, input.mapping.conversation_id, input.guard)
   // Store acceptance and remove any copy that arrived before the provider replied
   // in one batch. Future webhooks see the same receipt at their write boundary.
   let message: ChannexMessage
   try {
     message = await sendChannexMessage(account, input.mapping.external_thread_id, input.body, photo)
   } catch (error) {
-    await recordDeliveryOutcome(db, { deliveryId, status: 'failed', error: error instanceof Error ? error.message : String(error) })
-    return { ok: false, status: 502, code: 'CHANNEL_REPLY_FAILED', field: 'delivery.status', message: 'This reply was not sent. You can retry the same reply.',
-      mutation_applied: true, operation_completed: false, request_id: input.mapping.conversation_id, retry_with_same_idempotency_key: true,
-      ...(error instanceof ChannexError ? { provider_error: error.data } : {}) }
+    const failed = await recordDeliveryOutcome(db, { deliveryId, status: 'failed', error: error instanceof Error ? error.message : String(error) })
+    return { ...recordedProviderReply(entry, failed), ...(error instanceof ChannexError ? { provider_error: error.data } : {}) }
   }
   const echo = `channex-message:${message.id}`
   const echoed = "SELECT id FROM messages WHERE dedupe_key = ? AND conversation_id = ? AND author_kind = 'member' AND event_name = ?"

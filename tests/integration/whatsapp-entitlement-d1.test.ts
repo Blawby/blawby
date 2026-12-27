@@ -105,7 +105,8 @@ test('organization messaging entitlement fences Meta calls while honoring saved 
         assert.equal(metaCalls - before, organizationId === 'paid' ? 1 : 0)
         const entry = await appendMessage(db, { conversationId: id, authorKind: 'guest', authorUserId: null, channel: 'email', body: 'Reply', dedupeKey: `reply-${id}` })
         const replyBefore = metaCalls
-        await notifyGuestThreadReply(providerEnv, db, { organizationId, threadId: id, messageId: entry.id, submissionType: 'contact', submissionId: id, participantLabel: 'Guest', guestEmail: 'guest@proof.example', inboundChannel: 'email' })
+        const reply = { organizationId, threadId: id, messageId: entry.id, submissionType: 'contact', submissionId: id, participantLabel: 'Guest', guestEmail: 'guest@proof.example', inboundChannel: 'email' as const }
+        await Promise.all([notifyGuestThreadReply(providerEnv, db, reply), notifyGuestThreadReply(providerEnv, db, reply)])
         assert.equal(metaCalls - replyBefore, organizationId === 'paid' ? 1 : 0)
         const rows = (await db.prepare('SELECT d.channel,d.status FROM guest_thread_deliveries d JOIN messages e ON e.id=d.message_id WHERE e.conversation_id=?').bind(id).all<{ channel: string; status: string }>()).results
         assert(rows.some(row => row.channel === 'email' && row.status === 'sent'), 'the saved email preference delivers')

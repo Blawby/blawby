@@ -56,6 +56,7 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
       "INSERT INTO user (id, name, email) VALUES ('user-proof', 'Proof Owner', 'owner@proof.example')",
       "INSERT INTO user (id, name, email, emailVerified) VALUES ('guest-proof', 'Proof Guest', 'guest@proof.example', 1)",
       "INSERT INTO member (id, organizationId, userId, role) VALUES ('member-proof','org-proof','user-proof','owner')",
+      "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-proof', 'messages', 1, 0, 0)",
     ]) await db.prepare(statement).run()
     const now = new Date().toISOString()
     const opening = requestInsertQueries({ id: 'contact-proof', kind: 'contact', organization_id: 'org-proof', location_id: null, booking_id: null, user_id: 'guest-proof', payload: { guest: { name: 'Proof Guest', email: 'guest@proof.example', phone: null }, subject: null, consent_at: null, ip_hash: null, answers: [] }, created_at: now }, undefined, { words: 'Hello' })
@@ -454,6 +455,7 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
       "INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('turnover-en', 'org-turnover', 'en', 1, 'published')",
       "INSERT INTO user (id, name, email) VALUES ('owner-turnover', 'Owner', 'owner@provider-proof.com'), ('cleaner-turnover', 'Cleaner', 'cleaner@provider-proof.com'), ('unassigned-turnover', 'Unassigned', 'unassigned@provider-proof.com')",
       "INSERT INTO member (id, organizationId, userId, role) VALUES ('member-owner-turnover', 'org-turnover', 'owner-turnover', 'owner'), ('member-cleaner-turnover', 'org-turnover', 'cleaner-turnover', 'member'), ('member-unassigned-turnover', 'org-turnover', 'unassigned-turnover', 'member')",
+      "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('owner-turnover', 'reservations_bookings', 1, 0, 0)",
       "INSERT INTO business_locations (id, organization_id, slug, title, timezone, status) VALUES ('location-turnover', 'org-turnover', 'retreat', 'Retreat', 'Asia/Bangkok', 'active')",
       "INSERT INTO session (id, expiresAt, token, userId) VALUES ('session-cleaner', unixepoch() + 3600, 'session-token-cleaner', 'cleaner-turnover'), ('session-unassigned', unixepoch() + 3600, 'session-token-unassigned', 'unassigned-turnover')",
     ]) await db.prepare(statement).run()
@@ -478,7 +480,7 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     await notifyStayCancelled(env, db, access.organizationId, stay.id, 'guest', 12345)
 
     const to = (address: string) => emails.filter(email => email.to.includes(address))
-    // One alert per person: the owner has no app and is emailed; the cleaner's app is told, so no email follows.
+    // The owner chose Email and the assigned cleaner uses Push.
     assert.equal(to('owner@provider-proof.com').length, 1)
     assert.equal(to('cleaner@provider-proof.com').length, 0)
     assert.equal(to('unassigned@provider-proof.com').length, 0)

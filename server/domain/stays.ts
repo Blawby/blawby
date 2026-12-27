@@ -859,8 +859,6 @@ function stayHomeQueries(
   const full = projection === 'full'
   const card = projection === 'card'
   const selected = paged && target
-  const published = 'COALESCE(pp.published, 0)'
-  const calendarStatus = `, ${published} AS published`
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,
     ${liveHomeSql('p')} AS live, m.enabled AS channel_enabled, m.import_stage AS channel_stage`
   return [{
@@ -885,7 +883,7 @@ function stayHomeQueries(
                   (SELECT COUNT(DISTINCT mp.asset_id) FROM media_placements mp JOIN media_assets photo ON photo.organization_id = mp.organization_id AND photo.id = mp.asset_id AND photo.status = 'active' AND photo.kind = 'image'
                     WHERE mp.owner_type = 'product' AND mp.owner_id = c.product_id AND mp.organization_id = c.organization_id AND mp.slot IN ('image', 'gallery') AND mp.status = 'active') AS photo_count,
                   b.assigned_member_id, EXISTS(SELECT 1 FROM member_scheduling ms WHERE ms.organization_id = c.organization_id
-                    AND ms.member_id = b.assigned_member_id AND ${PUBLISHED_PROFILE_SQL}) AS host_profile_published` : calendarStatus}
+                    AND ms.member_id = b.assigned_member_id AND ${PUBLISHED_PROFILE_SQL}) AS host_profile_published` : ''}
                 ${card ? '' : `, ${listingGrantSql('c.organization_id', 'c.product_id', viewer.member, 'update', viewer.role)} AS can_edit_nights`}`}`}
       FROM ${selected ? `(${selected.query}) selected CROSS JOIN product_stay_configs c ON c.product_id = selected.product_id` : 'product_stay_configs c'}
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
@@ -894,7 +892,6 @@ function stayHomeQueries(
       JOIN organization o ON o.id = c.organization_id
       ${full ? `LEFT JOIN member assigned_member ON assigned_member.organizationId = b.organization_id AND assigned_member.id = b.assigned_member_id
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
-      ${projection === 'calendar' ? 'LEFT JOIN product_publications pp ON pp.organization_id = c.organization_id AND pp.product_id = c.product_id' : ''}
       ${full || card ? "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'" : ''}
      WHERE c.organization_id = ${organization.query} AND ${includeRemovedWithStays === 'booked' ? '1' : includeRemovedWithStays ? unitHomePresentSql('c', 'p') : presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY ${homeDisplayNameSql}, p.id`,

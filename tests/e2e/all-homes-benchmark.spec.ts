@@ -516,6 +516,8 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
 test('Today, reservation, selected nights and next homes timing', async ({ request, baseURL }, info) => {
   test.skip(process.env.DOCUMENT_BENCHMARK !== '1', 'Dedicated document measurement')
   test.setTimeout(360_000)
+  const tenant = seededTenant('lodging')
+  await loginAs(request, baseURL!, undefined, tenant.organizationId)
   if (turns) {
     await writeFile(`${turns}/${arm}-documents-ready`, '')
     await expect.poll(async () => {
@@ -536,8 +538,6 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
         throw cause
       }
     }, { timeout: 180_000, intervals: [200] }).toBe(true)
-    const tenant = seededTenant('lodging')
-    await loginAs(request, baseURL!, undefined, tenant.organizationId)
     const inventory = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar`, pagination: 'grid' } })
     expect(inventory.status()).toBe(200)
     const operation = catalogScreenDocumentSchema.parse(await inventory.json()).business_calendar?.operation
@@ -571,7 +571,9 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       const d1 = Number(response.headers()['x-d1-duration-ms'])
       expect(Number.isFinite(wall)).toBe(true)
       expect(Number.isFinite(d1)).toBe(true)
-      if (document === 'Selected nights' || document === 'All Homes next page') expect(wall).toBeLessThan(100)
+      if (document === 'Selected nights' || document === 'All Homes next page') {
+        expect.soft(wall, `${arm} pair ${pair} ${document}: wall=${wall} ms, D1=${d1} ms`).toBeLessThan(100)
+      }
       samples.push({ document, wall, d1 })
     }
     if (pair === 0) {

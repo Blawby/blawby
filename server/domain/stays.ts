@@ -1619,7 +1619,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   // The arrival guide is written in the product's batch: both save, or neither does. An import writes its guide on its own, with its edit guard.
   const withProduct = arrival !== null && !stayImport
   const saved = Object.keys(patch).length || withProduct ? await updateProduct(db, { organizationId: access.organizationId, productId,
-    patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport, locale,
+    patch: { ...patch, updated_at: updatedAt ?? (stay.calendar_rules !== undefined ? home.updated_at : undefined) }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport, locale,
     ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) }) : null
   const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }, pricing ? undefined : body.calendar_rules) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.

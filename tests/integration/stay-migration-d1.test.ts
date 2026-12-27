@@ -95,7 +95,7 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
     assert.equal(moved.remaining, 0)
     const saved = await readStayHome(db, access, home.id)
     assert.equal(saved.min_nights, 21)
-    assert.deepEqual(saved.calendar_rules, { pricing_rules: [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 50 }], gap_nights: 14 })
+    assert.deepEqual(saved.calendar_rules, { max_days_notice: -1, pricing_rules: [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 50 }], gap_nights: 14 })
     assert.deepEqual((await db.prepare("SELECT date, closed, min_stay_arrival FROM product_nights WHERE product_id = ? ORDER BY date").bind(home.id).all()).results, [
       { date: '2026-11-20', closed: 1, min_stay_arrival: null }, { date: '2026-11-21', closed: 1, min_stay_arrival: null },
       { date: '2027-01-10', closed: 1, min_stay_arrival: null }, { date: '2027-01-11', closed: 1, min_stay_arrival: null },

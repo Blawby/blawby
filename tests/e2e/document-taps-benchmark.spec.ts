@@ -147,7 +147,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   const cabin = inventory.all_homes_window.homes[0]!
   const night = cabin.nights.find(item => item.available && !item.closed && !item.booking_id)
   if (!night) throw new Error('The opening home needs an open night')
-  const nights = `${all}/nights?${new URLSearchParams({ view: 'homes', product_ids: JSON.stringify([cabin.home.product_id]), from: night.date, to: addLocalDays(night.date, 1) })}`
+  const nights = `${all}/nights?${new URLSearchParams({ view: 'homes', date: night.date, product_ids: JSON.stringify([cabin.home.product_id]), from: night.date, to: addLocalDays(night.date, 1) })}`
   const inboxDoc = layoutDocumentSchema.parse(await read(inbox))
   const automaticThread = inboxDoc.screen.auto_open
   const automaticThreadDoc = automaticThread ? catalogScreenDocumentSchema.parse(await read(automaticThread)) : undefined

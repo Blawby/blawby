@@ -622,6 +622,7 @@ test('guest and Support messages honor the selected delivery channels', async t 
       ['support', 'agent', true, [{ channel: 'push', status: 'sent' }]],
       ['no-push', 'guest', false, [{ channel: 'push', status: 'failed' }]],
       ['email-preferred', 'guest', false, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'failed' }]],
+      ['email-and-push', 'guest', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
       ['no-device', 'guest', true, []],
       ['routine-email-off', 'guest', true, []],
       ['support-email-off', 'agent', true, []],

@@ -212,25 +212,25 @@ export async function readDashboardMemberResources(
   const scope = slug === undefined ? organization as string | BatchQuery : slug === null ? null : { slug }
   const member = (user: string | BatchQuery, target: string | { slug: string } | BatchQuery) => typeof target === 'object' && 'slug' in target
     ? membershipBySlugQuery(target.slug, user) : membershipByIdQuery(target, user)
-  const combined = (membership: BatchQuery) => options.singleStatement ? mergeStatements(null, [
-    { query: `SELECT ${selectedColumnNames(membership.query).join(', ')} FROM viewer` },
-    ...statements,
-  ], [{ query: `viewer AS MATERIALIZED (${membership.query})`, params: membership.params }]) : undefined
+  let plan: ReturnType<typeof mergeStatements> | undefined
   const queries = (membership: BatchQuery) => {
-    const plan = combined(membership)
-    return plan ? [plan.query] : [membership, ...statements.map(query => withViewer(membership, query))]
+    if (!options.singleStatement) return [membership, ...statements.map(query => withViewer(membership, query))]
+    plan = mergeStatements(null, [
+      { query: `SELECT ${selectedColumnNames(membership.query).join(', ')} FROM viewer` },
+      ...statements,
+    ], [{ query: `viewer AS MATERIALIZED (${membership.query})`, params: membership.params }])
+    return [plan.query]
   }
+  const decode = (results: D1Result[]) => options.singleStatement ? plan!.read(results[0]!) : results
   const auth: DashboardAuthRead = {
     queries: token => scope ? queries(member(dashboardSessionUserQuery(token), scope)) : [],
   }
   const session = await getDashboardSession(event, env, auth)
   if (!session?.user?.id) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
   if (!scope) throw dashboardOrganizationRequired()
-  const membership = member(session.user.id, scope)
-  const read = () => executeBatch(db, queries(membership), { operation: 'Read the authorized CMS resource' })
+  const read = async () => decode(await executeBatch(db, queries(member(session.user.id, scope)), { operation: 'Read the authorized CMS resource' }))
   const cached = !auth.results && !statements.length && typeof scope === 'object' && 'slug' in scope && event.req.method === 'GET' ? scope.slug : null
-  const results = auth.results ?? (cached ? null : await read())
-  const batch = results && options.singleStatement ? combined(membership)!.read(results[0]!) : results
+  const batch = auth.results ? decode(auth.results) : cached ? null : await read()
   const viewer = batch ? batch[0]!.results[0] : await readDashboardMembership(event, cached!, async () => (await read())[0]!.results[0])
   if (!viewer && options.organizationNotFound) throw options.organizationNotFound()
   const resolved = dashboardOrganizationFrom(viewer)

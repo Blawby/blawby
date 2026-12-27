@@ -103,7 +103,9 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
         UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
-        UNION SELECT product_id FROM stay_nights WHERE organization_id = ${org} AND date >= ? AND date <= ?) shown`, params: [wideTo, wideFrom, addLocalDays(from, -1), to] } })),
+        UNION SELECT p.id FROM products p WHERE p.organization_id = ${org} AND EXISTS (
+          SELECT 1 FROM stay_nights n WHERE n.product_id = p.id AND n.date >= ? AND n.date <= ? AND n.organization_id = p.organization_id
+        )) shown`, params: [wideTo, wideFrom, addLocalDays(from, -1), to] } })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL

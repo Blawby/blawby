@@ -325,21 +325,17 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
           return { origin: performance.timeOrigin, paint, ahead: completion.every(end => end !== undefined) ? Math.max(...completion as number[]) : undefined, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
         }, targets)
         if (phase === 'early') expect(before.ahead, step.name + ' read completed before the early tap').toBeUndefined()
-        const checkReservation = phase === 'ready' && pairedPhone && arm === 'candidate'
-        if (checkReservation) expect(counts.filter(request => request.path === destination), `${step.name} reservation reads before opening`).toHaveLength(0)
-        const reservationRead = checkReservation
-          ? page.waitForResponse(response => response.request().method() === 'GET' && response.url() === new URL(destination, baseURL).href)
-          : undefined
-        const [tap, reservationResponse] = await Promise.all([
-          markTap(page, source, step.marker, step.editable, step.markerDocument !== undefined),
-          reservationRead,
-        ])
-        if (reservationResponse) {
-          expect(reservationResponse.status()).toBe(200)
-          expect(await reservationResponse.finished()).toBeNull()
-          const reads = counts.filter(request => request.path === destination)
-          expect(reads, `${step.name} reservation reads on first opening`).toHaveLength(1)
-          expect(reads[0]!.at, `${step.name} reservation read started after the tap`).toBeGreaterThanOrEqual(before.origin + tap.start)
+        const pairedReady = phase === 'ready' && pairedPhone
+        if (pairedReady && arm === 'candidate') {
+          expect(counts.filter(request => request.path === destination), `${step.name} reservation reads before opening`).toHaveLength(0)
+        }
+        const tap = await markTap(page, source, step.marker, step.editable, step.markerDocument !== undefined)
+        if (pairedReady) {
+          // Both builds read the reservation on entry. Let that read finish before measuring either revisit.
+          await page.waitForFunction(({ href, start }) => performance.getEntriesByName(href).some(entry =>
+            entry.startTime >= start && (entry as PerformanceResourceTiming).responseStatus === 200
+          ), { href: new URL(destination, baseURL).href, start: tap.start }, { timeout: 12_000 })
+          if (arm === 'candidate') expect(counts.filter(request => request.path === destination), `${step.name} reservation reads on first opening`).toHaveLength(1)
         }
         let revisit
         if (phase === 'ready') {

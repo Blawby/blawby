@@ -66,7 +66,7 @@ async function markTap(page: Page, control: Locator, marker: string, editable?: 
   return page.evaluate(captureScripts => {
     const tap = Reflect.get(window, 'tapResult') as { elapsed: number; editable?: number; input: number; start: number }
     if (!captureScripts) return tap
-    // Read the browser's completed script timings after the composer paint measurement.
+    // Read completed script timings after the destination has painted and any required editor is editable.
     const scripts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).flatMap(entry => {
       const url = new URL(entry.name)
       const name = url.origin === location.origin && /^\/_expo\/static\/js\/web\/([^/]+\.js)$/.exec(url.pathname)?.[1]
@@ -329,7 +329,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         if (pairedReady && arm === 'candidate') {
           expect(counts.filter(request => request.path === destination), `${step.name} reservation reads before opening`).toHaveLength(0)
         }
-        const tap = await markTap(page, source, step.marker, step.editable, step.markerDocument !== undefined)
+        const tap = await markTap(page, source, step.marker, step.editable, phase === 'early' || step.markerDocument !== undefined)
         if (pairedReady) {
           // Both builds read the reservation on entry. Let that read finish before measuring either revisit.
           await page.waitForFunction(({ href, start }) => performance.getEntriesByName(href).some(entry =>

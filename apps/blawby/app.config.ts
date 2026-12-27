@@ -22,6 +22,7 @@ const locales = Object.fromEntries([
 
 // EAS Build supplies Firebase's Android config as the GOOGLE_SERVICES_JSON file variable; a local build without it has no FCM push.
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON
+const invitationHost = /^https:\/\/((?:staging\.)?blawby\.com)\/?$/.exec(process.env.EXPO_PUBLIC_API_BASE_URL ?? '')?.[1]
 
 export default (): ExpoConfig => withEarlierAppScenes({
   name: 'Blawby',
@@ -53,7 +54,12 @@ export default (): ExpoConfig => withEarlierAppScenes({
         { scheme: 'https', host: 'staging.blawby.com', pathPrefix: '/dashboard' },
       ],
       category: ['BROWSABLE', 'DEFAULT'],
-    }],
+    }, ...invitationHost ? [{
+      action: 'VIEW',
+      autoVerify: true,
+      data: { scheme: 'https', host: invitationHost, pathPrefix: '/accept-invitation/' },
+      category: ['BROWSABLE', 'DEFAULT'],
+    }] : []],
   },
   plugins: [
     'expo-router',

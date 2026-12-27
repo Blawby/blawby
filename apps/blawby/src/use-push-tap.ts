@@ -5,13 +5,30 @@ import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { useRootNavigationState } from 'expo-router/build/hooks/useRootNavigationState'
 import { followWarmDashboardLink } from '../app/+native-intent'
+import { reportExpoError } from './error-report'
+
+function pushData({ content, trigger }: Notifications.NotificationRequest) {
+  // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
+  return Platform.OS === 'ios' && trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : content.data
+}
+
+/** The focused iOS dashboard supplies the reader and business for foreground presentation. */
+export function presentWorkspacePush(userId: string, organizationId: string) {
+  Notifications.setNotificationHandler({
+    async handleNotification({ request }) {
+      const data = pushData(request)
+      const show = data?.user_id === userId && data.organization_id === organizationId
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false }
+    },
+    handleError: (_id, error) => { void reportExpoError(error, 'Dashboard screen') },
+  })
+  return () => Notifications.setNotificationHandler(null)
+}
 
 /** Where a tap on a notification goes for the signed-in reader: its dashboard page, or a web page it names; nothing for another reader's. */
 export function tapDestination(tap: Notifications.NotificationResponse, userId: string | undefined): { path: string } | { url: string } | undefined {
   if (tap.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return
-  const { content, trigger } = tap.notification.request
-  // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
-  const data = Platform.OS === 'ios' && trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : content.data
+  const data = pushData(tap.notification.request)
   if (!userId || data?.user_id !== userId) return
   const path = data.path
   if (typeof path === 'string' && path.startsWith('/dashboard/') && resolveDashboardLevels(path).length) return { path }

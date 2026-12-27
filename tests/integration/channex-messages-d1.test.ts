@@ -274,6 +274,7 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     await mirrorChannexThread(db, env, 'thread', 'property')
     assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
 
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 1, 0, 0)").bind(OWNER).run()
     // The inquiry can arrive with an older guest message already present. Its own system entry must establish its provenance.
     const bookingDetails = { property_id: 'property', checkin_date: '2027-01-10', checkout_date: '2027-01-13', nights: 3,
       number_of_adults: 2, number_of_children: 0, number_of_infants: 0, number_of_pets: 0,
@@ -564,7 +565,7 @@ test('Airbnb\'s revisions of a moved reservation reach the listing it was booked
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('a guest message reaches each person once: their app, email only when chosen, and Support always by email', async t => {
+test('guest and Support messages honor the selected delivery channels', async t => {
   const { runtime, db, env } = await boot()
   const provider = new Provider()
   const signingKey = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
@@ -588,12 +589,12 @@ test('a guest message reaches each person once: their app, email only when chose
 
     for (const [id, sender, accepted, expected] of [
       ['routine', 'guest', true, [{ channel: 'push', status: 'sent' }]],
-      ['support', 'agent', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
+      ['support', 'agent', true, [{ channel: 'push', status: 'sent' }]],
       ['no-push', 'guest', false, [{ channel: 'push', status: 'failed' }]],
       ['email-preferred', 'guest', false, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'failed' }]],
       ['no-device', 'guest', true, []],
       ['routine-email-off', 'guest', true, []],
-      ['support-email-off', 'agent', true, [{ channel: 'email', status: 'sent' }]],
+      ['support-email-off', 'agent', true, []],
       // The host's own reply on Airbnb arrives as its own message event and alerts nobody.
       ['host-on-airbnb', 'property', true, []],
     ] as const) {

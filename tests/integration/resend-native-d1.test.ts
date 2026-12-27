@@ -673,7 +673,7 @@ async function seedUsers(db: D1Database) {
     "INSERT INTO user (id, name, email, emailVerified, isAnonymous) VALUES ('user-anonymous', 'Anonymous', 'anonymous@provider-proof.com', 1, 1)",
     "INSERT INTO user (id, name, email, emailVerified) VALUES ('user-fixture', 'Fixture', 'fixture@example.test', 1)",
     "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-off', 'product_news', 0, 0, 0)",
-    "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'messages', 0, 1, 1)",
+    "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'product_news', 1, 0, 0)",
   ]) await db.prepare(statement).run()
 }
 
@@ -711,7 +711,7 @@ test('Product News reconciliation projects eligible users onto the Segment and T
 
     // A failed Resend operation is reported, not skipped over.
     resend.failNext('PATCH /contacts/on@provider-proof.com/topics')
-    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'product_news', 0, 0, 0)").run()
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'product_news', 0, 0, 0) ON CONFLICT (user_id, category) DO UPDATE SET email_enabled = excluded.email_enabled").run()
     const failing = await reconcileProductNewsContacts(db, PROVIDER_ENV)
     assert.equal(failing.failures.length, 1)
     assert.match(failing.failures[0]!.error, /contacts\.topics\.update failed \(500 internal_server_error\)/)

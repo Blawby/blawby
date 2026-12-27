@@ -116,15 +116,10 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const grouped = leads.flatMap((home, index) => [home, partners[index]!].filter(Boolean))
   expect(grouped).toHaveLength(10)
   for (const cohort of ['separate', 'five-units'] as const) {
-    if (arm === 'candidate') {
-      for (const home of grouped) {
-        const save = await request.patch(`/api/dashboard/stay-homes/${home.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: null } })
-        expect(save.status(), await save.text()).toBe(200)
-      }
-      if (cohort === 'five-units') for (let index = 0; index < grouped.length; index += 2) {
-        const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: grouped[index + 1]!.id } })
-        expect(save.status(), await save.text()).toBe(200)
-      }
+    const unitsConfigured = cohort === 'five-units'
+    for (let index = 0; index < grouped.length; index += 2) {
+      const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: unitsConfigured ? grouped[index + 1]!.id : null } })
+      expect(save.status(), await save.text()).toBe(200)
     }
     const to = addLocalDays(anchor, 30)
     const routes = [
@@ -138,11 +133,11 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
     for (const [surface, route, params] of routes) {
       const response = await request.get(route, { params })
       expect(response.status(), await response.text()).toBe(200)
-      samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
+      samples.push({ cohort, units_configured: unitsConfigured, surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
     }
     const response = await readLocalTenant(request, tenant.slug, `/api/public/products/${publicHome!.slug}/availability?from=${anchor}&to=${to}`)
     expect(response.status(), await response.text()).toBe(200)
-    samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
+    samples.push({ cohort, units_configured: unitsConfigured, surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
   }
   for (const sample of samples) {
     expect(Number.isFinite(sample.wall_ms)).toBe(true)
@@ -521,6 +516,8 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
 test('Today, reservation, selected nights and next homes timing', async ({ request, baseURL }, info) => {
   test.skip(process.env.DOCUMENT_BENCHMARK !== '1', 'Dedicated document measurement')
   test.setTimeout(360_000)
+  const tenant = seededTenant('lodging')
+  await loginAs(request, baseURL!, undefined, tenant.organizationId)
   if (turns) {
     await writeFile(`${turns}/${arm}-documents-ready`, '')
     await expect.poll(async () => {
@@ -541,8 +538,6 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
         throw cause
       }
     }, { timeout: 180_000, intervals: [200] }).toBe(true)
-    const tenant = seededTenant('lodging')
-    await loginAs(request, baseURL!, undefined, tenant.organizationId)
     const inventory = await request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar`, pagination: 'grid' } })
     expect(inventory.status()).toBe(200)
     const operation = catalogScreenDocumentSchema.parse(await inventory.json()).business_calendar?.operation
@@ -576,7 +571,9 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       const d1 = Number(response.headers()['x-d1-duration-ms'])
       expect(Number.isFinite(wall)).toBe(true)
       expect(Number.isFinite(d1)).toBe(true)
-      if (document === 'Selected nights' || document === 'All Homes next page') expect(wall).toBeLessThan(100)
+      if (document === 'Selected nights' || document === 'All Homes next page') {
+        expect.soft(wall, `${arm} pair ${pair} ${document}: wall=${wall} ms, D1=${d1} ms`).toBeLessThan(100)
+      }
       samples.push({ document, wall, d1 })
     }
     if (pair === 0) {

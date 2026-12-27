@@ -254,18 +254,19 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
     : link(to, () => press(home.product_id))
   const homeMinimum = homeMinimumLabel(labels.minimum_nights, home.min_nights)
   const minimumId = Platform.OS === 'web' && homeMinimum ? 'calendar-home-minimum-' + home.product_id : undefined
-  const cells = columns.map((column, index) => {
-    const night = row.nights.get(column.date)
-    const departing = bars?.bars.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
-    return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
-      night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
-      date={column.date} label={column.label} today={column.date === today} past={column.date < today} active={selected !== null && picks(selected, column.date)}
-      checkoutInset={departing ? departing.right - index * cellWidth : 0} cellWidth={cellWidth}
-      nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
-  })
   const viewport = useMemo(() => ({ offset, cellWidth, bodyWidth }), [offset, cellWidth, bodyWidth])
-  return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
-    <View style={[styles.cells, { left }]}>{cells}{bars?.bars.map(bar => bar.parts.length ? <ReservationBar key={bar.key}
+  // A grid selection changes the pinned control in every row, but only selected rows draw the picked nights.
+  const dateStrip = useMemo(() => {
+    const cells = columns.map((column, index) => {
+      const night = row.nights.get(column.date)
+      const departing = bars?.bars.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
+      return <NightCell key={column.date} homeId={home.product_id} homeName={home.internal_name} minNights={home.min_nights}
+        night={night} covered={Boolean(night?.booking_id && stayAt(stays, night.booking_id, home.product_id, column.date))}
+        date={column.date} label={column.label} today={column.date === today} past={column.date < today} active={selected !== null && picks(selected, column.date)}
+        checkoutInset={departing ? departing.right - index * cellWidth : 0} cellWidth={cellWidth}
+        nightsStyle={nightsStyle} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />
+    })
+    return <View style={[styles.cells, { left }]}>{cells}{bars?.bars.map(bar => bar.parts.length ? <ReservationBar key={bar.key}
       bar={bar} viewport={viewport} start={left - homeWidth + bar.left} scale={scale}
       home={home.internal_name} labels={labels} dayLabel={dayLabel} colors={colors}
       open={() => press(home.product_id, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, home.product_id, bar.day.date, bar.stay)}
@@ -274,6 +275,9 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
       return <Crowd key={crowd.left} crowd={crowd} testID={`stays-more-${home.product_id}-${column.date}`} label={[home.internal_name, column.label, `+${crowd.count}`].join(', ')}
         open={stay => press(home.product_id, column.date, stay)} colors={colors} />
     })}</View>
+  }, [columns, row.nights, bars, home, stays, today, selected, cellWidth, nightsStyle, colors, labels, press, drag, keyDown, left, viewport, homeWidth, scale, dayLabel, blurStay])
+  return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
+    {dateStrip}
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
       <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityLabel={home.internal_name} {...named}
@@ -836,7 +840,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   }, [resizeRows, focusCell])
   const dayLabel = useCallback((date: string) => format.bookingDay.format(Date.parse(date)), [format])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
-    <HomeRow row={item} to={homeTo(item)} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
+    <HomeRow row={item} to={selected?.start ? undefined : homeTo(item)} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} bodyWidth={bodyWidth} scale={Math.max(1, fontScale)} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
       today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null} selectionStart={selected?.start}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />

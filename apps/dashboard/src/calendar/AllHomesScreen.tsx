@@ -284,11 +284,12 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <View style={styles.homeTitle}>
-            <Text numberOfLines={1} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          <Text numberOfLines={1} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {homeMinimum || row.status_tone ? <View style={styles.homeDetails}>
+            {homeMinimum ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text> : null}
+            {homeMinimum && row.status_tone ? <View aria-hidden style={[styles.homeDivider, { backgroundColor: colors.border }]} /> : null}
             {row.status_tone ? <StatusDot booking tone={row.status_tone} ink={colors} /> : null}
-          </View>
-          {homeMinimum ? <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text> : null}
+          </View> : null}
         </View>
         {hintId ? <Text nativeID={hintId} style={styles.homeHint}>{hint}</Text> : null}
       </Name>
@@ -1104,8 +1105,9 @@ const styles = StyleSheet.create({
   coverInitial: allHomesVisual.coverInitial,
   coverImage: { width: '100%', height: '100%' },
   homeText: { flex: 1, minWidth: 0 },
-  homeTitle: allHomesVisual.homeTitle,
   homeName: allHomesVisual.homeName,
+  homeDetails: allHomesVisual.homeDetails,
+  homeDivider: allHomesVisual.homeDivider,
   homeMinimum: allHomesVisual.homeMinimum,
   homeHint: { display: 'none' },
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },

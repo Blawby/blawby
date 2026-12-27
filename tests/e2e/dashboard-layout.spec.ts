@@ -803,6 +803,13 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       if (!rect) throw new Error('The calendar comparison requires a painted element')
       return rect
     }
+    const expectDotBesideMinimum = async (label: typeof staticHome, dot: typeof staticHome) => {
+      const line = await box(label)
+      const marker = await box(dot)
+      expect(marker.x).toBeGreaterThan(line.x + line.width)
+      expect(marker.y).toBeGreaterThanOrEqual(line.y)
+      expect(marker.y + marker.height).toBeLessThanOrEqual(line.y + line.height)
+    }
     const first = await (async () => {
       try {
         await expect(firstFrame).toBeVisible()
@@ -817,6 +824,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         await expect(staticDot).toBeVisible()
         await expect(staticDot).toHaveCSS('width', '8px')
         await expect(staticDot).toHaveCSS('height', '8px')
+        await expectDotBesideMinimum(staticMinimum, staticDot)
         await expect(staticHome).not.toContainText('Unlisted', { useInnerText: true })
         await expect(staticHome).toHaveAccessibleName(internalName)
         await expect(staticHome).toHaveAccessibleDescription(`Unlisted, ${minimum}`)
@@ -890,6 +898,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await expect(liveDot).toBeVisible()
     await expect(liveDot).toHaveCSS('width', '8px')
     await expect(liveDot).toHaveCSS('height', '8px')
+    await expectDotBesideMinimum(liveMinimum, liveDot)
     await expect(liveHome).not.toContainText('Unlisted', { useInnerText: true })
     await expect(liveHome).toHaveRole('link')
     await expect(liveHome).toHaveAccessibleName(internalName)

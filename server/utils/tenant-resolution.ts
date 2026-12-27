@@ -5,11 +5,12 @@ import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from "~/server/db";
 import { TENANT_TYPES, normalizedPath } from "~/server/utils/tenant-routing";
 import { cloudflareEnv, readRequiredBody } from "../utils/api-response";
-import { DASHBOARD_SEGMENTS, platformHostname } from "../utils/domains";
 import {
+  DASHBOARD_SEGMENTS,
   environmentTenantAliasSlug,
   hostnameOf,
   isPlatformHost,
+  platformHostname,
   usesTenantHeader,
 } from "../utils/tenant-hosts";
 import { clearPreviewAuthorization, previewSecretOf, PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY, PUBLIC_WEBSITE_QUERY, resolvePreviewAuthorization } from "../utils/preview-token";

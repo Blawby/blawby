@@ -1,7 +1,7 @@
 import type { Subscription } from '@better-auth/stripe'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
-import type { stripe_connected_accounts } from '~/server/db/schema'
+import { executeBatch, queryAll, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { getPlanEntitlements, type EntitlementsMap } from '~/server/utils/billing-entitlements'
 
@@ -98,7 +98,7 @@ export function checkoutSellerQuery(organization: BatchQuery): BatchQuery {
 }
 
 export function checkoutSellerFromRows(rows: unknown[]) {
-  type Row = typeof stripe_connected_accounts.$inferSelect & {
+  type Row = typeof schema.stripe_connected_accounts.$inferSelect & {
     seller_id: string; seller_slug: string; seller_subdomain: string | null; seller_customer_id: string | null; servicing: number
     seller_status: string; seller_currency: string | null
     subscription_id: string | null; subscription_plan: string; subscription_status: string; period_end: number | null

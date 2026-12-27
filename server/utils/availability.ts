@@ -16,7 +16,8 @@ import { outsideNotice } from '~/shared/availability-settings'
 import { HTTPError } from 'nitro'
 import { prepareOrganizationProduct, readStayAdditionalCancellationOption, readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
 import {
   AVAILABILITY_PAGE_DAYS,
   CAPACITY_CONSUMING_SQL,

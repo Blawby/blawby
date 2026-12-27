@@ -1,6 +1,5 @@
 import { getTableColumns, type Table } from 'drizzle-orm'
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1'
-import * as schema from './schema'
 import { MAX_D1_BATCH_STATEMENTS } from './d1-limits'
 import { publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
 
@@ -132,7 +131,7 @@ export async function executeBatch(
   return results
 }
 
-export { rawClient, schema }
+export { rawClient }
 
 /** Every column of a table under an alias, named so a merged statement can read them back. */
 export function tableColumnsSql(table: Table, alias: string): string {

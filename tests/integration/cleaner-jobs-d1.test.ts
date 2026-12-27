@@ -205,6 +205,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([await found('group of 2'), await found('up'), await found('dee’s 2 checks'), await found('cabin’s group')], [[thread.id], threads.map(item => item.id).sort(), [thread.id], []])
     // The indexed checkout is always at 10, regardless of the calendar day. A group search must use the party size.
     assert.deepEqual([await found('grupo de Dee de 2', 'es'), await found('grupo de Dee de 3', 'es'), await found('grupo de Dee de 10', 'es')], [[thread.id], [], []])
+    assert.deepEqual(await found('limpiar después de 10', 'es'), threads.map(item => item.id).sort())
     // A row carries when its message was sent for the dashboard, which says it in the reader's own zone; the words, for everyone else, are the home's.
     const posted = (await db.prepare('SELECT occurred_at FROM messages WHERE conversation_id = ? ORDER BY sequence DESC LIMIT 1').bind(thread.id).first<{ occurred_at: string }>())!.occurred_at
     const clock = new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(posted))

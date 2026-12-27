@@ -180,9 +180,10 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const party = words.find(word => /^\d+$/.test(word) && forms.some(({ countPhrase }) => {
     if (!countPhrase || countPhrase === COUNT) return false
     if (phrase.includes(` ${countPhrase.replace(COUNT, word)} `)) return true
-    // The reader can stop at the number before the last noun, as in “grupo de Dee de 3 personas”.
+    // A partial “grupo de Dee de 3” still says “grupo”. “Limpiar después de 10” can refer to the checkout time.
     const before = countPhrase.split(COUNT)[0]!
-    return before !== '' && phrase.endsWith(` ${before}${word} `)
+    return before !== '' && phrase.endsWith(` ${before}${word} `) && words.some(term =>
+      forms.every(form => form.tokens.some(parts => parts.includes(term)) === Boolean(form.many)))
   }))
   const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((typed, word): Answer[] => {
     const text = straightQuotes(typed)

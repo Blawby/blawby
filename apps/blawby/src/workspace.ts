@@ -57,6 +57,15 @@ function load() {
   void readWorkspaces()
 }
 
+export function useInitialWorkspaces(id: string | undefined) {
+  useEffect(() => {
+    if (!id) return
+    if (holder !== undefined && holder !== id) { pending = undefined; held = NONE }
+    holder = id
+    if (!held.workspaces && !held.failure && !pending) load()
+  }, [id])
+}
+
 /**
  * The workspace a route is in: the business its address names, otherwise Better Auth's active organization. Account settings is one page at one
  * URL, and someone who opens it from their business is still in their business; their own workspace is reached by switching to it.
@@ -64,12 +73,7 @@ function load() {
 export function useWorkspace(org: string | null, session: { id: string; activeOrganizationId?: string | null } | undefined) {
   const id = session?.id
   const { workspaces, failure } = useSyncExternalStore(subscribe, () => holder === undefined || holder === id ? held : NONE)
-  useEffect(() => {
-    if (!id) return
-    if (holder !== undefined && holder !== id) { pending = undefined; held = NONE }
-    holder = id
-    if (!held.workspaces && !pending) load()
-  }, [id])
+  useInitialWorkspaces(id)
   const business = workspaces?.organizations.find(organization => org ? organization.slug === org : organization.id === session?.activeOrganizationId)
   const workspace = business ? business.workspace : org === null ? workspaces?.personal_workspace : undefined
   return { workspace, business, routed: org ? business : undefined, ready: Boolean(workspaces), failure, chrome: workspaces?.personal_workspace.chrome, load }

@@ -1,6 +1,7 @@
 import { clearInitialURL } from 'expo-linking'
 import { Platform } from 'react-native'
 import { isTeamNotificationReference } from '../../../shared/auth/invitation'
+import { selectedNightsEntryAddress } from '../../../shared/business-calendar'
 import { dashboardRedirect } from '../../../shared/dashboard-route'
 
 // Stripe and Airbnb return to these addresses to end an auth session that WebBrowser is waiting on. Android also hands the address to the app,
@@ -30,7 +31,7 @@ export function nativeInvitationRoute(id: string) {
 /** The dashboard address a link to the app opens, as the website answers it, by Blawby's scheme or the website's address; nothing for any other link. */
 export function linkedDashboardPath(url: string | null) {
   const path = url && /^(?:(?:blawby|krabiclaw):\/\/|https:\/\/(?:staging\.)?blawby\.com\/)(dashboard(?:[/?]|$)[^#]*)/.exec(url)?.[1]
-  return path ? dashboardRedirect('/' + path) ?? '/' + path : undefined
+  return path ? selectedNightsEntryAddress(dashboardRedirect('/' + path) ?? '/' + path) : undefined
 }
 
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {

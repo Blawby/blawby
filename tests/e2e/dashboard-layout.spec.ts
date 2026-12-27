@@ -3607,6 +3607,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
       await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
       await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected, exact: true })).toBeVisible()
+      await expect(page.getByTestId('calendar-day-2027-12-17')).toBeInViewport()
       await page.screenshot({ path: testInfo.outputPath(`calendar-range-${locale}-375.png`) })
     }
     await page.context().addCookies([{ name: 'blawby-language', value: 'en', url: baseURL! }])

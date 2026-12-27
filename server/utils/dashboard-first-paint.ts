@@ -1,6 +1,7 @@
 import type { H3Event } from 'nitro/h3'
 import { setHeader } from 'nitro/h3'
 import { accountScreenView } from '~/shared/account-screen'
+import { selectedNightsEntryAddress } from '~/shared/business-calendar'
 import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
 import { dashboardRefusalDetails, type DashboardFirstPaint, type DashboardNotFound, type DashboardRefusalDetails } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
@@ -56,7 +57,7 @@ const OPENING_HOPS = 3
  * with its homes grid), followed through the rows its screens open on arrival. Every other document is read by the browser.
  */
 export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnswer> {
-  const url = event.url.pathname + event.url.search
+  const url = selectedNightsEntryAddress(event.url.pathname + event.url.search)
   const slug = dashboardOrganizationSlug(event.url.pathname)
   setHeader(event, 'cache-control', 'private, no-store')
   let context: DashboardContext | null = null
@@ -195,7 +196,8 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * The panes of a dashboard URL whose statements the page's batch carries, and how each keeps its rows: first paint draws the pane from them
  * instead of reading it again.
  */
-export function prepareDashboardPanes(event: H3Event, slug: string, url: string, user: string | BatchQuery) {
+export function prepareDashboardPanes(event: H3Event, slug: string, address: string, user: string | BatchQuery) {
+  const url = selectedNightsEntryAddress(address)
   const desktop = desktopDashboardRequest(event)
   const levels = resolveDashboardLevels(url)
   const visible = arrivalLevels(levels, desktop)

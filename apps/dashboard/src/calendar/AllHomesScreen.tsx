@@ -9,8 +9,8 @@ import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ChevronRight, Plus, Search, X } from '../Glyphs'
 import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, TriangleAlert } from '../ScreenGlyphs'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
-import { homeCalendarToday } from '../../../../shared/business-calendar'
-import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
+import { calendarNightRanges, homeCalendarToday, parseCalendarEditorHomeIds } from '../../../../shared/business-calendar'
+import { addLocalDays } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
@@ -336,14 +336,15 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   // The nights the panel beside the grid edits are its address's: a link or a reload draws them, and closing the panel leaves them drawn as they were before it opened.
   const editing = address?.pathname.includes('/calendar/nights') === true
   const routed = useMemo(() => {
-    const ids = editing ? JSON.parse(address!.searchParams.get('product_ids') ?? 'null') as unknown : null
-    if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string')) return null
+    if (!editing || !address) return null
+    const ids = parseCalendarEditorHomeIds(address.searchParams.get('product_ids'))
+    if (!ids) return null
     // Separate dates are a list of [from, to) pairs, each drawn from its first night to its last.
-    const listed = address!.searchParams.get('ranges')
-    const pairs = listed ? JSON.parse(listed) as unknown : [[address!.searchParams.get('from'), address!.searchParams.get('to')]]
-    if (!Array.isArray(pairs) || !pairs.length || !pairs.every(pair => Array.isArray(pair) && isValidCalendarDate(pair[0]) && isValidCalendarDate(pair[1]) && pair[0] < pair[1])) return null
-    const ranges = (pairs as Array<[string, string]>).map(([from, to]) => [from, addLocalDays(to, -1)] as [string, string])
-    return { ids: ids as string[], start: ranges[0]![0], end: ranges.at(-1)![1], ...(listed ? { ranges } : {}) }
+    const listed = address.searchParams.get('ranges')
+    const pairs = calendarNightRanges(address.searchParams)
+    if (!pairs) return null
+    const ranges = pairs.map(([from, to]) => [from, addLocalDays(to, -1)] as [string, string])
+    return { ids, start: ranges[0]![0], end: ranges.at(-1)![1], ...(listed ? { ranges } : {}) }
   }, [editing, route])
   const routedKey = routed && JSON.stringify(routed)
   const [selected, select] = useState<Selected | null>(restored?.selected ?? routed)

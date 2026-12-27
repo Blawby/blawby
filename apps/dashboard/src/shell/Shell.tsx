@@ -4,7 +4,7 @@ import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMe
 import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
 import { Text } from '../Typography'
-import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation, readAheadRoutes } from '../../../../shared/dashboard-presentation'
 import { CONVERSATION_LEVEL_ID, dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { DialogsHidden, useDialogOpen } from '../Dialog'
@@ -23,12 +23,6 @@ import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf, useWorkspaceInk } from '../ink'
 import { EmptyDateLabel } from '../FormControls'
 
-const readAheadRoutes = (value: unknown) => {
-  if (typeof value !== 'object' || value === null) return []
-  const { screen, read_ahead } = value as { screen?: { read_ahead?: unknown }; read_ahead?: unknown }
-  const routes = screen?.read_ahead ?? read_ahead
-  return Array.isArray(routes) ? routes.filter((route): route is string => typeof route === 'string').slice(0, DASHBOARD_READ_AHEAD_LIMIT) : []
-}
 /** The row a layout or catalog document opens beside it on a wide screen. */
 const autoOpen = (value: unknown) => {
   if (typeof value !== 'object' || value === null) return undefined

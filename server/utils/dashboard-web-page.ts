@@ -5,7 +5,7 @@ import { useStorage } from 'nitro/storage'
 import { calendarDocumentRenderers, calendarHomesOperation, dashboardInitialUnread, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage, type DashboardUnavailable } from '~/shared/dashboard-first-paint'
 import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, resolveDashboardLevels } from '~/shared/dashboard-route'
 import type { DashboardLayoutNode, LayoutDocument } from '~/shared/dashboard-layout'
-import { dashboardFontFamily, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardFontFamily, dashboardPresentation, readAheadRoutes } from '~/shared/dashboard-presentation'
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss, dashboardWidthQueries } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardNavCss } from '~/shared/dashboard-web-nav'
@@ -75,6 +75,12 @@ if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) {
     return level.screen === 'business_calendar'
       ? [...scripts, ...calendarDocumentRenderers(payload.paint?.documents[level.documentPath]).flatMap(renderer => expo.screens[renderer]!)] : scripts
   })
+  // A conversation can open on the first tap from Today or Messages, before the shell's idle read.
+  // Start its Expo scripts with the page. Only the shell reads the conversation.
+  if (readAheadRoutes(document).some(to => resolveDashboardLevels(to).some(next =>
+    next.id === CONVERSATION_LEVEL_ID || next.id === ACCOUNT_CONVERSATION_LEVEL_ID))) {
+    paneScripts.push(...expo.screens.catalog!)
+  }
   const leaf = url.pathname.replace(/\/+$/, '').split('/').slice(3).join('/') || 'index'
   const route = Object.hasOwn(expo.routes, leaf) ? expo.routes[leaf]! : expo.routes['[...path]']!
   const screenScripts = [...new Set([...expo.layouts, ...route, ...paneScripts])].filter(src => !expo.bootstrap.includes(src))

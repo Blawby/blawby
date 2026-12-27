@@ -276,8 +276,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal(await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:05')), at(day(4), '18:00').toISOString(), 'only Lee’s turnover is still pending')
 
     // The home is handed to the cook: the job stays in its one conversation, which the cook joins and the cleaner leaves, says who has it now and carries the job for them.
-    // The cleaner keeps email for messages, so what they are told leaves a receipt.
-    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('cleaner', 'messages', 1, 0, 1)").run()
+    // The cleaner enables Tasks email before the reassignment.
+    await db.prepare("UPDATE user_notification_preferences SET email_enabled = 1 WHERE user_id = 'cleaner' AND category = 'tasks'").run()
     await updateStayHome(env, db, manager, cabin.id, { assigned_member_id: 'm-cook' })
     assert.equal((await taskRow(`turnover:${dee.id}`))!.assigned_member_id, 'm-cook')
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:10'))
@@ -294,7 +294,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([await handover('en'), await handover('ja')], [[`Cam has this job now · Clean up after Dee’s group of 2 · Cabin · ${weekday(day(3))}`], [`Camさんが担当になりました · Deeさんのグループ2名の退室後に清掃 · Cabin · ${weekday(day(3), 'ja')}`]])
     assert.deepEqual((await readTeamThread(db, cook, thread.id)).participants.map(person => person.id).sort(), ['admin', 'cook', 'owner'])
     // The cleaner hears the job is no longer theirs.
-    assert.deepEqual(await alerted(release!), [])
+    assert.deepEqual(await alerted(release!), ['cleaner@example.test'])
     // It opens their Tasks: the conversation is no longer theirs, to open or to answer.
     const told = await db.prepare("SELECT email_json FROM guest_thread_deliveries WHERE message_id = ? AND channel = 'email'").bind(release!).first<string>('email_json')
     assert.match(told!, new RegExp(`/dashboard/[^/"]+/tasks`))

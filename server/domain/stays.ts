@@ -1249,6 +1249,8 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if (renamed !== null) patch.name = renamed
   if ('description' in body) patch.description = (body.description as string).trim()
   if (Object.keys(stay).length) patch.stay = stay
+  // Select channel changes against the same revision the product writer replaces.
+  if (stay.calendar_rules !== undefined) patch.updated_at = home.updated_at
   const pricing = 'base_price_minor' in body
   if (pricing) {
     const price = basePrice()
@@ -1267,7 +1269,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   const withProduct = arrival !== null && !stayImport
   const saved = Object.keys(patch).length || withProduct ? await updateProduct(db, { organizationId: access.organizationId, productId, patch, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport,
     ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries(arrival.columns.map(column => [column, body[column]])) } } } : {}) }) : null
-  const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
+  const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }, pricing ? undefined : body.calendar_rules) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false } : null) : touched
   // The product's checks are the ones a valid request can still fail, so it is written first.
@@ -2302,22 +2304,32 @@ const AIRBNB_GUEST_CONTROLS = { pets_allowed: 'allows_pets_as_host', smoking_all
  * rules, cancellation policies, or the calendar. The separate cancellation
  * flag keeps other edits from restating Airbnb's cancellation settings.
  */
-export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean }
+export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean | 'window' }
 
 /** Compare complete normalized snapshots to select the sections this write changes. */
-export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput): AirbnbSettingSections | null {
+export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput, submittedRules: unknown): AirbnbSettingSections | null {
   const changed = (field: 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy') => patch.stay?.[field] !== undefined && patch.stay[field] !== previous.stay?.[field]
-  // The listing's own settings are sent whole whenever the home's rules are saved, so Airbnb equals the home. A home
-  // that never held discounts leaves Airbnb's as they are; discounts a write removes are cleared there.
+  const { max_days_notice: _window, ...rules } = patch.stay?.calendar_rules ?? {}
+  const { max_days_notice: previousWindow, ...previousRules } = previous.stay?.calendar_rules ?? {}
+  const booking = (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
+    || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key])
+  const cancellation = (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed)
+  const availability = (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
+    || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules)))
+  // A repeat of the same window save also leaves Airbnb’s own prices and other settings intact.
+  if (submittedRules !== undefined && (previousWindow !== undefined || Object.hasOwn(submittedRules ?? {}, 'max_days_notice'))
+    && !booking && !cancellation && !availability
+    && JSON.stringify(rules) === JSON.stringify(previousRules)) {
+    return { booking, cancellation, availability, discounts: false, listing: 'window' }
+  }
+  // Other listing changes send the home’s settings together, including the house rules required for pet fees.
   const listing = patch.stay?.calendar_rules !== undefined && (Object.keys(stayListingRules(patch.stay.calendar_rules)).length > 0
     || JSON.stringify(stayListingRules(patch.stay.calendar_rules)) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules)))
   const sections = {
     // Hours and house rules go with the listing's settings: Airbnb takes a pet fee only on a listing that allows pets.
-    booking: listing || (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
-      || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key]),
-    cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
-    availability: (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
-      || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules))),
+    booking: listing || booking,
+    cancellation,
+    availability,
     discounts: patch.stay?.calendar_rules !== undefined && JSON.stringify(stayListingRules(patch.stay.calendar_rules).pricing_rules) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules).pricing_rules),
     listing,
   }
@@ -2409,7 +2421,9 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
     }
     // A changed price or minimum is the listing's price too: Airbnb sells a night the calendar holds no price for at it.
     if (airbnb.length && (changes.nights || changes.settings?.discounts || changes.settings?.listing)) {
-      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, home, { discountsRemoved: changes.settings?.discounts === true })))).find(result => result?.state === 'needs_review') ?? null
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, home, {
+        discountsRemoved: changes.settings?.discounts === true, windowOnly: changes.settings?.listing === 'window',
+      })))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }
     if (!changes.nights) return null

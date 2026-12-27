@@ -685,19 +685,19 @@ type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
  * preparation time, longest stay and request-to-book rule. Each is read first and only the fields the home holds are
  * replaced, so a setting the home leaves unset stays Airbnb's, as do Airbnb's taxes.
  * `discountsRemoved` clears Airbnb's discounts for a home whose own were just removed. A save sends only what differs
- * from Channex's copy.
+ * from Channex's copy. A window-only edit changes the window on the current availability settings.
  */
-export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, price: ListingPrice, { discountsRemoved }: { discountsRemoved: boolean }): Promise<ChannelPush> {
+export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, price: ListingPrice, { discountsRemoved, windowOnly }: { discountsRemoved: boolean; windowOnly: boolean }): Promise<ChannelPush> {
   env = channexAccount(env, row.channel_id)
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const listing = await airbnbMapping(env, path, row)
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its discounts, fees and availability settings were not sent to Airbnb' }
   const mapping = `${path}/mappings/${encodeURIComponent(listing.id)}`
-  const held = stayListingRules(rules)
+  const held = stayListingRules(windowOnly ? { max_days_notice: rules?.max_days_notice } : rules)
   const sendDiscounts = held.pricing_rules !== undefined || discountsRemoved
   // Airbnb's listing price is a whole amount of its currency.
   const listingPrice = (minor: number) => Math.round(minor / 10 ** currencyFractionDigits(price.currency))
-  if (price.base_price_minor !== null || sendDiscounts || held.standard_fees !== undefined || held.guests_included !== undefined || held.price_per_extra_person !== undefined) {
+  if (!windowOnly && (price.base_price_minor !== null || sendDiscounts || held.standard_fees !== undefined || held.guests_included !== undefined || held.price_per_extra_person !== undefined)) {
     const pricing = object(object((await channexRequest(env, `${mapping}/pricing_settings`)).data, 'pricing_settings').attributes, 'pricing_settings.attributes')
     const listed = pricing.standard_fees ?? []
     if (!Array.isArray(listed)) throw new ChannexDataError('Airbnb standard_fees must be a list')

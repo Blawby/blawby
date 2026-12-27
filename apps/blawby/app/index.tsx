@@ -28,7 +28,7 @@ export default function Index() {
   const [session, setSession] = useState<string>()
   const [failure, setFailure] = useState<{ cause: unknown }>()
   // An ordinary signed-in launch needs the workspace list whichever dashboard page opens.
-  useInitialWorkspaces(Platform.OS !== 'web' && !linked && response === null && !tapped ? data?.session.id : undefined)
+  useInitialWorkspaces(Platform.OS !== 'web' && !linked && response === null && tapped === undefined ? data?.session.id : undefined)
   function load() {
     setFailure(undefined)
     api('/api/post-login?format=json').then(value => setSession((value as { destination: string }).destination), (cause: unknown) => setFailure({ cause }))

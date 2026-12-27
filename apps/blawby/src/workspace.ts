@@ -62,7 +62,7 @@ export function useInitialWorkspaces(id: string | undefined) {
     if (!id) return
     if (holder !== undefined && holder !== id) { pending = undefined; held = NONE }
     holder = id
-    if (!held.workspaces && !held.failure && !pending) load()
+    if (!held.workspaces && !pending) load()
   }, [id])
 }
 

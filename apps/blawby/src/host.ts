@@ -151,6 +151,15 @@ function matchesVisit(address: string, to: string) {
   return [...asked.searchParams].every(([key, value]) => shown.searchParams.get(key) === value)
 }
 
+function pairedReservation(address: string) {
+  const levels = resolveDashboardLevels(address)
+  const reservation = levels.at(-1)
+  const thread = levels.at(-2)
+  if (reservation?.id === 'booking-details' && reservation.beside && thread?.id === CONVERSATION_LEVEL_ID) {
+    return { reservation, thread: paneAddress(thread.path, new URL(address, 'https://blawby.invalid').searchParams, reservation.query) }
+  }
+}
+
 /** The preceding visit supplies the backdrop if it draws the parent, including a previous step over that same parent. */
 export function sheetOpener(previous: Pick<StackRoute, 'name' | 'params'> | undefined, address: string) {
   const to = sheetBackdrop(address)
@@ -208,13 +217,14 @@ export function openerTab(routes: readonly StackRoute[], key: string, levels: re
 }
 
 /**
- * Back and Close, in the browser and the apps, go back to `to` as it was left when the reader came from it; the router puts it in this screen's
- * place otherwise. A `record` with no list above it in its address goes back to the screen it was opened over, as the device's own Back does.
+ * Back and Close return to a prior visit when one matches, or put `to` in this visit's place. A paired reservation can close within its thread's
+ * visit. A standalone `record` goes back to the screen it was opened over, as the device's own Back does.
  */
 export function dismiss(state: NavigationState, to: string, record?: string) {
   if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
   const { index, routes } = state
   const under = routes.slice(0, index)
+  const active = routes[index]
   const opener = record !== undefined ? openedOver(under, record)
     : System.OS !== 'web' && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : inboxOpener(state, to)
   const destination = opener >= 0 ? opener : under.findLastIndex((route, at) => {
@@ -224,19 +234,25 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
     if (System.OS === 'web' || at !== index - 1 || widthNow('lg')) return false
 
     // On a phone the paired reservation visit shows the thread, with its composer still mounted.
-    const levels = resolveDashboardLevels(address)
-    const reservation = levels.at(-1)
-    const thread = levels.at(-2)
-    if (reservation?.id !== 'booking-details' || !reservation.beside || thread?.id !== CONVERSATION_LEVEL_ID) return false
-    const active = dashboardVisitAddress(routes[index])
-    if (active === undefined) return false
-    const current = new URL(active, 'https://blawby.invalid')
-    return current.pathname === reservation.path && !current.searchParams.has('pane') &&
-      matchesVisit(paneAddress(thread.path, new URL(address, current.origin).searchParams, reservation.query), to)
+    const pair = pairedReservation(address)
+    if (!pair) return false
+    const currentAddress = dashboardVisitAddress(active)
+    if (currentAddress === undefined) return false
+    const current = new URL(currentAddress, 'https://blawby.invalid')
+    return current.pathname === pair.reservation.path && !current.searchParams.has('pane') && matchesVisit(pair.thread, to)
   })
   // Pop to the visit itself, with its filters and state, even when multiple visits share its address.
-  if (destination >= 0) router.dismiss(index - destination)
-  else router.replace(to as Href)
+  if (destination >= 0) return router.dismiss(index - destination)
+  if (System.OS !== 'web' && index > 0 && widthNow('lg') && active?.name === '[scope]/[...path]') {
+    // The conversation is already visible. Close its reservation without remounting the composer.
+    const address = dashboardVisitAddress(active)
+    const pair = address && pairedReservation(address)
+    const params = active.params
+    if (pair && screenAddress(pair.thread) === screenAddress(to) && params && 'path' in params && Array.isArray(params.path)) {
+      return router.setParams({ path: params.path.slice(0, -2), pane: undefined })
+    }
+  }
+  router.replace(to as Href)
 }
 
 /** A workspace's device, account and navigation adapters, shared across its visits. */

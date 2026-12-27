@@ -1231,8 +1231,11 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expect(show).toContainText(` · ${tripDates}`)
   await expect.poll(() => show.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await expect(people).toBeVisible()
-  // Wait for the sheet to finish sliding before comparing positions from separate browser reads.
-  await show.click({ trial: true })
+  // Let the sheet slide fully into view without scrolling any of its contents.
+  await expect(sheet).toBeInViewport({ ratio: 1 })
+  await expect(trip).toBeInViewport({ ratio: 1 })
+  await expect(show).toBeInViewport({ ratio: 1 })
+  await expect(people).toBeInViewport({ ratio: 1 })
   const titleBox = (await trip.boundingBox())!
   const cardBox = (await show.boundingBox())!
   const peopleBox = (await people.boundingBox())!

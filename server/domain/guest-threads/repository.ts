@@ -177,8 +177,13 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   type Answer = { named: number; many: number; word: number; party: string | null; name: string | null; /** Said in full, or the word being typed. */ whole: boolean }
   // A number in the localized group phrase belongs to the title. A checkout on the 30th must not make "group of 3" match two guests.
   const phrase = ` ${straightQuotes(foldSearchText(query)).trim().replace(/\s+/g, ' ')} `
-  const party = words.find(word => /^\d+$/.test(word) && forms.some(({ countPhrase }) =>
-    countPhrase && countPhrase !== COUNT && phrase.includes(` ${countPhrase.replace(COUNT, word)} `)))
+  const party = words.find(word => /^\d+$/.test(word) && forms.some(({ countPhrase }) => {
+    if (!countPhrase || countPhrase === COUNT) return false
+    if (phrase.includes(` ${countPhrase.replace(COUNT, word)} `)) return true
+    // The reader can stop at the number before the last noun, as in “grupo de Dee de 3 personas”.
+    const before = countPhrase.split(COUNT)[0]!
+    return before !== '' && phrase.endsWith(` ${before}${word} `)
+  }))
   const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((typed, word): Answer[] => {
     const text = straightQuotes(typed)
     const typing = word === words.length - 1 && Array.from(text).length >= (UNSPACED.test(text) ? 2 : 3)

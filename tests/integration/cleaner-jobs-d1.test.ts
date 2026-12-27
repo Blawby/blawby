@@ -199,10 +199,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const checkoutTime = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(turnover.starts_at!))
     assert.deepEqual(await jobRow(thread.id), ['Clean up after Dee’s group of 2', 'Cabin', `Checkout: ${checkoutTime}`, true, 'i-lucide-house'])
     // Search finds the row by the title it shows, by the guest and party it names and not another's.
-    const found = async (q: string) => (await listConversations(db, ORG, { userId: 'cleaner', q })).map(item => item.id).sort()
+    const found = async (q: string, locale = 'en') => (await listConversations(db, ORG, { userId: 'cleaner', q, locale })).map(item => item.id).sort()
     assert.deepEqual([await found('Clean up after Dee’s group of 2'), await found('clean up after lee'), await found('Clean up after Dee’s group of 3'), await found('clean up cabin')],
       [[thread.id], [threads.find(item => item.booking_id === lee.id)!.id], [], threads.map(item => item.id).sort()])
     assert.deepEqual([await found('group of 2'), await found('up'), await found('dee’s 2 checks'), await found('cabin’s group')], [[thread.id], threads.map(item => item.id).sort(), [thread.id], []])
+    // The indexed checkout is always at 10, regardless of the calendar day. A group search must use the party size.
+    assert.deepEqual([await found('grupo de Dee de 2', 'es'), await found('grupo de Dee de 3', 'es'), await found('grupo de Dee de 10', 'es')], [[thread.id], [], []])
     // A row carries when its message was sent for the dashboard, which says it in the reader's own zone; the words, for everyone else, are the home's.
     const posted = (await db.prepare('SELECT occurred_at FROM messages WHERE conversation_id = ? ORDER BY sequence DESC LIMIT 1').bind(thread.id).first<{ occurred_at: string }>())!.occurred_at
     const clock = new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(posted))

@@ -225,19 +225,14 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
     throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   }
+  if (preloaded) {
+    const { organization } = await readDashboardMemberResources(event, { slug })
+    return presentDashboardCatalog(event, slug, query, organization, preloaded)
+  }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query, applicationLocale(event))
-  let organization: DashboardOrganizationRow
-  let data: ReturnType<typeof plan.read>
-  if (preloaded) {
-    organization = (await readDashboardMemberResources(event, { slug })).organization
-    data = preloaded
-  } else {
-    const context = await readDashboardMemberResources(event, { slug }, plan.queries)
-    organization = context.organization
-    data = plan.read(context.rows, organization.id)
-  }
-  return presentDashboardCatalog(event, slug, query, organization, data)
+  const { organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
+  return presentDashboardCatalog(event, slug, query, organization, plan.read(rows, organization.id))
 }
 
 export async function presentDashboardCatalog(event: H3Event, slug: string, query: Record<string, unknown>, organization: DashboardOrganizationRow, data: CatalogData) {

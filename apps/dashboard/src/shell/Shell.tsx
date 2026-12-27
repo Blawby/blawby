@@ -296,6 +296,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     let timer: ReturnType<typeof setTimeout> | undefined
     let idle: number | undefined
     let unwatch: (() => void) | undefined
+    const whenIdle = () => {
+      if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => ahead(true))
+      else ahead(true)
+    }
     const schedule = () => {
       tabActivity.current++
       clearTimeout(timer)
@@ -308,12 +312,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
             if (path !== initialTodayDocument) return
             unwatch?.()
             unwatch = undefined
-            ahead(true)
+            whenIdle()
           })
           return
         }
-        if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => ahead(true))
-        else ahead(true)
+        whenIdle()
       }, 1000)
     }
     if (web) {

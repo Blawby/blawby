@@ -16,14 +16,12 @@ const snapshot = (logos: Draft[]): Draft[] => logos.map(logo => ({ ...logo, pres
 const comparable = (logos: Draft[]) => JSON.stringify(logos.map(({ asset_id, presentation }) => [asset_id, asset_id ? presentation : null]))
 
 /** The logo and its dark-background variant: the picked image, its shape and its focus point, saved through the one website settings operation. */
-export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
+export function LogoEditor({ edit, host, ink, saved }: { edit: Edit; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
   const say = useMessage()
-  const edit = doc.logo_edit
-  const [drafts, setDrafts] = useState<Draft[]>(() => snapshot(edit?.logos ?? []))
+  const [drafts, setDrafts] = useState<Draft[]>(() => snapshot(edit.logos))
   const focusTargets = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  if (!edit) return null
   const labels = edit.labels
   const dirty = comparable(drafts) !== comparable(edit.logos)
   const change = (slot: string, update: (logo: Draft) => Draft) => setDrafts(current => current.map(logo => logo.slot === slot ? update(logo) : logo))
@@ -31,7 +29,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
     setBusy(true); setFailure('')
     try {
       if (!host.upload) throw new Said(labels.unavailable ?? logo.picker_title)
-      const response = await host.upload(edit!.upload.path, edit!.upload.field, edit!.upload, 'image')
+      const response = await host.upload(edit.upload.path, edit.upload.field, edit.upload, 'image')
       if (response === undefined) return
       const asset = response as { asset_id?: unknown; thumbnail_url?: unknown; url?: unknown }
       if (typeof asset.asset_id !== 'string') throw new Said(logo.picker_title)
@@ -43,7 +41,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
     setBusy(true); setFailure('')
     try {
       const media = drafts.map(logo => ({ asset_id: logo.asset_id, slot: logo.slot, presentation: logo.asset_id ? logo.presentation : null }))
-      await host.request(edit!.path, 'PATCH', { media })
+      await host.request(edit.path, 'PATCH', { media })
       await saved()
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }

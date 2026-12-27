@@ -437,7 +437,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {readingCards && cardPage ? <ActivityIndicator accessibilityLabel={cardPage.loading_label} /> : null}
       {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} />
-      <InstallPrompt doc={doc} host={host} ink={ink} />
+      {doc.install_prompt && <InstallPrompt prompt={doc.install_prompt} presentation={doc.presentation} host={host} ink={ink} />}
       {(doc.date_grid || doc.year_grid) && <DateGrid grid={doc.date_grid} year={doc.year_grid} ink={ink} go={go} activeDay={doc.business_calendar?.day} selection={selection.selecting || selection.range ? selection : undefined} hideTitle={Boolean(doc.business_calendar?.header)} />}
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
@@ -458,11 +458,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {doc.schedule_control && doc.availability_context && <Schedule key={endpoint} doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()}
         readSchedule={scheduling => edit(current => current.availability_context ? { ...current, availability_context: { ...current.availability_context, scheduling } } : current)} />}
       {doc.location_hours && <Hours doc={doc} control={doc.location_hours} host={host} ink={ink} saved={saved} close={() => host.closed?.()} />}
-      <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
-      <PlaceSearch doc={doc} host={host} ink={ink} saved={saved} />
-      <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} header={!headless} />
-      <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
-      <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
+      {doc.airbnb_sync && <AirbnbSync control={doc.airbnb_sync} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />}
+      {doc.place_search && <PlaceSearch control={doc.place_search} host={host} ink={ink} saved={saved} />}
+      {doc.localization && <Localization control={doc.localization} host={host} ink={ink} route={route} saved={saved} header={!headless} />}
+      {doc.logo_edit && <LogoEditor key={doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos)} edit={doc.logo_edit} host={host} ink={ink} saved={saved} />}
+      {doc.organization_calendar && <OrganizationCalendar data={doc.organization_calendar} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />}
       {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
           const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })

@@ -414,9 +414,10 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
 }
 
 /** The prompt to install the web app, shown only while the browser can install it. */
-export function InstallPrompt({ doc, host, ink }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk }) {
+export function InstallPrompt({ prompt, presentation, host, ink }: {
+  prompt: NonNullable<CatalogScreenDocument['install_prompt']>; presentation: CatalogScreenDocument['presentation']; host: DashboardHost; ink: CatalogInk
+}) {
   const say = useMessage()
-  const prompt = doc.install_prompt
   const [available, setAvailable] = useState(false)
   const [failure, setFailure] = useState('')
   useEffect(() => {
@@ -424,12 +425,12 @@ export function InstallPrompt({ doc, host, ink }: { doc: CatalogScreenDocument; 
     read()
     return host.install?.subscribe(read)
   }, [host])
-  if (!prompt || !available) return null
-  return <View testID="pwa-install-banner" style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
+  if (!available) return null
+  return <View testID="pwa-install-banner" style={{ flexDirection: 'row', alignItems: 'center', gap: presentation.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
     <Image accessibilityIgnoresInvertColors source={{ uri: prompt.image }} resizeMode="contain" style={{ width: prompt.image_size, height: prompt.image_size }} />
     <View style={{ flex: 1 }}>
-      <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{prompt.label}</Text>
-      <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{prompt.detail}</Text>
+      <Text style={{ color: ink.text, fontWeight: '600', fontSize: presentation.title_size }}>{prompt.label}</Text>
+      <Text style={{ color: ink.secondary, fontSize: presentation.body_size }}>{prompt.detail}</Text>
       {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     </View>
     <Pressable testID="pwa-install-button" accessibilityRole="button" onPress={() => host.install!.prompt().catch(cause => setFailure(say(cause)))}

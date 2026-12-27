@@ -16,10 +16,9 @@ const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, chara
 })
 
 /** Find the place on Google Maps: predictions as the host types, and picking one connects it. */
-export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
+export function PlaceSearch({ control, host, ink, saved }: { control: NonNullable<CatalogScreenDocument['place_search']>; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
   const say = useMessage(undefined, host)
-  const control = doc.place_search
-  const [input, setInput] = useState(control?.initial ?? '')
+  const [input, setInput] = useState(control.initial)
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [busy, setBusy] = useState(false)
   const [readError, setReadError] = useState('')
@@ -31,7 +30,7 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
     setReadError('')
     const request = ++latest.current
     setSuggestions([])
-    if (!control || input.trim().length < 3) return
+    if (input.trim().length < 3) return
     const timer = setTimeout(async () => {
       session.current ??= uuid()
       try {
@@ -42,15 +41,14 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
     }, 300)
     return () => { latest.current++; clearTimeout(timer) }
   }, [input, control, host, attempt, say])
-  if (!control) return null
   async function choose(place: Suggestion) {
     setBusy(true)
     setFailure('')
     const token = session.current ?? uuid()
     session.current = undefined
     try {
-      const result = await host.request(control!.sync_path, 'POST', { organization_id: control!.organization_id, location_id: control!.location_id, google_place_id: place.google_place_id, session_token: token })
-      if (typeof result !== 'object' || result === null || (result as { success?: unknown }).success !== true) throw new Said(control!.failure)
+      const result = await host.request(control.sync_path, 'POST', { organization_id: control.organization_id, location_id: control.location_id, google_place_id: place.google_place_id, session_token: token })
+      if (typeof result !== 'object' || result === null || (result as { success?: unknown }).success !== true) throw new Said(control.failure)
       await saved()
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }

@@ -9,18 +9,17 @@ import type { Confirm } from './Actions'
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The business's Google Calendar sync: connect through Better Auth, finish on return, disconnect, retry. */
-export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
+export function OrganizationCalendar({ data, host, ink, route, saved, confirm }: { data: NonNullable<CatalogScreenDocument['organization_calendar']>; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
   confirm: Confirm }) {
   const say = useMessage()
-  const data = doc.organization_calendar
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const finishing = useRef(false)
   const account = new URLSearchParams((route ?? '').split('?')[1] ?? '').get('account_id')
   const path = (route ?? '').split('?')[0]!
   const post = async (suffix: string, body?: Record<string, unknown>) => {
-    const result = await host.request(`${data!.api_path}/${suffix}`, 'POST', body)
-    if (!isRecord(result) || result.success !== true) throw new Said(data!.labels.failure)
+    const result = await host.request(`${data.api_path}/${suffix}`, 'POST', body)
+    if (!isRecord(result) || result.success !== true) throw new Said(data.labels.failure)
   }
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
@@ -29,11 +28,10 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
   }
   // Returning from Google: the account Better Auth just linked is the one to connect.
   useEffect(() => {
-    if (!data || !account || finishing.current) return
+    if (!account || finishing.current) return
     finishing.current = true
     void run(async () => { await post('connect', { account_id: account }); await host.openRoute({ to: path, presentation: 'page', replace: true }) })
   }, [account, data])
-  if (!data) return null
   const calendar = data.calendar
   const connected = Boolean(calendar && calendar.status !== 'disabled')
   const labels = data.labels

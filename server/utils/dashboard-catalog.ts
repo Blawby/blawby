@@ -725,11 +725,6 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const selected = typeof query.location_id === 'string' ? query.location_id : undefined
   const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
   const firstPage = page && query.cursor === undefined
-  const counts = page ? {
-    query: `SELECT p.kind, count(*) AS total FROM products p WHERE ${productsInScope}
-      ${selected ? 'AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?)' : ''}
-      GROUP BY p.kind`, params: [...scopeParams, ...selected ? [selected] : []],
-  } : null
   const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected) : null
   const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
@@ -747,7 +742,6 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
     ...offeringQueries,
     ...homes.queries,
     ...(drafts ? [drafts] : []),
-    ...(counts ? [counts] : []),
   ]
   return { queries, read }
 
@@ -760,7 +754,10 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
     const draftRows = drafts ? catalogRows[homeStart + homes.queries.length]!.results as Array<{ product_id: string; label: string; airbnb_listing_ids: string }> : []
     return { catalog, locations, offerings, listing,
       drafts: draftRows.map(draft => ({ ...draft, airbnb_listing_ids: JSON.parse(draft.airbnb_listing_ids) as string[] })),
-      counts: counts ? Object.fromEntries((catalogRows.at(-1)!.results as Array<{ kind: string; total: number }>).map(row => [row.kind, row.total])) : undefined,
+      counts: page ? catalog.scopedProducts.reduce<Record<string, number>>((counts, { kind }) => {
+        counts[kind] = (counts[kind] ?? 0) + 1
+        return counts
+      }, {}) : undefined,
       listingContext: (organization: DashboardOrganizationRow) => homes.read(catalogRows.slice(homeStart, homeStart + homes.queries.length), organization),
       kitchenLocations: kitchenLocationRows!.results as Array<{ location_id: string }>,
       kitchenDishes: kitchenDishRows!.results as Array<{ id: string; name: string; description: string }> }

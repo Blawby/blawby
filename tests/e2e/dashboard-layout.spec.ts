@@ -1377,29 +1377,37 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       expect(reservationResponse.status()).toBe(200)
       const reservationAhead = catalogScreenDocumentSchema.parse(await reservationResponse.json()).read_ahead ?? []
       expect(reservationAhead.map(to => to.split('?')[0]!.slice(declared[0]!.length)).sort()).toEqual(['/dates', '/manage'])
-      // On a wide screen the Messages list and the reservation sit beside the thread, so the screens they declare are background reads too.
-      const ahead = [declared[0]!, ...reservationAhead].map(to => resolveDashboardRoute(to)!.documentPath)
-      // Complete the visible panes' background reads before counting the requests caused by this tap.
-      await page.waitForFunction(paths => {
+      const conversationReads = declared.map(to => resolveDashboardRoute(to)!.documentPath)
+      const editReads = reservationAhead.map(to => resolveDashboardRoute(to)!.documentPath)
+      const waitForReads = (paths: string[]) => page.waitForFunction(paths => {
         const completed = new Set((performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.responseEnd > 0).map(entry => {
           const url = new URL(entry.name)
           return url.pathname + url.search
         }))
         return paths.every(path => completed.has(path))
-      }, ahead, { timeout: 10_000 })
-      const reservationReads: string[] = []
-      const countReservationRead = (request: import('@playwright/test').Request) => {
-        if (new URL(request.url()).pathname.startsWith('/api/')) reservationReads.push(new URL(request.url()).pathname + new URL(request.url()).search)
-      }
-      page.on('request', countReservationRead)
-      await page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true }).click()
+      }, paths, { timeout: 10_000 })
+      const show = page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true })
+      const detail = page.locator('#dashboard-panel-booking-details').getByText(left, { exact: true })
+      await expect(show).toBeVisible()
+      await waitForReads(conversationReads)
+      await expect(detail).not.toBeVisible()
+      // The conversation prepares Detail and Scheduled while the reservation is hidden.
+      expect(journeyRequests.filter(path => {
+        const url = new URL(path, origin)
+        return url.pathname === '/api/dashboard/scheduled-guest-messages'
+          || (url.pathname === '/api/dashboard/catalog' && url.searchParams.get('booking') === booking)
+      }).sort()).toEqual(conversationReads.slice().sort())
+      const beforeShow = journeyRequests.length
+      await show.click()
       await expect(page).toHaveURL(reservationPath)
-      await expect(page.locator('#dashboard-panel-booking-details').getByText(left, { exact: true })).toBeVisible()
-      // Showing the addressed reservation on its own reuses the document already read with the thread.
-      await expect.poll(() => reservationReads.slice()).toEqual(['/api/analytics/interactions'])
-      page.off('request', countReservationRead)
+      await expect(detail).toBeVisible()
+      // Showing the held Detail starts its Dates and Manage reads and records the interaction.
+      const interaction = '/api/analytics/interactions'
+      await waitForReads(editReads)
+      await expect.poll(() => journeyRequests.slice(beforeShow)).toContain(interaction)
+      const reservationReads = journeyRequests.slice(beforeShow)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads.filter(path => path.startsWith('/api/dashboard/catalog?'))).toHaveLength(0)
+      expect(reservationReads.slice().sort()).toEqual([...editReads, interaction].sort())
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText(left, { exact: true })).toBeVisible()

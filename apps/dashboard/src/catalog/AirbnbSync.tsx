@@ -36,10 +36,9 @@ const DETAIL_GROUPS: Array<{ title: 'location' | 'contact' | 'team'; fields: Det
   { title: 'location', fields: ['country', 'state', 'city', 'address', 'zipCode', 'timezone'] }, { title: 'contact', fields: ['email', 'phone'] }, { title: 'team', fields: ['assigned_member_id'] }]
 
 /** The Airbnb sync checklist: every listing on the connected account, checked when it syncs; changes apply together and run on the server. */
-export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
+export function AirbnbSync({ control, host, ink, route, saved, confirm }: { control: NonNullable<CatalogScreenDocument['airbnb_sync']>; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
   confirm: Confirm }) {
   const say = useMessage(undefined, host)
-  const control = doc.airbnb_sync
   const [workspace, setWorkspace] = useState<Workspace>()
   const [changes, setChanges] = useState<Change[]>()
   const [readFailure, setReadFailure] = useState<{ message: string; retry(): void }>()
@@ -51,9 +50,9 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const [panel, setPanel] = useState<string>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const finishing = useRef(false)
-  const labels = control?.labels ?? {}
+  const labels = control.labels
   const text = (name: string, first?: string | number, second?: string | number) => (labels[name] ?? '').replaceAll('§1§', String(first ?? '')).replaceAll('§2§', String(second ?? ''))
-  const api = control?.api_path ?? ''
+  const api = control.api_path
   const path = (route ?? '').split('?')[0]!
 
   const listings = workspace?.inventory?.listings ?? []
@@ -70,7 +69,6 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   }
 
   const read = useCallback(async () => {
-    if (!control) return
     const result = await host.request(`${api}/status?view=workspace`)
     if (!isWorkspace(result)) throw new Error('Invalid Airbnb workspace response')
     setWorkspace(result)
@@ -88,7 +86,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     } finally { setBusy(false) }
   }, [say])
   const connectionFailure = text('read_connection')
-  useEffect(() => { if (control) void run(read, connectionFailure) }, [read, run, connectionFailure, control])
+  useEffect(() => { void run(read, connectionFailure) }, [read, run, connectionFailure, control])
 
   // The work continues on the server whether or not this screen is open; while it runs, read what syncs every few seconds.
   const follow = useCallback((delay = 3000) => {
@@ -103,9 +101,9 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
         await read()
         await saved()
         setEntered(current => Object.fromEntries(Object.entries(current).filter(([id]) => !listings.some(listing => listing.id === id && syncing(listing)))))
-      } catch (cause) { setReadFailure({ message: say(cause, 'read', control?.labels.read_progress), retry: () => follow(0) }) }
+      } catch (cause) { setReadFailure({ message: say(cause, 'read', control.labels.read_progress), retry: () => follow(0) }) }
     }, delay)
-  }, [host, api, read, saved, listings, say, control?.labels.read_progress])
+  }, [host, api, read, saved, listings, say, control.labels.read_progress])
   useEffect(() => { if (pending) follow(); return () => clearTimeout(timer.current) }, [pending])
   useEffect(() => host.subscribeRefresh(() => { if (pending) follow(0) }), [host, pending, follow])
 
@@ -120,7 +118,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const success = query.get('success'), token = query.get('token'), channelId = query.get('channel_id')
   useEffect(() => {
-    if (!control || finishing.current || (success === null && token === null && channelId === null)) return
+    if (finishing.current || (success === null && token === null && channelId === null)) return
     finishing.current = true
     void run(async () => {
       await host.openRoute({ to: path, presentation: 'page', replace: true })
@@ -128,7 +126,6 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     })
   }, [control, success, token, channelId])
 
-  if (!control) return null
   const toSync = listings.filter(listing => checked.includes(listing.id) && (!syncing(listing) || interrupted(listing)) && !needsDetails(listing))
   const toStop = listings.filter(listing => !checked.includes(listing.id) && syncing(listing))
   const count = (n: number) => `${n} ${n === 1 ? control.noun : control.plural}`
@@ -160,7 +157,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     const sync = toSync.map(listing => ({ listing_id: listing.id, ...(entered[listing.id] ? { details: entered[listing.id] } : {}) }))
     // New homes are quoted on the plan before they sync, the same review the catalog's home activation shows.
     const adding = toSync.filter(listing => !syncing(listing)).length
-    if (control?.quote_path && adding) {
+    if (control.quote_path && adding) {
       setReadFailure(undefined)
       const response = await host.request(`${control.quote_path}?${new URLSearchParams({ adding: String(adding), view: 'activation' })}`)
         .then(quote => {

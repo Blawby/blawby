@@ -74,14 +74,13 @@ function HeaderButton({ label, icon: Icon, ink, onPress, expanded, showLabel, te
 }
 
 /** A calendar's scope filters, search, month jump, availability and date selection — everything above its grid. */
-export function BusinessCalendarControls({ doc, host, ink, go, saved, selection, route, headless }: {
-  doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
+export function BusinessCalendarControls({ doc, control, host, ink, go, saved, selection, route, headless }: {
+  doc: CatalogScreenDocument; control: Control; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
   selection: DateSelection; route?: string; headless: boolean
 }) {
   const say = useMessage(undefined, host)
-  const control = doc.business_calendar
   const compact = !useBreakpoints().md
-  const [text, setText] = useState(control?.search?.value ?? '')
+  const [text, setText] = useState(control.search?.value ?? '')
   const [picker, setPicker] = useState<'month' | 'view' | 'filters'>()
   const [searching, setSearching] = useState(false)
   const [year, setYear] = useState(0)
@@ -96,25 +95,24 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const [extra, setExtra] = useState<CatalogRow[]>([])
   const [appended, setAppended] = useState<CatalogRow | null | undefined>()
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const sent = useRef(control?.search?.value ?? '')
+  const sent = useRef(control.search?.value ?? '')
   useEffect(() => { setFailure(''); setAppendError(''); setExtra([]); setAppended(undefined); clearTimeout(timer.current) }, [route])
-  useEffect(() => { if ((control?.search?.value ?? '') !== sent.current) { sent.current = control?.search?.value ?? ''; setText(sent.current) } }, [control?.search?.value])
+  useEffect(() => { if ((control.search?.value ?? '') !== sent.current) { sent.current = control.search?.value ?? ''; setText(sent.current) } }, [control.search?.value])
   useEffect(() => () => clearTimeout(timer.current), [])
-  if (!control) return null
   const filters = [control.location_filter, control.kind_filter, control.assignee_filter]
     .filter((filter): filter is Filter => !!filter && filter.choices.length > (control.day && filter === control.location_filter ? 2 : 1))
   const searchRows = [...doc.rows.filter(row => row.group === 'booking-search'), ...extra]
   const searchIllustration = doc.groups?.find(group => group.id === 'booking-search')?.empty_illustration
   const append = appended === undefined ? doc.toolbar?.find(row => row.append) : appended
   function type(value: string) {
-    const action = control!.search
+    const action = control.search
     setText(value)
     if (!action) return
     clearTimeout(timer.current)
     timer.current = setTimeout(() => { sent.current = value.trim(); go(withValue(action.to, action.input_key, value.trim()), true) }, 250)
   }
   function jump(value: string) {
-    const action = control!.date_picker
+    const action = control.date_picker
     closePicker()
     if (action && /^\d{4}-\d{2}$/.test(value) && isValidCalendarDate(`${value}-01`)) go(withValue(action.to, action.input_key, value), true)
   }

@@ -8,7 +8,7 @@ import { setProductBookingConfig } from '../../server/utils/availability.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
 import { createProduct, deleteProduct, getProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, setStayNightsAtHomes, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, prepareStayCalendar, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, setStayNightsAtHomes, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { handleProductsTools } from '../../server/utils/mcp-tools/products.ts'
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
@@ -1417,6 +1417,13 @@ test('unit availability derives sibling bookings and blocks and delivers only ea
     assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM bookings WHERE idempotency_key = 'unit-commit-block'").first())!.count, 0)
     assert.equal((await calendar()).nights[0]!.sibling_closure!.code, 'blocked')
     assert.equal((await calendar()).nights[0]!.sibling_closure!.internal_name, 'Cabin')
+    // The first page contains Barn alone. Cabin's block must still close both nights there.
+    const page = prepareStayCalendar({ from: day(10), to: day(12), productId: null, page: { size: 1 } })
+    const queries = page.queries.map(query => withViewer(membershipByIdQuery(ORG, OWNER), query))
+    const grid = page.read(await db.batch(queries.map(query => db.prepare(query.query).bind(...query.params ?? []))), true)
+    assert.deepEqual(grid.homes.map(row => row.home.product_id), [b])
+    assert.deepEqual(grid.homes[0]!.nights.map(night => [night.available, night.sibling_closure?.product_id, night.sibling_closure?.code]),
+      [[false, a, 'blocked'], [false, a, 'blocked']])
     assert.equal(await unchanged(), before)
     await releaseWindow()
     await setStayUnit(db, env, manager, b, null)

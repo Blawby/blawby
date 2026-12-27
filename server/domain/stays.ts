@@ -2247,18 +2247,15 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
       const segments = calendarStaySegments(records, manage, { from: addLocalDays(input.from, -1), to: input.to }, productId => shown.has(productId))
-      // What a calendar draws: each stay at its home, and a stay moved partway through as its part at each home it was at.
       const moved = new Set(segments.map(part => part.booking_id))
       // A moved stay with no part at these homes on these dates is not on them: the home it is at now did not hold it then.
       const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
         record => shown.has(record.product_id) && (moved.has(record.id) || !staySegmentsFrom(record.segments_json))).map(({ name: _name, ...stay }) => stay)
-      const drawn: Array<StayCalendarStay | StayCalendarSegment> = [...stays.filter(stay => !moved.has(stay.booking_id)), ...segments]
-        .sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
       const homeCount = input.page ? Number((rows.at(-1)!.results[0] as { home_count: number }).home_count) : listed.length
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(fields.map(field => [field, home[field]])) as Stays extends false ? Omit<StayCalendarHome, 'photos'> : StayCalendarHome, listing_status: home.listing_status, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
         weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
-        stays, segments, drawn, records: records as BookedRecordInRange[],
+        stays, segments, records: records as BookedRecordInRange[],
         homeCount, hasNextHome: input.page ? homeCount > input.page.size : false,
       }
     },
@@ -2473,8 +2470,9 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
     return [{
       query: nightsByHome(NIGHT_FIELDS, `SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory, NULL AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable
         FROM ${page} CROSS JOIN product_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
-        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL) UNION ALL ${siblingBlocks('product_stay_configs target')} AND target.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`),
-      params: [...products.params!, ...around, ...organization.params!, from, to, ...organization.params!, ...products.params!, ...around],
+        WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL)
+        UNION ALL ${siblingBlocks(`${page} CROSS JOIN product_stay_configs target ON target.product_id = page_home.product_id`)} AND n.date >= ? AND n.date < ?`),
+      params: [...products.params!, ...around, ...organization.params!, from, to, ...products.params!, ...organization.params!, ...around],
     }, {
       query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at
         FROM occupied_stay_nights n

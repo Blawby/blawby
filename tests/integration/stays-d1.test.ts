@@ -219,6 +219,8 @@ test('Calendar pages keep gap context, display-name cursors and Unicode search',
     assert.deepEqual(seen, [alpha.id, zulu.id, eclair.id])
     const search = await calendarPage(db, { ...stayWindow, productId: null, search: 'ECLAIR', page: { size: 1 } })
     assert.deepEqual(search.homes.map(row => [row.home.product_id, row.home.internal_name]), [[eclair.id, 'Éclair']])
+    const parts = await calendarPage(db, { ...stayWindow, productId: null, search: 'PHA AL', page: { size: 3 } })
+    assert.deepEqual(parts.homes.map(row => row.home.product_id), [alpha.id])
   } finally {
     await runtime.dispose()
   }
@@ -3186,9 +3188,12 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     const unmoved = async () => {
       const bo = (stays: Array<{ booking_id: string; guest_name: string | null }>) => stays.filter(item => item.guest_name === 'Bo')
       const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
+      const gridBookings = bo(grid.stays)
+      assert.equal(gridBookings.length, 1)
+      assert.deepEqual(grid.segments.filter(item => item.booking_id === gridBookings[0]!.booking_id), [])
       const report = prepareBookingValueReport(ORG, 2027)
       const value = report.read(await executeBatch(db, report.queries), ORG, 'lodging', 'en').reports[0]!
-      return { calendar: bo((await readStayCalendar(db, manager, window)).stays), grid: bo(grid.drawn), gridBookings: bo(grid.stays),
+      return { calendar: bo((await readStayCalendar(db, manager, window)).stays), gridBookings,
         value: value.items.filter(item => item.month === '2027-02'),
         turnovers: (await db.prepare("SELECT dedupe_key, product_id, starts_at, due_at, status FROM tasks WHERE kind = 'turnover' AND product_id = ? AND dedupe_key NOT LIKE ? ORDER BY dedupe_key").bind(lake.id, `%${stay.id}%`).all()).results }
     }
@@ -3206,12 +3211,12 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(parts(homesCalendar.stays), [[lake.id, '2027-03-01', '2027-03-04', null]])
     const cabinCalendar = await readHomeCalendar(db, manager, { productId: cabin.id, ...window })
     assert.deepEqual([parts(cabinCalendar.segments), parts(cabinCalendar.stays)], [[expected[0]], []])
-    assert.deepEqual(parts((await calendarPage(db, { ...window, productId: null, page: { size: 1 } })).drawn), [expected[0]])
+    assert.deepEqual(parts((await calendarPage(db, { ...window, productId: null, page: { size: 1 } })).segments), [expected[0]])
     const grid = await calendarPage(db, { ...window, productId: null, page: { size: 10 } })
-    assert.deepEqual(parts(grid.drawn), expected)
+    assert.deepEqual(parts(grid.segments), expected)
     // A window that begins on the move's morning draws the departure from the cabin, also on a page the lake is not on.
     const fromMove = { from: '2027-03-02', to: '2027-03-05' }
-    assert.deepEqual(parts((await calendarPage(db, { ...fromMove, productId: null, page: { size: 1 } })).drawn), [expected[0]])
+    assert.deepEqual(parts((await calendarPage(db, { ...fromMove, productId: null, page: { size: 1 } })).segments), [expected[0]])
     assert.deepEqual(parts((await readHomeCalendar(db, manager, { productId: cabin.id, ...fromMove })).segments), [expected[0]])
     // The calendar tells parts read before a move from those after it by the booking's version.
     assert.equal(grid.records.find(record => record.id === stay.id)?.version, moved.version)
@@ -3224,7 +3229,7 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
       for (const listing of homes) await db.prepare(`INSERT INTO listing_message_members (organization_id, listing_id, member_id, access)
         SELECT organizationId, ?, id, 'tasks' FROM member WHERE organizationId = ? AND userId = ?`).bind(listing, ORG, OUTSIDER).run()
       const pages = await Promise.all([{ page: { size: 10 } }, {}].map(page => calendarPage(db, { ...dates, productId: null, ...page }, OUTSIDER)))
-      return pages.map(({ drawn, stays }) => [parts(drawn), stays.some(item => item.booking_id === stay.id)])
+      return pages.map(({ segments, stays }) => [parts(segments), stays.some(item => item.booking_id === stay.id)])
     }
     const both = <T>(read: T) => [read, read]
     assert.deepEqual(await cleans([cabin.id]), both([[expected[0]], false]))

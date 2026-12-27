@@ -114,16 +114,14 @@ export function SearchBox({ doc, ink, query, setQuery, close }: { doc: CatalogSc
 }
 
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
-export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; go: Go; route?: string }) {
+export function Tiles({ doc, layout, ink, query, go, route }: { doc: CatalogScreenDocument; layout: NonNullable<CatalogScreenDocument['card_layout']>; ink: CatalogInk; query: string; go: Go; route?: string }) {
   const link = useLink()
   const image = useImage()
   const [width, setWidth] = useState(0)
-  const layout = doc.card_layout
   // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three
   // across from a tablet's width as Vue's page cards. On the web the page's CSS sizes them, so the tiles draw in the first frame.
-  const steps: ColumnStep[] | undefined = layout && (layout.image_ratio < 1 ? [[0, 2], [560, 3]] : [[0, 2], [720, 3], [1100, 4], [1480, 5]])
+  const steps: ColumnStep[] = layout.image_ratio < 1 ? [[0, 2], [560, 3]] : [[0, 2], [720, 3], [1100, 4], [1480, 5]]
   const web = useColumns('tiles', 24, steps)
-  if (!layout) return null
   const needle = query.trim().toLocaleLowerCase()
   const cards = (doc.cards ?? []).filter(card => !needle || card.search_text?.toLocaleLowerCase().includes(needle))
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
@@ -145,7 +143,7 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
     <StatusDot tone={badge.tone} ink={ink} />
     <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{badge.label}</Text>
   </>
-  const columns = steps!.findLast(([from]) => width >= from)![1]
+  const columns = steps.findLast(([from]) => width >= from)![1]
   const size = (width - 24 * (columns - 1)) / columns
   return <View testID="catalog-grid" {...web?.grid} onLayout={web ? undefined : event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {web || width ? cards.map((card, index) => {
@@ -414,9 +412,10 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
 }
 
 /** The prompt to install the web app, shown only while the browser can install it. */
-export function InstallPrompt({ doc, host, ink }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk }) {
+export function InstallPrompt({ prompt, presentation, host, ink }: {
+  prompt: NonNullable<CatalogScreenDocument['install_prompt']>; presentation: CatalogScreenDocument['presentation']; host: DashboardHost; ink: CatalogInk
+}) {
   const say = useMessage()
-  const prompt = doc.install_prompt
   const [available, setAvailable] = useState(false)
   const [failure, setFailure] = useState('')
   useEffect(() => {
@@ -424,12 +423,12 @@ export function InstallPrompt({ doc, host, ink }: { doc: CatalogScreenDocument; 
     read()
     return host.install?.subscribe(read)
   }, [host])
-  if (!prompt || !available) return null
-  return <View testID="pwa-install-banner" style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
+  if (!available) return null
+  return <View testID="pwa-install-banner" style={{ flexDirection: 'row', alignItems: 'center', gap: presentation.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
     <Image accessibilityIgnoresInvertColors source={{ uri: prompt.image }} resizeMode="contain" style={{ width: prompt.image_size, height: prompt.image_size }} />
     <View style={{ flex: 1 }}>
-      <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{prompt.label}</Text>
-      <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{prompt.detail}</Text>
+      <Text style={{ color: ink.text, fontWeight: '600', fontSize: presentation.title_size }}>{prompt.label}</Text>
+      <Text style={{ color: ink.secondary, fontSize: presentation.body_size }}>{prompt.detail}</Text>
       {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     </View>
     <Pressable testID="pwa-install-button" accessibilityRole="button" onPress={() => host.install!.prompt().catch(cause => setFailure(say(cause)))}

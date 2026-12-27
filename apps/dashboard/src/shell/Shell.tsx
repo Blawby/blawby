@@ -214,7 +214,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   useEffect(() => {
     if (!destinationDocument || !foregroundDocument || covered || offline || failure) return
     const controller = new AbortController()
-    const sources = new Set([foregroundDocument, destinationDocument])
+    const sources = new Set([foregroundDocument])
     if (web && lg) {
       for (const index of arrangement.inline) sources.add(levels[index]!.documentPath)
     }
@@ -227,7 +227,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       idle = 0
       reading = true
       const current = levels.at(-1)
-      const targets = new Set(sources)
+      // An addressed beside pane loads its own document even while hidden. Its hints start when it shows.
+      const targets = new Set([...sources, destinationDocument])
       while (queued.size && !controller.signal.aborted) {
         // Count a paired address within the same document budget at every width.
         const destinations = [...queued.values()].flatMap(routes => routes.flatMap(to => {

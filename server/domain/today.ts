@@ -22,7 +22,7 @@ import { initial } from '~/server/domain/guest-threads/presentation'
 import { bookingDues, ledgerStay, moneyRequested, PAYMENT_TASK_KIND, moneyRequest, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
-import { viewerClock } from '~/server/utils/request-scope'
+import { localDatesAt, viewerClock } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
@@ -169,7 +169,7 @@ async function presentToday(
   }
 
   const event = input.presentation?.event ?? native?.event
-  const today = (timezone: string) => localDateAt(now, timezone)
+  const today = localDatesAt(now)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
   const time = viewerClock(event, locale)
   const dayTime = (instant: string, timezone: string) => `${formatTimestamp(instant, locale, timezone, { weekday: 'short', month: 'short', day: 'numeric' })} · ${time(instant, timezone)}`

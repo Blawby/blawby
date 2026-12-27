@@ -21,7 +21,7 @@ import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, desktopDashboardRequest, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
-import { requestNow } from '~/server/utils/request-scope'
+import { localDatesAt, requestNow } from '~/server/utils/request-scope'
 import { assignedMemberSql, BATCH_VIEWER, bookingOperationsScope, memberAccessPrincipal, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
@@ -518,10 +518,11 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     })
     const records = new Map(calendar.records.map(record => [record.id, record]))
     const now = requestNow(event)
+    const today = localDatesAt(now)
     const labelled = <T extends (typeof calendar.stays)[number]>(stay: T) => {
       const count = stay.adults + stay.children
       const record = records.get(stay.booking_id)!
-      const day = localDateAt(now, record.timezone)
+      const day = today(record.timezone)
       const hosting = bookingDay(record.starts_at, record.timezone) <= day && day < (record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone))
         && (record.starts_at.length === 10 || record.starts_at <= now.toISOString())
       const status_label = platformText(locale, record.request_status ? `stay.${record.request_status}`
@@ -639,8 +640,9 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
   const firstDays = (from: string | undefined) => paged ? visibleDays + (from ? 0 : 2) : desktop ? ALL_HOMES_FIRST_WINDOW_DAYS : ALL_HOMES_PHONE_FIRST_WINDOW_DAYS
   const datesFrom = (from: string) => ({ from, to: addLocalDays(from, firstDays(from)) })
   // Around a month change the business's day, known once the batch is read, decides whether a month's link opens at today: both openings are read.
-  const ranges = (named ? [named] : [-1, 0, 1].map(days => allHomesMonthStart(query.month, addLocalDays(localDateAt(now, 'UTC'), days))))
-    .map(from => from ? datesFrom(from) : allHomesFirstReadRange(now, firstDays(from)))
+  const dayAt = localDatesAt(now)
+  const starts = named || !query.month ? [named] : [...new Set([-1, 0, 1].map(days => allHomesMonthStart(query.month, addLocalDays(dayAt('UTC'), days))))]
+  const ranges = starts.map(from => from ? datesFrom(from) : allHomesFirstReadRange(now, firstDays(from)))
   const read = { from: ranges.map(range => range.from).sort()[0]!, to: ranges.map(range => range.to).sort().at(-1)! }
   const first = prepareHomesCalendar(event, { unit: 'nights', ...read, locationId, includeCancelled: false, priceLabels: true,
     ...(paged ? { page: { size: ALL_HOMES_PAGE_SIZE }, search } : {}) }, slug)
@@ -664,14 +666,14 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       if (!row || typeof row !== 'object' || !('timezone' in row) || typeof row.timezone !== 'string' || !isValidTimezone(row.timezone)) {
         throw new HTTPError({ statusCode: 409, message: 'The calendar home requires a valid timezone' })
       }
-      return [row.timezone, localDateAt(now, row.timezone)] as const
+      return [row.timezone, dayAt(row.timezone)] as const
     }).sort(([aZone, a], [bZone, b]) => a.localeCompare(b) || aZone.localeCompare(bZone))
     // Each home's row marks its own date; the grid opens on, and its header marks, the business's.
     const timezone = organization.timezone
     if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
     // The first window opens a day before the earliest date among the homes and the business, so every row's today and the anchor are in it.
-    const earliest = [...zones, [timezone, localDateAt(now, timezone)] as const].reduce((first, zone) => zone[1] < first[1] ? zone : first)[0]
-    const today = localDateAt(now, timezone)
+    const today = dayAt(timezone)
+    const earliest = zones[0] && zones[0][1] <= today ? zones[0][0] : timezone
     const from = named ?? allHomesMonthStart(query.month, today)
     const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
     const filters: Record<string, string> = locationId ? { location_id: locationId } : {}

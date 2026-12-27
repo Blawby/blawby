@@ -15,10 +15,11 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
   const directory = '.tmp/reservation-webhook-worker'
   const files = await readdir(directory)
   const modules = Object.fromEntries(await Promise.all(files
-    .filter(path => /\.(js|json|wasm)$/.test(path))
+    .filter(path => /\.(js|json|wasm|txt)$/.test(path))
     .map(async path => {
       const filename = join(directory, path)
       if (path.endsWith('.js')) return [path, { type: 'esm' as const, contents: await readFile(filename, 'utf8') }]
+      if (path.endsWith('.txt')) return [path, { type: 'text' as const, contents: await readFile(filename, 'utf8') }]
       return [path, { type: path.endsWith('.wasm') ? 'wasm' as const : 'data' as const, contents: new Uint8Array(await readFile(filename)) }]
     })))
   const runtime = new Miniflare({ workers: [{

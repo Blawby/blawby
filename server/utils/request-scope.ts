@@ -1,7 +1,8 @@
-import { formatTimestamp, formatTimestampWithZone, isValidTimezone, localDateAt } from '~/utils/timezone'
+import { formatTimestamp, formatTimestampWithZone, instantDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import type { H3Event } from 'nitro'
 import { getCookie, getEventContext, type HTTPEvent } from 'nitro/h3'
 import { VIEWER_TIMEZONE_COOKIE } from '~/shared/calendar-date'
+import { memoize } from '~/shared/memoize'
 
 const STORE_KEY = '__requestScopedReads'
 
@@ -47,6 +48,11 @@ export function requestNow(event: H3Event | HTTPEvent): Date {
   return (context.__requestNow ??= new Date()) as Date
 }
 
+/** All rows in a document share one instant. Compute its calendar date once per zone. */
+export function localDatesAt(instant: Date) {
+  return memoize((zone: string) => localDateAt(instant, zone), { getKey: zone => zone })
+}
+
 /** The reader's own time zone: the app's `x-blawby-timezone` header on its reads, or on a page navigation the cookie the web dashboard wrote. */
 export function viewerTimeZone(event: H3Event): string | null {
   // Each is checked on its own, so an invalid header does not hide a valid cookie.
@@ -60,11 +66,16 @@ export function viewerTimeZone(event: H3Event): string | null {
  */
 export function viewerClock(event: H3Event | null | undefined, locale: string): (instant: string, timezone: string) => string {
   const viewerZone = event ? viewerTimeZone(event) : null
-  const namesZone = !viewerZone && Boolean(event?.url.pathname.startsWith('/api/'))
+  const options = { hour: 'numeric', minute: '2-digit' } as const
+  if (!viewerZone) {
+    const format = event?.url.pathname.startsWith('/api/') ? formatTimestampWithZone : formatTimestamp
+    return (instant, timezone) => format(instant, locale, timezone, options)
+  }
   return (instant, timezone) => {
-    const options = { hour: 'numeric', minute: '2-digit' } as const, at = new Date(instant)
-    const local = formatTimestamp(instant, locale, timezone, options)
-    const sameClock = viewerZone ? formatTimestamp(instant, locale, viewerZone, options) === local && localDateAt(at, viewerZone) === localDateAt(at, timezone) : !namesZone
-    return sameClock ? local : formatTimestampWithZone(instant, locale, timezone, options)
+    const at = instantDate(instant)
+    const local = formatTimestamp(at, locale, timezone, options)
+    if (viewerZone === timezone) return local
+    const sameClock = formatTimestamp(at, locale, viewerZone, options) === local && localDateAt(at, viewerZone) === localDateAt(at, timezone)
+    return sameClock ? local : formatTimestampWithZone(at, locale, timezone, options)
   }
 }

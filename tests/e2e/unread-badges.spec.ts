@@ -175,18 +175,18 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const closed = resumedSocket.waitForEvent('close')
       let retries = 0
       page.on('websocket', socket => { if (workspaceSocket(socket)) retries++ })
-      const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })
-      expect(revoked.status(), await revoked.text()).toBe(200)
-      await closed
-      await expect(nav.getByTestId('dashboard-nav-unread-unavailable').filter({ visible: true })).toBeVisible()
-
-      // Keep the first Inbox read after removal pending until we see what the tab displays.
+      // Calendar refreshes on the access event. Hold it too, or its 404 replaces the entire
+      // workspace before we can check the cached Inbox during the first denied read.
       const releaseDenied = Promise.withResolvers<undefined>()
-      await page.route(listUrl, async route => {
+      await page.route(url => url.pathname === '/api/dashboard/bookings/calendar' || listUrl(url), async route => {
         await releaseDenied.promise
         await route.continue()
-      }, { times: 1 })
+      })
       try {
+        const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })
+        expect(revoked.status(), await revoked.text()).toBe(200)
+        await closed
+        await expect(nav.getByTestId('dashboard-nav-unread-unavailable')).toBeVisible()
         const pending = page.waitForRequest(request => request.method() === 'GET' && listUrl(new URL(request.url())))
         await messages.click()
         const request = await pending
@@ -203,6 +203,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await expect(unavailable.getByRole('button', { name: 'Your businesses', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
       await expect(page.getByTestId('dashboard-nav')).toBeVisible()
+      await expect(messages).toHaveCount(0)
       await expect(listRow).toHaveCount(0)
 
       // The offline browser missed the access event. Its refused upgrade prompts a fresh membership read.
@@ -210,13 +211,17 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       offlineReader.on('websocket', socket => { if (workspaceSocket(socket)) attempts.push(socket) })
       const membership = offlineReader.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/account/organizations')
       await offlineReader.bringToFront()
+      const reconnect = offlineReader.waitForEvent('websocket', workspaceSocket)
       await offlineReader.context().setOffline(false)
+      const refused = await reconnect
+      if (!refused.isClosed()) await refused.waitForEvent('close')
       const workspaces = await membership
       expect(workspaces.status()).toBe(200)
       const { organizations } = await workspaces.json() as { organizations: Array<{ slug: string }> }
       expect(organizations.some(workspace => workspace.slug === slug)).toBe(false)
       const offlineUnavailable = offlineReader.getByTestId('dashboard-not-found')
       await expect(offlineUnavailable.getByRole('heading')).toHaveText('Page not found')
+      await expect(offlineUnavailable.getByRole('button', { name: 'Your businesses', exact: true })).toBeVisible()
       await expect(offlineRow).toHaveCount(0)
       expect(attempts).toHaveLength(1)
       expect(attempts[0]!.isClosed()).toBe(true)

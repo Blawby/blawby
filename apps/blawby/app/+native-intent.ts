@@ -1,4 +1,5 @@
 import { clearInitialURL } from 'expo-linking'
+import { Platform } from 'react-native'
 import { isTeamNotificationReference } from '../../../shared/auth/invitation'
 import { dashboardRedirect } from '../../../shared/dashboard-route'
 
@@ -42,6 +43,14 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     if (initial) return '/'
     // The default warm-link action can reuse a screen by file name, replacing its visit parameters.
     return followWarmDashboardLink(linked)?.then(() => null) ?? linked
+  }
+  if (Platform.OS === 'android') {
+    const emailLink = /^(https:\/\/[^/?#]+)\/accept-invitation(?=[/?#]|$)/.exec(path)
+    if (emailLink) {
+      if (emailLink[1] !== process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/, '')) return initial ? '/' : null
+      const id = /^\/([^/?#]+)(?:\?[^#]*)?$/.exec(path.slice(emailLink[0].length))?.[1]
+      return validInvitationId(id) ? nativeInvitationRoute(id) : '/invitation'
+    }
   }
   const prefix = /^(?:blawby|krabiclaw):\/\/invitation(?=[/?#]|$)/.exec(path)
   if (prefix) {

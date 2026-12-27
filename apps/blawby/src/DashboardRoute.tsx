@@ -19,6 +19,7 @@ import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardR
 import { authClient } from './auth'
 import { accountMenuOpener, createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, reservationOpener, screenAddress, sheetOpener } from './host'
 import { platform } from './platform'
+import { presentWorkspacePush } from './use-push-tap.ts'
 import { readTodayWork, useWorkspace } from './workspace'
 
 export { DashboardFailureScreen as ErrorBoundary } from './AppStateScreen'
@@ -147,6 +148,13 @@ function DashboardContent({ url, covered = false, state, writing, visit }: Dashb
   const tab = visit && openerTab(state.routes, visit, declared)
   const levels = useMemo(() => tab && tab !== declared[0]?.tab ? declared.map(level => ({ ...level, tab })) : declared, [declared, tab])
   const user = session.data?.user
+  const pushUserId = !session.isPending && !session.error ? user?.id : undefined
+  const visibleBusinessId = !covered && levels.length ? business?.id : undefined
+  useLayoutEffect(() => {
+    if (Platform.OS === 'ios' && pushUserId && visibleBusinessId) {
+      return presentWorkspacePush(pushUserId, visibleBusinessId)
+    }
+  }, [pushUserId, visibleBusinessId])
   const stack = useRef(state)
   stack.current = state
   const leave = useCallback((to: string) => dismiss(stack.current, to), [])

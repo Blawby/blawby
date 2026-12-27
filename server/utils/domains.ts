@@ -6,7 +6,7 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery } from '~/
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { canonicalDomainForPair, domainPair, normalizeDomain } from '~/server/utils/domain-shared'
 import { organizationEventQuery } from '~/server/utils/organization-events'
-import { BLAWBY_FREE_SITE_HOST, isEnvironmentTenantAliasHost } from '~/server/utils/tenant-hosts'
+import { BLAWBY_FREE_SITE_HOST, DASHBOARD_SEGMENTS, isEnvironmentTenantAliasHost, platformHostname } from '~/server/utils/tenant-hosts'
 import { ONBOARDING_ORGANIZATION_MARKER } from '~/server/utils/onboarding-drafts'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
@@ -122,20 +122,11 @@ const blawbyInfrastructureSubdomains = new Set([
   'routbound', 'search', 'send', 'staging-api', 'www',
 ])
 
-/** The first segments under `/dashboard/` that are Blawby's own screens; every other one is a workspace's slug. */
-export const DASHBOARD_SEGMENTS = ['account', 'app', 'onboarding', 'select-organization']
-
 /** Whether Blawby uses a name itself, so an address made from a business name never takes it: a reserved one, a dashboard segment, its infrastructure or a staging alias. */
 export function isReservedSubdomain(env: DomainEnv, subdomain: string) {
   const host = platformHostname(env)
   return reservedDomains.includes(subdomain) || DASHBOARD_SEGMENTS.includes(subdomain)
     || host === BLAWBY_FREE_SITE_HOST && blawbyInfrastructureSubdomains.has(subdomain) || isEnvironmentTenantAliasHost(`${subdomain}.${host}`)
-}
-
-export function platformHostname(env: DomainEnv): string {
-  const domain = env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN
-  if (!domain) throw new Error('NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN is required')
-  return domain.replace(/^https?:\/\//, '').replace(/\/$/, '')
 }
 
 export function platformDomain(env: DomainEnv): string {

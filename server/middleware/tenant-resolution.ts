@@ -25,7 +25,7 @@ export default defineHandler(async (event) => {
   const tenantPath = normalizedPath(url.pathname);
   // Diagnostics must still reach operational logs when tenant/D1 resolution fails.
   if (tenantPath === BROWSER_ERROR_PATH) return;
-  if (tenantPath === "/api/auth" || tenantPath.startsWith("/api/auth/")) return;
+  if (tenantPath === "/api/auth" || tenantPath.startsWith("/api/auth/") || tenantPath === "/api/post-login") return;
   // The health check pings D1 and reads no tenant; local E2E routes assert their
   // own access and never read one either. A fresh database has no platform
   // organization until the E2E seed's bootstrap creates it.

@@ -24,6 +24,13 @@ import type { Product } from '../../server/types/products'
 const otherTenantId = () => seededTenant('restaurant').organizationId
 let otherTenant: { owner: APIRequestContext; collectionId: string } | null = null
 
+// A stopped run can leave a pending site on the shared wizard account.
+async function startWebsiteSetup(request: APIRequestContext, baseURL: string) {
+  await loginAs(request, baseURL, 'user-e2e-onboarding-wizard')
+  const discarded = await request.delete('/api/dashboard/onboarding/drafts/active')
+  expect(discarded.status(), await discarded.text()).toBe(200)
+}
+
 /** What the owner reads when their draft was saved elsewhere while the form was open. */
 const DRAFT_CHANGED = 'This form changed while you were filling it in. Check your answers below, then send it again.'
 
@@ -67,14 +74,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(heldCollection).toMatchObject({ slug: 'small-plates', location_id: null })
 
   await dismissPreviewToolbar(page)
-  await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
-
-  // A run that stopped part-way leaves this user an active draft, and the
-  // welcome screen resumes a draft rather than asking the first question again.
-  // Discard it through the product's own discard, which also deletes the pending
-  // site holding that address.
-  const discarded = await page.request.delete('/api/dashboard/onboarding/drafts/active')
-  expect(discarded.status(), await discarded.text()).toBe(200)
+  await startWebsiteSetup(page.request, baseURL!)
 
   const name = `E2E Wizard ${Date.now().toString(36)}`
 
@@ -254,9 +254,14 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const pendingLocations = await page.request.get('/api/dashboard/locations', { params: { org: subdomain, organization: 'true', status: 'all' } })
   expect(pendingLocations.status(), await pendingLocations.text()).toBe(200)
   expect(await pendingLocations.json()).toMatchObject({ title: 'Locations', can_create: false })
-  const draftDestination = await page.request.get('/api/post-login?format=json')
+  const draftDestination = await page.request.get('/api/post-login?format=json', { maxRedirects: 0 })
   expect(draftDestination.status()).toBe(200)
   expect(await draftDestination.json()).toEqual({ destination: WEBSITE_ONBOARDING_EXIT_PATH })
+  expect(draftDestination.headers()).toMatchObject({
+    'x-d1-round-trip-count': '1',
+    'x-d1-batch-count': '1',
+    'x-d1-single-count': '0',
+  })
   const webDraftDestination = await page.request.get('/api/post-login', { maxRedirects: 0 })
   expect(webDraftDestination.status()).toBe(302)
   expect(webDraftDestination.headers().location).toBe(WEBSITE_ONBOARDING_EXIT_PATH)
@@ -500,7 +505,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
 test('Today resumes the activated restaurant menu without borrowing another business location', async ({ request, playwright, page, baseURL }, testInfo) => {
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Onboarding writes require local disposable data.')
-  await loginAs(request, baseURL!, 'user-e2e-onboarding-wizard')
+  await startWebsiteSetup(request, baseURL!)
   const name = `E2E Menu Resume ${Date.now().toString(36)}`
   const saved = await request.post('/api/dashboard/onboarding/drafts/active', { data: {
     name, vertical: 'restaurant', source_type: 'manual',
@@ -592,6 +597,14 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   const owner = await playwright.request.newContext({ baseURL })
   try {
     await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
+    const activeDestination = await owner.get('/api/post-login?format=json', { maxRedirects: 0 })
+    expect(activeDestination.status()).toBe(200)
+    expect(await activeDestination.json()).toEqual({ destination: `/dashboard/${established.slug}` })
+    expect(activeDestination.headers()).toMatchObject({
+      'x-d1-round-trip-count': '1',
+      'x-d1-batch-count': '1',
+      'x-d1-single-count': '0',
+    })
     const firstMenu = await owner.get('/api/dashboard/catalog', { params: { org: established.slug, view: 'offering_setup', document: 'true' } })
     expect(firstMenu.status()).toBe(200)
     expect((await firstMenu.json()).redirect_to).toBe(`/dashboard/${established.slug}/products?kind=menu`)
@@ -611,9 +624,7 @@ test('Today resumes the activated restaurant menu without borrowing another busi
 
 test('lodging setup starts on Instant Book and Finish opens the first home', async ({ page, baseURL }, info) => {
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Requires isolated CI data')
-  await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
-  const discarded = await page.request.delete('/api/dashboard/onboarding/drafts/active')
-  expect(discarded.status(), await discarded.text()).toBe(200)
+  await startWebsiteSetup(page.request, baseURL!)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/dashboard/onboarding')
   const next = page.getByRole('button', { name: 'Next', exact: true })
@@ -702,7 +713,7 @@ test('lodging setup starts on Instant Book and Finish opens the first home', asy
 test('a guided consultation duration stays visible when empty and filled at 375 px', async ({ page, baseURL }, info) => {
   test.setTimeout(120_000)
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Requires isolated CI data')
-  await loginAs(page.request, baseURL!, 'user-e2e-onboarding-wizard')
+  await startWebsiteSetup(page.request, baseURL!)
   const saved = await page.request.post('/api/dashboard/onboarding/drafts/active', { data: {
     name: 'Consultation setup', vertical: 'service', source_type: 'manual',
     details: { name: 'Consultation setup', country: 'TH', timezone: 'Asia/Bangkok', source_locale: 'en', currency: 'THB' },

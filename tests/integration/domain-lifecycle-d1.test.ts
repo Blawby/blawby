@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
+import postLogin from '../../server/api/post-login.get.ts'
+import resolveTenant from '../../server/middleware/tenant-resolution.ts'
 import domainWebhook from '../../server/api/integrations/cloudflare/custom-hostnames/webhook.post.ts'
 import { createSystemSubdomain, freeSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain, validateCustomDomain } from '../../server/utils/domains.ts'
 import { checkDashboardDomainGroup, connectDashboardDomain } from '../../server/utils/domain-dashboard-actions.ts'
@@ -80,7 +82,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     providerMode = 'live-cutover'
     const events = captureEvents()
     const dashboardEnv = { ...env, PLATFORM_OWNER_EMAILS: 'platform-operator@example.test', DB: db, EVENTS: events.binding, CLOUDFLARE_API_TOKEN: 'test', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://provider.example.test', EMAIL_DELIVERY_MODE: 'log_only',
-      MEDIA_BUCKET: {}, ORGANIZATION_CACHE: {}, AI: {},
+      MEDIA_BUCKET: {}, PRIVATE_MEDIA_BUCKET: {}, ORGANIZATION_CACHE: {}, AI: {},
       CF_ACCOUNT_ID: 'account', CF_CUSTOM_HOSTNAMES_WEBHOOK_SECRET: 'domain-certificate-fixture',
       BETTER_AUTH_URL: 'https://provider.example.test', BETTER_AUTH_SECRET: 'fixture-domain-auth-secret-long-enough', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests',
     } as CloudflareEnv
@@ -116,6 +118,15 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal(await auditCount('owner.alerted'), 0)
 
     const app = new H3()
+    app.use('/api/post-login', resolveTenant)
+    app.get('/api/post-login', postLogin)
+    const retiredLogin = await app.request(Object.assign(
+      new Request('https://first.example.test/api/post-login?redirect=%2Fdashboard%2Faccount', { headers: { host: 'first.example.test' } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env: dashboardEnv } } },
+    ))
+    assert.equal(retiredLogin.status, 301)
+    assert.equal(retiredLogin.headers.get('location'), 'https://second.example.test/api/post-login?redirect=%2Fdashboard%2Faccount')
+
     const webhookPath = '/api/integrations/cloudflare/custom-hostnames/webhook'
     app.post(webhookPath, domainWebhook)
     const notification = (providerId = 'provider-id', zoneId = 'zone') => ({

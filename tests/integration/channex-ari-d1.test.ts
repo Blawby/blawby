@@ -1189,7 +1189,8 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     assert.deepEqual(channex.listingWrites.map(write => [write.path, (write.body.availability_settings as Record<string, unknown>).booking_lead_time]), [[availabilityPath, 0]])
     // A new price or weekend price is the listing's price on Airbnb, which sells a night its calendar holds no price for at it.
     channex.listingWrites = []
-    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11 } })
+    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11, max_days_notice: 120 } })
+    assert.deepEqual(channex.listingWrites.filter(write => write.path === availabilityPath).map(write => (write.body.availability_settings as Record<string, unknown>).max_days_notice), [120])
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: {

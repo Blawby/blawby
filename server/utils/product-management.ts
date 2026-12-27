@@ -1728,8 +1728,7 @@ export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: Cloud
       beforeState: { confirmation_mode: current.stay!.confirmation_mode }, afterState: { confirmation_mode },
       metadata: { operation: 'updated', changed_fields: ['stay'], evidence_basis: 'persisted_change' } }))
   }
-  if (changedIds.length) writes.push(publicResourceCacheInvalidationQuery(organizationId, 'product_updated'))
-  return { writes, airbnb_unsynced, async complete() {
+  return { writes, changed: changedIds.length > 0, airbnb_unsynced, async complete() {
     if (!changedIds.length) return
     await publishBusinessInvalidation(env, organizationId)
     const products = await readProductBatch(db, organizationId, changedIds)

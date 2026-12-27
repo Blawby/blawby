@@ -132,7 +132,7 @@ async function boot(calendarInstant?: Date, overrides?: Partial<CloudflareEnv>) 
   }, today }
 }
 
-test('MCP Ads writes refresh the dashboard without advancing the public site revision', async (t) => {
+test('MCP refreshes the dashboard once per save and advances the site revision for website settings but not Ads', async (t) => {
   const { runtime, db, env, events, app, cookie, event } = await boot(undefined, {
     GOOGLE_CLIENT_ID: 'local-client', GOOGLE_IOS_CLIENT_ID: 'local-ios-client', GOOGLE_CLIENT_SECRET: 'local-client-secret',
     GOOGLE_ADS_DEVELOPER_TOKEN: 'local-developer-token',
@@ -235,6 +235,16 @@ test('MCP Ads writes refresh the dashboard without advancing the public site rev
   assert.equal(await auditCount(), 2)
   assert.equal(await revision(), baseline)
   assert.equal(provider.mock.callCount(), 4)
+
+  hubStatus = 204
+  const revisionCount = () => db.prepare("SELECT count(*) AS total FROM public_resource_cache_invalidations WHERE organization_id = 'studio'").first<number>('total')
+  const rows = await revisionCount()
+  const sent = publications.length
+  const website = await call('update_organization_settings', { font_preset: 'mali' })
+  assert.equal(website.structuredContent?.saved_fields?.font_preset, 'mali', JSON.stringify(website))
+  assert.equal(await db.prepare("SELECT json_extract(settings_json, '$.config.font_preset') AS font FROM organization WHERE id = 'studio'").first('font'), 'mali')
+  assert.notEqual(await revision(), baseline)
+  assert.deepEqual({ revisions: (await revisionCount())! - rows!, notices: publications.length - sent }, { revisions: 1, notices: 1 })
 })
 
 /** A scheduled offering at the organization's site, with a session on `day` at 10:00. */

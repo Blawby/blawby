@@ -10,6 +10,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     vertical: 'restaurant', currency: 'USD', timezone: 'America/New_York', subscription: 'business',
   })
   try {
+    await owner.json('PATCH', '/api/user/notification-preferences', { category: 'reservations_bookings', email: true, whatsapp: true, push: false }, [200])
     const tool = toolFor(owner, tenant)
     const address = (street: string) => ({ regionCode: 'US', addressLines: [street], locality: 'Brooklyn', administrativeArea: 'NY', postalCode: '11201' })
     const brooklyn = await seedLocation(tool, tenant, 'brooklyn', { title: 'Ember & Slice Brooklyn', email: 'brooklyn@ember-slice.example', phone: '+12025550123', hours: everyDay(11, 22), address: address('120 Atlantic Avenue') }, location_id)

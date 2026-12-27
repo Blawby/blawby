@@ -123,7 +123,8 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   })
   if (deliveries) {
     projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
-    projected.retryable = conversationDeliveryFailed(projected.deliveries) && message.event_name === MEMBER_REPLY_EVENT
+    projected.retryable = message.event_name === MEMBER_REPLY_EVENT
+      && conversationDeliveryFailed(projected.deliveries?.filter(delivery => delivery.channel === 'email'))
       && !projected.photos.length && Boolean(projected.body?.trim())
   }
   return projected

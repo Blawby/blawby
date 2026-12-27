@@ -7,10 +7,11 @@ import { setConversationSeat } from '../../server/domain/guest-threads/repositor
 import { sendEmail } from '../../server/utils/email-delivery.ts'
 import { applyResendEmailEvent, compareDeliveryStatus, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from '../../server/domain/guest-threads/deliveries.ts'
 import { renderNotificationEmail } from '../../server/emails/render.ts'
+import { domainUpdateMessage } from '../../server/notifications/events.ts'
 import { guestContactReceivedMessage, guestThreadReplyMessage } from '../../server/notifications/guest-events.ts'
 import { receiveGuestEmail, receiveMemberEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { buildReplyToken, InboundEmailRejection, parseReplyToAddress } from '../../server/utils/reply-address.ts'
-import { notifyGuestThreadReply, notifyOrganizationInvitationAccepted } from '../../server/utils/notifications.ts'
+import { notifyGuestThreadReply, notifyOrganizationInvitationAccepted, notifyOwner } from '../../server/utils/notifications.ts'
 import { registerDevice } from '../../server/domain/devices.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { reconcileProductNewsContacts, reconcileProductNewsFromProvider, syncProductNewsContact } from '../../server/domain/product-news-contacts.ts'
@@ -321,7 +322,8 @@ test('demo email receipts are logged without calling Resend in provider mode', a
   }
 })
 
-test('demo push alerts are recorded as skipped for a registered device', async () => {
+test('demo delivery records a selected email and a skipped push independently', async t => {
+  const resend = fakeResend(t)
   const { runtime, db } = await runtimeWithSchema()
   try {
     await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('demo-org', 'Demo', 'demo-org', 'demo', 'USD', 'UTC')").run()
@@ -338,6 +340,22 @@ test('demo push alerts are recorded as skipped for a registered device', async (
     await notifyOrganizationInvitationAccepted(PROVIDER_ENV, db, invitation)
     const outcomes = await db.prepare("SELECT provider, status, provider_message_id FROM guest_thread_deliveries WHERE channel = 'push'").all()
     assert.deepEqual(outcomes.results, [{ provider: 'web_push', status: 'skipped', provider_message_id: null }])
+
+    const dashboardUrl = 'https://proof.example/dashboard/demo-org/website/domains'
+    const message = domainUpdateMessage({ domain: 'demo.proof.example', hostnames: ['demo.proof.example'], status: 'active',
+      error: null, records: [], apexNote: null, dashboardUrl })
+    const env = { ...PROVIDER_ENV, DB: db, BETTER_AUTH_SECRET: 'demo-alert-proof-secret-long-enough-for-auth',
+      BETTER_AUTH_URL: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_demo_alert_no_stripe_requests' } as unknown as CloudflareEnv
+    await notifyOwner(env, db, {
+      organizationId: 'demo-org', template: 'domain_update', title: message.title, payload: {}, message,
+      idempotencyKey: 'demo-domain-active', entity: { type: 'domain', id: 'demo-domain' },
+    })
+    const alerts = await db.prepare("SELECT channel, provider, status FROM guest_thread_deliveries WHERE purpose = 'owner_alert' ORDER BY channel").all()
+    assert.deepEqual(alerts.results, [
+      { channel: 'email', provider: 'log_only', status: 'sent' },
+      { channel: 'push', provider: 'web_push', status: 'skipped' },
+    ])
+    assert.deepEqual(resend.calls, [])
   } finally {
     await runtime.dispose()
   }
@@ -673,7 +691,7 @@ async function seedUsers(db: D1Database) {
     "INSERT INTO user (id, name, email, emailVerified, isAnonymous) VALUES ('user-anonymous', 'Anonymous', 'anonymous@provider-proof.com', 1, 1)",
     "INSERT INTO user (id, name, email, emailVerified) VALUES ('user-fixture', 'Fixture', 'fixture@example.test', 1)",
     "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-off', 'product_news', 0, 0, 0)",
-    "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'messages', 0, 1, 1)",
+    "INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'product_news', 1, 0, 0)",
   ]) await db.prepare(statement).run()
 }
 
@@ -711,7 +729,7 @@ test('Product News reconciliation projects eligible users onto the Segment and T
 
     // A failed Resend operation is reported, not skipped over.
     resend.failNext('PATCH /contacts/on@provider-proof.com/topics')
-    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'product_news', 0, 0, 0)").run()
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('user-on', 'product_news', 0, 0, 0) ON CONFLICT (user_id, category) DO UPDATE SET email_enabled = excluded.email_enabled").run()
     const failing = await reconcileProductNewsContacts(db, PROVIDER_ENV)
     assert.equal(failing.failures.length, 1)
     assert.match(failing.failures[0]!.error, /contacts\.topics\.update failed \(500 internal_server_error\)/)

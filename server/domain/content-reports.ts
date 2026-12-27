@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
-import { platformOperatorEmails } from '~/server/utils/domain-notifications'
 import { getPlatformDomain, type DashboardNotificationLinkEnv } from '~/server/utils/dashboard-notification-links'
 import { hashEmail, sendEmail } from '~/server/utils/email-delivery'
 import { contentReportedMessage } from '~/server/notifications/events'
@@ -150,7 +149,8 @@ async function readReport(db: DbClient, id: string): Promise<ContentReport> {
  */
 export async function announceContentReport(env: ContentReportEnv, db: DbClient, reportId: string): Promise<ContentReport> {
   const report = await readReport(db, reportId)
-  const recipients = platformOperatorEmails(env).filter((email, index, all) => all.findIndex(other => hashEmail(other) === hashEmail(email)) === index)
+  const recipients = (env.PLATFORM_OWNER_EMAILS ?? '').split(',').map(email => email.trim()).filter(Boolean)
+    .filter((email, index, all) => all.findIndex(other => hashEmail(other) === hashEmail(email)) === index)
   if (!recipients.length) throw new Error('PLATFORM_OWNER_EMAILS is not configured')
   const platform = await queryFirst<{ slug: string }>(db, 'SELECT slug FROM organization WHERE id = ?', [(await getPlatformOrganization(db)).id])
   if (!platform) throw new Error('The platform organization has no slug')

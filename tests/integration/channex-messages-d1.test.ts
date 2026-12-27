@@ -77,6 +77,7 @@ class Provider {
   /** The files Channex serves behind its attachment links, by path: the guest's photo, and each photo uploaded with a reply. */
   files = new Map<string, Uint8Array<ArrayBuffer>>([['/attachment/file', GUEST_PHOTO]])
   fileReads: string[] = []
+  historyReads = 0
   photoUnavailable = false
   messages = [this.message('first', 'guest', 'Hello'), this.message('second', 'system', null, ['/attachment/file'])]
 
@@ -89,6 +90,14 @@ class Provider {
     const meta: Record<string, unknown> | null = sender === 'system' ? { inquiry: true } : null
     return { id, type: 'message', attributes: { sender, message: text, attachments, inserted_at: at, updated_at: at, meta },
       relationships: { message_thread: { data: { type: 'message_thread', id: this.threadId } } } }
+  }
+
+  messageWebhook(message: ReturnType<Provider['message']>) {
+    const { sender, message: body, meta, attachments, inserted_at } = message.attributes
+    return {
+      event: 'message', property_id: this.propertyId, timestamp: inserted_at,
+      payload: { id: message.id, property_id: this.propertyId, message_thread_id: this.threadId, sender, message: body, meta, attachments },
+    }
   }
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -119,6 +128,7 @@ class Provider {
     const ack = url.pathname.match(/^\/api\/v1\/booking_revisions\/([^/]+)\/ack$/)
     if (method === 'POST' && ack) { this.acked.push(ack[1]!); return json({ meta: { message: 'Success' } }) }
     if (method === 'GET' && url.pathname === `/api/v1/message_threads/${this.threadId}/messages`) {
+      this.historyReads += 1
       assert.equal(url.searchParams.get('order[inserted_at]'), 'asc')
       return json({ data: this.messages, meta: { total: this.messages.length } })
     }
@@ -202,18 +212,40 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.deepEqual(await backfillChannexMessages(db, env, 'property', ORG), { threads: 0 })
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 0)
     provider.empty = false
-    // A first message event for a thread whose history does not list that message yet answers 503, so Channex sends it again.
-    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-listed-yet', property_id: 'property', message_thread_id: 'thread' } }),
-      { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.id' } })
+    const app = new H3()
+    app.post('/api/integrations/channex/webhook', webhookRoute)
+    const webhookSecret = 'fixture-webhook-secret'
+    const receive = (event: object) => app.request(Object.assign(new Request('https://proof.example/api/integrations/channex/webhook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-channex-webhook-secret': webhookSecret },
+      body: JSON.stringify(event),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env: { ...env, CHANNEX_WEBHOOK_SECRET: webhookSecret } } } }))
+    const [guest, photoMessage] = provider.messages
+    // A verified webhook already carries the guest’s words. The thread listing has no messages yet.
+    provider.messages = []
+    const historyReads = provider.historyReads
+    const event = provider.messageWebhook(guest!)
+    const mismatched = await receive({ ...event, payload: { ...event.payload, property_id: 'another-property' } })
+    assert.equal(mismatched.status, 400)
+    const disconnected = await receive({ ...event, property_id: 'unmapped-property', payload: { ...event.payload, property_id: 'unmapped-property' } })
+    assert.equal(disconnected.status, 200)
+    assert.deepEqual(await disconnected.json(), { status: 'ignored_disconnected' })
     assert.equal(await db.prepare('SELECT count(*) FROM channel_threads').first('count(*)'), 0)
-    const event = { event: 'message', property_id: 'property', payload: { id: 'first', property_id: 'property', message_thread_id: 'thread' } }
+    const imported = await receive(event)
+    assert.equal(imported.status, 200)
+    assert.equal((await imported.json() as { status: string }).status, 'mirrored')
+    assert.equal((await receive(event)).status, 200)
+    assert.equal(await db.prepare("SELECT count(*) FROM messages WHERE dedupe_key = 'channex-message:first'").first('count(*)'), 1)
+    assert.equal(provider.historyReads, historyReads)
+    const photoEvent = provider.messageWebhook(photoMessage!)
     provider.photoUnavailable = true
-    await assert.rejects(mirrorChannexMessageEvent(db, env, event), { status: 502, data: { code: 'CHANNEL_ATTACHMENT_UNAVAILABLE', field: 'attachments' } })
+    await assert.rejects(mirrorChannexMessageEvent(db, env, photoEvent), { status: 502, data: { code: 'CHANNEL_ATTACHMENT_UNAVAILABLE', field: 'attachments' } })
     assert.equal(await db.prepare('SELECT count(*) FROM channel_threads').first('count(*)'), 1)
     assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 0)
     provider.photoUnavailable = false
-    const imported = await mirrorChannexMessageEvent(db, env, event)
-    assert.equal(imported.status, 'mirrored')
+    assert.equal((await receive(photoEvent)).status, 200)
+    assert.equal(provider.historyReads, historyReads)
+    provider.messages = [guest!, photoMessage!]
     const rows = await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'current' })
     assert.equal(rows.length, 1)
     // An unbooked Airbnb conversation with no guest name reads as the title Airbnb gave it, on the home it was asked about, with no dates invented.
@@ -263,8 +295,6 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.deepEqual(provider.fileReads, ['/attachment/file'])
     assert.equal(await db.prepare("SELECT count(*) FROM media_placements WHERE owner_type = 'message'").first('count(*)'), 1)
     assert.equal(await db.prepare('SELECT count(*) FROM media_assets').first('count(*)'), 1)
-    // A known thread still has to contain the named message before any mirroring.
-    await assert.rejects(mirrorChannexMessageEvent(db, env, { event: 'message', property_id: 'property', payload: { id: 'not-visible-yet', property_id: 'property', message_thread_id: 'thread' } }), { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.id' } })
     provider.propertyId = 'another-property'
     await assert.rejects(mirrorChannexThread(db, env, 'thread', 'property'), code('INVALID_PROVIDER_RESPONSE'))
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
@@ -274,6 +304,7 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     await mirrorChannexThread(db, env, 'thread', 'property')
     assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
 
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 1, 0, 0)").bind(OWNER).run()
     // The inquiry can arrive with an older guest message already present. Its own system entry must establish its provenance.
     const bookingDetails = { property_id: 'property', checkin_date: '2027-01-10', checkout_date: '2027-01-13', nights: 3,
       number_of_adults: 2, number_of_children: 0, number_of_infants: 0, number_of_pets: 0,
@@ -564,7 +595,7 @@ test('Airbnb\'s revisions of a moved reservation reach the listing it was booked
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('a guest message reaches each person once: their app, email only when chosen, and Support always by email', async t => {
+test('guest and Support messages honor the selected delivery channels', async t => {
   const { runtime, db, env } = await boot()
   const provider = new Provider()
   const signingKey = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
@@ -588,12 +619,12 @@ test('a guest message reaches each person once: their app, email only when chose
 
     for (const [id, sender, accepted, expected] of [
       ['routine', 'guest', true, [{ channel: 'push', status: 'sent' }]],
-      ['support', 'agent', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
+      ['support', 'agent', true, [{ channel: 'push', status: 'sent' }]],
       ['no-push', 'guest', false, [{ channel: 'push', status: 'failed' }]],
       ['email-preferred', 'guest', false, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'failed' }]],
       ['no-device', 'guest', true, []],
       ['routine-email-off', 'guest', true, []],
-      ['support-email-off', 'agent', true, [{ channel: 'email', status: 'sent' }]],
+      ['support-email-off', 'agent', true, []],
       // The host's own reply on Airbnb arrives as its own message event and alerts nobody.
       ['host-on-airbnb', 'property', true, []],
     ] as const) {
@@ -609,10 +640,10 @@ test('a guest message reaches each person once: their app, email only when chose
         await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 0, 0, 1)").bind(OWNER).run()
       }
       const message = provider.message(id, sender, id)
-      provider.messages.push(sender === 'agent' ? {
-        ...message, attributes: { ...message.attributes, meta: { role: 'AGENT' } },
-      } : message)
-      await mirrorChannexMessageEvent(db, pushEnv, { event: 'message', property_id: 'property', payload: { id, property_id: 'property', message_thread_id: 'thread' } })
+      if (sender === 'agent') message.attributes.meta = { role: 'AGENT' }
+      const historyReads = provider.historyReads
+      await mirrorChannexMessageEvent(db, pushEnv, provider.messageWebhook(message))
+      assert.equal(provider.historyReads, historyReads)
       const { results } = await db.prepare(`SELECT d.channel, d.status FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
         WHERE m.dedupe_key = ? AND d.purpose = 'owner_alert' ORDER BY d.channel`).bind(`channex-message:${id}`).all()
       assert.deepEqual(results, expected)
@@ -623,7 +654,7 @@ test('a guest message reaches each person once: their app, email only when chose
   }
 })
 
-test('a reply is sent with the message id Channex returns, and any Channex error is a failed reply sent again under its key', async () => {
+test('a Channex reply sends once and repeated requests read its outcome', async () => {
   const { runtime, db, env, productId } = await boot()
   const provider = new Provider(), realFetch = globalThis.fetch
   let releaseRetry: (() => void) | undefined
@@ -657,18 +688,23 @@ test('a reply is sent with the message id Channex returns, and any Channex error
       const failedInput = { ...input, body: `Reply that fails: ${key}`, idempotencyKey: key }
       const failed = await sendGuestThreadReply(db, failedInput)
       if (failed.ok || failed.reason !== 'delivery_failed') throw new Error(`Expected a failed reply for ${key}`)
-      assert.deepEqual([failed.status, failed.code, failed.retry_with_same_idempotency_key], [502, 'CHANNEL_REPLY_FAILED', true], key)
+      assert.deepEqual([failed.status, failed.code, failed.retry_with_same_idempotency_key], [502, 'CHANNEL_REPLY_FAILED', false], key)
       const receipt = await db.prepare(`SELECT d.status, d.provider_message_id, d.error FROM guest_thread_deliveries d JOIN messages a ON a.id = d.message_id
         WHERE a.dedupe_key = ?`).bind(`guest-thread-operation:${result.conversation_id}:${key}`).first<{ status: string; provider_message_id: string | null; error: string | null }>()
       assert.deepEqual([receipt?.status, receipt?.provider_message_id], ['failed', null], key)
       assert.ok(receipt?.error, `${key}: Channex's error is recorded`)
       Object.assign(provider, { [failure]: false })
+      const sends = provider.sends
+      const replay = await sendGuestThreadReply(db, failedInput)
+      if (replay.ok || replay.reason !== 'delivery_failed') throw new Error(`Expected the recorded failure for ${key}`)
+      assert.equal(replay.message, receipt!.error)
+      assert.equal(provider.sends, sends, `no second provider call for ${key}`)
     }
     const refusedEntry = await db.prepare('SELECT id FROM messages WHERE dedupe_key = ?').bind(`guest-thread-operation:${result.conversation_id}:refused`).first<{ id: string }>()
     assert.ok(refusedEntry)
     assert.equal(await db.prepare("SELECT count(*) AS n FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id WHERE m.conversation_id = ? AND d.status = 'failed'").bind(result.conversation_id).first('n'), 3)
 
-    // Sending the failed reply again under its key sends it once, even when two retries race.
+    // The existing receipt is readable to the cohost while their messaging grant is active.
     const refusedInput = { ...input, body: 'Reply that fails: refused', idempotencyKey: 'refused' }
     await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('retry-cohost', 'Cohost', 'retry-cohost@example.test', 1, 0, 0)").run()
     await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('retry-cohost-member', ?, 'retry-cohost', 'member', 0)").bind(ORG).run()
@@ -680,28 +716,29 @@ test('a reply is sent with the message id Channex returns, and any Channex error
     assert.deepEqual(await sendGuestThreadReply(db, { ...cohostRetry, retryMessageId: 'missing-message' }),
       { ok: false, status: 404, reason: 'thread_not_found' })
     const explicitRetry = { ...cohostRetry, retryMessageId: refusedEntry.id }
-    const started = new Promise<void>(resolve => { provider.onSend = resolve })
-    provider.holdReply = new Promise<void>(resolve => { releaseRetry = resolve })
     const sendsBefore = provider.sends
-    const recovering = Promise.all([sendGuestThreadReply(db, explicitRetry), sendGuestThreadReply(db, refusedInput)])
-    await started
-    assert.equal((await db.prepare('SELECT status FROM guest_thread_deliveries WHERE message_id = ?').bind(refusedEntry.id).first('status')), 'sending')
-    releaseRetry!()
-    const recovered = await recovering
-    provider.holdReply = undefined
-    provider.onSend = undefined
-    assert.ok(recovered.some(outcome => outcome.ok))
-    for (const outcome of recovered) {
-      if (outcome.ok) continue
-      if (outcome.reason !== 'delivery_failed') throw new Error(`Unexpected concurrent retry result: ${outcome.reason}`)
-      assert.deepEqual([outcome.status, outcome.code, outcome.message], [409, 'CHANNEL_REPLY_FAILED', 'This reply is already being sent.'])
-    }
-    assert.equal(provider.sends - sendsBefore, 1, 'concurrent retries send once')
+    const recordedFailure = await sendGuestThreadReply(db, explicitRetry)
+    assert.equal(recordedFailure.ok, false)
+    assert.equal(provider.sends, sendsBefore)
     assert.equal(await db.prepare('SELECT author_user_id FROM messages WHERE id = ?').bind(refusedEntry.id).first('author_user_id'), OWNER)
     await setListingAccess(db, env, owner, { ...grant, access: null })
     assert.deepEqual(await sendGuestThreadReply(db, explicitRetry), { ok: false, status: 404, reason: 'thread_not_found' })
-    assert.equal(provider.sends - sendsBefore, 1, 'a revoked cohost cannot replay the delivered message')
-    assert.deepEqual(await db.prepare('SELECT status, provider_message_id, error FROM guest_thread_deliveries WHERE message_id = ?').bind(refusedEntry.id).first(),
+    assert.equal(provider.sends, sendsBefore)
+
+    // Only the request that creates a new message can send it to Channex.
+    const fresh = { ...input, body: 'A new reply', idempotencyKey: 'new-concurrent-reply' }
+    const started = new Promise<void>(resolve => { provider.onSend = resolve })
+    provider.holdReply = new Promise<void>(resolve => { releaseRetry = resolve })
+    const concurrent = [sendGuestThreadReply(db, fresh), sendGuestThreadReply(db, fresh)]
+    await started
+    const duplicate = await Promise.race(concurrent)
+    if (duplicate.ok || duplicate.reason !== 'delivery_failed') throw new Error('Expected the outstanding provider result')
+    assert.deepEqual([duplicate.status, duplicate.code, duplicate.retry_with_same_idempotency_key], [409, 'CHANNEL_REPLY_FAILED', false])
+    releaseRetry!()
+    const accepted = (await Promise.all(concurrent)).find(outcome => outcome.ok)
+    assert.ok(accepted)
+    assert.equal(provider.sends - sendsBefore, 1)
+    assert.deepEqual(await db.prepare('SELECT status, provider_message_id, error FROM guest_thread_deliveries WHERE message_id = ?').bind(accepted.message.id).first(),
       { status: 'accepted', provider_message_id: `accepted-${provider.sends}`, error: null })
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
 })

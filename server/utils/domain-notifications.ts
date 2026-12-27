@@ -7,10 +7,6 @@ import { domainInstructions, groupedStatus } from '~/server/utils/domain-read-mo
 import { rootDomainForPair } from '~/server/utils/domain-shared'
 import { ZARAZ_SYNC_STATUS, type DomainRecord } from '~/server/utils/domains'
 
-interface DomainNotificationEnv extends CloudflareEnv {
-  PLATFORM_OWNER_EMAILS?: string
-}
-
 /** What an alert told the owner about a site's hostnames, kept on its audit row. */
 interface DomainTold {
   hostnames: string[]
@@ -21,14 +17,6 @@ interface DomainTold {
 
 /** Connecting a domain again this soon after its removal was told repeats nothing the owner already has. */
 const RECONNECT_WINDOW_MS = 60 * 60 * 1000
-
-/** The Blawby operator addresses operational mail is copied to. */
-export function platformOperatorEmails(env: { PLATFORM_OWNER_EMAILS?: string }): string[] {
-  return String(env.PLATFORM_OWNER_EMAILS || '')
-    .split(',')
-    .map(email => email.trim())
-    .filter(Boolean)
-}
 
 function describe(domains: DomainRecord[]) {
   const waiting = domains.filter(domain => domain.status !== 'active')
@@ -61,10 +49,9 @@ function describe(domains: DomainRecord[]) {
  * hostname and its www twin: every member who wants organization-and-billing
  * messages hears on each channel they chose. It sends only news: a status the
  * owner needs to act on, new DNS instructions, or a domain going live.
- * Operators are copied when the domain cannot be set up.
  */
 export async function notifyDomainLifecycle(
-  env: DomainNotificationEnv,
+  env: CloudflareEnv,
   db: DbClient,
   opts: {
     organizationId: string
@@ -127,6 +114,5 @@ export async function notifyDomainLifecycle(
     idempotencyKey: `${alertKey}${told.status}:${latest?.id ?? 'first'}`,
     auditMetadata: { told },
     entity: { type: 'domain', id: domains[0]?.id ?? root },
-    operatorEmails: failed ? platformOperatorEmails(env) : [],
   })
 }

@@ -111,7 +111,10 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
       sent.push({ path, body })
       replies++
       if (path === 'comment-1/replies') return Response.json({ id: `reply-${replies}` })
-      if (path === `${IG}/messages`) return Response.json({ recipient_id: PERSON, message_id: `mid-sent-${replies}` })
+      if (path === `${IG}/messages`) {
+        if (body.message?.text === 'Provider response missing') throw new TypeError('Meta connection ended without a response')
+        return Response.json({ recipient_id: PERSON, message_id: `mid-sent-${replies}` })
+      }
       return Response.json({ error: { message: 'Unsupported post request', code: 100 } }, { status: 400 })
     }
 
@@ -197,6 +200,10 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
       ['guest', 'Hi, a question about Friday'], ['guest', 'Is Friday open?'], ['member', 'Yes, Friday is open.'], ['member', 'Sent you the details.'],
     ])
 
+    const repeated = await reply(thread!.conversation_id, { body: 'Sent you the details.', idempotency_key: 'direct-1' })
+    assert.deepEqual(repeated, directReply)
+    assert.equal(sent.length, 2)
+
     // A photo whose link fails is retried: the message is recorded, its alert waits, and Meta is told to deliver it again.
     const photo = { object: 'instagram', entry: [{ id: IG, time: T + 1200, messaging: [{ sender: { id: PERSON }, recipient: { id: IG }, timestamp: (T + 1200) * 1000,
       message: { mid: 'mid-photo', attachments: [{ type: 'image', payload: { url: 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=photo-1' } }] } }] }] }
@@ -213,6 +220,15 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const withPhoto = (await read(thread!.conversation_id)).at(-1)!
     assert.deepEqual([withPhoto.author_kind, withPhoto.body, withPhoto.unshown_files, withPhoto.photos], ['guest', null, 1, []])
     assert.deepEqual((await alerts()).map(alert => alert.body), ['Hi, a question about Friday', 'Is Friday open?', null])
+
+    const interrupted = { body: 'Provider response missing', idempotency_key: 'direct-interrupted' }
+    const failed = await reply(thread!.conversation_id, interrupted)
+    assert.equal(failed.status, 502)
+    const replayed = await reply(thread!.conversation_id, interrupted)
+    assert.equal(replayed.status, 502)
+    assert.equal(sent.length, 3, 'repeating the request does not resend the reply to Meta')
+    const failedDelivery = await db.prepare("SELECT status, error FROM guest_thread_deliveries WHERE provider = 'meta' AND status = 'failed'").first()
+    assert.deepEqual(failedDelivery, { status: 'failed', error: 'Meta could not be reached: Meta connection ended without a response' })
 
     // The account moves to another organization: the returning person starts a conversation there,
     // Items Meta would send the same way every time (a stranger Meta says does not exist, an event with no time)
@@ -235,7 +251,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     assert.deepEqual(others, [])
     assert.equal(movedThread!.external_thread_id, `${IG}:${PERSON}:org-b`)
     assert.deepEqual((await read(movedThread!.conversation_id)).map(entry => [entry.author_kind, entry.body]), [['guest', 'Back again']])
-    assert.equal((await read(thread!.conversation_id)).length, 5)
+    assert.equal((await read(thread!.conversation_id)).length, 6)
     // Meta delivers the first messages again: they stay in the organization that recorded them, and Meta is told so.
     const again = await deliver(delivery)
     assert.equal(again.status, 200)
@@ -253,7 +269,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     // The old organization's conversation can no longer be answered on Instagram.
     const unreachable = await reply(thread!.conversation_id, { body: 'Still there?', idempotency_key: 'direct-2' })
     assert.equal(unreachable.status, 409)
-    assert.equal(sent.length, 2)
+    assert.equal(sent.length, 3)
 
     // A Facebook Page, connected through a linked Facebook account on a plan that includes it.
     await run("INSERT INTO subscription (id, plan, referenceId, status, periodEnd) VALUES ('sub-a', 'growth', 'org-a', 'active', ?)", later)

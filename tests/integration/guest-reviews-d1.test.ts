@@ -65,6 +65,7 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
       ...[['owner', 'owner'], ['host', 'member'], ['other', 'member']].flatMap(([id, role]) => [
         `INSERT INTO user (id, name, email, emailVerified) VALUES ('${id}', '${id}', '${id}@proof.example', 1)`,
         `INSERT INTO member (id, organizationId, userId, role) VALUES ('member-${id}', 'org', '${id}', '${role}')`,
+        `INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('${id}', 'reviews', 1, 0, 0)`,
       ]),
       "INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('room', 'org', 'room', 'Dining Room', 'Asia/Bangkok')",
       "INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('patio', 'org', 'patio', 'Patio', 'Asia/Bangkok')",

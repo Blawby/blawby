@@ -213,6 +213,7 @@ test('a guest change request lands once in the stay conversation, survives a rel
   const channex = new FakeChannex(), realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
   try {
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'reservations_bookings', 1, 0, 0)").bind(OWNER).run()
     // The request arrives before the booking's conversation: the thread it names is mirrored first.
     const { id: stayId } = await airbnbStay(db, env, channex, false)
     channex.requests.set('alt-1', { booking: 'bk-1', after: { arrival: '2027-01-10', departure: '2027-01-14', adults: 3, amount: '600.00' }, status: null })

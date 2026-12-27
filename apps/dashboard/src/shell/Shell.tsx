@@ -118,11 +118,12 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (!web && current?.beside && level?.id === 'booking-details' && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
     const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
       !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
+    const openingMessages = level?.id === 'organization-messages' && level.documentPath !== current?.documentPath
     const startsRead = web && level && level.documentPath !== current?.documentPath &&
-      (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
+      (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || openingMessages ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     const cancelRead = store.open(sameWorkspace ? (openingThread ?? level)?.documentPath : undefined, Boolean(openingThread || startsRead))
-    if (web && level?.id === 'product-agreement-template') {
+    if (web && level && (openingMessages || level.id === 'product-agreement-template')) {
       void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
     }
     await host.openRoute(cancelRead ? { ...action, onCancelled() { cancelRead(); action.onCancelled?.() } } : action)

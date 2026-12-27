@@ -176,6 +176,8 @@ export interface DashboardProps {
   served?: boolean
   /** `initialDocument` was read before this screen opened: draw it, and read the document again behind it. */
   revalidate?: boolean
+  /** The foreground web pane can show its loading indicator while its layout code arrives. */
+  deferLayout?: boolean
   route?: string
   /** How the screen says its document could not be read: its title, illustration and Try again. */
   unreadable?: Pick<Failure, 'title' | 'image' | 'retry_label'>

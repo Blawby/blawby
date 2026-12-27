@@ -15,19 +15,12 @@ import { DialogsHidden } from './Dialog'
 import { FieldScroll } from './KeyboardSpace'
 import { usePull } from './pull'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
-import { FormSheet } from './screens'
+import { FormSheet, loadLayoutReader } from './screens'
 import { SurfaceBack, SurfaceFit } from './SaveBar'
 import { inkOf } from './ink'
 import { useBreakpoints } from './shell/breakpoints'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
-type LayoutReader = typeof import('./layout-reader')
-let layoutReader: Promise<LayoutReader> | undefined
-let readyLayoutReader: LayoutReader | undefined
-export const loadLayoutReader = () => layoutReader ??= import('./layout-reader').then(reader => readyLayoutReader = reader, (cause: unknown) => {
-  layoutReader = undefined
-  throw cause
-})
 function routeKey(path: string, origin: string) {
   const url = new URL(path, origin)
   url.searchParams.sort()
@@ -53,8 +46,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [floatingHeight, setFloatingHeight] = useState(0)
   const [path, setPath] = useState(documentPath)
   // The inline document draws before the decoder downloads and is read by it once drawn. Every other document is read before it draws.
+  const webReader = Platform.OS === 'web' && initialDocument !== undefined && !served ? loadLayoutReader() : undefined
   const seedReader = initialDocument !== undefined && !served
-    ? Platform.OS === 'web' ? readyLayoutReader ?? use(loadLayoutReader())
+    ? webReader ? webReader.exports ?? use(webReader)
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       : require('./layout-reader') as typeof import('./layout-reader')
     : undefined

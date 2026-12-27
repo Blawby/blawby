@@ -6,6 +6,14 @@ export interface DashboardDocumentLink { to: string; document: DashboardDocument
 
 export const DASHBOARD_READ_AHEAD_LIMIT = 7
 
+/** The destinations a document asks the dashboard to prepare before the first tap. */
+export function readAheadRoutes(value: unknown): string[] {
+  if (typeof value !== 'object' || value === null) return []
+  const { screen, read_ahead } = value as { screen?: { read_ahead?: unknown }; read_ahead?: unknown }
+  const routes = screen?.read_ahead ?? read_ahead
+  return Array.isArray(routes) ? routes.filter((route): route is string => typeof route === 'string').slice(0, DASHBOARD_READ_AHEAD_LIMIT) : []
+}
+
 export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
 }

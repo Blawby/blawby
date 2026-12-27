@@ -174,19 +174,23 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     fromInstant: addLocalDays(first, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(last, 2) + 'T00:00:00.000Z',
   } : null
   const slotStatements = slots ? slotReadQueries(slots) : []
+  // All Homes has no location picker. A link naming a location still requires the same access check.
+  const locationScope = `FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}`
+  const locations = gridOnly
+    ? params.location_id ? [{ query: `SELECT l.id ${locationScope} AND l.id = ?`, params: [params.location_id] }] : []
+    : [
+        { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
+          ${locationScope} ORDER BY l.title, l.id`, params: [] },
+        mediaPlacementsQuery({ organizationId: { sql: member.organization }, ownerType: 'business_location',
+          owners: { sql: `SELECT id FROM business_locations WHERE organization_id = ${member.organization}` }, includeOrganizationFallback: true }),
+      ]
   const page: BatchQuery[] = [
-    calendar.query,
-    { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
-      FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
-      ORDER BY l.title, l.id`, params: [] },
-    // The filter shows each location's picture whether or not the agenda is read; the business's own, for those without one, is read once.
-    mediaPlacementsQuery({ organizationId: { sql: member.organization }, ownerType: 'business_location',
-      owners: { sql: `SELECT id FROM business_locations WHERE organization_id = ${member.organization}` }, includeOrganizationFallback: true }),
+    calendar.query, ...locations,
     ...(offeringId ? [productScope(offeringId), ...productPlacement(offeringId)] : []),
     ...(agenda?.queries.map(onlyWithAgenda) ?? []), ...(yearDays ? [yearDays.query] : []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
+  return { slug, day, params, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, locationCount: locations.length, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
     statements: [...page, ...slotStatements, ...(homes?.statements ?? [])] }
 }
 
@@ -196,7 +200,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { slug, day, params: requestedParams, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { slug, day, params: requestedParams, offeringId, requestedView, kinds, locale, text, now, agenda, yearDays, calendar, locationCount, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
   const params = { ...requestedParams }
   const { env, organization } = source
@@ -205,7 +209,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const principal = memberAccessPrincipal(organization, { env, event })
   const capabilities = calendar.read(rows[0]!)
   if (!capabilities.modes.length && !offeringId) throw new HTTPError({ statusCode: 403, message: 'The workspace does not grant access to Calendar' })
-  let cursor = 3
+  let cursor = 1 + locationCount
   const named = offeringId ? rows[cursor++]!.results[0] as CalendarProduct | { kind: 'stay' } | undefined : undefined
   const home = named?.kind === 'stay'
   const product = named?.kind === 'stay' ? undefined : named
@@ -250,20 +254,20 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const found = search && bookingScope ? search.read(searchRows!, { manage: bookingScope === 'manage', slug, locale, organizationId: organization.id }) : null
   const results = view === 'homes' ? null : found
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
-  const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
-  const locationPictures = ownerPicturesFromRows(organization.id, 'business_location', calendarLocations.map(row => row.id), rows[2]!.results)
+  const locationRows = locationCount ? rows[1]!.results as Array<{ id: string }> : []
+  const calendarLocations = view === 'homes' ? [] : (locationRows as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
+  const locationPictures = view === 'homes' ? undefined : ownerPicturesFromRows(organization.id, 'business_location', calendarLocations.map(row => row.id), rows[2]!.results)
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
-    ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: locationPictures.get(id)?.imageUrl ?? null }] as const),
+    ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: locationPictures?.get(id)?.imageUrl ?? null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
   if (params.location_id) {
     if (product) {
       if (!offeringCalendarLocation(params.location_id, placement?.config?.held_online === 1, availableLocations)) delete params.location_id
-    } else if (!availableLocations.some(location => location.id === params.location_id)) {
+    } else if (!(view === 'homes' ? locationRows : availableLocations).some(location => location.id === params.location_id)) {
       throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
     }
   }
-  const selected = params.location_id ?? sentinel
   const locationId = params.location_id ?? (availableLocations.length === 1 ? availableLocations[0]!.id : undefined)
   const location = calendarLocations.find(row => row.id === locationId)
   const canSetDates = location && (location.can_edit_hours === 1 || await roleAllows({ ...principal, permissions: { operations: ['update'] } }))
@@ -313,13 +317,6 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
             previous_month: monthFrom(-1), next_month: monthFrom(1), today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
           edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: localizedCalendarPresentation(locale) } } : {}) }
     : undefined
-  const locationFilter: NonNullable<BusinessCalendarScreen['location_filter']> = {
-    label: text(organization.vertical === 'service' ? 'office' : 'location'), value: selected,
-    choices: [{ value: sentinel, label: text(organization.vertical === 'service' ? 'all_offices' : 'all_locations'), ...to({ location_id: undefined }) },
-      ...availableLocations.map(row => ({ value: row.id, image: row.image_url, ...to({ location_id: row.id }),
-        label: product && calendarLocations.some(place => place.id === row.id && place.status !== 'active') ? text('value_1_inactive_60c3bf', { value_1: row.title }) : row.title })),
-      ...(placement?.config?.held_online === 1 ? [{ value: 'online', label: text('online'), ...to({ location_id: 'online' }) }] : [])],
-  }
   const kindLabels = { booking: text('bookings'), post: text('posts') }
   const activeHere = calendarLocations.filter(row => row.status === 'active')
   const providerHours = Boolean(placement?.config?.held_online === 1 && (params.location_id === 'online' || !params.location_id && !activeHere.length))
@@ -366,7 +363,13 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     // A phone's header names a month in its short form ("Dec 2026"), whole beside the five header buttons; a year is already short.
     ...(!day ? { header: { period: periodTitle, short_period: stepsByYear ? periodTitle : formatCalendarDate(month + '-01', locale, { month: 'short', year: 'numeric' }), locale, filters_label: text('filters'), close_label: text('close'),
       previous_year: text('previous_year'), next_year: text('next_year') } } : {}),
-    ...(view === 'homes' ? {} : { location_filter: locationFilter }),
+    ...(view !== 'homes' ? { location_filter: {
+      label: text(organization.vertical === 'service' ? 'office' : 'location'), value: params.location_id ?? sentinel,
+      choices: [{ value: sentinel, label: text(organization.vertical === 'service' ? 'all_offices' : 'all_locations'), ...to({ location_id: undefined }) },
+        ...availableLocations.map(row => ({ value: row.id, image: row.image_url, ...to({ location_id: row.id }),
+          label: product && calendarLocations.some(place => place.id === row.id && place.status !== 'active') ? text('value_1_inactive_60c3bf', { value_1: row.title }) : row.title })),
+        ...(placement?.config?.held_online === 1 ? [{ value: 'online', label: text('online'), ...to({ location_id: 'online' }) }] : [])],
+    } } : {}),
     ...(creationHint ? { location_hint: creationHint }
       : !product && day && !location && availableLocations.length > 1 ? { location_hint: text('choose_a_location_above_to_manage_availability') } : {}),
     ...(!day && view !== 'availability' && view !== 'places' ? { date_picker: { label: text('month'), value: month + '-01',

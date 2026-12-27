@@ -80,10 +80,14 @@ const stayTurnoverProperties = Object.fromEntries(STAY_TURNOVER_FIELDS.map(field
 const readiness = { anyOf: [{ type: 'object', properties: { state: { type: 'string', enum: ['ready', 'not_cleaned'] }, label: { type: 'string', description: '"Ready", "Ready · shortage flagged" or "Not cleaned yet".' },
   shortage: { type: 'boolean' }, urgent: { type: 'boolean', description: 'Not cleaned with two hours or less before the guests arrive.' }, confirmed: { type: 'boolean', description: 'The cleaner accepted the clean.' }, task_id: { type: 'string' } }, required: ['state', 'label', 'shortage', 'urgent', 'confirmed', 'task_id'] }, { type: 'null' }],
   description: 'Whether the home is ready for this stay, from the turnover before it: done, with or without a flagged shortage, or still open. Null with no turnover before it.' }
-export const STAY_CALENDAR_RULES_WRITE_SCHEMA = { ...STAY_CALENDAR_RULES_SCHEMA, properties: { ...STAY_CALENDAR_RULES_SCHEMA.properties,
-  max_days_notice: { ...STAY_CALENDAR_RULES_SCHEMA.properties.max_days_notice, enum: [...AIRBNB_AVAILABILITY_WINDOWS, null] },
-  weekend_adjustment_percent: { ...STAY_CALENDAR_RULES_SCHEMA.properties.weekend_adjustment_percent, minimum: STAY_WEEKEND_ADJUSTMENT_MIN, maximum: STAY_WEEKEND_ADJUSTMENT_MAX },
-} }
+export const STAY_CALENDAR_RULES_WRITE_SCHEMA = { ...STAY_CALENDAR_RULES_SCHEMA,
+  description: 'Updates keep omitted rules and fees. A null rule clears the local override. Use 0 to charge no fee on Airbnb. Set calendar_rules to null to remove all local rules. Dated settings win.',
+  properties: { ...STAY_CALENDAR_RULES_SCHEMA.properties,
+    day_of_week_min_nights: { ...STAY_CALENDAR_RULES_SCHEMA.properties.day_of_week_min_nights, type: ['array', 'null'] },
+    max_days_notice: { ...STAY_CALENDAR_RULES_SCHEMA.properties.max_days_notice, enum: [...AIRBNB_AVAILABILITY_WINDOWS, null] },
+    weekend_adjustment_percent: { ...STAY_CALENDAR_RULES_SCHEMA.properties.weekend_adjustment_percent, type: ['number', 'null'], minimum: STAY_WEEKEND_ADJUSTMENT_MIN, maximum: STAY_WEEKEND_ADJUSTMENT_MAX },
+  },
+}
 
 export const stayTurnover = { type: 'object', description: 'A member’s view of a stay at a home they look after: dates, arrival time, the guest’s first name and party. Owners and admins read the whole stay.', properties: stayTurnoverProperties, required: [...STAY_TURNOVER_FIELDS], additionalProperties: false }
 export const stayTurnoverDetail = { ...stayTurnover, properties: { ...stayTurnoverProperties, readiness }, required: [...STAY_TURNOVER_FIELDS, 'readiness'] }

@@ -1041,12 +1041,12 @@ test('a gap between two bookings takes a short stay, here and on the channel, un
 })
 
 test('window-only MCP and host edits change only the mapped Airbnb availability window', async () => {
-  const { runtime, db, env, connected } = await boot()
+  const { runtime, db, env, connected, local } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
   globalThis.fetch = channex.fetch as typeof fetch
   try {
-    const rules = { max_days_notice: 90, booking_lead_time: 0, weekend_adjustment_percent: 20,
+    const rules = { max_days_notice: 90, booking_lead_time: 0, weekend_adjustment_percent: 20, standard_fees: { PASS_THROUGH_CLEANING_FEE: 50 },
       pricing_rules: [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }] }
     await updateStayHome(env, db, manager, connected, { calendar_rules: rules })
     const before = await readStayHome(db, manager, connected)
@@ -1062,9 +1062,20 @@ test('window-only MCP and host edits change only the mapped Airbnb availability 
 
     const organization = { env, db, userId: OWNER, isPlatformAdmin: false, scopes: ['organization:read', 'organization:write'], organizationId: ORG, organizationSlug: 'org', role: 'owner',
       membership: await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER }) } as McpOrganizationContext
-    const mcp = { organization, toolName: 'update_product', args: { product_id: connected, idempotency_key: 'window', stay: { calendar_rules: { ...rules, max_days_notice: -1 } } } }
+    const mcp = (product_id: string, idempotency_key: string, calendar_rules: Record<string, unknown>) =>
+      handleProductsTools({ organization, toolName: 'update_product', args: { product_id, idempotency_key, stay: { calendar_rules } } })
+    const legacy = { ...rules, max_days_notice: 45 }
+    await updateStayHome(env, db, manager, local, { calendar_rules: legacy })
+    await mcp(local, 'prepare', { turnover_days: 1, standard_fees: { PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 25 } })
+    assert.deepEqual((await readStayHome(db, manager, local)).calendar_rules,
+      { ...legacy, turnover_days: 1, standard_fees: { ...legacy.standard_fees, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 25 } })
+    await mcp(local, 'clear', { max_days_notice: null, standard_fees: { PASS_THROUGH_SHORT_TERM_CLEANING_FEE: null } })
+    const { max_days_notice: _old, ...other } = legacy
+    assert.deepEqual((await readStayHome(db, manager, local)).calendar_rules, { ...other, turnover_days: 1 })
+
     for (const [window, edit] of [
-      [-1, () => handleProductsTools(mcp)],
+      [-1, () => mcp(connected, 'window', { ...rules, max_days_notice: -1 })],
+      [120, () => mcp(connected, 'sparse-window', { max_days_notice: 120 })],
       [150, () => updateStayHome(env, db, manager, connected, { calendar_rules: { ...rules, max_days_notice: 150 } })],
     ] as const) {
       channex.writes = []
@@ -1082,6 +1093,19 @@ test('window-only MCP and host edits change only the mapped Airbnb availability 
     channex.writes = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: { ...rules, max_days_notice: 150 } })
     assert.deepEqual(channex.writes, [])
+    // An advance-notice edit must not send the home's window or weekend price back to Airbnb.
+    channex.listingSettings.set(availabilityPath, { ...availability, max_days_notice: 210 })
+    channex.writes = []
+    await mcp(connected, 'notice', { booking_lead_time: 12 })
+    assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules, { ...rules, max_days_notice: 150, booking_lead_time: 12 })
+    assert.deepEqual(channex.writes, [{ method: 'PUT', path: availabilityPath }])
+    assert.deepEqual(channex.listingSettings.get(availabilityPath), { ...availability, max_days_notice: 210, booking_lead_time: 12 })
+    assert.deepEqual(channex.listingSettings.get(pricingPath), pricing)
+    await mcp(connected, 'notice', { booking_lead_time: 12 })
+    assert.deepEqual(channex.writes, [{ method: 'PUT', path: availabilityPath }])
+    await mcp(connected, 'same-day', { booking_lead_time: 0 })
+    assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules, { ...rules, max_days_notice: 150 })
+    channex.writes = []
     // Clearing the local override, including a repeated save, leaves the provider's settings in place.
     for (let save = 0; save < 2; save++) {
       await updateStayHome(env, db, manager, connected, { calendar_rules: { ...rules, max_days_notice: null } })

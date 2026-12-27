@@ -23,7 +23,7 @@ import { jobAssigneeSql, moveOutTurnoverQueries, readTurnoverHomes, TURNOVER_HOM
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, STAY_AVAILABILITY_FIELDS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -2940,12 +2940,12 @@ const AIRBNB_GUEST_CONTROLS = { pets_allowed: 'allows_pets_as_host', smoking_all
  * rules, cancellation policies, or the calendar. The separate cancellation
  * flag keeps other edits from restating Airbnb's cancellation settings.
  */
-export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean | 'window'
+export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean | 'window' | 'availability'
   /** The host changed the non-refundable option: only this write sends Airbnb's `non_refundable_price_factor`. */
   non_refundable?: boolean }
 
 /** Compare complete normalized snapshots to select the sections this write changes. */
-export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput, submittedRules: unknown, resendListing = true): AirbnbSettingSections | null {
+export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput, submittedRules: unknown, resendListing = true, partial?: StayCalendarRules): AirbnbSettingSections | null {
   const changed = (field: 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option') => patch.stay?.[field] !== undefined && patch.stay[field] !== previous.stay?.[field]
   const { max_days_notice: _window, ...rules } = patch.stay?.calendar_rules ?? {}
   const { max_days_notice: previousWindow, ...previousRules } = previous.stay?.calendar_rules ?? {}
@@ -2956,10 +2956,14 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
   const availability = (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
     || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules)))
   // A repeat of the same window save also leaves Airbnb’s own prices and other settings intact.
-  if (submittedRules !== undefined && (previousWindow !== undefined || Object.hasOwn(submittedRules ?? {}, 'max_days_notice'))
-    && !booking && !cancellation && !non_refundable && !availability
-    && JSON.stringify(rules) === JSON.stringify(previousRules)) {
-    return { booking, cancellation, availability, discounts: false, listing: 'window' }
+  if (submittedRules !== undefined && !availability) {
+    if ((_window !== previousWindow || Object.hasOwn(partial ?? submittedRules ?? {}, 'max_days_notice'))
+      && JSON.stringify(rules) === JSON.stringify(previousRules)) {
+      return { booking, cancellation, non_refundable, availability, discounts: false, listing: 'window' }
+    }
+    if (partial && Object.keys(partial).every(key => (STAY_AVAILABILITY_FIELDS as readonly string[]).includes(key))) {
+      return { booking, cancellation, non_refundable, availability, discounts: false, listing: 'availability' }
+    }
   }
   // Other listing changes send the home’s settings together, including the house rules required for pet fees.
   const listing = patch.stay?.calendar_rules !== undefined && ((resendListing && Object.keys(stayListingRules(patch.stay.calendar_rules)).length > 0)
@@ -2999,7 +3003,7 @@ function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['detai
       if (rule.threshold_one < min || rule.threshold_one > max) return { refusal: platformText(locale, refusal), field: 'calendar_rules.pricing_rules' }
     }
   }
-  if (sections.listing || sections.booking) {
+  if (sections.listing === true || sections.booking) {
     // A fee Airbnb refuses is told under its field in the reader's language.
     const fees = home.calendar_rules?.standard_fees
     const pet = fees?.PASS_THROUGH_PET_FEE
@@ -3069,7 +3073,7 @@ function airbnbCancellationSettings(home: AirbnbHomeSettings, sections: Pick<Air
  * value of their own use the home's base price and minimum stay). A home that
  * is not connected has nothing to push and returns null.
  */
-export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, product: Pick<Product, 'id' | 'updated_at'>, changes: { nights: boolean; settings: AirbnbSettingSections | null }, alreadyQueued = false): Promise<ChannelPushCompletion> {
+export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, product: Pick<Product, 'id' | 'updated_at'>, changes: { nights: boolean; settings: AirbnbSettingSections | null; partial?: StayCalendarRules }, alreadyQueued = false): Promise<ChannelPushCompletion> {
   try {
     const home = await readStayHome(db, access, product.id)
     if (home.channel?.status !== 'connected') return null
@@ -3082,8 +3086,12 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
     }
     // A changed price or minimum is the listing's price too: Airbnb sells a night the calendar holds no price for at it.
     if (airbnb.length && (changes.nights || changes.settings?.discounts || changes.settings?.listing)) {
-      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, home, {
-        discountsRemoved: changes.settings?.discounts === true, windowOnly: changes.settings?.listing === 'window',
+      const scope = changes.settings?.listing
+      const fields = scope === 'window' ? { max_days_notice: true } : changes.partial
+      const rules = !fields ? home.calendar_rules : Object.fromEntries(Object.entries(home.calendar_rules ?? {})
+        .filter(([key]) => !(STAY_AVAILABILITY_FIELDS as readonly string[]).includes(key) || Object.hasOwn(fields, key)))
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, rules, home, {
+        discountsRemoved: changes.settings?.discounts === true, availabilityOnly: scope === 'window' || scope === 'availability',
       })))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }

@@ -99,7 +99,8 @@ export function readStayRestrictedWeekdays(row: Readonly<Partial<Record<keyof St
 
 /** The home's settings that are its Airbnb listing's own, sent whole on every sync. */
 export const STAY_REQUEST_EXCEPTION_FIELDS = ['allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const
-export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS, 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
+export const STAY_AVAILABILITY_FIELDS = ['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS] as const
+export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', ...STAY_AVAILABILITY_FIELDS, 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
 
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */
 export const STAY_GAP_NIGHTS = { label: 'Gap nights', detail: 'Free nights between two bookings, up to this many, can be booked for less than the minimum stay', max: 60 } as const
@@ -164,7 +165,7 @@ export function parseStayCalendarRules(value: unknown, retainedWeekend?: number)
   if (extra) invalid(`contains an unknown field: ${extra}`)
   const minimum = (night: unknown): night is number => typeof night === 'number' && Number.isInteger(night) && night >= 1 && night <= MAX_STAY_NIGHTS
   const result: StayCalendarRules = {}
-  if (rules.day_of_week_min_nights !== undefined) {
+  if (rules.day_of_week_min_nights !== undefined && rules.day_of_week_min_nights !== null) {
     const weekdays = rules.day_of_week_min_nights
     // A cleared check-in day arrives as null and keeps the default minimum, the same as -1.
     if (!Array.isArray(weekdays) || weekdays.length !== 7 || weekdays.some(night => night !== -1 && night !== null && !minimum(night))) invalid(`day_of_week_min_nights must have seven Monday-first values, each -1, null or 1 to ${MAX_STAY_NIGHTS}`)

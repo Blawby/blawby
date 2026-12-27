@@ -2055,7 +2055,7 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   // A plan saved before a home's discounts and listing settings were sent names neither.
   const sections = ['booking', 'cancellation', 'availability', 'discounts', 'non_refundable'] as const
   const listing = settings.listing ?? false
-  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || (typeof listing !== 'boolean' && listing !== 'window') || (!listing && sections.every(section => !settings[section]))) throw invalidPlan
+  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || (typeof listing !== 'boolean' && listing !== 'window' && listing !== 'availability') || (!listing && sections.every(section => !settings[section]))) throw invalidPlan
   return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing, non_refundable: settings.non_refundable === true } }
 }
 
@@ -2078,6 +2078,7 @@ async function planProductUpdate(db: DbClient, input: {
   env?: CloudflareEnv
   booking?: ProductBookingSetupInput
   homeEdit?: { submittedRules: unknown }
+  partialRules?: StayCalendarRules
   /** Product-owned child changes committed in the same transaction. */
   additionalChangedFields?: string[]
   defaultCurrency?: CurrencyCode | null
@@ -2171,7 +2172,7 @@ async function planProductUpdate(db: DbClient, input: {
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
   // Changing the direct booking method must not restate Airbnb's settings.
   const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
-  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? (input.homeEdit ? input.homeEdit.submittedRules : patch.stay?.calendar_rules) : undefined, resendListing)
+  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? (input.homeEdit ? input.homeEdit.submittedRules : patch.stay?.calendar_rules) : undefined, resendListing, input.partialRules)
   await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
@@ -2458,6 +2459,8 @@ export async function updateProduct(db: DbClient, input: {
   organizationId: string
   productId: string
   patch: UpdateProductInput
+  /** An MCP edit names individual rules. The host editors submit complete snapshots. */
+  mergeCalendarRules?: boolean
   actor: Actor
   env: CloudflareEnv
   allowHomeActivation?: boolean
@@ -2497,6 +2500,7 @@ export async function updateProduct(db: DbClient, input: {
   if (homeUpdate && (rooms || Object.keys(input.patch).length || input.booking || input.bookingChange || input.additionalWrites)) invalid('Home accessibility cannot be combined with unrelated product edits')
   if (homeUpdate && (!homeUpdate.answers.length || !homeUpdate.answers.every(isStayHomeAccessibility) || new Set(homeUpdate.answers.map(answer => answer.feature)).size !== homeUpdate.answers.length || typeof homeUpdate.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(homeUpdate.expectedUpdatedAt)))) invalid('Home accessibility needs a valid answer and the Product updated_at value')
   const { pushStayHomeChannel, airbnbUnsyncedProductSave } = await import('~/server/domain/stays')
+  const partialRules = input.mergeCalendarRules ? input.patch.stay?.calendar_rules ?? undefined : undefined
   let reprice = false
   let settings: AirbnbSettingSections | null = null
   let before: Product | null = null
@@ -2509,7 +2513,7 @@ export async function updateProduct(db: DbClient, input: {
     let channelPush: ChannelPushCompletion = null
     if (product.kind === 'stay' && (reprice || settings !== null) && !input.deferStayNightPush) {
       if (!env) throw new HTTPError({ statusCode: 503, message: 'The saved home requires its organization environment to update the channel', data: { code: 'ORGANIZATION_ENVIRONMENT_REQUIRED', field: 'env', committed: true, product_id: product.id, updated_at: product.updated_at } })
-      channelPush = await pushStayHomeChannel(db, env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, product, { nights: reprice, settings }, alreadyQueued)
+      channelPush = await pushStayHomeChannel(db, env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, product, { nights: reprice, settings, partial: partialRules }, alreadyQueued)
     }
     return completeChannelPush(channelPush, { product_id: product.id, updated_at: product.updated_at }, async () => {
       if (photoPlan) await photoPlan.complete()
@@ -2576,8 +2580,15 @@ export async function updateProduct(db: DbClient, input: {
   // Only the current Product read supplies global facts. A room contributes
   // additions, never a stale replacement of the listing's amenity set.
   const roomAmenities = roomDetails.filter(detail => detail.amenities !== undefined)
-  const patch = !roomAmenities.length ? input.patch : {
+  const patch: UpdateProductInput = !roomAmenities.length ? { ...input.patch } : {
     stay: { amenities: [...new Set([...current.stay!.amenities, ...roomAmenities.flatMap(detail => detail.amenities!)])] },
+  }
+  // Merge against the same revision we write, after hashing the caller's unmodified request for replay.
+  if (partialRules && current.stay) {
+    const stored = current.stay.calendar_rules
+    const calendar_rules = { ...stored, ...partialRules }
+    if (partialRules.standard_fees) calendar_rules.standard_fees = { ...stored?.standard_fees, ...partialRules.standard_fees }
+    patch.stay = { ...patch.stay, calendar_rules }
   }
   const additionalChangedFields = input.booking ? ['booking'] : []
   for (const answer of homeUpdate?.answers ?? []) {
@@ -2591,7 +2602,7 @@ export async function updateProduct(db: DbClient, input: {
   // guard. Only room amenity assignments also author the Product's global set.
   const plan = rooms && !roomAmenities.length ? null : await planProductUpdate(db, {
     organizationId: input.organizationId, current, patch, actor: input.actor, now,
-    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency, locale: input.locale, homeEdit: input.deferStayNightPush,
+    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency, locale: input.locale, homeEdit: input.deferStayNightPush, partialRules,
     cacheInvalidations: rooms ? [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')] : [publicResourceCacheInvalidationQuery(input.organizationId, 'product_updated')],
   })
   settings = plan?.airbnbSettings ?? null

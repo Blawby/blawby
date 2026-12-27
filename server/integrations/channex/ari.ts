@@ -7,7 +7,7 @@ import { channexAccount, channexGet, channexRequest, ChannexError, type ChannexE
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings, listingCalendar } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, STAY_REQUEST_EXCEPTION_FIELDS, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
+import { AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_ENDPOINT_RULES, STAY_AVAILABILITY_FIELDS, stayListingRules, stayWeekday, type StayCalendarRules, type StayRestrictedWeekdays } from '~/shared/bookings'
 import { stayWeekendPrice } from '~/shared/prices'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
@@ -720,7 +720,7 @@ type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
  * `discountsRemoved` clears Airbnb's discounts for a home whose own were just removed. A save sends only what differs
  * from Channex's copy.
  */
-export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, price: ListingPrice, { discountsRemoved, windowOnly }: { discountsRemoved: boolean; windowOnly: boolean }): Promise<ChannelPush> {
+export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, price: ListingPrice, { discountsRemoved, availabilityOnly }: { discountsRemoved: boolean; availabilityOnly: boolean }): Promise<ChannelPush> {
   const window = rules?.max_days_notice
   if (window !== undefined && !(AIRBNB_AVAILABILITY_WINDOWS as readonly number[]).includes(window)) {
     return { state: 'needs_review', detail: 'Choose an Airbnb availability window supported by Channex' }
@@ -730,11 +730,11 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
   const listing = await airbnbMapping(env, path, row)
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its discounts, fees and availability settings were not sent to Airbnb' }
   const mapping = `${path}/mappings/${encodeURIComponent(listing.id)}`
-  const held = stayListingRules(windowOnly ? { max_days_notice: window } : rules)
+  const held = stayListingRules(rules)
   const sendDiscounts = held.pricing_rules !== undefined || discountsRemoved
   // Airbnb's listing price is a whole amount of its currency.
   const listingPrice = (minor: number) => Math.round(minor / 10 ** currencyFractionDigits(price.currency))
-  if (!windowOnly && (price.base_price_minor !== null || sendDiscounts || held.standard_fees !== undefined || held.guests_included !== undefined || held.price_per_extra_person !== undefined)) {
+  if (!availabilityOnly && (price.base_price_minor !== null || sendDiscounts || held.standard_fees !== undefined || held.guests_included !== undefined || held.price_per_extra_person !== undefined)) {
     const pricing = object(object((await channexRequest(env, `${mapping}/pricing_settings`)).data, 'pricing_settings').attributes, 'pricing_settings.attributes')
     const listed = pricing.standard_fees ?? []
     if (!Array.isArray(listed)) throw new ChannexDataError('Airbnb standard_fees must be a list')
@@ -758,12 +758,12 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
         : field === 'weekend_price' ? (pricing[field] ?? 0) === value : pricing[field] === value
     if (!Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
-  const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', ...STAY_REQUEST_EXCEPTION_FIELDS] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
+  const settings = Object.fromEntries(STAY_AVAILABILITY_FIELDS.flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
   // A request switch never set here is one we do not know: it is left out, so Airbnb keeps its own.
   if (Object.keys(settings).length) {
     const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
     const maximum = settings.default_max_nights ?? availability.default_max_nights
-    if (!windowOnly && typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false
+    if ((!availabilityOnly || held.default_max_nights !== undefined) && typeof maximum === 'number' && maximum < LONG_TERM_STAY_NIGHTS && (Object.hasOwn(settings, 'allow_rtb_above_max_nights') || Object.hasOwn(availability, 'allow_rtb_above_max_nights'))) settings.allow_rtb_above_max_nights = false
     const window = settings.max_days_notice ?? availability.max_days_notice
     if ((window === -1 || window === 0) && Object.hasOwn(settings, 'allow_rtb_beyond_max_days_notice')) settings.allow_rtb_beyond_max_days_notice = false
     if (Object.entries(settings).some(([field, value]) => availability[field] !== value)) await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })

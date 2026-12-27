@@ -1,6 +1,7 @@
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
 import { assertRoleAllows, resolveOrganizationMembership, type ViewerTerms, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { addLocalDays, localDateAt, localDateTimeToInstant, isValidTimezone, isValidInstant } from '~/utils/timezone'

@@ -23,7 +23,7 @@ import type { FcmEnv } from '~/server/utils/fcm'
 import type { WebPushEnv } from '~/server/utils/web-push'
 import { isRecord } from '~/server/utils/type-guards'
 import { buildUnsubscribeUrls } from '~/server/utils/unsubscribe'
-import { isMandatoryEmailCategory, type NotificationCategory, type NotificationChannel } from '~/shared/notification-categories'
+import type { NotificationCategory, NotificationChannel } from '~/shared/notification-categories'
 import type { RenderedNotificationEmail } from '~/server/emails/render'
 import { toWhatsAppVars } from '~/server/notifications/whatsapp-mapping'
 import { loadOwnerPictures, organizationLogo } from '~/server/notifications/hero'
@@ -339,8 +339,6 @@ async function buildOwnerReviewsUrl(
 export interface NotificationRecipient {
   userId: string
   email: string | null
-  /** The category is always mailed, whatever else reached them. */
-  emailRequired: boolean
   phone: string | null
   /** The footer link a person clicks. */
   unsubscribeUrl: string | null
@@ -408,7 +406,6 @@ async function resolveOwnerRecipients(
     return {
       userId: member.userId,
       email: wantsEmail ? member.email : null,
-      emailRequired: requiredBillingEmail || isMandatoryEmailCategory(opts.category),
       phone: messagingEnabled && setting.whatsapp ? member.phone : null,
       unsubscribeUrl: unsubscribe?.pageUrl ?? null,
       unsubscribeOneClickUrl: unsubscribe?.oneClickUrl ?? null,
@@ -519,7 +516,7 @@ async function sendWhatsAppThreadNotification(
   env: NotificationEnv,
   db: DbClient,
   opts: { delivery: ThreadDeliveryContext; send: () => Promise<SendWhatsAppResult> },
-): Promise<'sent' | 'skipped' | 'failed'> {
+): Promise<'sent' | 'skipped' | 'failed' | undefined> {
   const delivery = await createDeliveryReceipt(db, {
     subject: opts.delivery.subject,
     channel: 'whatsapp',
@@ -527,8 +524,11 @@ async function sendWhatsAppThreadNotification(
     purpose: opts.delivery.purpose,
     idempotencyKey: opts.delivery.idempotencyKey,
   })
-  if (isDeliverySent(delivery)) return 'sent'
-  if (delivery.status === 'skipped') return 'skipped'
+  if (!delivery.created) {
+    if (isDeliverySent(delivery)) return 'sent'
+    if (delivery.status === 'skipped' || delivery.status === 'failed') return delivery.status
+    return
+  }
 
   const result = await opts.send()
   await recordDeliveryOutcome(db, {
@@ -586,7 +586,7 @@ async function sendPushThreadNotification(
   env: NotificationEnv,
   db: DbClient,
   opts: { organizationId: string; userId: string; device: UserDevice; alert: PushAlert; delivery: ThreadDeliveryContext },
-): Promise<'sent' | 'skipped'> {
+): Promise<void> {
   const delivery = await createDeliveryReceipt(db, {
     subject: opts.delivery.subject,
     channel: 'push',
@@ -594,12 +594,11 @@ async function sendPushThreadNotification(
     purpose: opts.delivery.purpose,
     idempotencyKey: opts.delivery.idempotencyKey,
   })
-  if (isDeliverySent(delivery)) return 'sent'
-  if (delivery.status === 'skipped') return 'skipped'
+  if (!delivery.created) return
   if (await isDemoNotificationOrganization(db, opts.organizationId)) {
     await recordDeliveryOutcome(db, { deliveryId: delivery.id, status: 'skipped', error: 'Demo push delivery is disabled' })
     await publishReceipt(env, db, opts.delivery)
-    return 'skipped'
+    return
   }
 
   const record = async (outcome: { status: 'sent'; providerMessageId: string | null } | { status: 'failed'; error: string }) => {
@@ -616,7 +615,7 @@ async function sendPushThreadNotification(
   }
   if (result.status === 'sent') {
     await record({ status: 'sent', providerMessageId: result.providerMessageId })
-    return 'sent'
+    return
   }
   if (result.deviceGone) await retireDevice(db, { userId: opts.userId, device: opts.device })
   await record({ status: 'failed', error: result.deviceGone ? `${result.error}; device removed` : result.error })
@@ -690,12 +689,6 @@ function memberNotificationSends(
       },
     })
   })
-  // One alert per person, on the best channel they have: their app, else WhatsApp, else email.
-  // A category that is always mailed still mails. Older native builds may not follow
-  // task and link destinations, so only a browser push reaches those for them.
-  const reaching = input.target.kind === 'task' || input.target.kind === 'link'
-    ? pushSends.filter((_, index) => devices[index]?.kind === 'web')
-    : pushSends
   const email = async (to: string) => {
     const delivery = threadDelivery(input.context, 'owner_alert', 'email', input.template, to, input.eventKey)
     const emailMessage = input.target.kind === 'team' ? {
@@ -719,44 +712,38 @@ function memberNotificationSends(
       delivery,
     })
   }
-  const fallback = (async () => {
-    let reached = (await Promise.allSettled(reaching)).some(result => result.status === 'fulfilled' && result.value === 'sent')
-    let whatsAppFailure: unknown = null
-    const toPhone = recipient.phone
-    const template = input.whatsappTemplate
-    if (!reached && toPhone && template) {
-      const outcome = await sendWhatsAppThreadNotification(env, db, {
-        delivery: threadDelivery(input.context, 'owner_alert', 'whatsapp', template, toPhone, input.eventKey),
-        send: () => {
-          let vars: Record<string, string>
-          try {
-            vars = toWhatsAppVars(message, template).vars
-          } catch (error) {
-            if (!(error instanceof WhatsAppTemplateRefusal)) throw error
-            return Promise.resolve({ success: false as const, status: 'failed' as const, error: error.message })
-          }
-          return sendWhatsAppNotification(env, { organizationId: input.organizationId, locationId: input.locationId ?? null, toPhone, template, vars })
-        },
-      })
-      // A send skipped (messaging switched off since) reached nobody: email follows.
-      reached = outcome === 'sent'
-      if (outcome === 'failed') whatsAppFailure = new RecordedDeliveryFailure(`WhatsApp notification was not delivered for organization ${input.organizationId}`)
-      // No approved template has an image header, so the message's photos follow it as images,
-      // which Meta delivers only while the member's 24-hour service window is open.
-      const photos = reached ? input.message.quote?.photos ?? [] : []
-      if (photos.length && await whatsAppServiceWindowOpen(db, recipient.userId)) {
-        for (const [index, photo] of photos.entries()) {
-          if (await sendWhatsAppThreadNotification(env, db, {
-            delivery: threadDelivery(input.context, 'owner_alert', 'whatsapp', `${template}:photo:${index}`, toPhone, input.eventKey && `${input.eventKey}:photo:${index}`),
-            send: () => sendWhatsAppImage(env, { organizationId: input.organizationId, toPhone, imageUrl: photo.imageUrl }),
-          }) === 'failed') { whatsAppFailure = new RecordedDeliveryFailure(`WhatsApp photo was not delivered for organization ${input.organizationId}`); break }
+  const whatsApp = async (toPhone: string, template: WhatsAppTemplate) => {
+    const outcome = await sendWhatsAppThreadNotification(env, db, {
+      delivery: threadDelivery(input.context, 'owner_alert', 'whatsapp', template, toPhone, input.eventKey),
+      send: () => {
+        let vars: Record<string, string>
+        try {
+          vars = toWhatsAppVars(message, template).vars
+        } catch (error) {
+          if (!(error instanceof WhatsAppTemplateRefusal)) throw error
+          return Promise.resolve({ success: false as const, status: 'failed' as const, error: error.message })
         }
+        return sendWhatsAppNotification(env, { organizationId: input.organizationId, locationId: input.locationId ?? null, toPhone, template, vars })
+      },
+    })
+    if (outcome === 'failed') throw new RecordedDeliveryFailure(`WhatsApp notification was not delivered for organization ${input.organizationId}`)
+    // No approved template has an image header, so the message's photos follow it as images,
+    // which Meta delivers only while the member's 24-hour service window is open.
+    const photos = outcome === 'sent' ? input.message.quote?.photos ?? [] : []
+    if (photos.length && await whatsAppServiceWindowOpen(db, recipient.userId)) {
+      for (const [index, photo] of photos.entries()) {
+        if (await sendWhatsAppThreadNotification(env, db, {
+          delivery: threadDelivery(input.context, 'owner_alert', 'whatsapp', `${template}:photo:${index}`, toPhone, input.eventKey && `${input.eventKey}:photo:${index}`),
+          send: () => sendWhatsAppImage(env, { organizationId: input.organizationId, toPhone, imageUrl: photo.imageUrl }),
+        }) === 'failed') throw new RecordedDeliveryFailure(`WhatsApp photo was not delivered for organization ${input.organizationId}`)
       }
     }
-    if (recipient.email && (!reached || recipient.emailRequired)) await email(recipient.email)
-    if (whatsAppFailure) throw whatsAppFailure
-  })()
-  return [...pushSends, fallback]
+  }
+  return [
+    ...pushSends,
+    ...(recipient.phone && input.whatsappTemplate ? [whatsApp(recipient.phone, input.whatsappTemplate)] : []),
+    ...(recipient.email ? [email(recipient.email)] : []),
+  ]
 }
 
 /** A new conversation's alerts are the deliveries of its first message: the guest's words, or the booking's opening. */
@@ -829,12 +816,6 @@ export function raiseSettledFailures(
 /** A send whose failure is already written on its delivery row, where the thread shows it. */
 export class RecordedDeliveryFailure extends Error {}
 
-/**
- * The owner's alerts for something a guest did. A send that failed is recorded
- * on its delivery row and shown on the thread, and it does not fail what the
- * guest did: the reservation, booking or reply stands. Anything not recorded —
- * the alert could not even be prepared — is raised.
- */
 function raiseUnrecordedOwnerAlertFailures(label: string, context: string, sends: Array<{ result: PromiseSettledResult<unknown>; task: string }>): void {
   raiseFailures(label, context, sends.filter(({ result }) => !(result.status === 'rejected' && result.reason instanceof RecordedDeliveryFailure)))
 }
@@ -903,8 +884,6 @@ export async function notifyOwner(
     memberIds?: string[]
     /** The former assignee from an accepted change's snapshot. */
     formerAssigneeMemberId?: string
-    /** Blawby operator addresses copied on operational mail: routing, not a person's preference, so no opt-out link. */
-    operatorEmails?: string[]
     /** A conversation whose responsible members are recipients, without the event being a fact on it. */
     responsibleRequestId?: string
     /**
@@ -1000,24 +979,7 @@ export async function notifyOwner(
             : { kind: 'link', url: read.primaryAction.url },
     })
   }))
-  const memberEmails = new Set(recipients.map(recipient => recipient.email?.toLowerCase()))
-  const operatorEmails = [...new Set(opts.operatorEmails ?? [])].filter(to => !memberEmails.has(to.toLowerCase()))
-  const message = linkMessage(opts.message, schedule ? bookingEditorPath(schedule.slug, schedule.booking_id) : undefined)
-  const operatorResults = await Promise.allSettled(operatorEmails.map(async (to) => {
-    const rendered = await (await loadEmailRender()).renderNotificationEmail(message, {
-      platformDomain: getPlatformDomain(env),
-      preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
-      unsubscribeUrl: null,
-    })
-    await sendEmailNotification(env, db, {
-      ...opts,
-      to,
-      title: message.subject,
-      email: rendered,
-      delivery: threadDelivery(deliveryContext, 'owner_alert', 'email', opts.template, to, opts.deliveryEventKey),
-    })
-  }))
-  const sends = [...results.map(result => ({ result, task: 'ownerAlert' })), ...operatorResults.map(result => ({ result, task: 'operatorCopy' }))]
+  const sends = results.map(result => ({ result, task: 'ownerAlert' }))
   const reportFailures = opts.surfaceDeliveryFailures ? raiseFailures : raiseUnrecordedOwnerAlertFailures
   reportFailures('notifyOwner', `organization ${opts.organizationId}`, sends)
 }

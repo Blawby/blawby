@@ -322,7 +322,7 @@ test('demo email receipts are logged without calling Resend in provider mode', a
   }
 })
 
-test('a skipped demo push does not suppress a selected email channel', async t => {
+test('demo delivery records a selected email and a skipped push independently', async t => {
   const resend = fakeResend(t)
   const { runtime, db } = await runtimeWithSchema()
   try {

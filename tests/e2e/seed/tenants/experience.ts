@@ -13,6 +13,8 @@ export async function seedExperience(createTenant: CreateTenant): Promise<SeedTe
     vertical: 'experience', currency: 'THB', timezone: 'Asia/Bangkok', subscription: 'growth',
   })
   try {
+    await owner.json('PATCH', '/api/user/notification-preferences', { category: 'reservations_bookings', email: true, whatsapp: true, push: false }, [200])
+    await owner.json('PATCH', '/api/user/notification-preferences', { category: 'messages', email: true, whatsapp: true, push: false }, [200])
     const tool = toolFor(owner, tenant)
     const address = (street: string) => ({ regionCode: 'TH', addressLines: [street], locality: 'Krabi', administrativeArea: 'Krabi', postalCode: '81000' })
     const aoNang = await seedLocation(tool, tenant, 'ao-nang', { title: 'Ao Nang Studio', email: 'aonang@clayhouse.example', phone: '+66812345678', hours: alwaysOpen(), address: address('12 Ao Nang Road') }, location_id)

@@ -569,10 +569,12 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   }
   const guestEmail = destination.channel === 'email' || destination.channel === 'account' ? destination.email : null
   const messageChannel = recorded?.channel ?? (channel ? 'airbnb' : social ? social.provider : guestEmail ? 'email' : 'web')
+  // If another request wrote this key first, the append returns that request’s message ID.
+  const messageId = crypto.randomUUID()
   const commit = (metaTarget?: Record<string, unknown>) => append(db, {
-    conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
+    id: messageId, conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
     channel: messageChannel, body: messageChannel === 'airbnb' || social ? body : body || null, eventName,
-    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), ...(metaTarget ? { meta_target: metaTarget } : {}), links, request_note: requestNote }, dedupeKey,
+    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), meta_target: recorded ? parseMessagePayload(recorded).meta_target : metaTarget, links, request_note: requestNote }, dedupeKey,
   }, {
     env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId, extra: input.extra,
     receipt: messageChannel === 'web' ? undefined : {
@@ -600,11 +602,11 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   let entry: MessageRow
   try {
     if (channel) {
-      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, deliveryId, photoCount, commit })
+      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, deliveryId, messageId, photoCount, commit })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (social) {
-      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, commit, replyTo })
+      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, messageId, commit, replyTo })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (recorded && delivered && isDeliverySent(delivered) && !delivered.error) {

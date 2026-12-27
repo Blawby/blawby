@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { execute, executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, type DbClient } from '~/server/db'
 import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { MIRRORED_EVENT, MessageDedupeConflictError, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { initialConversationParticipants } from '~/server/domain/conversation-participants'
@@ -10,7 +10,7 @@ import { instagramAccessToken, INSTAGRAM_GRAPH_VERSION } from '~/server/utils/in
 import { facebookPageToken, FACEBOOK_GRAPH_VERSION } from '~/server/utils/facebook-pages'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
-import { getDeliveryById, getDeliveryByProviderMessageId, isDeliverySent, recordDeliveryOutcome } from './deliveries'
+import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, type ProviderReplyOutcome } from './deliveries'
 import { mirrorMessagePhotos } from './channel-messages'
 import type { GuestThreadDeliveryRow } from './types'
 
@@ -367,11 +367,6 @@ async function receiveMetaItem(env: MetaEnv, item: MetaInboundItem): Promise<boo
 
 // ── Outbound ──────────────────────────────────────────────────────────────
 
-export type MetaReplyOutcome = { ok: true; message: MessageRow } | {
-  ok: false; status: 409 | 502; code: 'CHANNEL_REPLY_FAILED'; field: 'delivery.status'; message: string
-  mutation_applied: true; operation_completed: false; request_id: string; retry_with_same_idempotency_key: true
-}
-
 /** Whether the conversation's account is still connected, so a reply can be sent to it. */
 export async function metaThreadConnected(db: DbClient, address: MetaThreadAddress): Promise<boolean> {
   const connected = await connection(db, address.provider, metaThreadParts(address).accountId)
@@ -440,34 +435,24 @@ export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: 
   commit: (metaTarget?: MetaReplyTarget) => Promise<MessageRow>
   receipt: GuestThreadDeliveryRow | null
   deliveryId: string
-}): Promise<MetaReplyOutcome> {
+  messageId: string
+}): Promise<ProviderReplyOutcome> {
   const { address, deliveryId } = input
-  const failed = (status: 409 | 502, message: string): MetaReplyOutcome => ({ ok: false, status, code: 'CHANNEL_REPLY_FAILED', field: 'delivery.status', message,
-    mutation_applied: true, operation_completed: false, request_id: address.conversation_id, retry_with_same_idempotency_key: true })
-  if (input.receipt && isDeliverySent(input.receipt)) return { ok: true, message: await input.commit() }
+  if (input.receipt) return recordedProviderReply(await input.commit(), input.receipt)
   const connected = await connection(db, address.provider, metaThreadParts(address).accountId)
   if (connected?.organization_id !== address.organization_id) throw new HTTPError({ statusCode: 409, message: `This ${address.provider === 'instagram' ? 'Instagram account' : 'Facebook Page'} is no longer connected`, data: { code: 'GUEST_UNREACHABLE', field: 'conversation_id' } })
-  // The first attempt chooses where the reply goes and records it; a retry sends there again.
-  const entry = await input.commit(input.receipt ? undefined : await replyTarget(db, address, input.replyTo))
-  const target = recordedTarget(entry)
-  const receipt = input.receipt ?? await getDeliveryById(db, deliveryId)
+  const entry = await input.commit(await replyTarget(db, address, input.replyTo))
+  const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) throw new Error('The reply has no matching delivery receipt')
-  if (isDeliverySent(receipt)) return { ok: true, message: entry }
-  // One send at a time per reply: a pending or failed reply is claimed; one already being sent is not.
-  const claim = await execute(db, `UPDATE guest_thread_deliveries SET status = 'sending', error = NULL, updated_at = ?
-    WHERE id = ? AND status IN ('pending', 'failed') AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = ? AND (${input.guard.sql}))`,
-  [new Date().toISOString(), deliveryId, address.conversation_id, ...input.guard.params])
-  if (claim.meta.changes !== 1) {
-    await assertMessageWriteAccess(db, address.conversation_id, input.guard)
-    return failed(409, 'This reply is already being sent.')
-  }
+  if (entry.id !== input.messageId || receipt.status !== 'pending') return recordedProviderReply(entry, receipt)
+  await assertMessageWriteAccess(db, address.conversation_id, input.guard)
   let providerMessageId: string
   try {
-    providerMessageId = await sendToMeta(env, connected, address, target, input.body)
+    providerMessageId = await sendToMeta(env, connected, address, recordedTarget(entry), input.body)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    await recordDeliveryOutcome(db, { deliveryId, status: 'failed', error: reason })
-    return failed(502, `This reply was not sent: ${reason}`)
+    const failed = await recordDeliveryOutcome(db, { deliveryId, status: 'failed', error: reason })
+    return recordedProviderReply(entry, failed)
   }
   // An echo of this reply that arrived before Meta answered is this reply.
   const echoed = "SELECT id FROM messages WHERE dedupe_key IN (?, ?) AND conversation_id = ? AND author_kind = 'member' AND event_name = ?"

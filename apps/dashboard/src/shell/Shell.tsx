@@ -112,7 +112,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const current = shown.current.at(-1)
     const sameWorkspace = level?.org === current?.org
     // Native pushes a new visit to reveal the reservation already read beside this conversation.
-    if (!web && current?.beside && level?.thirdPane && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
+    if (!web && current?.beside && level?.id === 'booking-details' && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
     const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
       !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
     const startsRead = web && level && level.documentPath !== current?.documentPath &&

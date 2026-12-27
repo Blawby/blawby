@@ -44,6 +44,14 @@ test('a row opened beside its screen takes the read ahead of this address, and c
   assert.equal(store.arriving('/reservation'), undefined)
   assert.deepEqual(await store.read('/reservation'), { request: 2 })
 
+  // The visible screen can start a live refresh while the reservation opens.
+  store.openBeside('/reservation')
+  const refresh = store.read('/reservation', new AbortController().signal)
+  store.finishNavigation('/reservation')
+  const revealed = store.arriving('/reservation')
+  assert.deepEqual(await revealed, await refresh)
+  assert.equal(requests, 3)
+
   // A read-ahead answered after the address changed is still the earlier address's.
   const late = store.prefetch('/late')
   store.finishNavigation('/thread')

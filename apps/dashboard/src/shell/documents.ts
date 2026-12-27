@@ -226,10 +226,13 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     },
     /** A screen opens the row its document names beside it, which was read ahead with it: that answer is the row's own read. One from an earlier address is checked again. */
     openBeside(path: string) {
-      const entry = held.get(path)
-      if (entry?.read !== navigation) return
+      if (held.get(path)?.read !== navigation) return
       closeOpening()
-      opening = { path, controller: new AbortController(), take: () => Promise.resolve(entry.value) }
+      opening = { path, controller: new AbortController(), async take() {
+        // A live refresh can replace the document between the tap and the pane mounting.
+        const latest = held.get(path)
+        return latest && !reading.has(path) ? latest.value : currentRead(path)
+      } }
     },
     invalidate(scope: DocumentChange) {
       for (const path of new Set([...held.keys(), ...reading.keys(), ...[...listeners].map(item => item.path)])) {

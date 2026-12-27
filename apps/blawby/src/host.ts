@@ -160,6 +160,17 @@ function pairedReservation(address: string) {
   }
 }
 
+/** A full reservation visit over the paired visit that already owns its conversation. */
+export function reservationOpener({ index, routes }: NavigationState) {
+  const params = routes[index - 1]?.params
+  if (!params || !('pane' in params) || params.pane !== 'beside') return
+  const previous = dashboardVisitAddress(routes[index - 1])
+  const current = dashboardVisitAddress(routes[index])
+  if (previous && current && matchesVisit(previous, current) && !new URL(current, 'https://blawby.invalid').searchParams.has('pane')) {
+    return pairedReservation(previous)
+  }
+}
+
 /** The preceding visit supplies the backdrop if it draws the parent, including a previous step over that same parent. */
 export function sheetOpener(previous: Pick<StackRoute, 'name' | 'params'> | undefined, address: string) {
   const to = sheetBackdrop(address)
@@ -225,21 +236,13 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
   const { index, routes } = state
   const under = routes.slice(0, index)
   const active = routes[index]
+  const pairOpener = System.OS !== 'web' && reservationOpener(state)
+  if (pairOpener && matchesVisit(pairOpener.thread, to)) return router.dismiss()
   const opener = record !== undefined ? openedOver(under, record)
     : System.OS !== 'web' && /^\/dashboard\/[^/?]+\/menu(?:\?|$)/.test(to) ? accountMenuOpener(state) : inboxOpener(state, to)
-  const destination = opener >= 0 ? opener : under.findLastIndex((route, at) => {
+  const destination = opener >= 0 ? opener : under.findLastIndex(route => {
     const address = dashboardVisitAddress(route)
-    if (address === undefined) return false
-    if (matchesVisit(address, to)) return true
-    if (System.OS === 'web' || at !== index - 1 || widthNow('lg')) return false
-
-    // On a phone the paired reservation visit shows the thread, with its composer still mounted.
-    const pair = pairedReservation(address)
-    if (!pair) return false
-    const currentAddress = dashboardVisitAddress(active)
-    if (currentAddress === undefined) return false
-    const current = new URL(currentAddress, 'https://blawby.invalid')
-    return current.pathname === pair.reservation.path && !current.searchParams.has('pane') && matchesVisit(pair.thread, to)
+    return address !== undefined && matchesVisit(address, to)
   })
   // Pop to the visit itself, with its filters and state, even when multiple visits share its address.
   if (destination >= 0) return router.dismiss(index - destination)

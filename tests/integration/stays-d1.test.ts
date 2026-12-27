@@ -1579,6 +1579,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     app.post('/api/account/bookings/:booking_id/pay', accountPayRoute)
     app.get('/api/account/bookings/:booking_id', accountStayRoute)
     app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
+    app.get('/api/dashboard/bookings/:booking_id', dashboardBookingDetailsRoute)
     app.patch('/api/dashboard/bookings/:booking_id', dashboardBookingPatchRoute)
     app.patch('/api/editor/organizations/:organization_id/products/:product_id', productPatchRoute)
     app.patch('/api/dashboard/settings', settingsPatchRoute)
@@ -2039,9 +2040,19 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.partialDeepStrictEqual(await getStay(db, manager, (await sendQuoted()).id), { status: 'pending', check_in_date: date(3), check_out_date: date(5) })
     await saveRules(instant.id, { turnover_days: 2 })
 
+    const readStaffActions = async () => {
+      const response = await call(`/api/dashboard/bookings/${bookingId}?org=${ORG}`, undefined, ownerCookie, 'GET', true)
+      assert.equal(response.status, 200, await response.clone().text())
+      const { booking } = await response.json()
+      assert.equal(booking.booking_id, bookingId)
+      assert.equal(booking.status, 'pending')
+      return booking.available_actions
+    }
+    assert.deepEqual(await readStaffActions(), ['confirm', 'reject'])
     const decision = await executeGuestThreadOperation(db, { threadId: activity, organizationId: ORG, action: 'confirm', actorUserId: OWNER,
       idempotencyKey: 'approve-stay-request', stayManager: true, version: (await read()).booking.version, env })
     assert.equal(decision.ok, true, JSON.stringify(decision))
+    assert.deepEqual(await readStaffActions(), ['cancel'])
     const awaitingPayment = await read()
     assert.equal(awaitingPayment.booking.request_status, 'awaiting_payment')
     assert.deepEqual(awaitingPayment.booking.available_actions, ['withdraw', 'pay'])

@@ -2069,10 +2069,11 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 }
 
 /** `stay` is the stay's ID, or a SQL term for it a batch resolves (the guest's owned stay). */
-export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean, scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
-  const paymentColumns = manage ? `, ${stayMoneyColumns('s')}, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
+export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean | 'edit', scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
+  const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
+  const editColumns = manage === 'edit' ? `, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
   return {
-    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before ${paymentColumns}
+    query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before ${paymentColumns}${editColumns}
       FROM ${STAY_FROM}
      WHERE s.organization_id = ${organization.query} AND s.id = ${typeof stay === 'string' ? '?' : stay.query} AND s.product_session_id IS NULL AND ${scope.sql}`,
     params: [...organization.params ?? [], ...(typeof stay === 'string' ? [stay] : stay.params ?? []), ...scope.params],
@@ -3480,11 +3481,10 @@ function versionChanged(results: readonly D1Result[]): boolean {
   return results[0]?.results.length === 1
 }
 
-/** Dashboard edits load these tenant-scoped rows with booking access in one read batch, with the nights a later check-out may add. */
-export function dashboardStayEditQueries(organization: BatchQuery, stayId: string, input: Record<string, unknown>): BatchQuery[] {
-  const nights = stayEditNightsRange(input)
+/** Read the stay, its home and the nights a later check-out may add in the same batch. */
+export function stayEditQueries(organization: BatchQuery, stayId: string, input: Record<string, unknown>, scope?: ReturnType<typeof visibleHomes>, nights = stayEditNightsRange(input)): BatchQuery[] {
   return [
-    stayDetailSelection(organization, stayId, true),
+    stayDetailSelection(organization, stayId, 'edit', scope),
     stayTurnoverHomeQuery(organization, stayId, typeof input.check_in_date === 'string' ? input.check_in_date : null),
     ...nights ? stayExtensionNightsQueries(organization, stayId, nights.from, nights.to) : [],
   ]
@@ -3502,12 +3502,10 @@ function stayEditNightsRange(input: Record<string, unknown>): { from: string; to
 
 export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: Record<string, unknown> & { version: unknown }, locale: string, prepared?: { current: unknown; home: unknown; nights: D1Result[] }): Promise<StayDetail & { extension?: StayExtension }> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
+  const organization = { query: '?', params: [access.organizationId] }
   const nightsRange = stayEditNightsRange(input)
-  const [currentResult, homeResult, ...nightResults] = prepared ? [] : await executeBatch(db, [
-    stayDetailQuery(access, stayId),
-    stayTurnoverHomeQuery({ query: '?', params: [access.organizationId] }, stayId, typeof input.check_in_date === 'string' ? input.check_in_date : null),
-    ...nightsRange ? stayExtensionNightsQueries({ query: '?', params: [access.organizationId] }, stayId, nightsRange.from, nightsRange.to) : [],
-  ], { operation: 'Read stay for edit' })
+  const [currentResult, homeResult, ...nightResults] = prepared ? [] : await executeBatch(db,
+    stayEditQueries(organization, stayId, input, visibleHomes(access), nightsRange), { operation: 'Read stay for edit' })
   const currentRow = (prepared ? prepared.current : currentResult?.results[0]) as (Record<string, unknown> & StayMoneyRow
     & { rent_settings_json: string | null; open_rent_invoice: number }) | undefined
   const current = stayDetailFrom(access, currentRow)

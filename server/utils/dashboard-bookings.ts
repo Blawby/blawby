@@ -27,7 +27,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, stayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -84,7 +84,7 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   ) : null
   const patchBody = patch && 'body' in patch ? patch.body : undefined
   const changesStay = patchBody ? bookingPatchChangesStay(patchBody) : false
-  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, patchBody!) : []
+  const stayQueries = changesStay ? stayEditQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, patchBody!) : []
   const [memberResult, bookingResult, stayResult, homeResult, ...nightResults] = await executeBatch(db, [
     membership, withViewer(membership, bookingAccessQuery(bookingId)), ...stayQueries.map(query => withViewer(membership, query)),
   ], { operation: 'Read dashboard booking access' })
@@ -222,7 +222,7 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery, now: s
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
-    threadOperationalRecordQuery(conversationId, undefined, now),
+    threadOperationalRecordQuery({ sql: term("access_row.managed AND access_row.status = 'pending' AND access_row.respond_by IS NOT NULL", 'conversation_id') }, undefined, now),
     pendingStayChangesQuery({ bookingId: managed('booking_id'), conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
   ] : []
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.

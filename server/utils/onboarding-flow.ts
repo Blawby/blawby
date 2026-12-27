@@ -1,5 +1,6 @@
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { freeSystemSubdomain, platformHostname } from '~/server/utils/domains'
+import { freeSystemSubdomain } from '~/server/utils/domains'
+import { platformHostname } from '~/server/utils/tenant-hosts'
 import { z } from 'zod'
 import { LODGING_CONFIRMATION_MODES } from '~/shared/lodging-booking'
 import { ONBOARDING_STEP_IDS, onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'

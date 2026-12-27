@@ -26,13 +26,19 @@ export function searchMatchSql(query: string, matchingRows: (hits: string) => st
   })
   const expression = scope.organization && typeof scope.organization !== 'string'
     ? `search_word.value || ' AND scope : "o' || lower(hex(${scope.organization.sql})) || ';"'` : 'search_word.value'
+  const searchHits = `WITH search_hits AS MATERIALIZED (
+    SELECT search_index.rowid, search_word.key AS word FROM json_each(?) search_word
+    CROSS JOIN search_index WHERE search_index MATCH (${expression})
+  )`
+  const matched = matchingRows('search_hits')
+  const termsJson = d1JsonStringSet(terms)
+  if (words.length === 1 && !scope.derived) {
+    return { sql: `${searchHits} SELECT DISTINCT id FROM (${matched})`, params: [termsJson] }
+  }
   return {
-    sql: `WITH search_hits AS MATERIALIZED (
-      SELECT search_index.rowid, search_word.key AS word FROM json_each(?) search_word
-      CROSS JOIN search_index WHERE search_index MATCH (${expression})
-    ), matched AS MATERIALIZED (${matchingRows('search_hits')})
+    sql: `${searchHits}, matched AS MATERIALIZED (${matched})
     SELECT id FROM ${scope.derived ? `(SELECT id, word FROM matched WHERE word < ${words.length} UNION ALL ${scope.derived.sql})` : 'matched'} GROUP BY id HAVING count(DISTINCT word) = ?`,
-    params: [d1JsonStringSet(terms), ...scope.derived?.params ?? [], words.length],
+    params: [termsJson, ...scope.derived?.params ?? [], words.length],
   }
 }
 

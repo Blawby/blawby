@@ -197,34 +197,35 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  */
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string, user: string | BatchQuery) {
   const desktop = desktopDashboardRequest(event)
+  const levels = resolveDashboardLevels(url)
+  const visible = arrivalLevels(levels, desktop)
   // An account screen drawn over this workspace (its Menu's businesses) rides in the same batch, read for the page's reader.
-  const accounts = arrivalLevels(resolveDashboardLevels(url), desktop).flatMap(level => {
-    const pane = readsOnArrival(level) && !memberPaneOf(event, level) ? accountPaneOf(event, level) : undefined
+  const accounts = visible.flatMap(level => {
+    const pane = readsOnArrival(level) ? accountPaneOf(event, level) : undefined
     return pane ? [{ path: level.documentPath, pane, plan: pane.prepare(user) }] : []
   })
-  const panesAt = (at: string) => {
-    const levels = arrivalLevels(resolveDashboardLevels(at), desktop)
-    const opened = levels.at(-1)
-    return levels.flatMap(level => {
+  const panesAt = (arrivals: DashboardLevel[]) => {
+    const opened = arrivals.at(-1)
+    return arrivals.flatMap(level => {
       const pane = readsOnArrival(level) || level.org !== null && level.thirdPane ? memberPaneOf(event, level, opened) : undefined
       return pane && pane.slug === slug ? [{ level, pane }] : []
     })
   }
-  const panes = panesAt(url)
+  const panes = panesAt(visible)
   // What a screen opens beside it on a wide screen is read with it, as first paint follows it: the row's own panes when its path is known, else
   // the panes of the rows the screen's rows choose. Only the URL's deepest screen opens one, and only when first paint would follow its auto_open.
-  const deepest = resolveDashboardLevels(url).at(-1)
+  const deepest = levels.at(-1)
   const last = panes.at(-1)
   const opens = desktop && deepest && last?.level.documentPath === deepest.documentPath && dashboardAutoOpens(deepest, url) ? last.pane.opens : undefined
   const opener = panes.length - 1
-  const unread = (at: string) => panesAt(at).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath))
+  const unread = (at: string) => panesAt(arrivalLevels(resolveDashboardLevels(at), desktop)).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath))
   if (typeof opens === 'string') panes.push(...unread(opens))
   // A row the screen's rows choose sits under the screen's own path, so the screens above it are this screen without the URL's query.
   if (typeof opens === 'function' && deepest && deepest.path !== url) panes.push(...unread(deepest.path))
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.
-  const first = arrivalLevels(resolveDashboardLevels(url), desktop)[0]
+  const first = visible[0]
   const listed = first && new URL(first.documentPath, 'https://dashboard.local')
   return {
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,

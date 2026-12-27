@@ -142,7 +142,7 @@ const [NAME, COUNT] = ['\uE000', '\uE001']
 const straightQuotes = (text: string) => text.replaceAll('’', "'")
 /** Scripts written without spaces, where two characters already say as much as three letters. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u
-type CleanTitleForm = { named: number; many: number; tokens: string[][] }
+type CleanTitleForm = { named: number; many: number; tokens: string[][]; countPhrase: string | undefined }
 const cleanTitleForms = new Map<string, CleanTitleForm[]>()
 /** The forms a clean's title takes in a language ("Clean up after a guest", "… Omar’s group of 2"), each word split around the name and the number. */
 function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
@@ -153,7 +153,11 @@ function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
       { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count: COUNT }) },
       { named: 1, many: 0, group: NAME },
       { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: NAME, count: COUNT }) },
-    ].map(({ group, ...form }) => ({ ...form, tokens: straightQuotes(foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }))).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)) }))
+    ].map(({ group, ...form }) => ({
+      ...form,
+      tokens: straightQuotes(foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }))).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)),
+      countPhrase: straightQuotes(foldSearchText(group)).split(/\S*\uE000\S*/).find(part => part.includes(COUNT))?.trim(),
+    }))
     cleanTitleForms.set(locale, forms)
   }
   return forms
@@ -172,15 +176,13 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const anyOf = (texts: string[]) => `(?:${texts.map(escaped).join('|')})`
   type Answer = { named: number; many: number; word: number; party: string | null; name: string | null; /** Said in full, or the word being typed. */ whole: boolean }
   // A number in the localized group phrase belongs to the title. A checkout on the 30th must not make "group of 3" match two guests.
-  const phrase = straightQuotes(foldSearchText(query)).trim().split(/\s+/)
-  const party = phrase.find((word, at) => /^\d+$/.test(word) && forms.some(({ tokens }) => {
-    const slot = tokens.findIndex(parts => parts.length === 1 && parts[0] === COUNT)
-    return slot >= 0 && [slot - 1, slot + 1].some(index => tokens[index]?.length === 1 && tokens[index]![0] === phrase[at + index - slot])
-  }))
+  const phrase = ` ${straightQuotes(foldSearchText(query)).trim().replace(/\s+/g, ' ')} `
+  const party = words.find(word => /^\d+$/.test(word) && forms.some(({ countPhrase }) =>
+    countPhrase && countPhrase !== COUNT && phrase.includes(` ${countPhrase.replace(COUNT, word)} `)))
   const answers: Answer[] = forms.flatMap(({ named, many, tokens }) => tokens.flatMap(parts => words.flatMap((typed, word): Answer[] => {
     const text = straightQuotes(typed)
     const typing = word === words.length - 1 && Array.from(text).length >= (UNSPACED.test(text) ? 2 : 3)
-    const answer = { named, many, word, party: null, name: null, whole: true }
+    const answer = { named, many, word, party: party ? `*${party}*` : null, name: null, whole: true }
     const said = parts.filter(part => part !== NAME && part !== COUNT && part.includes(text))
     if (said.length) return [{ ...answer, whole: said.some(part => part === text || typing && part.startsWith(text)) }]
     if (parts.includes(COUNT) && /^\d+$/.test(text)) return [{ ...answer, party: `*${text}*` }]
@@ -193,7 +195,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
       const match = new RegExp(`^${pattern}$`, 'du').exec(text)
       if (!match) continue
       const found = match.groups!, name = match.indices!.groups!.name
-      readings.push({ ...answer, name: name ? typed.slice(...name) : null, whole: (found.start ?? parts[from]) === parts[from] && (typing || (found.end ?? parts[to]) === parts[to]), party: found.count === undefined ? null : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` })
+      readings.push({ ...answer, name: name ? typed.slice(...name) : null, whole: (found.start ?? parts[from]) === parts[from] && (typing || (found.end ?? parts[to]) === parts[to]), party: found.count === undefined ? answer.party : `${parts[from] === COUNT ? '*' : ''}${found.count}${parts[to] === COUNT ? '*' : ''}` })
     }
     return readings
   })))
@@ -205,7 +207,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
   const everyClean = !indexed.length && forms.some(form => words.every((_, word) => answers.some(answer => answer.word === word && answer.whole && answer.name === null && answer.named === form.named && answer.many === form.many)))
   const terms = [...names.map(name => `${name} ${cleanPostWords()}`), ...everyClean ? [cleanPostWords()] : []]
   const candidates = indexed.length ? `SELECT id FROM matched WHERE word IN (${indexed.join()}) GROUP BY id HAVING count(DISTINCT word) = ${indexed.length}` : `SELECT DISTINCT id FROM matched WHERE word >= ${words.length}`
-  return { terms, params: [`[${[...new Set(answers.map(answer => JSON.stringify([answer.named, answer.many, answer.word, answer.party ?? (party ? `*${party}*` : null), answer.name === null ? null : words.length + names.indexOf(answer.name)])))].join()}]`], sql: `SELECT id, word FROM (
+  return { terms, params: [`[${[...new Set(answers.map(answer => JSON.stringify([answer.named, answer.many, answer.word, answer.party, answer.name === null ? null : words.length + names.indexOf(answer.name)])))].join()}]`], sql: `SELECT id, word FROM (
       WITH candidate AS MATERIALIZED (${candidates}), clean AS MATERIALIZED (
         SELECT thread.rowid AS id, thread.id AS thread_id, thread.organization_id, thread.booking_id, EXISTS (SELECT 1 FROM ${postedJobsSql('thread')} AND ${jobVisibleSql('t', user)}) AS visible
         FROM candidate CROSS JOIN conversations thread ON thread.rowid = candidate.id WHERE thread.kind = 'team' AND thread.booking_id IS NOT NULL AND thread.name IS NULL
@@ -747,8 +749,12 @@ export function prepareUnreadMailboxes(now = new Date()) {
   const userId = { sql: 'badge_viewer.user_id' }
   const guest = currentUnreadScope(null, userId, now)
   const workspace = currentUnreadScope({ sql: 'mailbox_member.organizationId' }, userId, now)
-  // A member's unread conversations are always in a workspace they belong to, so the badge is the guest count plus every row's count.
-  return { queries: [{ query: `SELECT (SELECT COUNT(*) FROM ${guest.from} WHERE ${guest.where}) AS count FROM viewer badge_viewer`, params: guest.params }, {
+  // A guest has a seat in the same organization, including a booking seat for a shared session. The inbox still checks each conversation.
+  return { queries: [{
+    query: `SELECT (SELECT COUNT(*) FROM ${guest.from}
+      WHERE gt.organization_id IN (SELECT organization_id FROM conversation_participants WHERE user_id = ${userId.sql} AND role = 'guest')
+        AND ${guest.where}) AS count FROM viewer badge_viewer`, params: guest.params,
+  }, {
     query: `SELECT mailbox_member.organizationId AS organization_id,
         (SELECT COUNT(*) FROM ${workspace.from} WHERE ${workspace.where}) AS unread_count
       FROM viewer badge_viewer CROSS JOIN member mailbox_member

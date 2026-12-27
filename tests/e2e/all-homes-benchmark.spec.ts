@@ -427,16 +427,19 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
               session.on('Tracing.dataCollected', ({ value }) => events.push(...value))
               await session.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,loading,disabled-by-default-v8.cpu_profiler' })
             }
-            const afterCold = observe?.(page)
-            await page.goto(path, { waitUntil: 'commit' })
-            const result = await measure(page)
-            if (finished) {
-              await session.send('Tracing.end')
-              await finished
-              await writeFile(info.outputPath(`editor-${arm}-${width}-${cpu}-${name}.json`), JSON.stringify({ traceEvents: events }))
+            try {
+              const afterCold = observe?.(page)
+              await page.goto(path, { waitUntil: 'commit' })
+              const result = await measure(page)
+              await afterCold?.()
+              return result
+            } finally {
+              if (finished) {
+                await session.send('Tracing.end')
+                await finished
+                await writeFile(info.outputPath(`editor-${arm}-${width}-${cpu}-${name}.json`), JSON.stringify({ traceEvents: events }))
+              }
             }
-            await afterCold?.()
-            return result
           } finally {
             await fresh.close()
           }
@@ -472,6 +475,8 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
               expect(layoutDocumentSchema.parse(await preload!.json()).screen.title).toBe('Messages')
               await expect(page).toHaveURL(new URL(todayPath, baseURL).href)
               await expect(page.locator('#dashboard-panel-today').getByTestId('today-title')).toBeVisible()
+              // Measure the first visit after the tab bar's one-second idle pass on both arms.
+              await page.waitForFunction(() => performance.now() >= (performance.getEntriesByName('all-homes-editor-visible')[0]?.startTime ?? Infinity) + 1500)
               editors.warmMessages = await timeTap(page, page.locator('#root').getByRole('link', { name: 'Messages', exact: true }),
                 '#dashboard-panel-organization-messages', '[data-testid="inbox-title"]:is(h1,h2,[role="heading"])', 'Messages')
             }

@@ -184,10 +184,10 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     const executionContext = event.context.mcpExecutionContext as { organizationId: string } | undefined;
     const resolvedOrganizationId = executionContext?.organizationId ?? null;
 
-    // Google Ads publishes dashboard updates at its provider write boundary.
-    // Site changes advance the public cache revision before the response.
+    // Ads and organization settings already publish dashboard updates. Settings
+    // commit any public revision in the same batch as the change.
     let purgeFailure: string | null = null;
-    if (toolDef.domain !== "google_ads" && isMcpMutatingTool(toolDef) && resolvedOrganizationId) {
+    if (toolDef.domain !== "google_ads" && toolName !== "update_organization_settings" && isMcpMutatingTool(toolDef) && resolvedOrganizationId) {
       const env = cloudflareEnv(event);
       const cacheStartedAt = performance.now();
       // A refresh failure turns a successful write into a failed tool result.

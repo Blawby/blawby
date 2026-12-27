@@ -10,7 +10,7 @@ import { formatTime, timezoneLabel } from '~/utils/timezone'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
-import { AIRBNB_AVAILABILITY_WINDOWS, STAY_AVAILABILITY_WINDOWS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS, type StayCalendarRules } from '~/shared/bookings'
+import { AIRBNB_AVAILABILITY_WINDOWS, MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS, type StayCalendarRules } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -86,7 +86,7 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
   const lastMinimum = nightRule('last-minute-minimum', 'stay.calendar_rules.last_minute_min_nights', 'stay_last_minute_minimum', rules?.last_minute_min_nights, MAX_STAY_NIGHTS, { optional: false })
   const weekdays = rules?.day_of_week_min_nights ?? Array<number>(7).fill(-1)
   const settings = [
-    { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS.filter(days => days !== 0) : STAY_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: t('stay_availability_window_detail'),
+    { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS.filter(days => days !== 0) : AIRBNB_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: t('stay_availability_window_detail'),
       choice: (days: number) => stayAvailabilityWindowLabel(days, locale) },
     { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: undefined,
       choice: (nights: number) => nights === 0 ? t('stay_no_nights_blocked') : t('stay_blocked_nights_before_and_after', { value_1: inNights(nights) }) },
@@ -122,7 +122,7 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
           or: { field: sameDayNotice.key, values: sameDayNotice.choices!.flatMap(choice => choice.value === '0' ? [] : [choice.value]) } }],
       summary: lead === undefined ? t('not_set') : sameDay ? lead === 0 ? t('stay_same_day') : `${t('stay_same_day')} · ${beforeCheckIn(lead)}` : dayNotice(lead) },
     ...settings.map(({ id, key, offered, label, hint, choice }): Entry => {
-      const saved = rules?.[key]
+      const saved = rules?.[key] ?? (key === 'max_days_notice' ? -1 : undefined)
       const values = new Set<number>(offered)
       if (saved !== undefined) values.add(saved)
       const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint, hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,

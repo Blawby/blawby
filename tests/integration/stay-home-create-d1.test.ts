@@ -111,7 +111,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
 
     const unspecifiedPropertyDetails = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
     const home = { unit_id: null,
-      name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, confirmation_mode: 'instant', calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
+      name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, confirmation_mode: 'instant', calendar_rules: { max_days_notice: -1 }, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       address: { address: '1 Cliff Rd', city: 'Moab', state: 'UT', country: 'US', zip_code: '84532' }, latitude: null, longitude: null,
       questions: [], questions_revision: formQuestionsRevision([]), host_profile_published: false,
@@ -171,7 +171,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(edited.status, 200)
     const changed = { unit_id: null,
       product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: (await getProduct(db, ORG, made.product_id)).updated_at, location_id: made.location_id, name: 'Cliff Cabin North', internal_name: 'Cliff Cabin', timezone: 'America/Los_Angeles', currency: 'USD', base_price_minor: 210_00, base_price_tax_behavior: 'unspecified',
-      check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, confirmation_mode: home.confirmation_mode, calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
+      check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, confirmation_mode: home.confirmation_mode, calendar_rules: { max_days_notice: -1 }, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: home.accessibility, questions: home.questions, questions_revision: home.questions_revision, host_profile_published: false,
       restricted_checkin_weekdays: home.restricted_checkin_weekdays, restricted_checkout_weekdays: home.restricted_checkout_weekdays,
       address: home.address, latitude: null, longitude: null, description: '', published: false, live: false, listing_status: { status: 'unlisted', tone: 'error', channels: [{ channel: 'website', status: 'unlisted' }] }, airbnb_listings: [], airbnb_listing_id: null, airbnb_editor_url: null, property_type_group: null, property_type: null, ...unspecifiedPropertyDetails, bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], smoke_detector_details: null, carbon_monoxide_detector_details: null, cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, check_in_method: null, wifi_network: null, wifi_password: null, directions: null, house_manual: null, checkout_instructions: [], turnover_checklist_items: 0,
@@ -422,20 +422,20 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal((await readSettings()).rows.find(row => row.id === 'preparation-time')?.value, '1 night before and after')
     const window = await readSettings('/availability-window')
     assert.equal(window.commit?.kind, 'submit_request')
-    const twoYears = window.fields[0]?.choices?.find(option => option.label === '24 months in advance')
-    assert.deepEqual(twoYears?.body, { max_days_notice: 730 })
-    assert.equal(await choose(window, twoYears!.value), 200)
-    assert.equal((await readSettings()).rows.find(row => row.id === 'availability-window')?.value, '24 months in advance')
+    const allDates = window.fields[0]?.choices?.find(option => option.label === 'All future dates')
+    assert.deepEqual(allDates?.body, { max_days_notice: -1 })
+    assert.equal(await choose(window, allDates!.value), 200)
+    assert.equal((await readSettings()).rows.find(row => row.id === 'availability-window')?.value, 'All future dates')
     assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules,
-      { ...legacy, turnover_days: 1, max_days_notice: 730 })
+      { ...legacy, turnover_days: 1, max_days_notice: -1 })
 
     // A disabled mapping still identifies a listing whose Airbnb title must fit 50 characters.
     await db.prepare(`INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage)
       VALUES ('title-fixture', ?, ?, 'channel-fixture', 'draft')`).bind(ORG, made.product_id).run()
     assert.equal((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).airbnb_listings.length, 1)
     const connectedWindow = (await readSettings('/availability-window')).fields[0]!
-    assert.equal(connectedWindow.value, '730')
-    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '730'), { value: '730', label: '24 months in advance', body: { max_days_notice: 730 } })
+    assert.equal(connectedWindow.value, '-1')
+    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '-1'), { value: '-1', label: 'All future dates', body: { max_days_notice: -1 } })
     assert.equal(connectedWindow.choices?.some(choice => choice.value === '0'), false)
     // A home whose listing syncs has no switch for requests inside the notice until Airbnb's own is read; one that does not sync sets its own.
     const noticeFields = async () => (await readSettings('/advance-notice')).fields.map(field => field.key.split('.').at(-1))
@@ -448,7 +448,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const listingField = catalogScreenDocumentSchema.parse(await listingWindow.json()).fields[0]!
     assert.equal(listingField.value, connectedWindow.value)
     assert.equal(listingField.choices?.some(choice => choice.value === '0'), false)
-    assert.equal(listingField.choices?.find(choice => choice.value === '730')?.label, connectedWindow.choices?.find(choice => choice.value === '730')?.label)
+    assert.equal(listingField.choices?.find(choice => choice.value === '-1')?.label, connectedWindow.choices?.find(choice => choice.value === '-1')?.label)
     const titleResponse = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'name'), {
       headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))

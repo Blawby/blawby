@@ -10,7 +10,9 @@ import { createProduct, deleteProduct, getProduct, updateProduct } from '../../s
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { readPublicStayHome, createStayRequest, stayCheckoutPolicy, prepareStayHomeCores, moveStay, pushNights, stayMoveOptionsQuery, publicStayCalendarRead, readStayCalendar, setStayUnit, applyChannelBooking, getStay, cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, releaseStayNights, setStayNights, setStayNightsAtHomes, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
-import { withViewer, membershipByIdQuery } from '../../server/utils/member-access.ts'
+import { handleProductsTools } from '../../server/utils/mcp-tools/products.ts'
+import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
+import { resolveOrganizationMembership, withViewer, membershipByIdQuery } from '../../server/utils/member-access.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -65,6 +67,7 @@ function byNight(values: readonly Value[]): Map<string, Record<string, unknown>>
 }
 
 class FakeChannex {
+  writes: Array<{ method: string; path: string }> = []
   airbnbUnavailable = new Set<string>()
   airbnbCalendar = new Map<string, { daily_price?: number; min_nights?: number; max_nights?: number; availability_type?: string; availability_sub_type?: string }>()
   calendarReads: string[] = []
@@ -99,6 +102,7 @@ class FakeChannex {
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
     const path = url.pathname.replace('/api/v1', '') as '/restrictions' | '/availability'
+    if (init.method && init.method !== 'GET') this.writes.push({ method: init.method, path })
     if ((init.method ?? 'GET') === 'GET' && String(path) === '/channels/chan-1/action/get_listing_calendar') {
       this.calendarReads.push(url.searchParams.get('listing_id')!)
       if (this.calendarFailure) return Response.json({ errors: { detail: 'Calendar unavailable' } }, { status: 502 })
@@ -1036,6 +1040,100 @@ test('a gap between two bookings takes a short stay, here and on the channel, un
   }
 })
 
+test('window-only MCP and host edits change only the mapped Airbnb availability window', async () => {
+  const { runtime, db, env, connected, local } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const rules = { max_days_notice: 90, booking_lead_time: 0, weekend_adjustment_percent: 20, standard_fees: { PASS_THROUGH_CLEANING_FEE: 50 },
+      pricing_rules: [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }] }
+    await updateStayHome(env, db, manager, connected, { calendar_rules: rules })
+    const before = await readStayHome(db, manager, connected)
+    const mapping = '/channels/chan-1/mappings/map-1'
+    const availabilityPath = `${mapping}/availability_settings`
+    const pricingPath = `${mapping}/pricing_settings`
+    const availability = { ...AIRBNB_AVAILABILITY, allow_rtb_below_booking_lead_time: true, default_min_nights: 4,
+      seasonal_min_nights: [{ start_date: day(3), end_date: day(8), min_nights: 5 }] }
+    // Airbnb holds different prices, fees and lead time from the home.
+    const pricing = { ...channex.listingSettings.get(pricingPath), default_daily_price: 160, weekend_price: 210 }
+    channex.listingSettings.set(availabilityPath, availability)
+    channex.listingSettings.set(pricingPath, pricing)
+
+    const organization = { env, db, userId: OWNER, isPlatformAdmin: false, scopes: ['organization:read', 'organization:write'], organizationId: ORG, organizationSlug: 'org', role: 'owner',
+      membership: await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER }) } as McpOrganizationContext
+    const mcp = (product_id: string, idempotency_key: string, calendar_rules: Record<string, unknown>) =>
+      handleProductsTools({ organization, toolName: 'update_product', args: { product_id, idempotency_key, stay: { calendar_rules } } })
+    const legacy = { ...rules, max_days_notice: 45 }
+    await updateStayHome(env, db, manager, local, { calendar_rules: legacy })
+    await mcp(local, 'prepare', { turnover_days: 1, standard_fees: { PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 25 } })
+    assert.deepEqual((await readStayHome(db, manager, local)).calendar_rules,
+      { ...legacy, turnover_days: 1, standard_fees: { ...legacy.standard_fees, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 25 } })
+    await mcp(local, 'clear', { max_days_notice: null, standard_fees: { PASS_THROUGH_SHORT_TERM_CLEANING_FEE: null } })
+    const { max_days_notice: _old, ...other } = legacy
+    assert.deepEqual((await readStayHome(db, manager, local)).calendar_rules, { ...other, turnover_days: 1 })
+
+    for (const [window, edit] of [
+      [-1, () => mcp(connected, 'window', { ...rules, max_days_notice: -1 })],
+      [120, () => mcp(connected, 'sparse-window', { max_days_notice: 120 })],
+      [150, () => updateStayHome(env, db, manager, connected, { calendar_rules: { ...rules, max_days_notice: 150 } })],
+    ] as const) {
+      channex.writes = []
+      channex.listingWrites = []
+      await edit()
+      const expected = { ...availability, max_days_notice: window }
+      assert.deepEqual(channex.writes, [{ method: 'PUT', path: availabilityPath }])
+      assert.deepEqual(channex.listingWrites, [{ path: availabilityPath, body: { availability_settings: expected } }])
+      assert.deepEqual((await (await channex.fetch(`${env.CHANNEX_BASE_URL}${availabilityPath}`)).json()).data.attributes, expected)
+      assert.deepEqual((await (await channex.fetch(`${env.CHANNEX_BASE_URL}${pricingPath}`)).json()).data.attributes, pricing)
+      const saved = await readStayHome(db, manager, connected)
+      assert.deepEqual(saved.calendar_rules, { ...before.calendar_rules, max_days_notice: window })
+      assert.equal(saved.base_price_minor, before.base_price_minor)
+    }
+    channex.writes = []
+    await updateStayHome(env, db, manager, connected, { calendar_rules: { ...rules, max_days_notice: 150 } })
+    assert.deepEqual(channex.writes, [])
+    // An advance-notice edit must not send the home's window or weekend price back to Airbnb.
+    channex.listingSettings.set(availabilityPath, { ...availability, max_days_notice: 210 })
+    channex.writes = []
+    await mcp(connected, 'notice', { booking_lead_time: 12 })
+    assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules, { ...rules, max_days_notice: 150, booking_lead_time: 12 })
+    assert.deepEqual(channex.writes, [{ method: 'PUT', path: availabilityPath }])
+    assert.deepEqual(channex.listingSettings.get(availabilityPath), { ...availability, max_days_notice: 210, booking_lead_time: 12 })
+    assert.deepEqual(channex.listingSettings.get(pricingPath), pricing)
+    await mcp(connected, 'notice', { booking_lead_time: 12 })
+    assert.deepEqual(channex.writes, [{ method: 'PUT', path: availabilityPath }])
+    await mcp(connected, 'same-day', { booking_lead_time: 0 })
+    assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules, { ...rules, max_days_notice: 150 })
+    channex.writes = []
+    // Clearing the local override, including a repeated save, leaves the provider's settings in place.
+    for (let save = 0; save < 2; save++) {
+      await updateStayHome(env, db, manager, connected, { calendar_rules: { ...rules, max_days_notice: null } })
+      assert.deepEqual(channex.writes, [])
+    }
+    const { max_days_notice: _window, ...remainingRules } = before.calendar_rules!
+    assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules, remainingRules)
+
+    // A mixed edit that committed before mapping failed must send the discount as well as the window on resubmission.
+    const discounts = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 20 }]
+    const mixed = { calendar_rules: { ...rules, max_days_notice: 180, pricing_rules: discounts } }
+    channex.missingMapping = '1'
+    await assert.rejects(updateStayHome(env, db, manager, connected, mixed), (error: { status: number; data: unknown }) => {
+      assert.equal(error.status, 503)
+      assert.partialDeepStrictEqual(error.data, { code: 'CHANNEL_PUSH_FAILED', committed: true, product_id: connected })
+      return true
+    })
+    assert.deepEqual((await readStayHome(db, manager, connected)).calendar_rules?.pricing_rules, discounts)
+    channex.missingMapping = null
+    await updateStayHome(env, db, manager, connected, mixed)
+    assert.deepEqual(channex.listingSettings.get(pricingPath)?.default_pricing_rules, discounts)
+    assert.equal(channex.listingSettings.get(availabilityPath)?.max_days_notice, 180)
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
 test("a home's discounts and Airbnb listing settings price direct stays and replace only those fields on its Airbnb listing", async () => {
   const { runtime, db, env, connected } = await boot()
   const channex = new FakeChannex()
@@ -1097,11 +1195,16 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, weekend_price: 0, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
       standard_fees: ['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE'].map((fee_type, index) => ({ fee_type, amount: [75, 30][index], amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false })) } })
     assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: 365, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: false, seasonal_min_nights: [] } })
-    // So are its house rules: a listing that does not have them is sent them when the home's rules are saved.
+    // Pet rules go to the listing on the edit itself and with a change to the home's other listing settings.
+    const petsSent = () => channex.settings.map(sent => (sent.body as { data: { guest_controls: Record<string, unknown> } }).data.guest_controls.allows_pets_as_host)
+    channex.settings = []
     await updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { details_mode: 'merge', details: { pets_allowed: true } } })
+    assert.deepEqual(petsSent(), [true])
     channex.settings = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
-    assert.deepEqual(channex.settings.map(sent => (sent.body as { data: { guest_controls: Record<string, unknown> } }).data.guest_controls.allows_pets_as_host), [true])
+    assert.deepEqual(channex.settings, [])
+    await updateStayHome(env, db, manager, connected, { calendar_rules: { ...listingRules, default_max_nights: 699 } })
+    assert.deepEqual(petsSent(), [true])
     // The home is the source: a setting Channex holds differently is the home's again at the next save of anything.
     const availabilityPath = channex.listingWrites.find(write => write.path.endsWith('availability_settings'))!.path
     channex.listingSettings.set(availabilityPath, { ...channex.listingSettings.get(availabilityPath)!, booking_lead_time: 24 })
@@ -1110,7 +1213,8 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     assert.deepEqual(channex.listingWrites.map(write => [write.path, (write.body.availability_settings as Record<string, unknown>).booking_lead_time]), [[availabilityPath, 0]])
     // A new price or weekend price is the listing's price on Airbnb, which sells a night its calendar holds no price for at it.
     channex.listingWrites = []
-    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11 } })
+    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_adjustment_percent: 11, max_days_notice: 120 } })
+    assert.deepEqual(channex.listingWrites.filter(write => write.path === availabilityPath).map(write => (write.body.availability_settings as Record<string, unknown>).max_days_notice), [120])
     assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: {

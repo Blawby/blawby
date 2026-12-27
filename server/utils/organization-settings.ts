@@ -14,7 +14,8 @@ import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { organizationFontOptions, ORGANIZATION_FONT_PRESETS, isOrganizationFontPreset, resolveOrganizationFontPreset } from '~/shared/organization-fonts'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
 import { integrationSummary, integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
 import { executeBatch, MAX_D1_BATCH_STATEMENTS, presentProductSql, queryFirst, type DbClient } from '~/server/db'
@@ -549,12 +550,23 @@ async function attemptOrganizationUpdate(
     now,
   }))
   const homeBooking = updates.lodging_booking && await prepareWorkspaceHomeBookingMethod(db, env, organizationId, userId, updates.lodging_booking.confirmation_mode)
+  const isRename = updates.name !== undefined && subdomain !== null && subdomain !== organization.subdomain
+  const publicSettingsWritten = updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined
+    || updates.font_preset !== undefined || updates.palette !== undefined || updates.announcement !== undefined || updates.navigation !== undefined
+    || SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
+    || mediaWrites.length > 0
+    || updates.brand_description !== undefined || updates.seo_title !== undefined || updates.seo_description !== undefined
+    || updates.default_currency !== undefined || (updates.contact_email !== undefined && organization.vertical !== 'lodging')
+    || CONFIG_EMAIL_KEYS.some(key => updates[key] !== undefined)
   const organizationWrites = [
     ...(setParts.length > 0 ? [organizationUpdate] : []),
     ...(guards.length === 0 ? [] : [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'ORGANIZATION_SETTINGS_CHANGED') END" }]),
     ...(socialCardRefresh?.queries ?? []),
     ...mediaWrites,
     ...(homeBooking?.writes ?? []),
+    // A rename already records the site revision in its social-card cursor.
+    ...(!socialCardRefresh && (publicSettingsWritten || homeBooking?.changed)
+      ? [publicResourceCacheInvalidationQuery(organizationId, homeBooking?.changed ? 'product_updated' : 'organization-settings')] : []),
   ]
   if (organizationWrites.length > MAX_D1_BATCH_STATEMENTS) {
     return { status: 422, data: { error: platformText(locale, 'cms.edit_home_booking_methods_individually') } }
@@ -571,9 +583,8 @@ async function attemptOrganizationUpdate(
     }
   }
 
-  const isRename = updates.name !== undefined && subdomain && subdomain !== organization.subdomain
   try {
-    if (isRename && setParts.length > 0) {
+    if (isRename) {
       await createSystemSubdomain(env, db, organizationId, subdomain, { organizationWrites })
     } else if (organizationWrites.length > 0) {
       await executeBatch(db, organizationWrites, { operation: 'Update organization settings' })
@@ -587,27 +598,13 @@ async function attemptOrganizationUpdate(
     }
     throw error
   }
+  if (organizationWrites.length > 0) await publishBusinessInvalidation(env, organizationId)
   await homeBooking?.complete()
 
   // A guarded question write that lost the race changed nothing; saying it saved would hide that.
   if (inquiryQuestions !== null) {
     const saved = await readFormQuestions(db, { kind: 'inquiry', organizationId })
     if (formQuestionsRevision(saved) !== formQuestionsRevision(inquiryQuestions)) return { status: 409, data: { error: 'The inquiry questions changed before saving. Read them again.', code: 'questions_changed' } }
-  }
-
-  // A status change adds or removes this site's indexed content. Typography,
-  // colors, recipe tokens and announcements affect only its public resource and HTML caches.
-  // The inquiry form's questions are part of every public form that renders it.
-  if (
-    updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined ||
-    updates.lodging_booking !== undefined ||
-    updates.font_preset !== undefined ||
-    updates.palette !== undefined ||
-    updates.announcement !== undefined ||
-    updates.navigation !== undefined ||
-    SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
-  ) {
-    await purgePublicResourceCacheNow(env, organizationId)
   }
 
   // Zaraz serves analytics only for tenants that are Live, so taking one to

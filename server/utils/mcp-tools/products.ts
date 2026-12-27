@@ -651,7 +651,7 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       const arrival = home ? await planHomeArrivalGuide(organization.db, { organizationId: organization.organizationId, actorId: organization.userId, home, productId, body: arrivalGuide as Record<string, unknown>, locale: 'en' }) : null
       // The product, its booking and its arrival guide are one write: all of it saves, or none of it.
       const updated = await updateProduct(organization.db, {
-        ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false,
+        ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false, mergeCalendarRules: true,
         ...(booking && !configured ? { booking: { data: booking, env: organization.env } } : {}),
         ...(booking && configured ? { bookingChange: { patch: configPatch, ...(weeklySlots === undefined ? {} : { weekly: { locationId: weeklyAt as string, slots: weeklySlots } }) } } : {}),
         ...(arrival ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: arrivalGuide } } } : {}),

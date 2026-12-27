@@ -1052,13 +1052,13 @@ test('All Homes and selected-night pricing render from the calendar at phone and
 
   const windowPath = `${root}/calendar/settings/stay/availability-window?product_id=${home.id}&category=availability`
   await open(page, windowPath)
-  const twoYears = page.getByRole('radio', { name: '24 months in advance', exact: true })
-  await twoYears.scrollIntoViewIfNeeded()
-  await expect(twoYears).toBeInViewport()
+  const allDates = page.getByRole('radio', { name: 'All future dates', exact: true })
+  await allDates.scrollIntoViewIfNeeded()
+  await expect(allDates).toBeInViewport()
   await shot('availability-window-1280')
   await page.setViewportSize(phone)
-  await twoYears.scrollIntoViewIfNeeded()
-  await expect(twoYears).toBeInViewport()
+  await allDates.scrollIntoViewIfNeeded()
+  await expect(allDates).toBeInViewport()
   await shot('calendar-111-airbnb-availability-window-expanded-375')
 
   await open(page, gridPath)
@@ -4272,7 +4272,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect((await closed.json()).home.calendar_rules.max_days_notice).toBe(0)
       await open(page, path)
       await expect(page.getByRole('radio', { name: 'Dates unavailable by default', exact: true })).toBeChecked()
-      for (const label of ['24 months in advance', '12 months in advance', '9 months in advance', '6 months in advance', '3 months in advance', 'All future dates']) {
+      for (const label of ['12 months in advance', '9 months in advance', '6 months in advance', '3 months in advance', 'All future dates']) {
         await expect(page.getByRole('radio', { name: label, exact: true })).toBeAttached()
       }
       await page.getByRole('radio', { name: '3 months in advance', exact: true }).click()

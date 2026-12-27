@@ -23,7 +23,7 @@ import { jobAssigneeSql, moveOutTurnoverQueries, readTurnoverHomes, TURNOVER_HOM
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, STAY_AVAILABILITY_FIELDS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -1618,10 +1618,11 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
   // The arrival guide is written in the product's batch: both save, or neither does. An import writes its guide on its own, with its edit guard.
   const withProduct = arrival !== null && !stayImport
-  const saved = Object.keys(patch).length || withProduct ? await updateProduct(db, { organizationId: access.organizationId, productId,
-    patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport, locale,
-    ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) }) : null
-  const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
+  const deferred = { nights: false, settings: null as AirbnbSettingSections | null, submittedRules: pricing ? undefined : body.calendar_rules }
+  if (Object.keys(patch).length || withProduct) await updateProduct(db, { organizationId: access.organizationId, productId,
+    patch: { ...patch, updated_at: updatedAt ?? (stay.calendar_rules !== undefined ? home.updated_at : undefined) }, actor: { actorId: access.actorId }, env, deferStayNightPush: deferred, stayImport, locale,
+    ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) })
+  const touched = deferred.settings
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   // Airbnb's own non-refundable option read in by an import is not sent back either.
   const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false, non_refundable: false } : null) : touched
@@ -1643,13 +1644,14 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     if (stayImport && (!results[importWrittenIndex] || results[importWrittenIndex].meta.changes !== 1)) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.', undefined, { committed: true, product_id: productId })
   }
   if (arrival?.dropped.length) await finishHomeArrivalGuide(db, env, access, arrival.dropped)
-  const product = pushes || settings !== null ? await getProduct(db, access.organizationId, productId) : null
+  const sendNights = pushes || deferred.nights
+  const product = sendNights || settings !== null ? await getProduct(db, access.organizationId, productId) : null
   const alreadyQueued = (patch.variants !== undefined || settings?.availability === true) && (zone === null || zone === home.timezone)
-  const channelPush = product ? await pushStayHomeChannel(db, env, access, product, { nights: pushes, settings }, alreadyQueued) : null
+  const channelPush = product ? await pushStayHomeChannel(db, env, access, product, { nights: sendNights, settings }, alreadyQueued) : null
   return completeChannelPush(channelPush, { product_id: productId, ...(product ? { updated_at: product.updated_at } : {}) }, async () => {
     const updated = await readStayHome(db, access, productId)
     if (zone !== null && zone !== home.timezone) await planHomeMessages(db, access.organizationId, home.location_id)
-    if (product && pushes && channelPush !== null) {
+    if (product && sendNights && channelPush !== null) {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, product_id: productId, location_id: updated.location_id, booking_id: null }, { updated_at: product.updated_at })
     }
     // A product or location change already announced itself; the arrival guide and the listing switch do here.
@@ -2938,25 +2940,40 @@ const AIRBNB_GUEST_CONTROLS = { pets_allowed: 'allows_pets_as_host', smoking_all
  * rules, cancellation policies, or the calendar. The separate cancellation
  * flag keeps other edits from restating Airbnb's cancellation settings.
  */
-export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean
+export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean | 'window' | 'availability'
   /** The host changed the non-refundable option: only this write sends Airbnb's `non_refundable_price_factor`. */
   non_refundable?: boolean }
 
 /** Compare complete normalized snapshots to select the sections this write changes. */
-export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput, resendListing = true): AirbnbSettingSections | null {
+export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput, submittedRules: unknown, resendListing = true, partial?: StayCalendarRules): AirbnbSettingSections | null {
   const changed = (field: 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option') => patch.stay?.[field] !== undefined && patch.stay[field] !== previous.stay?.[field]
-  // The listing's own settings are sent whole whenever the home's rules are saved, so Airbnb equals the home. A home
-  // that never held discounts leaves Airbnb's as they are; discounts a write removes are cleared there.
+  const { max_days_notice: _window, ...rules } = patch.stay?.calendar_rules ?? {}
+  const { max_days_notice: previousWindow, ...previousRules } = previous.stay?.calendar_rules ?? {}
+  const booking = (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
+    || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key])
+  const cancellation = (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed)
+  const non_refundable = changed('non_refundable_option')
+  const availability = (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
+    || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules)))
+  // A repeat of the same window save also leaves Airbnb’s own prices and other settings intact.
+  if (submittedRules !== undefined && !availability) {
+    if ((_window !== previousWindow || Object.hasOwn(partial ?? submittedRules ?? {}, 'max_days_notice'))
+      && JSON.stringify(rules) === JSON.stringify(previousRules)) {
+      return { booking, cancellation, non_refundable, availability, discounts: false, listing: 'window' }
+    }
+    if (partial && Object.keys(partial).every(key => (STAY_AVAILABILITY_FIELDS as readonly string[]).includes(key))) {
+      return { booking, cancellation, non_refundable, availability, discounts: false, listing: 'availability' }
+    }
+  }
+  // Other listing changes send the home’s settings together, including the house rules required for pet fees.
   const listing = patch.stay?.calendar_rules !== undefined && ((resendListing && Object.keys(stayListingRules(patch.stay.calendar_rules)).length > 0)
     || JSON.stringify(stayListingRules(patch.stay.calendar_rules)) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules)))
   const sections = {
     // Hours and house rules go with the listing's settings: Airbnb takes a pet fee only on a listing that allows pets.
-    booking: (listing && resendListing) || (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
-      || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key]),
-    cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
-    non_refundable: changed('non_refundable_option'),
-    availability: (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
-      || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules))),
+    booking: (listing && resendListing) || booking,
+    cancellation,
+    non_refundable,
+    availability,
     discounts: patch.stay?.calendar_rules !== undefined && JSON.stringify(stayListingRules(patch.stay.calendar_rules).pricing_rules) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules).pricing_rules),
     listing,
   }
@@ -2986,7 +3003,7 @@ function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['detai
       if (rule.threshold_one < min || rule.threshold_one > max) return { refusal: platformText(locale, refusal), field: 'calendar_rules.pricing_rules' }
     }
   }
-  if (sections.listing || sections.booking) {
+  if (sections.listing === true || sections.booking) {
     // A fee Airbnb refuses is told under its field in the reader's language.
     const fees = home.calendar_rules?.standard_fees
     const pet = fees?.PASS_THROUGH_PET_FEE
@@ -3056,7 +3073,7 @@ function airbnbCancellationSettings(home: AirbnbHomeSettings, sections: Pick<Air
  * value of their own use the home's base price and minimum stay). A home that
  * is not connected has nothing to push and returns null.
  */
-export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, product: Pick<Product, 'id' | 'updated_at'>, changes: { nights: boolean; settings: AirbnbSettingSections | null }, alreadyQueued = false): Promise<ChannelPushCompletion> {
+export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, product: Pick<Product, 'id' | 'updated_at'>, changes: { nights: boolean; settings: AirbnbSettingSections | null; partial?: StayCalendarRules }, alreadyQueued = false): Promise<ChannelPushCompletion> {
   try {
     const home = await readStayHome(db, access, product.id)
     if (home.channel?.status !== 'connected') return null
@@ -3069,7 +3086,13 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
     }
     // A changed price or minimum is the listing's price too: Airbnb sells a night the calendar holds no price for at it.
     if (airbnb.length && (changes.nights || changes.settings?.discounts || changes.settings?.listing)) {
-      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, home, { discountsRemoved: changes.settings?.discounts === true })))).find(result => result?.state === 'needs_review') ?? null
+      const scope = changes.settings?.listing
+      const fields = scope === 'window' ? { max_days_notice: true } : changes.partial
+      const rules = !fields ? home.calendar_rules : Object.fromEntries(Object.entries(home.calendar_rules ?? {})
+        .filter(([key]) => !(STAY_AVAILABILITY_FIELDS as readonly string[]).includes(key) || Object.hasOwn(fields, key)))
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, rules, home, {
+        discountsRemoved: changes.settings?.discounts === true, availabilityOnly: scope === 'window' || scope === 'availability',
+      })))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }
     if (!changes.nights) return null
@@ -5369,7 +5392,7 @@ function directStayLimits(home: GuestStayHome, now: Date, today: string, results
   const review = home.confirmation_mode === 'review'
   const hours = rules?.booking_lead_time ?? 0
   const window = rules?.max_days_notice ?? -1
-  const withinWindow = stayAvailabilityWindow(window > 0 && rules?.allow_rtb_beyond_max_days_notice ? -1 : window, today)
+  const arrivalWithinWindow = stayAvailabilityWindow(window > 0 && rules?.allow_rtb_beyond_max_days_notice ? -1 : window, today)
   const maximum = rules?.default_max_nights ?? null
   const longerRequests = maximum !== null && maximum >= LONG_TERM_STAY_NIGHTS && rules?.allow_rtb_above_max_nights === true
   const buffer = rules?.turnover_days ?? 0
@@ -5377,9 +5400,9 @@ function directStayLimits(home: GuestStayHome, now: Date, today: string, results
   const arrivalMs = (day: string) => localDateTimeToInstant(day, home.check_in_time ?? '00:00', home.timezone, 'earlier').getTime()
   const shortNotice = (day: string) => hours > 0 && arrivalMs(day) - now.getTime() < hours * 3_600_000
   return {
-    withinWindow,
+    closedByDefault: window === 0,
     arrivalRefusal(day: string): PublicStayNight['arrival_refusal'] {
-      if (!withinWindow(day)) return 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
+      if (!arrivalWithinWindow(day)) return 'STAY_OUTSIDE_AVAILABILITY_WINDOW'
       if (shortNotice(day) && !rules?.allow_rtb_below_booking_lead_time) return 'STAY_ADVANCE_NOTICE_REQUIRED'
     },
     preparation: (night: Pick<StayNight, 'date' | 'available'>) => {
@@ -5402,7 +5425,7 @@ function publicNight(night: Omit<StayNight, 'channel'>, today: string, lastDepar
   const preparation = limits.preparation(night)
   return {
     date: night.date,
-    available: night.available && limits.withinWindow(night.date) && !preparation && night.price_minor !== null && night.date >= today && night.date < lastDeparture,
+    available: night.available && !limits.closedByDefault && !preparation && night.price_minor !== null && night.date >= today && night.date < lastDeparture,
     ...(arrivalRefusal ? { arrival_refusal: arrivalRefusal } : {}),
     ...(preparation ? { preparation: true } : {}),
     price_minor: night.price_minor,
@@ -5599,7 +5622,6 @@ export function quoteStayAvailability(home: GuestStayHome, input: StayQuoteInput
   const limits = directStayLimits(home, now, today, nights)
   const arrivalRefusal = limits.arrivalRefusal(checkIn)
   if (arrivalRefusal === 'STAY_OUTSIDE_AVAILABILITY_WINDOW') fail(422, arrivalRefusal, 'Check-in is beyond the home’s availability window', 'check_in_date')
-  if (!limits.withinWindow(addLocalDays(checkOut, -1))) fail(422, 'STAY_OUTSIDE_AVAILABILITY_WINDOW', 'A night is beyond the home’s availability window', 'check_out_date')
   if (arrivalRefusal === 'STAY_ADVANCE_NOTICE_REQUIRED') fail(422, arrivalRefusal, 'Check-in is inside the home’s advance notice period', 'check_in_date')
   if (!limits.arrivalOpen(checkIn)) fail(409, 'STAY_REQUEST_CHECK_IN_PASSED', 'Choose a check-in time that has not passed.', 'check_in_date')
   const adults = count(input.adults, 'adults', 1)

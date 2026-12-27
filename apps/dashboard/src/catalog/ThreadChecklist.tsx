@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Image, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native'
 import { Text } from '../Typography'
 import { FieldScroll } from '../KeyboardSpace'
 import type { ChecklistArrival, ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
@@ -199,8 +199,11 @@ export function ChecklistSheet({ photoUpload, checklist, path, locale, host, ink
       {step === 0 && checklist.close_without ? <Text testID="turnover-checklist-close-without" accessibilityRole="button" style={{ color: ink.accent, textDecorationLine: 'underline' }} onPress={() => void closeWithout()}>{L('cms.close_without_the_checklist')}</Text> : null}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {step > 0 ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => go(step - 1)} style={{ padding: 14, borderRadius: 8, borderWidth: 1, borderColor: ink.border, alignItems: 'center' }}><Text style={{ color: ink.text }}>{L('cms.back')}</Text></Pressable> : null}
-        <Pressable testID="turnover-checklist-continue" accessibilityRole="button" disabled={blocked} onPress={advance} style={{ flex: 1, padding: 14, borderRadius: 8, backgroundColor: blocked ? ink.disabled_fill : ink.text, alignItems: 'center' }}>
-          <Text style={{ color: blocked ? ink.disabled : ink.background }}>{review ? L('cms.submit_checklist') : L('cms.continue')}</Text></Pressable>
+        <Pressable testID="turnover-checklist-continue" accessibilityRole="button" aria-busy={review && busy} disabled={blocked} onPress={advance}
+          style={{ flex: 1, padding: 14, borderRadius: 8, backgroundColor: blocked ? ink.disabled_fill : ink.text, flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'center' }}>
+          {review && busy ? <ActivityIndicator color={ink.disabled} /> : null}
+          <Text style={{ flexShrink: 1, color: blocked ? ink.disabled : ink.background }}>{review ? L('cms.submit_checklist') : L('cms.continue')}</Text>
+        </Pressable>
       </View>
     </FieldScroll>
   </ChecklistFrame>

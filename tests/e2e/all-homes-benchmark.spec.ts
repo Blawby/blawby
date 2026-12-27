@@ -427,16 +427,19 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
               session.on('Tracing.dataCollected', ({ value }) => events.push(...value))
               await session.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,loading,disabled-by-default-v8.cpu_profiler' })
             }
-            const afterCold = observe?.(page)
-            await page.goto(path, { waitUntil: 'commit' })
-            const result = await measure(page)
-            await afterCold?.()
-            if (finished) {
-              await session.send('Tracing.end')
-              await finished
-              await writeFile(info.outputPath(`editor-${arm}-${width}-${cpu}-${name}.json`), JSON.stringify({ traceEvents: events }))
+            try {
+              const afterCold = observe?.(page)
+              await page.goto(path, { waitUntil: 'commit' })
+              const result = await measure(page)
+              await afterCold?.()
+              return result
+            } finally {
+              if (finished) {
+                await session.send('Tracing.end')
+                await finished
+                await writeFile(info.outputPath(`editor-${arm}-${width}-${cpu}-${name}.json`), JSON.stringify({ traceEvents: events }))
+              }
             }
-            return result
           } finally {
             await fresh.close()
           }

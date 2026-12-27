@@ -208,25 +208,31 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
 
       // The offline browser missed the access event. Its refused upgrade prompts a fresh membership read.
       const attempts: WebSocket[] = []
-      offlineReader.on('websocket', socket => { if (workspaceSocket(socket)) attempts.push(socket) })
+      const refusals: string[] = []
+      offlineReader.on('websocket', socket => {
+        if (!workspaceSocket(socket)) return
+        attempts.push(socket)
+        socket.once('socketerror', error => refusals.push(error))
+      })
       const membership = offlineReader.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/account/organizations')
       await offlineReader.bringToFront()
-      const reconnect = offlineReader.waitForEvent('websocket', workspaceSocket)
       await offlineReader.context().setOffline(false)
-      const refused = await reconnect
-      if (!refused.isClosed()) await refused.waitForEvent('close')
+      // Playwright rejects a close waiter when the upgrade itself is refused.
+      await expect.poll(() => refusals[0]).toMatch(/: 404$/)
       const workspaces = await membership
       expect(workspaces.status()).toBe(200)
       const { organizations } = await workspaces.json() as { organizations: Array<{ slug: string }> }
       expect(organizations.some(workspace => workspace.slug === slug)).toBe(false)
-      const offlineUnavailable = offlineReader.getByTestId('dashboard-not-found')
+      const offlineUnavailable = offlineReader.getByTestId('dashboard-not-found').filter({
+        has: offlineReader.getByRole('button', { name: 'Your businesses', exact: true }),
+      })
       await expect(offlineUnavailable.getByRole('heading')).toHaveText('Page not found')
       await expect(offlineUnavailable.getByRole('button', { name: 'Your businesses', exact: true })).toBeVisible()
       await expect(offlineRow).toHaveCount(0)
       expect(attempts).toHaveLength(1)
-      expect(attempts[0]!.isClosed()).toBe(true)
+      await expect.poll(() => attempts[0]!.isClosed()).toBe(true)
 
-      // Going offline cancels scheduled reconnects. Observe the first retry interval before doing that.
+      // A denied workspace stays disconnected through both a retry interval and a new online event.
       const noUpgrade = () => expect(offlineReader.waitForEvent('websocket', { predicate: workspaceSocket, timeout: 1100 })).rejects.toThrow(errors.TimeoutError)
       await noUpgrade()
       await offlineReader.context().setOffline(true)

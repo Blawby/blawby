@@ -223,7 +223,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const current = levels.at(-1)
       const targets = new Set(sources)
       while (queued.size && !controller.signal.aborted) {
-        // A paired address opens the conversation and its reservation. Keep the same document budget per source.
+        // Count a paired address within the same document budget at every width.
         const destinations = [...queued.values()].flatMap(routes => routes.flatMap(to => {
           if (!to.startsWith('/dashboard/')) return []
           const chain = resolveDashboardLevels(to)
@@ -233,6 +233,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         queued.clear()
         for (const level of destinations) {
           if (controller.signal.aborted) return
+          // A phone shows only the conversation. Opening it starts the reservation read for Trip details.
+          if (!lg && level.beside && level.thirdPane) continue
           if (level.org !== current?.org || targets.has(level.documentPath)) continue
           targets.add(level.documentPath)
           try { await readAhead(level, false, controller.signal) } catch (error) {

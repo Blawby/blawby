@@ -219,6 +219,8 @@ test('Calendar pages keep gap context, display-name cursors and Unicode search',
     assert.deepEqual(seen, [alpha.id, zulu.id, eclair.id])
     const search = await calendarPage(db, { ...stayWindow, productId: null, search: 'ECLAIR', page: { size: 1 } })
     assert.deepEqual(search.homes.map(row => [row.home.product_id, row.home.internal_name]), [[eclair.id, 'Éclair']])
+    const parts = await calendarPage(db, { ...stayWindow, productId: null, search: 'PHA AL', page: { size: 3 } })
+    assert.deepEqual(parts.homes.map(row => row.home.product_id), [alpha.id])
   } finally {
     await runtime.dispose()
   }

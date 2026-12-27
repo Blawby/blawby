@@ -41,8 +41,8 @@ export function searchIndexMatch(table: Source, alias: string, hit: string): str
   return `${alias}.rowid = ${hit}.rowid / ${SEARCH_ROW_STRIDE} AND ${hit}.rowid % ${SEARCH_ROW_STRIDE} = ${lane}`
 }
 
-/** The rows of `characters`: a text's characters as the index folds them. */
-const foldedCharactersSql = (text: string) => `input(text) AS MATERIALIZED (SELECT ${text}),
+/** A text without an FTS index, folded as the index folds one. */
+export const foldedTextSql = (text: string) => `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
       characters(position, folded) AS (
         SELECT 0, ''
         UNION ALL
@@ -50,9 +50,8 @@ const foldedCharactersSql = (text: string) => `input(text) AS MATERIALIZED (SELE
           json_extract((SELECT characters FROM search_character_folds), '$."' || unicode(substr(input.text, position + 1, 1)) || '"'),
           substr(input.text, position + 1, 1))
         FROM characters CROSS JOIN input WHERE position < length(input.text)
-      )`
-/** A text without an FTS index, folded as the index folds one. */
-export const foldedTextSql = (text: string) => `(WITH RECURSIVE ${foldedCharactersSql(text)} SELECT group_concat(folded, '' ORDER BY position) FROM characters)`
+      ) SELECT CASE WHEN length(CAST(text AS BLOB)) = length(text) THEN lower(text)
+        ELSE (SELECT group_concat(folded, '' ORDER BY position) FROM characters) END FROM input)`
 
 /** Match a small scoped projection, including fields without an FTS index (such as a home address). */
 export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {
@@ -60,10 +59,10 @@ export function searchFieldsMatchSql(query: string, fields: string[]): { sql: st
   if (!words.length) return null
   const text = fields.map(field => `COALESCE(${field}, '')`).join(' || char(10) || ')
   return {
-    sql: `(WITH RECURSIVE ${foldedCharactersSql(text)}
+    sql: `(WITH candidate(value) AS MATERIALIZED (SELECT ${foldedTextSql(text)})
       SELECT NOT EXISTS (
-        SELECT 1 FROM json_each(?) word WHERE instr((SELECT group_concat(folded, '' ORDER BY position) FROM characters), word.value) = 0
-      ))`,
+        SELECT 1 FROM json_each(?) word WHERE instr(candidate.value, word.value) = 0
+      ) FROM candidate)`,
     params: [JSON.stringify(words)],
   }
 }

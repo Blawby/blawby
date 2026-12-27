@@ -109,7 +109,7 @@ function sessionInThread(value: string | null, locale: string): ConversationHead
   }
 }
 
-function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind' | 'channel'>, context: MessageContext, input: {
+function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind'>, context: MessageContext, input: {
   author: string; viewerRole: ConversationViewerRole; guestName: string; authorUserId: string | null
   side: ConversationMessage['side']; body: string | null; sentAt: string; automatic: boolean; showAlerts: boolean
   unshownFiles?: number
@@ -123,7 +123,8 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   })
   if (deliveries) {
     projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
-    projected.retryable = message.channel === 'email' && message.event_name === MEMBER_REPLY_EVENT && conversationDeliveryFailed(projected.deliveries)
+    projected.retryable = message.event_name === MEMBER_REPLY_EVENT
+      && conversationDeliveryFailed(projected.deliveries?.filter(delivery => delivery.channel === 'email'))
       && !projected.photos.length && Boolean(projected.body?.trim())
   }
   return projected

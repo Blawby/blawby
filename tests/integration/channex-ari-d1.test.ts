@@ -1156,11 +1156,16 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, weekend_price: 0, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
       standard_fees: ['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE'].map((fee_type, index) => ({ fee_type, amount: [75, 30][index], amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false })) } })
     assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: 365, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: false, seasonal_min_nights: [] } })
-    // So are its house rules: a listing that does not have them is sent them when the home's rules are saved.
+    // Pet rules go to the listing on the edit itself and with a change to the home's other listing settings.
+    const petsSent = () => channex.settings.map(sent => (sent.body as { data: { guest_controls: Record<string, unknown> } }).data.guest_controls.allows_pets_as_host)
+    channex.settings = []
     await updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { details_mode: 'merge', details: { pets_allowed: true } } })
+    assert.deepEqual(petsSent(), [true])
     channex.settings = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
-    assert.deepEqual(channex.settings.map(sent => (sent.body as { data: { guest_controls: Record<string, unknown> } }).data.guest_controls.allows_pets_as_host), [true])
+    assert.deepEqual(channex.settings, [])
+    await updateStayHome(env, db, manager, connected, { calendar_rules: { ...listingRules, default_max_nights: 699 } })
+    assert.deepEqual(petsSent(), [true])
     // The home is the source: a setting Channex holds differently is the home's again at the next save of anything.
     const availabilityPath = channex.listingWrites.find(write => write.path.endsWith('availability_settings'))!.path
     channex.listingSettings.set(availabilityPath, { ...channex.listingSettings.get(availabilityPath)!, booking_lead_time: 24 })

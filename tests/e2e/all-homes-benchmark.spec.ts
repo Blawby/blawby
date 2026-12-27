@@ -116,15 +116,10 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
   const grouped = leads.flatMap((home, index) => [home, partners[index]!].filter(Boolean))
   expect(grouped).toHaveLength(10)
   for (const cohort of ['separate', 'five-units'] as const) {
-    if (arm === 'candidate') {
-      for (const home of grouped) {
-        const save = await request.patch(`/api/dashboard/stay-homes/${home.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: null } })
-        expect(save.status(), await save.text()).toBe(200)
-      }
-      if (cohort === 'five-units') for (let index = 0; index < grouped.length; index += 2) {
-        const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: grouped[index + 1]!.id } })
-        expect(save.status(), await save.text()).toBe(200)
-      }
+    const unitsConfigured = cohort === 'five-units'
+    for (let index = 0; index < grouped.length; index += 2) {
+      const save = await request.patch(`/api/dashboard/stay-homes/${grouped[index]!.id}`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { unit_with_product_id: unitsConfigured ? grouped[index + 1]!.id : null } })
+      expect(save.status(), await save.text()).toBe(200)
     }
     const to = addLocalDays(anchor, 30)
     const routes = [
@@ -138,11 +133,11 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
     for (const [surface, route, params] of routes) {
       const response = await request.get(route, { params })
       expect(response.status(), await response.text()).toBe(200)
-      samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
+      samples.push({ cohort, units_configured: unitsConfigured, surface, wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
     }
     const response = await readLocalTenant(request, tenant.slug, `/api/public/products/${publicHome!.slug}/availability?from=${anchor}&to=${to}`)
     expect(response.status(), await response.text()).toBe(200)
-    samples.push({ cohort, units_configured: arm === 'candidate' && cohort === 'five-units', surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
+    samples.push({ cohort, units_configured: unitsConfigured, surface: 'public-availability', wall_ms: Number(response.headers()['x-total-duration-ms']), d1_ms: Number(response.headers()['x-d1-duration-ms']), statements: Number(response.headers()['x-d1-query-count']), round_trips: Number(response.headers()['x-d1-round-trip-count']), rows_read: Number(response.headers()['x-d1-rows-read']) })
   }
   for (const sample of samples) {
     expect(Number.isFinite(sample.wall_ms)).toBe(true)

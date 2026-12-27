@@ -9,12 +9,8 @@ import { Chip, ChipRow } from '../Chips'
 import { SaveBar, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
 import { useImage, useLink } from './link'
-import { tones, type CatalogInk } from './ink'
-import { bookingStatusInk, dashboardHeaderButton, dashboardStatusDot } from '../../../../shared/dashboard-presentation'
-
-export function StatusDot({ tone, ink, booking }: { booking?: boolean; tone: NonNullable<CatalogRow['badge']>['tone']; ink: CatalogInk }) {
-  return <View testID={`status-dot-${tone}`} aria-hidden style={[dashboardStatusDot, { backgroundColor: booking ? ink[bookingStatusInk[tone]] : tones(ink)[tone] }]} />
-}
+import type { CatalogInk } from './ink'
+import { dashboardHeaderButton } from '../../../../shared/dashboard-presentation'
 
 type Go = (to: string, replace?: boolean) => void
 

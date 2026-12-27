@@ -803,12 +803,11 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       if (!rect) throw new Error('The calendar comparison requires a painted element')
       return rect
     }
-    const expectDotBesideMinimum = async (label: typeof staticHome, dot: typeof staticHome) => {
-      const line = await box(label)
-      const marker = await box(dot)
-      expect(marker.x).toBeGreaterThan(line.x + line.width)
-      expect(marker.y).toBeGreaterThanOrEqual(line.y)
-      expect(marker.y + marker.height).toBeLessThanOrEqual(line.y + line.height)
+    const expectMinimumBelowName = async (name: typeof staticHome, label: typeof staticHome) => {
+      const title = await box(name)
+      const subtitle = await box(label)
+      expect(subtitle.y).toBeGreaterThanOrEqual(title.y + title.height)
+      expect(subtitle.x).toBe(title.x)
     }
     const first = await (async () => {
       try {
@@ -820,14 +819,10 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         const staticMinimum = staticHome.locator('.cf-minimum-label')
         await expect(staticMinimum).toHaveText(minimum)
         await expect(staticMinimum).toBeVisible()
-        const staticDot = staticHome.locator('.cf-status-dot')
-        await expect(staticDot).toBeVisible()
-        await expect(staticDot).toHaveCSS('width', '8px')
-        await expect(staticDot).toHaveCSS('height', '8px')
-        await expectDotBesideMinimum(staticMinimum, staticDot)
-        await expect(staticHome).not.toContainText('Unlisted', { useInnerText: true })
+        await expectMinimumBelowName(staticName, staticMinimum)
+        await expect(staticHome).not.toContainText(/\b(?:Listed|Unlisted)\b/)
         await expect(staticHome).toHaveAccessibleName(internalName)
-        await expect(staticHome).toHaveAccessibleDescription(`Unlisted, ${minimum}`)
+        await expect(staticHome).toHaveAccessibleDescription(minimum)
         await page.evaluate(() => document.fonts.ready.then(() => true))
         const date = await staticDate.getAttribute('data-calendar-day')
         await shot(`calendar-static-${viewport.width}`)
@@ -890,19 +885,15 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
     const liveName = liveHome.getByText(internalName, { exact: true })
     const liveMinimum = liveHome.getByText(minimum, { exact: true })
-    const liveDot = liveHome.getByTestId('status-dot-error')
     await expect(liveName).toBeVisible()
     await expect(liveMinimum).toBeVisible()
     await expect(liveMinimum).toHaveCSS('line-height', '13px')
-    await expect(liveHome.getByTestId(/^status-dot-/)).toHaveCount(1)
-    await expect(liveDot).toBeVisible()
-    await expect(liveDot).toHaveCSS('width', '8px')
-    await expect(liveDot).toHaveCSS('height', '8px')
-    await expectDotBesideMinimum(liveMinimum, liveDot)
-    await expect(liveHome).not.toContainText('Unlisted', { useInnerText: true })
+    await expectMinimumBelowName(liveName, liveMinimum)
+    await expect(liveHome).not.toContainText(/\b(?:Listed|Unlisted)\b/)
+    await expect(liveHome.getByTestId(/^status-dot-/)).toHaveCount(0)
     await expect(liveHome).toHaveRole('link')
     await expect(liveHome).toHaveAccessibleName(internalName)
-    await expect(liveHome).toHaveAccessibleDescription(`Unlisted, ${minimum}`)
+    await expect(liveHome).toHaveAccessibleDescription(minimum)
     await page.evaluate(() => document.fonts.ready.then(() => true))
     const caption = compact.getByTestId('calendar-reservation-caption')
     // A stay with money still to pay says so at the end of its bar, not in the caption, and in full in its description.
@@ -945,7 +936,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         }, homeBox)
         expect(dimensions).toEqual({ lines: 1, fits: true })
       }
-      await liveHome.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
+      await liveHome.screenshot({ path: testInfo.outputPath('stay-host-parity-home-minimum-375.png') })
     }
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {

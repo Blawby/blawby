@@ -1,4 +1,4 @@
-import { StatusDot } from './Chrome'
+import { StatusDot } from './OverviewCards'
 import React, { useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, View } from 'react-native'
 import { Figure, Text } from '../Typography'

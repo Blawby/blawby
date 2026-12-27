@@ -8,8 +8,8 @@ import { dashboardFrameId } from '~/shared/dashboard-frame'
 import { calendarHomesOperation } from '~/shared/dashboard-first-paint'
 import { escapeDashboardHtml as esc } from '~/shared/dashboard-web-nav'
 import { AIRBNB_MARK, DIRECT_MARK, type StayChannel } from '~/shared/stay-channels'
-import { dashboardInkVariable, dashboardWidthQueries } from '~/shared/dashboard-web-css'
-import { bookingStatusInk, dashboardHeaderButton, dashboardStatusDot } from '~/shared/dashboard-presentation'
+import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
+import { dashboardHeaderButton } from '~/shared/dashboard-presentation'
 import { yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '~/shared/year-calendar'
 
 const root = '#' + dashboardFrameId
@@ -122,13 +122,10 @@ export function calendarFrame(value: unknown, url: URL) {
     const counters = crowds.map(crowd => `<div class="cf-bar cf-crowd" style="left:${px(crowd.left)};top:${px(crowd.top)};width:${px(crowd.right - crowd.left)};height:${px(crowd.height)}">+${crowd.count}</div>`).join('')
     const photo = home.photos[0]
     const minimum = homeMinimumLabel(labels.minimum_nights, home.min_nights)
-    const dot = row.status_tone ? `<span class="cf-status-dot" aria-hidden="true" style="background:var(${dashboardInkVariable(bookingStatusInk[row.status_tone])})"></span>` : ''
-    const details = minimum || dot ? `<span class="cf-home-details">${minimum ? text(minimum, 'cf-minimum-label') : ''}${minimum && dot ? '<span class="cf-home-divider" aria-hidden="true"></span>' : ''}${dot}</span>` : ''
-    const hint = [row.status_label, minimum].filter(Boolean).join(', ')
     const name = row.to ? `a href="${destination(calendarHomeTo(row.to, document.settings_to))}"` : 'div role="group"'
-    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${name} class="cf-home" aria-label="${esc(home.internal_name)}"${hint ? ` aria-description="${esc(hint)}"` : ''}>
+    return `<div class="cf-row" data-calendar-home="${esc(home.product_id)}"><${name} class="cf-home" aria-label="${esc(home.internal_name)}"${minimum ? ` aria-description="${esc(minimum)}"` : ''}>
       <span class="cf-cover">${photo ? `<img alt="" src="${esc(photo.url)}">` : esc(home.internal_name.slice(0, 1).toUpperCase())}</span>
-      <span class="cf-home-text">${text(home.internal_name, 'cf-name')}${details}</span></${row.to ? 'a' : 'div'}>
+      <span class="cf-home-text">${text(home.internal_name, 'cf-name')}${minimum ? text(minimum, 'cf-minimum-label') : ''}</span></${row.to ? 'a' : 'div'}>
       <div class="cf-track">${cells}${reservations}${counters}</div></div>`
   }).join('')
   const compact = p.compact_home_column_width ?? p.home_column_width
@@ -167,11 +164,8 @@ ${root} .cf-home{width:var(--cf-home);display:flex;${css(visual.home)};${css(vis
 ${root} .cf-cover{display:flex;flex:none;background:var(--ink-border);${css(visual.cover)};${css(visual.compactCover)};${css(visual.coverInitial)}}
 ${root} .cf-cover img{width:100%;height:100%;object-fit:cover}
 ${root} .cf-home-text{flex:1;flex-shrink:1!important;min-width:0}
-${root} .cf-home-details{display:flex;${css(visual.homeDetails)}}
-${root} .cf-home-divider{${css(visual.homeDivider)};background:var(--ink-border)}
 ${root} .cf-name,${root} .cf-minimum-label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ${root} .cf-name{${css(visual.homeName)};min-width:0}
-${root} .cf-status-dot{${css(dashboardStatusDot)}}
 ${root} .cf-minimum-label{${css(visual.homeMinimum)};color:var(--ink-secondary)}
 ${root} .cf-night{position:relative;justify-content:center;${css(visual.nightValue)};font-size:${visual.nightAmount.fontSize}px;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink-secondary)}
 ${root} .cf-calendar a{text-decoration:none}

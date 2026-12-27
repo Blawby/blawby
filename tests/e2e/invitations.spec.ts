@@ -248,9 +248,7 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   for (const stay of [...leaving, ...arriving]) expect(stay).not.toHaveProperty('total_minor')
 
   const rows = page.getByTestId('all-homes-grid')
-  const homeRows = rows.getByTestId(/^calendar-home-/)
-  await expect(homeRows).toHaveText([/Cabin 01/, /Cabin 42/])
-  await expect(homeRows.getByTestId(/^status-dot-/)).toHaveCount(0)
+  await expect(rows.getByTestId(/^calendar-home-/)).toHaveText([/Cabin 01/, /Cabin 42/])
   await expect(rows.getByTestId(`stay-${leaving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 01, .+, Mali$/)
   await expect(rows.getByTestId(`stay-${arriving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 42, .+, Arun$/)
   await expect(rows).not.toContainText(/[$฿]|No price|Min \d|Complete steps to publish/)

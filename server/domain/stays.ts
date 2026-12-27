@@ -672,23 +672,29 @@ function prepareStayHomeSelection(organizationId: string | { sql: string }, prod
   return { ids, queries: [...homes, photos], read: (rows: D1Result[]) => homesWithPhotosFrom(rows, stayHomeDetailsFrom) }
 }
 
-/** The same complete home read serves the domain, API and private document. */
-function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }) {
+function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }): { queries: BatchQuery[]; read(rows: D1Result[]): StayHome[] }
+function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, includeDetails: false): { queries: BatchQuery[]; read(rows: D1Result[]): StayHomeWithPhotos[] }
+function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, includeDetails = true) {
   const { ids, queries: [listed, , photos] } = prepareStayHomeSelection(organizationId, productId, scope)
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   // The homes are chosen once for the small reads of them; the homes and their photos, nearly all the bytes, are rows of their own, since D1 caps a row at 2 MB.
   const shown = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
   const [, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] })
-  const rooms = prepareStayPhotoRooms(organizationId, shown)
-  const accessibility = prepareStayHomeAccessibility(organizationId, shown)
-  const merged = mergeStatements({ query: `SELECT product_id AS id FROM (${ids.query})`, params: ids.params }, [prices, ...rooms.queries, ...accessibility.queries])
-  return { queries: [listed!, photos!, merged.query], read([homeRows, photoRows, mergedRow]: D1Result[]): StayHome[] {
+  const mediaDetails = includeDetails ? {
+    rooms: prepareStayPhotoRooms(organizationId, shown),
+    accessibility: prepareStayHomeAccessibility(organizationId, shown),
+  } : null
+  const merged = mergeStatements({ query: `SELECT product_id AS id FROM (${ids.query})`, params: ids.params },
+    [prices, ...(mediaDetails ? [...mediaDetails.rooms.queries, ...mediaDetails.accessibility.queries] : [])])
+  return { queries: [listed!, photos!, merged.query], read([homeRows, photoRows, mergedRow]: D1Result[]) {
     const [offers, ...details] = merged.read(mergedRow!)
     const homes = homesWithPhotosFrom([homeRows!, offers!, photoRows!], stayHomeDetailsFrom)
+    if (!mediaDetails) return homes
+    const { rooms, accessibility } = mediaDetails
     const productIds = homes.map(home => home.product_id)
     const photoRooms = rooms.read(details.slice(0, rooms.queries.length), productIds)
     const access = accessibility.read(details.slice(rooms.queries.length), productIds)
-    return homes.map(home => ({ ...home, photo_rooms: photoRooms.get(home.product_id)!, accessibility: access.get(home.product_id)! }))
+    return homes.map<StayHome>(home => ({ ...home, photo_rooms: photoRooms.get(home.product_id)!, accessibility: access.get(home.product_id)! }))
   } }
 }
 
@@ -705,6 +711,10 @@ const homeNameAndAddressMatch = (search: string, country: boolean) => searchFiel
 
 export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string) {
   return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId))
+}
+
+export function prepareStayEditorHomes() {
+  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, null, viewerHomes(), false)
 }
 
 const homeListedAtSql = `EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = ?)`
@@ -829,6 +839,7 @@ export function prepareStayHomeDocument(productId: string) {
 
 /** A home's settings and nightly offer, without its photos, rooms and accessibility. */
 export type StayHomeCore = Omit<StayHome, 'photos' | 'photo_rooms' | 'accessibility'>
+export type StayHomeWithPhotos = Omit<StayHome, 'photo_rooms' | 'accessibility'>
 /** A home as a guest's quote reads it: without its host's booking channels. */
 type GuestStayHome = Omit<StayHomeCore, 'listing_status'>
 type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & StayRestrictedWeekdays & Pick<StayHomeCore, 'can_manage_unit' | 'removed_at' | 'variant_id' | 'location_id' | 'base_price_tax_behavior'>

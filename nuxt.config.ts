@@ -27,6 +27,7 @@ import {
 // Filled by pages:extend and read by nitro:init after server routes are scanned.
 let claimedPageRoutes: ClaimedRoute[] = []
 const claimedRoutesModulePath = resolve(import.meta.dirname, '.nuxt-generated/claimed-public-routes.mjs')
+const mcpReferencePath = resolve(import.meta.dirname, '.nuxt-generated/mcp-tool-reference.txt')
 
 // nuxt/icon's serverBundle bundles a named collection in full — no usage-based
 // tree-shaking. Lucide supplies general UI glyphs; the small local collections
@@ -320,11 +321,12 @@ export default defineNuxtConfig({
         '--import', './tests/unit/support/register-aliases.mjs',
         '--input-type=module', '--eval',
         `import { loadMcpToolReference } from './build/mcp-tool-reference.ts'
-         process.stdout.write(JSON.stringify(await loadMcpToolReference()))`,
+         process.stdout.write(await loadMcpToolReference())`,
       ], { cwd: nitro.options.rootDir, maxBuffer: Infinity })
-      // Replace the resolved source module before Nitro follows its executor import.
+      // Wrangler loads .txt as a Text module. Keep the full reference out of the script compiled for each new Worker.
+      writeFileSync(mcpReferencePath, stdout)
       nitro.options.virtual[resolve(nitro.options.rootDir, 'build/mcp-tool-reference.ts')] =
-        `export const loadMcpToolReference = async () => ${JSON.stringify(JSON.parse(stdout))}\n`
+        `import reference from '../.nuxt-generated/mcp-tool-reference.txt'\nexport const loadMcpToolReference = async () => reference\n`
     },
     'vite:extendConfig'(viteConfig, { isClient }) {
       if (analyzeBundle && isClient) {
@@ -499,7 +501,7 @@ export default defineNuxtConfig({
     // The Worker's catalogs (shared/platform-catalogs.workerd.ts) stay outside its script too: Wrangler uploads each as a Data module
     // (wrangler.toml rules). Node's copy imports them as JSON and is bundled with them.
     rollupConfig: {
-      external: (id: string, importer: string | undefined) => workerWasmExternal.test(id)
+      external: (id: string, importer: string | undefined) => id === mcpReferencePath || workerWasmExternal.test(id)
         || /\/i18n\/catalogs\/[^/]+\.json$/.test(id) && Boolean(importer?.endsWith('/shared/platform-catalogs.workerd.ts')),
     },
     // The dashboard's web app (scripts/build-expo-web.mjs): its scripts and images are static files, and its page is the dashboard route's.

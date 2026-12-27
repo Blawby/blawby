@@ -26,6 +26,12 @@ import { applySchema } from './support/schema.ts'
 const ORG = 'org', OWNER = 'owner', CLEANER = 'cleaner', GUEST = 'guest', ADMIN = 'admin', SUCCESSOR = 'successor'
 const NOW = '2026-11-01T00:00:00.000Z'
 
+async function mailboxes(db: D1Database, userId: string) {
+  const plan = prepareUnreadMailboxes()
+  const viewer = { query: 'SELECT ? AS user_id', params: [userId] }
+  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))))
+}
+
 test('unread is a message from someone else after your read position, the same count everywhere, for guest and team conversations alike', { timeout: 120_000 }, async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'conversation-unread-proof', compatibilityDate: '2024-11-01',
@@ -48,16 +54,11 @@ test('unread is a message from someone else after your read position, the same c
       `INSERT INTO bookings (id,organization_id,product_id,product_session_id,product_variant_id,location_id,starts_at,ends_at,timezone,user_id,party_size,policy_json,status,created_at,updated_at)
         SELECT 'booking','${ORG}','class',id,'seat',location_id,starts_at,ends_at,timezone,'${GUEST}',1,'{"advance_notice_minutes":null,"party_size_min":null,"party_size_max":null,"minimum_guest_age":null,"accessibility_contact_required":false,"payment":null,"cancellation":null}','confirmed','${NOW}','${NOW}' FROM product_sessions WHERE id = 'session'`,
     ].map(statement => db.prepare(statement)))
-    const mailboxes = async (userId: string) => {
-      const plan = prepareUnreadMailboxes()
-      const viewer = { query: 'SELECT ? AS user_id', params: [userId] }
-      return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))))
-    }
     const guestUnread = async (userId: string) => {
       const inbox = await readGuestInbox(db, { userId, mailbox: 'current' })
       const unread = inbox.threads.filter(row => row.unread).length
       assert.equal(inbox.has_unread, unread > 0, 'the dot is the rows marked unread')
-      assert.deepEqual(await mailboxes(userId), { account_has_unread: unread > 0, organizations: [], badge_count: unread })
+      assert.deepEqual(await mailboxes(db, userId), { account_has_unread: unread > 0, organizations: [], badge_count: unread })
       return unread
     }
     /** Every surface's reading of one person's unread state, which must agree. */
@@ -71,7 +72,7 @@ test('unread is a message from someone else after your read position, the same c
       assert.deepEqual(inbox.threads.filter(row => row.unread).map(row => row.id), unread, 'the inbox response lists the same rows')
       assert.equal(inbox.has_unread, unread.length > 0, 'the dot is the rows marked unread')
       assert.equal(badge, unread.length, 'the app badge counts the same rows')
-      assert.deepEqual(await mailboxes(userId), {
+      assert.deepEqual(await mailboxes(db, userId), {
         account_has_unread: false, organizations: [{ organization_id: ORG, has_unread: unread.length > 0 }], badge_count: badge,
       })
       return unread.sort()
@@ -271,6 +272,7 @@ test('a class date is one conversation: the host writes once to everyone booked,
     assert.equal((await listed(OWNER))[0], session.id)
     for (const guest of [ANA, BEN]) {
       assert.equal((await guestListed(guest))[0], session.id, 'the newest conversation in each guest’s inbox')
+      assert.equal((await mailboxes(db, guest)).badge_count, 1, 'the booking gives the guest one unread session conversation')
       const page = await loadConversationPage(db, env, { userId: guest, conversationId: session.id }, { before: null, limit: 40 })
       assert.equal(page.viewer_role, 'guest')
       assert.equal(page.conversation.title, 'Pizza Night')
@@ -318,6 +320,7 @@ test('a class date is one conversation: the host writes once to everyone booked,
     await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ?").bind(NOW, benBooking).run()
     await assert.rejects(loadConversationPage(db, env, { userId: BEN, conversationId: session.id }, { before: null, limit: 40 }), { statusCode: 404 })
     assert.equal((await guestListed(BEN)).includes(session.id), false)
+    assert.equal((await mailboxes(db, BEN)).badge_count, 0, 'the cancelled booking no longer gives access to the unread session')
     const later = await write({ userId: OWNER, role: 'member', body: 'Doors open at 5:45', key: 'session-note-2' })
     assert.deepEqual((await receipts(later.id)).map(row => row.to), [`${ANA}@guest.example`])
   } finally {

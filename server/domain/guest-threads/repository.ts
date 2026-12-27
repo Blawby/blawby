@@ -755,11 +755,12 @@ export function prepareUnreadMailboxes(now = new Date()) {
   const userId = { sql: 'badge_viewer.user_id' }
   const guest = currentUnreadScope(null, userId, now)
   const workspace = currentUnreadScope({ sql: 'mailbox_member.organizationId' }, userId, now)
-  // A guest has a seat in the same organization, including a booking seat for a shared session. The inbox still checks each conversation.
+  // Start with the guest's distinct organizations, including booking seats for shared sessions.
+  // The inbox still checks each conversation inside those organizations.
   return { queries: [{
-    query: `SELECT (SELECT COUNT(*) FROM ${guest.from}
-      WHERE gt.organization_id IN (SELECT organization_id FROM conversation_participants WHERE user_id = ${userId.sql} AND role = 'guest')
-        AND ${guest.where}) AS count FROM viewer badge_viewer`, params: guest.params,
+    query: `SELECT COUNT(*) AS count FROM viewer badge_viewer CROSS JOIN
+      (SELECT DISTINCT organization_id FROM conversation_participants WHERE user_id = ${BATCH_VIEWER.user} AND role = 'guest') guest_org
+      CROSS JOIN ${guest.from} WHERE gt.organization_id = guest_org.organization_id AND ${guest.where}`, params: guest.params,
   }, {
     query: `SELECT mailbox_member.organizationId AS organization_id,
         (SELECT COUNT(*) FROM ${workspace.from} WHERE ${workspace.where}) AS unread_count

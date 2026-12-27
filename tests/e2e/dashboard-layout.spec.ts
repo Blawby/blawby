@@ -755,6 +755,9 @@ test('All Homes and selected-night pricing render from the calendar at phone and
   const calendar = homeCalendarWindowSchema.parse(await response.json())
   const night = calendar.homes[0]?.nights.find(entry => entry.date > today && entry.available && entry.price_minor !== null)
   if (!night) throw new Error('The lodging fixture needs a priced open night')
+  const { internal_name: internalName, min_nights: minNights } = calendar.homes[0]!.home
+  expect(minNights).toBeGreaterThan(0)
+  const minimum = `Min ${minNights}`
   const stayBar = async (cabin: '02' | '05' | '13') => {
     const inventory = await page.request.get('/api/dashboard/bookings/calendar', { params: {
       org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: tenant.products[`cabin-${cabin}`]!.id,
@@ -791,6 +794,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     const read = await page.goto(gridPath, { waitUntil: 'commit' })
     const firstFrame = page.locator('[data-first-calendar]')
     const homeFrame = firstFrame.locator(`[data-calendar-home="${home.id}"]`)
+    const staticHome = homeFrame.locator('.cf-home')
     const staticDate = firstFrame.locator('[data-calendar-day]').first()
     const staticNight = homeFrame.locator(`[data-calendar-night="${night.date}"]`)
     const staticStay = firstFrame.locator(`[data-calendar-reservation="${compactStay.booking_id}"]`).first()
@@ -799,16 +803,32 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       if (!rect) throw new Error('The calendar comparison requires a painted element')
       return rect
     }
+    const expectMinimumBelowName = async (name: typeof staticHome, label: typeof staticHome) => {
+      const title = await box(name)
+      const subtitle = await box(label)
+      expect(subtitle.y).toBeGreaterThanOrEqual(title.y + title.height)
+      expect(subtitle.x).toBe(title.x)
+    }
     const first = await (async () => {
       try {
         await expect(firstFrame).toBeVisible()
         await expect(staticNight).toBeVisible()
+        const staticName = staticHome.locator('.cf-name')
+        await expect(staticName).toHaveText(internalName)
+        await expect(staticName).toBeVisible()
+        const staticMinimum = staticHome.locator('.cf-minimum-label')
+        await expect(staticMinimum).toHaveText(minimum)
+        await expect(staticMinimum).toBeVisible()
+        await expectMinimumBelowName(staticName, staticMinimum)
+        await expect(staticHome).not.toContainText(/\b(?:Listed|Unlisted)\b/)
+        await expect(staticHome).toHaveAccessibleName(internalName)
+        await expect(staticHome).toHaveAccessibleDescription(minimum)
         await page.evaluate(() => document.fonts.ready.then(() => true))
         const date = await staticDate.getAttribute('data-calendar-day')
         await shot(`calendar-static-${viewport.width}`)
         return {
           date, heading: await staticDate.innerText(), night: await staticNight.innerText(),
-          home: await homeFrame.locator('.cf-home').innerText(), stay: await staticStay.innerText(),
+          home: await staticHome.innerText(), stay: await staticStay.innerText(),
           row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight), stayBox: await box(staticStay),
         }
       } finally {
@@ -863,7 +883,17 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       expect(order.indexOf(name), JSON.stringify(order)).toBeLessThan(order.indexOf('entry'))
     }
     console.log(`[64-home All Homes ${viewport.width}]`, ...['x-total-duration-ms', 'x-d1-duration-ms', 'x-d1-batch-count'].map(key => read?.headers()[key]))
-    await expect(grid.getByText('Unlisted', { exact: true }).first()).toBeVisible()
+    const liveName = liveHome.getByText(internalName, { exact: true })
+    const liveMinimum = liveHome.getByText(minimum, { exact: true })
+    await expect(liveName).toBeVisible()
+    await expect(liveMinimum).toBeVisible()
+    await expect(liveMinimum).toHaveCSS('line-height', '13px')
+    await expectMinimumBelowName(liveName, liveMinimum)
+    await expect(liveHome).not.toContainText(/\b(?:Listed|Unlisted)\b/)
+    await expect(liveHome.getByTestId(/^status-dot-/)).toHaveCount(0)
+    await expect(liveHome).toHaveRole('link')
+    await expect(liveHome).toHaveAccessibleName(internalName)
+    await expect(liveHome).toHaveAccessibleDescription(minimum)
     await page.evaluate(() => document.fonts.ready.then(() => true))
     const caption = compact.getByTestId('calendar-reservation-caption')
     // A stay with money still to pay says so at the end of its bar, not in the caption, and in full in its description.
@@ -885,7 +915,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
       await expect(roomy).toHaveAccessibleDescription(new RegExp(roomyStay.status_label!))
       expect(await wideCaption.evaluate(label => label.scrollWidth)).toBeLessThanOrEqual(await wideCaption.evaluate(label => label.clientWidth))
     }
-    await expectDashboardFont(grid.getByText('Unlisted', { exact: true }).first())
+    await expectDashboardFont(liveMinimum)
     const checkout = grid.getByTestId(`night-${compactStay.product_id}-${compactStay.check_out_date}`).getByText(/\d/)
     await expectDashboardFont(checkout, '400')
     expect(await checkout.evaluate(node => node.scrollWidth)).toBe(await checkout.evaluate(node => node.clientWidth))
@@ -894,26 +924,19 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     await ordinaryCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-ordinary-cell-${viewport.width}.png`) })
     await checkoutCell.screenshot({ path: testInfo.outputPath(`stay-host-parity-checkout-cell-${viewport.width}.png`) })
     if (viewport.width === 375) {
-      const homeRow = grid.getByRole('link', { name: 'Cabin 01', exact: true })
-      const status = homeRow.getByText('Unlisted', { exact: true })
-      const dimensions = await status.evaluate(node => {
-        const box = node.getBoundingClientRect()
-        const unclamped = node.cloneNode(true) as HTMLElement
-        Object.assign(unclamped.style, { position: 'fixed', visibility: 'hidden', width: `${box.width}px`, display: 'block', webkitLineClamp: 'unset', overflow: 'visible' })
-        node.after(unclamped)
-        try {
+      const homeBox = await box(liveHome)
+      for (const label of [liveName, liveMinimum]) {
+        const dimensions = await label.evaluate((node, homeBox) => {
+          const bounds = node.getBoundingClientRect()
           const text = document.createRange()
-          text.selectNodeContents(unclamped)
-          return { lines: new Set([...text.getClientRects()].map(line => line.top)).size,
-            height: box.height, naturalHeight: unclamped.getBoundingClientRect().height, width: box.width }
-        } finally {
-          unclamped.remove()
-        }
-      })
-      console.log('All Homes publication label at 375 px', dimensions)
-      // The binary label fits on one line, drawn in full.
-      expect(dimensions).toMatchObject({ lines: 1, height: 13, naturalHeight: 13 })
-      await homeRow.screenshot({ path: testInfo.outputPath('stay-host-parity-publication-375.png') })
+          text.selectNodeContents(node)
+          const lines = [...text.getClientRects()]
+          return { lines: new Set(lines.map(line => line.top)).size,
+            fits: lines.every(line => line.left >= Math.max(bounds.left, homeBox.x) && line.right <= Math.min(bounds.right, homeBox.x + homeBox.width)) }
+        }, homeBox)
+        expect(dimensions).toEqual({ lines: 1, fits: true })
+      }
+      await liveHome.screenshot({ path: testInfo.outputPath('stay-host-parity-home-minimum-375.png') })
     }
     await shot(`all-homes-${viewport.width}`)
     if (viewport.width === 1280) {

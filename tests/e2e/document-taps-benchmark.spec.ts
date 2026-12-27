@@ -261,8 +261,9 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         // A paired reservation URL still paints the conversation's composer. Hold that same read on both arms.
         const destination = endpoint(step.to)
         const target = step.markerDocument ?? destination
+        const pairedPhone = width === 375 && destination !== target
         const targets = step.editable && agreementValues ? [target, agreementValues] : [target]
-        if (phase === 'ready' && destination !== target) targets.push(destination)
+        if (phase === 'ready' && !pairedPhone && destination !== target) targets.push(destination)
         await context.addInitScript(({ early, targets }) => {
           const original = window.fetch
           let tapped = false
@@ -300,7 +301,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         const source = step.control(page)
         await expect(source, step.name).toBeVisible()
         if (phase === 'ready') {
-          // Keep both arms idle for the same interval. Verify how the exact destination arrived before tapping.
+          // Keep both arms idle for the same interval. On a paired phone, readiness is the conversation read.
           await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900, undefined, { timeout: 15_000 })
           if (arm === 'candidate' && step.to === nightly) {
             const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as DashboardPage
@@ -309,7 +310,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
             expect(form.fields[0]?.key).toBe('price_minor')
             if (!pair) expect(form).toEqual(catalogScreenDocumentSchema.parse(documents[nightly]!.value))
             expect(counts.filter(request => request.path === target)).toHaveLength(0)
-          } else if (arm === 'candidate') await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
+          } else if (arm === 'candidate' || pairedPhone) await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
             const url = new URL(entry.name)
             return url.pathname + url.search === path && (entry as PerformanceResourceTiming).responseStatus === 200
           })), targets, { timeout: 12_000 })
@@ -324,7 +325,18 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
           return { origin: performance.timeOrigin, paint, ahead: completion.every(end => end !== undefined) ? Math.max(...completion as number[]) : undefined, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
         }, targets)
         if (phase === 'early') expect(before.ahead, step.name + ' read completed before the early tap').toBeUndefined()
+        const pairedReady = phase === 'ready' && pairedPhone
+        if (pairedReady && arm === 'candidate') {
+          expect(counts.filter(request => request.path === destination), `${step.name} reservation reads before opening`).toHaveLength(0)
+        }
         const tap = await markTap(page, source, step.marker, step.editable, step.markerDocument !== undefined)
+        if (pairedReady) {
+          // Both builds read the reservation on entry. Let that read finish before measuring either revisit.
+          await page.waitForFunction(({ href, start }) => performance.getEntriesByName(href).some(entry =>
+            entry.startTime >= start && (entry as PerformanceResourceTiming).responseStatus === 200
+          ), { href: new URL(destination, baseURL).href, start: tap.start }, { timeout: 12_000 })
+          if (arm === 'candidate') expect(counts.filter(request => request.path === destination), `${step.name} reservation reads on first opening`).toHaveLength(1)
+        }
         let revisit
         if (phase === 'ready') {
           if (step.back) await step.back(page)

@@ -2198,9 +2198,9 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
   const shown: BatchQuery = input.page
     ? { query: 'SELECT value AS product_id FROM json_each(merged_set.ids) WHERE key < ?', params: [input.page.size] }
     : { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
-  const bookings = bookedRecordsInRange(viewer, { from: input.from, to: input.to, cancelled: input.cancelled,
+  const bookings = input.stays === false ? [] : [bookedRecordsInRange(viewer, { from: input.from, to: input.to, cancelled: input.cancelled,
     includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, includeOverbooking: !input.page,
-    calendarHomes: { ...shown, includeTimed: input.includeTimed, paged: Boolean(input.page) } })
+    calendarHomes: { ...shown, includeTimed: input.includeTimed, paged: Boolean(input.page) } })]
   // The homes statement decides which homes the viewer may open; nights read for a home it does not list are dropped (homeNightsFrom).
   const asked: BatchQuery = input.productIds ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(input.productIds)] }
     : input.productId ? { query: 'SELECT ?', params: [input.productId] } : homes
@@ -2211,7 +2211,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
     { ...homeRows, order: 'internal_name, product_id' }, homePrices,
     ...input.stays === false ? [] : [mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners })],
   ]
-  const merged = mergeStatements(set, [...input.stays === false ? [] : [bookings], ...homeQueries, ...(input.page ? [...nightQueries, { query: 'SELECT json_array_length(merged_set.ids) AS home_count' }] : [])])
+  const merged = mergeStatements(set, [...bookings, ...homeQueries, ...(input.page ? [...nightQueries, { query: 'SELECT json_array_length(merged_set.ids) AS home_count' }] : [])])
   return {
     homes, queries: input.page ? [merged.query] : [merged.query, ...nightQueries],
     read([mergedRow, ...nightRows]: D1Result[], manage: boolean) {

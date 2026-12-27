@@ -638,12 +638,12 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     if (web && lastLeaf && index === end && inline === arrangements.phone.inline) return sheetFrame
     const last = inline.at(-1) === index
     const below = end - index
-    const share = inline === arrangements.phone.inline || last || levels[index + 1]?.aside ? undefined
+    const width: ViewStyle['width'] = level.aside ? ASIDE : inline === arrangements.phone.inline || last || levels[index + 1]?.aside ? undefined
       : third && below === 2 ? '28%' : third && below === 1 ? '44%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%` as const
     return { display: inline.includes(index) ? 'flex' : 'none', position: 'relative', borderRightWidth: last ? 0 : 1,
       // The screen a compact sheet covers ends just under the sheet's rounded top, which also covers the 64 px bar, so all of it can be scrolled into view.
       ...sheetHead?.compact_sheet && index === end - 1 && inline === arrangements.phone.inline ? { marginBottom: COMPACT_SHEET - 64 - 24 } : {},
-      ...level.aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : share ? { flexGrow: 0, flexShrink: 0, flexBasis: share } : { flexGrow: 1, flexShrink: 1, flexBasis: 0 } }
+      ...width === undefined ? { flexGrow: 1, flexShrink: 1, flexBasis: 0 } : { width, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } }
   }
   const frameOf = (index: number): ViewStyle => {
     if (over && index === end) return overFrame

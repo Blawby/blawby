@@ -1,5 +1,5 @@
 import React, { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ActivityIndicator, Platform, View } from 'react-native'
+import { ActivityIndicator, Platform, useWindowDimensions, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Href, NavigationState } from 'expo-router'
@@ -13,11 +13,11 @@ import { useIsFocused } from 'expo-router/build/useIsFocused'
 import { AddressBoundary, DashboardShell, inkOf, ModalScope, shownDashboardLevels, useScopeModalShown } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import type { DashboardPage } from '../../../shared/dashboard-first-paint'
-import { dashboardPresentation } from '../../../shared/dashboard-presentation'
+import { dashboardPresentation, dashboardWidths } from '../../../shared/dashboard-presentation'
 import { handleDashboardLinks } from '../app/+native-intent'
 import { appWords, BusinessUnavailableScreen, DashboardFailureScreen, DashboardReadFailureScreen, PageForbiddenScreen, OfflineScreen, NotFoundScreen } from './AppStateScreen'
 import { authClient } from './auth'
-import { accountMenuOpener, createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, screenAddress, sheetOpener } from './host'
+import { accountMenuOpener, createHost, createWriting, dashboardAddress, dashboardVisitAddress, dismiss, openerTab, reservationOpener, screenAddress, sheetOpener } from './host'
 import { platform } from './platform'
 import { readTodayWork, useWorkspace } from './workspace'
 
@@ -79,9 +79,17 @@ function NativeRoute() {
   const activeScope = usePathname().split('/')[2]
   const covered = !useIsFocused()
   const state = useNavigationState(state => state)
+  const { width } = useWindowDimensions()
+  const [openedCompact] = useState(width < dashboardWidths.lg)
   const [writing] = useState(createWriting)
   const modalScope = useRef({}).current
   const modalShown = useScopeModalShown(modalScope)
+  // A phone pushes the reservation over its thread. Once both fit, reveal the original composer before a second one mounts.
+  const revealPair = openedCompact && width >= dashboardWidths.lg && !covered && state.routes[state.index]?.key === key
+    && !modalShown && !writing.held() && reservationOpener(state) !== undefined
+  useLayoutEffect(() => {
+    if (revealPair) router.dismiss()
+  }, [revealPair])
   const scope = url.split('?')[0]?.split('/')[2]
   // A covered workspace's dialog gets its dismissal callback before the workspace unmounts.
   const showVisit = !covered || scope === activeScope || modalShown
@@ -108,7 +116,7 @@ function NativeRoute() {
   if (linkFailure) throw linkFailure.cause
   return <>
     <HeldWriting state={state} writing={writing} covered={covered} />
-    {showVisit ? <ModalScope.Provider value={modalScope}>
+    {showVisit && !revealPair ? <ModalScope.Provider value={modalScope}>
       <DashboardRoute url={url} covered={covered} state={state} writing={writing} visit={key} />
     </ModalScope.Provider> : null}
   </>

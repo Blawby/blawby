@@ -93,7 +93,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const foreground = arrangement.sheet >= 0 ? arrangement.sheet : arrangement.inline.at(-1) ?? -1
   const foregroundDocument = levels[foreground]?.documentPath
   const destinationDocument = leaf?.documentPath
-  useLayoutEffect(() => { store.finishNavigation(destinationDocument, foregroundDocument) }, [store, url, destinationDocument, foregroundDocument])
+  // Returning to a retained native screen starts a new visit even when its URL is unchanged.
+  useLayoutEffect(() => {
+    if (!covered) store.finishNavigation(destinationDocument, foregroundDocument)
+  }, [store, url, destinationDocument, foregroundDocument, covered])
   const shown = useRef(levels)
   shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.
@@ -109,10 +112,13 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const level = beside?.level ?? chosenLevel
     // Below the pane breakpoint, a paired reservation address opens the conversation in the foreground.
     const thread = chain.at(-2)
-    const sameWorkspace = level?.org === shown.current.at(-1)?.org
+    const current = shown.current.at(-1)
+    const sameWorkspace = level?.org === current?.org
+    // Native pushes a new visit to reveal the reservation already read beside this conversation.
+    if (!web && current?.beside && level?.id === 'booking-details' && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
     const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
       !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
-    const startsRead = web && level && level.documentPath !== shown.current.at(-1)?.documentPath &&
+    const startsRead = web && level && level.documentPath !== current?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || level.id === 'today' || level.id === 'organization-messages' ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     const cancelRead = store.open(sameWorkspace ? (openingThread ?? level)?.documentPath : undefined, Boolean(openingThread || startsRead))
@@ -223,7 +229,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const current = levels.at(-1)
       const targets = new Set(sources)
       while (queued.size && !controller.signal.aborted) {
-        // A paired address opens the conversation and its reservation. Keep the same document budget per source.
+        // Count a paired address within the same document budget at every width.
         const destinations = [...queued.values()].flatMap(routes => routes.flatMap(to => {
           if (!to.startsWith('/dashboard/')) return []
           const chain = resolveDashboardLevels(to)
@@ -233,6 +239,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         queued.clear()
         for (const level of destinations) {
           if (controller.signal.aborted) return
+          // A phone shows only the conversation. Opening it starts the reservation read for Trip details.
+          if (!lg && level.beside && level.thirdPane) continue
           if (level.org !== current?.org || targets.has(level.documentPath)) continue
           targets.add(level.documentPath)
           try { await readAhead(level, false, controller.signal) } catch (error) {
@@ -362,7 +370,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         arrivingDocument={store.arriving} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={openSearch} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}</PaneSpace>
     </View>
-    {native && nav ? <View accessibilityElementsHidden={sheet} importantForAccessibility={sheet ? 'no-hide-descendants' : 'auto'} style={{ position: 'absolute', left: 0, right: 0, zIndex: sheet ? 0 : 2,
+    {/* The bottom tabs must not inherit the header's measured label widths when the window narrows. */}
+    {native && nav ? <View key={navFirst ? 'header' : 'tabs'} accessibilityElementsHidden={sheet} importantForAccessibility={sheet ? 'no-hide-descendants' : 'auto'} style={{ position: 'absolute', left: 0, right: 0, zIndex: sheet ? 0 : 2,
       ...(navFirst ? { top: native.top } : { bottom: native.bottom }) }}>{nav}</View> : navFirst ? null : nav}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 2, left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at('sm', 16, 0) }}>

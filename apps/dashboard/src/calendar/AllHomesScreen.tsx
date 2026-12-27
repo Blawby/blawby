@@ -15,7 +15,7 @@ import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar } from './ReservationBar'
-import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarHomeTo, calendarNightSelects, calendarOpensReservation, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
+import { allHomesColumns, allHomesDateLabels, allHomesGeometry, allHomesVisual, calendarHomeTo, calendarNightSelects, calendarOpensReservation, homeMinimumLabel, nightAmountFontSize, nightWords, stayLanes, staysInView, type HomeStays } from '../../../../shared/all-homes-layout'
 import { calendarFramePressEnd, dashboardFrameId, finishDashboardFrame, takeCalendarFrameNight } from '../../../../shared/dashboard-frame'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
@@ -249,10 +249,11 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
   const link = useLink()
   // A home's name adds it to the selected nights or opens its settings; where the viewer can do neither it is only its name.
   const Name = (selectionStart ? picked || (row.night_editor && selectionStart >= today) : to) ? Pressable : View
-  const named = Name === View ? {} : { accessibilityLabel: home.internal_name, ...selectionStart ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
-    : link(to, () => press(home.product_id)) }
-  const compactStatus = compact && Boolean(row.status_label)
-  const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
+  const named = Name === View ? { accessible: true, role: 'group' as const }
+    : selectionStart ? { accessibilityRole: 'button' as const, accessibilityState: { selected: picked }, onPress: () => press(home.product_id) }
+    : link(to, () => press(home.product_id))
+  const homeMinimum = homeMinimumLabel(labels.minimum_nights, home.min_nights)
+  const minimumId = Platform.OS === 'web' && homeMinimum ? 'calendar-home-minimum-' + home.product_id : undefined
   const cells = columns.map((column, index) => {
     const night = row.nights.get(column.date)
     const departing = bars?.bars.find(bar => bar.endsHere && bar.stay.check_out_date === column.date)
@@ -275,16 +276,15 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
     })}</View>
     <Animated.View style={[styles.pinned, pinnedTransform, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background }]}>
-      <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityHint={[row.status_label, homeMinimum].filter(Boolean).join(', ')} {...named}>
+      <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityLabel={home.internal_name} {...named}
+        {...minimumId ? { 'aria-describedby': minimumId } : { accessibilityHint: homeMinimum }}>
         <View style={[styles.cover, compact && styles.compactCover, { backgroundColor: colors.border }]}>
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          {/* Every title wraps to the same two lines; on a phone a status takes the minimum's line, which stays in the hint. */}
-          <Text numberOfLines={2} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
-          {row.status_label ? <Text numberOfLines={compactStatus ? 2 : 1} style={[styles.homeMinimum, { color: colors.secondary }]}>{row.status_label}</Text> : null}
-          {compactStatus || !homeMinimum ? null : <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>}
+          <Text numberOfLines={1} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          {homeMinimum ? <Text nativeID={minimumId} numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text> : null}
         </View>
       </Name>
     </Animated.View>

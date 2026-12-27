@@ -93,7 +93,10 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const foreground = arrangement.sheet >= 0 ? arrangement.sheet : arrangement.inline.at(-1) ?? -1
   const foregroundDocument = levels[foreground]?.documentPath
   const destinationDocument = leaf?.documentPath
-  useLayoutEffect(() => { store.finishNavigation(destinationDocument, foregroundDocument) }, [store, url, destinationDocument, foregroundDocument])
+  // Returning to a retained native screen starts a new visit even when its URL is unchanged.
+  useLayoutEffect(() => {
+    if (!covered) store.finishNavigation(destinationDocument, foregroundDocument)
+  }, [store, url, destinationDocument, foregroundDocument, covered])
   const shown = useRef(levels)
   shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.

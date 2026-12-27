@@ -94,7 +94,7 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
     const range = dateTimeFormat(locale, { calendar: 'gregory', timeZone: 'UTC', month: 'short', day: 'numeric',
       ...(!from.startsWith(year) || !end.startsWith(year) ? { year: 'numeric' } : {}) })
     const tripDates = range.formatRange(new Date(from), new Date(end))
-    reservation.trip = { location, status, dates: tripDates, name: context.record_title, image: mediaStillUrl(cover) }
+    reservation.trip = { heading: platformText(locale, 'cms.trip_details'), location, status, dates: tripDates, name: context.record_title, image: mediaStillUrl(cover) }
   }
   return reservation
 }

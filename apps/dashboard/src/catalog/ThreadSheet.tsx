@@ -188,7 +188,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
     </View> : undefined}>
     {() => <View testID="conversation-details" style={{ width: '100%', paddingHorizontal: 24, paddingBottom: 16, gap: 4 }}>
       {trip && showReservation ? <>
-        <SectionHeading label={L('cms.trip_details')} ink={ink} style={{ marginBottom: 8 }} />
+        <SectionHeading label={trip.heading} ink={ink} style={{ marginBottom: 8 }} />
         <Pressable accessibilityRole="button" disabled={busy} onPress={showReservation}
           style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 134, padding: 16, borderRadius: 16, backgroundColor: ink.card,
             boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, color: alpha(ink.shadow, 0.18) }] }}>

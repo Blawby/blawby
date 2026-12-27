@@ -69,7 +69,6 @@ export const THREAD_LABEL_KEYS = [
   'cms.hand_it_on',
   'cms.how_value_1_should_look',
   'cms.in_this_conversation',
-  'cms.trip_details',
   'cms.invitation_link',
   'cms.invite_a_client',
   'cms.invite_a_guest',

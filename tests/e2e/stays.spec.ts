@@ -1643,7 +1643,23 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await selectPhoto('Add photo', 'checklist.jpg', photo)
   await expect(sheet.getByText('Photo attached', { exact: true })).toBeVisible()
   await advance.click()
-  await advance.click()
+  const complete = `/api/organizations/${organizationId}/tasks/${jobId}/complete`
+  const sendPhoto = Promise.withResolvers<undefined>()
+  await page.route(url => url.pathname === complete, async route => {
+    await sendPhoto.promise
+    await route.continue()
+  }, { times: 1 })
+  const submitted = page.waitForResponse(response => new URL(response.url()).pathname === complete && response.request().method() === 'POST')
+  try {
+    await advance.click()
+    await expect(advance).toBeDisabled()
+    await expect(advance).toHaveAttribute('aria-busy', 'true')
+    await expect(advance.getByRole('progressbar')).toBeVisible()
+    await page.screenshot({ path: info.outputPath('turnover-checklist-submitting-375.png') })
+  } finally {
+    sendPhoto.resolve(undefined)
+  }
+  expect((await submitted).status()).toBe(200)
   await expect(sheet).toBeHidden()
   await page.getByTestId('turnover-checklist-view').click()
   const receipt = page.getByTestId('turnover-checklist-detail')

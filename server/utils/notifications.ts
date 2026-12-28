@@ -1900,6 +1900,8 @@ export interface TeamMessageNotificationInput {
   threadId: string
   /** The team message; every delivery receipt is its. */
   messageId: string
+  /** An assignment already posted can resume only the original pending email. */
+  pendingEmailId?: string
   senderName: string
   /** The message's words, or what it sent when it has none. */
   messagePreview: string
@@ -1920,12 +1922,16 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
   const replyUrl = await dashboardPathUrl(env, db, input.organizationId, `/messages/${encodeURIComponent(input.threadId)}`)
   const message = { ...messageReceived({ sender: { kind: 'person', name: input.senderName, email: null }, conversationLabel: 'Team', about: null, messagePreview: input.messagePreview, body: input.messagePreview, photos: [], history: [], record: null, organizationName: organization.name, replyUrl }),
     organizationLogoUrl: await organizationLogo(db, input.organizationId) }
-  const recipients = (await resolveOwnerRecipients(env, db, {
+  let recipients = (await resolveOwnerRecipients(env, db, {
     organizationId: input.organizationId, category: input.category ?? message.category, emailPurpose: message.emailPurpose,
     memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
   })).filter(recipient => recipientIds.has(recipient.userId))
   // The caller publishes one event after all initial notification receipts are saved.
-  const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: true }
+  const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: !input.pendingEmailId }
+  if (input.pendingEmailId) {
+    recipients = recipients.filter(({ email }) => email && threadDelivery(context, 'owner_alert', 'email', 'team_message', email).idempotencyKey === input.pendingEmailId)
+      .map(recipient => ({ ...recipient, pushDevices: [], phone: null }))
+  }
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: input.organizationId, organizationName: organization.name,
     context, template: 'team_message', pushTemplate: 'team_message',

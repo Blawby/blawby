@@ -742,7 +742,41 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
     const assignedBeforePost = await getTask(db, cara, halClean.id)
     assert.deepEqual([assignedBeforePost.can.complete, assignedBeforePost.can.skip], [false, false])
+
+    // A first alert failure must leave an open assignment the cleaner can act on.
+    const caraId = cara.principal.userId
+    const { tasks: caraPreference } = await getNotificationPreferences(db, caraId)
+    await setNotificationPreference(db, env, caraId, 'tasks', { email: true, whatsapp: false, push: false })
+    await assert.rejects(postJobs(failingEnv, db, ORG, [halClean.id], false), (error: unknown) => {
+      assert.ok(error instanceof AggregateError)
+      assert.equal(error.errors.length, 1)
+      const [notification] = error.errors
+      assert.ok(notification instanceof AggregateError && notification.cause instanceof Error)
+      assert.equal(notification.cause.message, 'EMAIL_REPLY_SECRET is required to sign and verify reply addresses')
+      return true
+    })
+    const handoffPosts = db.prepare(`SELECT m.id, m.conversation_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.organization_id = ? AND c.kind = 'team' AND c.booking_id = ? AND m.author_kind = ?
+        AND (json_extract(m.payload_json, '$.key') = ? OR instr(json_extract(m.payload_json, '$.key'), ?) = 1)`)
+      .bind(ORG, hal.id, PLATFORM_MESSAGE_AUTHOR_KIND, jobKey(halClean), `${jobKey(halClean)}:after:`)
+    const { results: postsAfterFailure } = await handoffPosts.all<{ id: string; conversation_id: string }>()
+    assert.equal(postsAfterFailure.length, 1, 'the first assignment survives its failed alert')
+    const [handoffPost] = postsAfterFailure
+    assert.ok(handoffPost)
+    const assignmentEmail = db.prepare(`SELECT id, status, json_extract(email_json, '$.message.to') AS recipient
+      FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'`).bind(handoffPost.id)
+    const pendingEmail = await assignmentEmail.first<{ id: string; status: string }>()
+    assert.ok(pendingEmail)
+    assert.equal(pendingEmail.status, 'pending')
+    const handoffPage = await conversationPageFor(db, env, cara.principal, handoffPost.conversation_id)
+    assert.equal(handoffPage.job_actions?.[handoffPost.id], halClean.id)
+    const assignedAfterFailure = await getTask(db, cara, halClean.id)
+    assert.deepEqual([assignedAfterFailure.status, assignedAfterFailure.can.complete, assignedAfterFailure.can.skip], ['open', true, true])
+
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:34'))
+    assert.deepEqual((await handoffPosts.all()).results, postsAfterFailure, 'replay keeps the same sole assignment')
+    assert.deepEqual((await assignmentEmail.all()).results, [{ id: pendingEmail.id, status: 'sent', recipient: 'cara@example.test' }])
+    await setNotificationPreference(db, env, caraId, 'tasks', caraPreference)
     const assignedAfterPost = await getTask(db, cara, halClean.id)
     assert.deepEqual([assignedAfterPost.can.complete, assignedAfterPost.can.skip], [true, true])
     // Replaying the queued claim keeps the same assignment post ahead of the winner's Done.

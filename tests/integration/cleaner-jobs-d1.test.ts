@@ -182,7 +182,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(assignmentWake?.body.type === 'jobs.changed' && assignmentWake.body.task_ids.includes(turnover.id))
     // Provider mode refuses the reserved recipient locally, before calling Resend.
     const assignmentEnv = { ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'jobs@proof.example', RESEND_API_KEY: undefined } as const
-    await queue.deliver(assignmentEnv, assignmentWake)
+    await assert.rejects(queue.deliver(assignmentEnv, assignmentWake), /notifyTeamMessage failed/)
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:10'))
     assert.ok((await automatic(thread.id)).some(message => message.key === `released:${turnover.id}`), 'the cleaner is told the job is no longer theirs')
     const cookThreads = (await teamThreads(cook)).filter(item => item.booking_id === dee.id)

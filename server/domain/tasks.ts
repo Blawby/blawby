@@ -57,7 +57,7 @@ const TASK_CARD_COLUMNS = [
   'assigned_member_id', 'claim_role', 'accepted_member_id', 'starts_at', 'due_at', 'timezone', 'status',
   'closed_at', 'closed_by_user_id', 'version',
 ] as const satisfies readonly (keyof TaskRow)[]
-type TaskCardRow = Pick<TaskRow, typeof TASK_CARD_COLUMNS[number]>
+type TaskCardRow = Pick<TaskRow, typeof TASK_CARD_COLUMNS[number]> & { awaiting_first_post?: number }
 
 function fail(statusCode: number, code: string, message: string, field?: string): never {
   throw new HTTPError({ statusCode, message, data: { code, ...(field ? { field } : {}) } })
@@ -942,6 +942,8 @@ function present(row: TaskCardRow, viewer: TaskViewer, context: Context, now: Da
   }
   const mine = assignee?.you ?? false
   const reachable = viewer.manage || mine || PERSON_WORK.has(row.kind) || row.kind === 'booking_change'
+  const awaitingPost = Boolean(row.awaiting_first_post) && !available
+  const closePending = awaitingPost && acceptedByViewer(row, viewer)
   const personClosed = (row.status === 'done' || row.status === 'skipped') && row.closed_by_user_id !== null
   const confirmed = row.kind === 'turnover' && Boolean(row.accepted_member_id) && row.accepted_member_id === row.assigned_member_id
   const confirmation: TaskView['confirmation'] = row.kind !== 'turnover' || row.status !== 'open' ? null : {
@@ -950,10 +952,10 @@ function present(row: TaskCardRow, viewer: TaskViewer, context: Context, now: Da
     declined: context.declines.get(row.id) ?? [],
   }
   const can = {
-    accept: row.kind === 'turnover' && row.status === 'open' && !confirmed && (offered ? available : mine),
-    decline: row.kind === 'turnover' && row.status === 'open' && mine && !offered,
-    complete: row.status === 'open' && action?.type === 'complete' && reachable,
-    skip: row.status === 'open' && reachable && !available,
+    accept: row.kind === 'turnover' && row.status === 'open' && !awaitingPost && !confirmed && (offered ? available : mine),
+    decline: row.kind === 'turnover' && row.status === 'open' && !awaitingPost && mine && !offered,
+    complete: row.status === 'open' && action?.type === 'complete' && reachable && !closePending,
+    skip: row.status === 'open' && reachable && !available && !closePending,
     reopen: personClosed && (viewer.manage || row.closed_by_user_id === viewer.principal.userId),
     assign: viewer.manage && row.status === 'open',
     edit: viewer.manage && row.status === 'open',
@@ -1110,7 +1112,10 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale?:
     params: ids.params,
   }
   const merged = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }, {
-    query: `SELECT ${columns}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone
+    query: `SELECT ${columns}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone,
+      CASE WHEN t.status = 'open' AND t.kind = 'turnover'
+        AND t.assigned_member_id = ${BATCH_VIEWER.member}
+        THEN ${missingAssigneeJobPostSql('t')} ELSE 0 END AS awaiting_first_post
       FROM listed t LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id
       ORDER BY ${order}`,
   })
@@ -1329,9 +1334,13 @@ export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, 
   return (await detail.read(rows, viewer.principal)).task
 }
 
-function acceptedByViewer(task: TaskRow, viewer: TaskViewer): boolean {
+function acceptedByViewer(task: Pick<TaskRow, 'kind' | 'accepted_member_id' | 'assigned_member_id'>, viewer: TaskViewer): boolean {
   return task.kind === 'turnover' && task.accepted_member_id === viewer.memberId && task.assigned_member_id === viewer.memberId
 }
+
+const missingAssigneeJobPostSql = (task: string) => `NOT EXISTS (SELECT 1 FROM conversations c
+  JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
+  WHERE ${jobThreadSql(task, 'c')} AND ${assigneeJobPostSql(task, 'c', 'm')})`
 
 /** The task detail and its authorized destinations, in the caller's dashboard membership batch. */
 export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
@@ -1356,8 +1365,7 @@ export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
         ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS team_conversation_id,
       CASE WHEN t.status = 'open' AND t.kind IN ('turnover', 'maintenance')
         AND (t.assigned_member_id = ${BATCH_VIEWER.member} OR ${roleMatchesSql(role, workspaceManagementRoles)})
-        THEN NOT EXISTS (SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
-          WHERE ${jobThreads} AND ${assigneePost})
+        THEN ${missingAssigneeJobPostSql('t')}
         ELSE 0 END AS awaiting_first_post,
       (SELECT c.id FROM conversations c WHERE c.organization_id = t.organization_id AND ${conversationMemberSql('c', user)}
         AND c.id = CASE t.subject_type
@@ -1384,12 +1392,6 @@ export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
       const context = await taskContext(principal.env, principal.organizationId, [row], contextQuery.read(related!))
       const task = present(row, viewer, context, now, locale)
       const awaitingFirstPost = Boolean(row.awaiting_first_post && task.assignee && !task.claim)
-      task.can.accept = task.can.accept && !awaitingFirstPost
-      task.can.decline = task.can.decline && !awaitingFirstPost
-      if (awaitingFirstPost && acceptedByViewer(row, viewer)) {
-        task.can.complete = false
-        if (task.action?.type === 'complete') task.action = null
-      }
       const canComplete = await roleAllows({ ...principal, permissions: { task: ['complete'] } })
       return {
         task, organization_id: principal.organizationId, vertical: context.vertical, can_complete: canComplete,
@@ -1681,7 +1683,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const itemOrder = checked ? checked.items.filter(item => itemPhotos.has(item.id)).map(item => item.id) : []
   const photos = [...itemOrder.map(id => itemPhotos.get(id)!), ...input.photos ?? []]
   const authored = note !== null || photos.length > 0 || checked !== null || skippedChecklist
-  const requiresJobPost = input.status === 'done' && acceptedByViewer(current, viewer)
+  const requiresJobPost = acceptedByViewer(current, viewer)
   // A job closes in its conversation too: "Done" is the person's own message there, and nobody is alerted.
   // The conversation that carries this job is the one its automatic post went to, and the closer must still sit in it.
   // A maintenance job's conversation is its place's, with no booking.
@@ -1726,7 +1728,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
     { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_VERSION_CONFLICT') END" },
     taskEventQuery(viewer, current, input.status === 'done' ? 'task.completed' : 'task.skipped', { after: { status: input.status } }),
     ...message?.queries ?? [],
-    ...(message && (authored || requiresJobPost) ? [
+    ...(message ? [
       { query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM messages WHERE id = ?) THEN NULL ELSE json('TASK_THREAD_ACCESS_CHANGED') END", params: [message.id] },
       ...messagePhotoPlacements(organizationId, message.id, assetIds, now),
       ...[...new Set(submission?.items.flatMap(item => item.reference_photo ? [item.reference_photo.id] : []) ?? [])].map((assetId, sortOrder) =>

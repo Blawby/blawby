@@ -668,14 +668,18 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(race.some(result => result.status === 'rejected' && (result.reason as { data?: { code?: string } }).data?.code === 'TASK_CLAIM_UNAVAILABLE'))
     const won = (await taskRow(`turnover:${gus.id}`))!
     assert.ok(['m-cara', 'm-dot'].includes(won.assigned_member_id!) && won.accepted_member_id === won.assigned_member_id && won.claim_role === null)
-    // Plain Done must reach the winning cleaner’s team even when they accept before the assignment is posted.
+    // Neither Done nor Skip can leave the winning cleaner’s team without a record.
     const winner = won.assigned_member_id === cara.memberId ? cara : dot
     const claimed = race.find(result => result.status === 'fulfilled')!.value
-    assert.deepEqual([claimed.can.complete, claimed.action], [false, null])
+    const listedWinner = async () => (await listTasks(db, winner, { range: 'today', assignee: 'me' }, at(day(27), '09:00')))
+      .sections.flatMap(section => section.tasks).find(task => task.id === won.id)
+    const pendingJob = await listedWinner()
+    assert.deepEqual([pendingJob?.can.complete, pendingJob?.can.skip, pendingJob?.action, pendingJob?.dismiss], [false, false, null, null])
+    assert.deepEqual([claimed.can.complete, claimed.can.skip, claimed.action, claimed.dismiss], [false, false, null, null])
     const pendingActions = (await readOpenedJob(winner.principal.userId))?.layout.body.children
     assert.equal(pendingActions?.some(node => node.id === 'task-job-pending'), true)
     assert.equal(pendingActions?.some(node => node.id === 'task-done'), false)
-    await assert.rejects(closeTask(db, winner, won.id, { status: 'done', env }),
+    for (const status of ['done', 'skipped'] as const) await assert.rejects(closeTask(db, winner, won.id, { status, env }),
       { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
     assert.equal((await taskRow(`turnover:${gus.id}`))!.status, 'open')
     const otherCleaner = won.assigned_member_id === cara.memberId ? dot : cara
@@ -690,6 +694,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([handedHal.claim_role, handedHal.accepted_member_id, (await getTask(db, ownerViewer, halClean.id)).confirmation?.label], [null, null, 'Not confirmed yet'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:34'))
     assert.equal((await readOpenedJob(winner.principal.userId))?.layout.body.children?.some(node => node.id === 'task-done'), true)
+    const postedJob = await listedWinner()
+    assert.deepEqual([postedJob?.can.complete, postedJob?.can.skip], [true, true])
     await closeTask(db, winner, won.id, { status: 'done', env })
     assert.deepEqual((await db.prepare(`SELECT m.body, m.author_user_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
       JOIN tasks t ON t.organization_id = c.organization_id AND t.subject_id = c.booking_id

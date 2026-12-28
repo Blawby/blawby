@@ -11,6 +11,19 @@
     </div>
 
     <template v-else-if="thread">
+      <DefineTeamDeliveryFailure v-slot="{ failures, showReason }: { failures: ConversationDelivery[]; showReason?: boolean }">
+        <div v-if="failures.length" class="mt-1 text-xs text-error" data-team-delivery-failure>
+          <p>{{ $t('cms.message_saved_value_1', { value_1: failures.length === 1 ? $t('cms.a_notification_failed') : $t('cms.value_1_notifications_failed', { value_1: failures.length }) }) }}</p>
+          <UCollapsible v-if="!showReason || failures.some(delivery => delivery.error)">
+            <UButton color="error" variant="link" size="xs" class="p-0" :label="$t('cms.delivery_error_details')" trailing-icon="i-lucide-chevron-down" />
+            <template #content>
+              <p v-for="delivery in showReason ? failures.filter(delivery => delivery.error) : failures" :key="delivery.id" class="mt-1 whitespace-pre-wrap break-words">
+                {{ showReason ? `${delivery.channel}: ${delivery.error}` : $t(`cms.${delivery.channel}`) }}
+              </p>
+            </template>
+          </UCollapsible>
+        </div>
+      </DefineTeamDeliveryFailure>
       <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-default" style="overflow-anchor: none">
         <div v-if="before || olderError" class="flex flex-col items-center gap-2 pt-3">
           <UButton v-if="before" color="neutral" variant="ghost" :loading="loadingOlder" @click="loadOlder">{{ $t('cms.earlier_messages') }}</UButton>
@@ -54,6 +67,7 @@
                       <UButton :label="$t('cms.can_t_do_it')" color="neutral" variant="outline" block class="rounded-xl" :disabled="closing" data-testid="conversation-job-decline" @click="emit('decline', message.id)" />
                     </div>
                     <UButton v-if="data?.job_actions?.[message.id] && !data.job_responses?.[message.id]" :label="$t(data.job_checklists?.includes(message.id) ? 'cms.open_checklist' : 'cms.done')" color="neutral" variant="soft" block class="mt-3 rounded-xl" :loading="closing" data-testid="conversation-job-done" @click="emit('done', message.id)" />
+                    <TeamDeliveryFailure v-if="!personalScope && thread.organization_id === organizationId" :failures="failedDeliveries(message)" />
                   </div>
                 </div>
                 <p v-else class="max-w-md whitespace-pre-wrap text-center text-sm text-muted" :data-team-message="message.id" data-automatic>{{ message.body }}</p>
@@ -113,15 +127,7 @@
                 <p v-if="message.receipt && (conversationDeliveryFailed(message.deliveries) || message.id === newestBusinessId)" class="mt-0.5 text-xs" :class="conversationDeliveryFailed(message.deliveries) ? 'text-error' : 'text-muted'">
                   {{ message.receipt }}<template v-if="message.retryable"> · <button type="button" class="underline underline-offset-2 disabled:opacity-50" :disabled="retrying" @click="retry(message.id)">{{ $t('cms.try_again') }}</button></template>
                 </p>
-                <div v-if="thread.kind === 'team' && failedDeliveries(message).length" class="mt-1 text-xs text-error" data-team-delivery-failure>
-                  <p>{{ $t('cms.message_saved_value_1', { value_1: failedDeliveries(message).length === 1 ? $t('cms.a_notification_failed') : $t('cms.value_1_notifications_failed', { value_1: failedDeliveries(message).length }) }) }}</p>
-                  <UCollapsible v-if="failedDeliveries(message).some(delivery => delivery.error)">
-                    <UButton color="error" variant="link" size="xs" class="p-0" :label="$t('cms.delivery_error_details')" trailing-icon="i-lucide-chevron-down" />
-                    <template #content>
-                      <p v-for="delivery in failedDeliveries(message).filter(delivery => delivery.error)" :key="delivery.id" class="mt-1 whitespace-pre-wrap break-words">{{ delivery.channel }}: {{ delivery.error }}</p>
-                    </template>
-                  </UCollapsible>
-                </div>
+                <TeamDeliveryFailure v-if="thread.kind === 'team'" :failures="failedDeliveries(message)" :show-reason="true" />
               </div>
             </div>
           </template>
@@ -190,10 +196,10 @@ function linkParts(text: string): Array<{ text: string; link: boolean }> {
 }
 import BookingAgreement from '~/components/booking/BookingAgreement.vue'
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
-import type { ConversationEntriesPage, ConversationEntry, ConversationPage } from '~/shared/messages-contract'
+import type { ConversationDelivery, ConversationEntriesPage, ConversationEntry, ConversationPage } from '~/shared/messages-contract'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 
-import { useDocumentVisibility } from '@vueuse/core'
+import { createReusableTemplate, useDocumentVisibility } from '@vueuse/core'
 import { getErrorMessage, isNotFoundError } from '~/utils/errors'
 import { useDashboardInvalidations } from '~/composables/useDashboardInvalidations'
 import { authClient } from '~/lib/auth-client'
@@ -359,6 +365,7 @@ const readError = ref<string | null>(null)
 
 type MessageItem = Extract<ConversationEntry, { type: 'message' }> & { sending?: boolean }
 const failedDeliveries = (message: MessageItem) => message.deliveries.filter(delivery => delivery.status === 'failed')
+const [DefineTeamDeliveryFailure, TeamDeliveryFailure] = createReusableTemplate<{ failures: ConversationDelivery[]; showReason?: boolean }>({ inheritAttrs: false })
 type Row =
   | { type: 'day'; key: string; label: string }
   | { type: 'event'; key: string; text: string; agreement?: true }

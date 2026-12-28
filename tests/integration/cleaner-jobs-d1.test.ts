@@ -178,12 +178,29 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // The home is handed to the cook: the open job follows, the cleaner is told it is no longer theirs, the cook gets it.
     await updateStayHome(env, db, manager, cabin.id, { assigned_member_id: 'm-cook' })
     assert.equal((await taskRow(`turnover:${dee.id}`))!.assigned_member_id, 'm-cook')
+    const assignmentWake = queue.take('jobs.changed')
+    assert.ok(assignmentWake?.body.type === 'jobs.changed' && assignmentWake.body.task_ids.includes(turnover.id))
+    // Provider mode refuses the reserved recipient locally, before calling Resend.
+    const assignmentEnv = { ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'jobs@proof.example', RESEND_API_KEY: undefined } as const
+    await queue.deliver(assignmentEnv, assignmentWake)
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:10'))
     assert.ok((await automatic(thread.id)).some(message => message.key === `released:${turnover.id}`), 'the cleaner is told the job is no longer theirs')
     const cookThreads = (await teamThreads(cook)).filter(item => item.booking_id === dee.id)
     assert.equal(cookThreads.length, 1)
     assert.deepEqual(cookThreads[0]!.participants.map(person => person.id).sort(), ['admin', 'cook', 'owner'])
     assert.ok((await automatic(cookThreads[0]!.id)).some(message => message.key === jobKey(turnover)), 'the job is posted to the cook')
+    const readCookAssignment = async () => (await conversationPageFor(db, env, cook, cookThreads[0]!.id)).entries
+      .filter(entry => entry.type === 'message' && entry.job)
+    const assignments = await readCookAssignment()
+    assert.equal(assignments.length, 1)
+    const [cookAssignment] = assignments
+    assert.ok(cookAssignment?.type === 'message' && cookAssignment.automatic)
+    assert.deepEqual(cookAssignment.deliveries.map(({ channel, status, error }) => ({ channel, status, error })), [{
+      channel: 'email', status: 'failed', error: 'RESERVED_TEST_EMAIL_DOMAIN: the recipient is on a reserved test domain that cannot receive mail',
+    }])
+    await queue.deliver(assignmentEnv, assignmentWake)
+    assert.deepEqual(await readCookAssignment(), assignments, 'queue replay preserves the sole assignment and its failed alert')
+    assert.deepEqual(await alerted(cookAssignment.id), ['cook@example.test'])
 
     // The installed iPhone reads the sheet and closes it using its bearer session.
     const password = 'cook-task-fixture-password'

@@ -2061,6 +2061,13 @@ export interface TeamMessageNotificationInput {
 /** Team participants use the ordinary channel preferences and recorded delivery paths. */
 export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, input: TeamMessageNotificationInput): Promise<void> {
   const notification = await prepareTeamMessageNotification(env, db, input)
+  if (input.pendingEmailId && !notification?.receipt) {
+    // The original address is no longer eligible. A later opt-in must not send this stale alert.
+    await recordDeliveryOutcome(db, {
+      deliveryId: input.pendingEmailId, status: 'skipped', error: 'The original recipient is no longer eligible for this assignment email.',
+    })
+    return
+  }
   await notification?.send(input.pendingEmailId)
 }
 

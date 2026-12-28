@@ -1114,8 +1114,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const directAssignment = assignmentPosts.bind(ORG, hal.id, PLATFORM_MESSAGE_AUTHOR_KIND, halClean.id, cara.memberId)
     const directPost = await directAssignment.first<{ id: string }>()
     assert.ok(directPost, 'the direct assignment survives its alert failure')
-    const assignmentEmail = db.prepare(`SELECT id, status, json_extract(email_json, '$.message.to') AS recipient
-      FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'`).bind(directPost.id)
+    const assignmentEmails = db.prepare(`SELECT id, status, json_extract(email_json, '$.message.to') AS recipient
+      FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'`)
+    const assignmentEmail = assignmentEmails.bind(directPost.id)
     const pendingEmail = await assignmentEmail.first<{ id: string; status: string }>()
     assert.ok(pendingEmail)
     assert.equal(pendingEmail.status, 'pending')
@@ -1139,6 +1140,18 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       WHERE t.id = ? AND t.status = 'done' AND c.kind = 'team' AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version`)
       .bind(PLATFORM_MESSAGE_AUTHOR_KIND, winner === cara ? 'Cara accepted this clean.' : 'Dot accepted this clean.', won.id).all()).results,
     [{ post_id: interleavedPost, body: 'Done', author_user_id: winner.principal.userId }])
+
+    // A pending alert must respect an opt-out before the same job comes back to the cleaner.
+    const claimEmail = assignmentEmails.bind(interleavedPost)
+    const pendingClaim = await claimEmail.first<{ id: string; status: string }>()
+    assert.equal(pendingClaim?.status, 'pending')
+    const { tasks: winnerAlerts } = await getNotificationPreferences(db, winner.principal.userId)
+    await setNotificationPreference(db, env, winner.principal.userId, 'tasks', { ...winnerAlerts, email: false })
+    await reopenTask(db, ownerViewer, won.id, { version: (await getTask(db, winner, won.id)).version })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
+    assert.deepEqual((await winningAssignment.all()).results, [{ id: interleavedPost }])
+    assert.deepEqual((await claimEmail.all()).results, [{ id: pendingClaim.id, status: 'skipped', recipient: null }])
+    await setNotificationPreference(db, env, winner.principal.userId, 'tasks', winnerAlerts)
     await assert.rejects(acceptTask(db, dot, halClean.id, { version: handedHal.version }), { status: 404 })
 
     // A default-assigned clean can open to the other cleaners, including a cleaner who manages guest messages.

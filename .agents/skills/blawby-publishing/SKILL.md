@@ -229,8 +229,10 @@ and Growth ($49/month) retain supported bookings without online payments; a manu
 recorded stay is not a guest payment. Legacy Commerce ($89/month) remains an active
 grandfathered contract.
 
-Growth and Business include 2 live listings (homes), then $9 per additional listing per month,
-billed at period end. Locations are not billed on any plan. Basic includes 1 live
+Growth and Business bill every live listing (home) at $4 per home per month,
+billed at period end; after the 10 beta spots, new subscribers pay $12 per home
+(`shared/billing-model.ts`: `HOME_PRICE`, `NEXT_HOME_PRICE`, `BETA_SPOTS`).
+Locations are not billed on any plan. Basic includes 1 live
 listing and refuses a second. Live means active at an
 active location and published on the site or syncing through an enabled Channex
 mapping. Draft listings are free and unlimited; existing subscriptions without the

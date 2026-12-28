@@ -5,7 +5,7 @@ import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
 import { workspaceTodayPath, type BusinessToday, type TodayCard, type TodayCategory, type TodayGlyph, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
-import { dashboardButton, dashboardFilterChip, dashboardHeaderButton, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { AgendaScreen, NotificationSheet } from '~/shared/today-screen'
 import type { StayHomeWithPhotos } from '~/server/domain/stays'
 import { todayIllustration } from '~/server/utils/today-illustration'
@@ -13,6 +13,7 @@ import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
 import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, LayoutScreen } from '~/shared/dashboard-layout'
 import { dashboardBackTo, TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
+import { listSearch, listToolbarStyles } from './list-toolbar'
 
 type Node = DashboardLayoutNode
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>
@@ -112,9 +113,8 @@ export function businessTodayScreen(
   }
   const title = heading('today-title', data.title, sections[0]?.parts)
   const content: Node[] = []
-  const viewAll: Node | undefined = category ? { ...text('today-view-all', platformText(locale, taskControls ? 'cms.back' : 'cms.view_all'), 'secondary'),
+  const viewAll: Node | undefined = category && (!taskControls || released) ? { ...text('today-view-all', platformText(locale, taskControls ? 'cms.back' : 'cms.view_all'), 'secondary'),
     action: { kind: 'route', presentation: 'page', replace: true, ...workspaceAgendaTarget(slug, range, locale) } } : undefined
-  const inlineBack = taskControls && !released ? viewAll : undefined
   const cleaning: Node[] = !category && cleaningAssignments.length ? [group('column', 'cleaning-assignments', 'site', [
     { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
     ...cleaningAssignments.map(({ label, homes }) => group('column', `cleaning-group-${homes[0]!.id}`, 'labels', [
@@ -135,7 +135,7 @@ export function businessTodayScreen(
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
     const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale, released)
     content.push(title)
-    if (viewAll && !inlineBack) content.push(viewAll)
+    if (viewAll) content.push(viewAll)
     let offset = 0
     sections.forEach((section, index) => {
       const cards = data.cards.slice(offset, offset += section.count)
@@ -149,7 +149,7 @@ export function businessTodayScreen(
     if (!sections.length) content.push(...cleaning)
   } else {
     content.push(agendaEmpty(taskControls ? emptyTasks(locale) : title))
-    if (viewAll && !inlineBack) content.push(viewAll)
+    if (viewAll) content.push(viewAll)
   }
   for (const { key, to } of categoryLinks) {
     content.push({ ...text('today-full-screen:' + key, platformText(locale, key), 'secondary'), action: /^https?:\/\//.test(to)
@@ -159,9 +159,9 @@ export function businessTodayScreen(
   const sheet = notification && !category ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return {
     title: taskControls?.title ?? platformText(locale, 'cms.today'), presentation: dashboardPresentation,
-    ...(category ? { ...(!inlineBack ? { header_dismiss: true as const } : {}), back_to: dashboardBackTo(slug, workspaceTodayPath(slug, range)) } : {}),
+    ...(category ? { header_dismiss: true as const, back_to: dashboardBackTo(slug, workspaceTodayPath(slug, range)) } : {}),
     read_ahead: [...new Set(data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []))].slice(0, 3),
-    layout: taskControls ? tasksAgendaLayout(styles, locale, taskControls, content, released, inlineBack)
+    layout: taskControls ? tasksAgendaLayout(styles, locale, taskControls, content, released)
       : { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
     refresh_interval_seconds: refreshSeconds, sheet,
   }
@@ -248,8 +248,8 @@ export interface TaskAgendaControls {
   search: { label: string; toggle: Route; field?: { to: string; query: string } }
 }
 
-function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { title, filters, assignee, kinds, search, fullList }: TaskAgendaControls, content: Node[], released = false, back?: Node): DashboardLayout {
-  const titleNode: Node = { ...text('tasks-title', title, 'screen_title'), role: 'heading' }
+function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { title, filters, assignee, kinds, search, fullList }: TaskAgendaControls, content: Node[], released = false): DashboardLayout {
+  const titleNode: Node = { ...text('tasks-title', title, released ? 'screen_title' : 'pushedTitle'), role: 'heading' }
   const filter = ({ value, label, selected, action }: TaskAgendaFilter): Node => ({
     ...text('task-filter-' + value, label, selected ? 'filter_on' : 'filter'), selected, action,
   })
@@ -260,9 +260,8 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
   const kindRow = (options: Node[], style = 'filters'): Node => ({
     ...group('row', 'task-kinds', style, options), accessibility_label: platformText(locale, 'cms.category'),
   })
-  const searchKey = 'q'
-  const fullTasks = fullList ? { ...text('today-full-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'secondary'),
-    input_key: searchKey, action: fullList } : undefined
+  const fullTasks = fullList ? { ...text('today-full-tasks', platformText(locale, released ? 'cms_metadata.notifications.tasks' : 'cms.view_all'), released ? 'secondary' : 'tasks_view_all'),
+    ...!released && { input_key: 'q' }, action: fullList } : undefined
   if (released) {
     styles.screen_title = { ...styles.action_title, grow: true, font_size: 16, line_height: 24, text_align: 'center' }
     styles.filters = { ...styles.filters, fill_width: true, wrap: true }
@@ -277,25 +276,21 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
     ]) }
   }
 
-  const padding = 4
-  styles.header = { ...styles.header, padding_y: padding, gap: 8, min_height: dashboardFilterChip.min_height + 2 * padding }
-  styles.filters = { ...styles.filters, gap: 8, scroll_x: false }
-  styles.task_filter_strip = { ...styles.filters, scroll_x: true, grow: true }
+  if (fullTasks) styles.tasks_view_all = { ...styles.action_title, min_height: 44, align: 'center', justify: 'center' }
+  const { filters: filterStyle, ...toolbarStyles } = listToolbarStyles
+  Object.assign(styles, toolbarStyles, {
+    filters: { gap: filterStyle.gap, align: filterStyle.align, scroll_x: false },
+    task_filter_strip: { ...filterStyle, wrap: false, scroll_x: true },
+  })
   const strip = kindRow([ranges(filters), kinds[0]!, filter(assignee), ...kinds.slice(1)], 'task_filter_strip')
-  const size = dashboardHeaderButton.size
-  styles.task_search = { grow: true, height: size, padding_x: 12, border_color: 'border', border_width: 1, radius: size / 2,
-    foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 }
-  styles.task_link = { ...styles.action_title, min_height: size, justify: 'center', max_width: 96, max_lines: 1, shrink: true }
-  const field: Node = search.field ? { id: 'tasks-search', kind: 'search', style: 'task_search', accessibility_label: search.label, text: search.field.query,
-    input_key: searchKey, action: { kind: 'route', presentation: 'page', replace: true, to: search.field.to } } : strip
-  const header = group('row', 'tasks-header', 'header', [
-    { id: titleNode.id, kind: 'text', role: 'heading', accessibility_label: title },
-    ...back ? [{ ...back, style: 'task_link' }] : [], field,
-    ...fullTasks ? [{ ...fullTasks, style: 'task_link' }] : [],
-    { ...(search.field ? glyph('tasks-search-toggle', 'i-lucide-x', 'xmark') : glyph('tasks-search-toggle', 'i-lucide-search', 'magnifyingglass')),
-      accessibility_label: search.field ? platformText(locale, 'cms.close_search') : search.label, input_key: searchKey, action: search.toggle },
+  const { toggle, field } = listSearch('tasks-search', search.label, platformText(locale, 'cms.close_search'), search.toggle,
+    search.field && { query: search.field.query, action: { kind: 'route', presentation: 'page', replace: true, to: search.field.to } })
+  const header = group('column', 'tasks-header', 'header', [
+    group('row', 'tasks-heading', 'line', [titleNode, ...fullTasks ? [fullTasks] : [], toggle]),
   ])
-  return { styles, header, body: group('column', 'tasks-body', 'body', content) }
+  return { styles, header, body: group('column', 'tasks-body', 'body', [
+    ...field ? [field] : [], strip, ...content,
+  ]) }
 }
 
 const emptyTasks = (locale: string): Node => ({ ...text('tasks-empty', platformText(locale, 'cms.no_tasks_here'), 'heading'), role: 'heading' })

@@ -30,6 +30,7 @@ import { messageDayWords } from '~/server/domain/guest-threads/presentation'
 import { threadScreenPane } from '~/server/utils/thread-screen'
 import { formatTimestampWithZone } from '~/utils/timezone'
 import { requestNow } from '~/server/utils/request-scope'
+import { listSearch, listToolbarStyles } from './list-toolbar'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 /** A path segment as written; a malformed escape is a bad link, as any other part of it. */
@@ -138,10 +139,11 @@ function withOpenConversation(threads: InboxRow[], open: InboxRow, offset: numbe
 const p = dashboardPresentation
 const wideText = { font_size: p.value_size, line_height: 24 }
 const styles: DashboardLayout['styles'] = {
+    ...listToolbarStyles,
+    icon: listToolbarStyles.searchIcon,
     headerLine: { fill_width: true, gap: p.gap, align: 'center', padding_x: p.card_padding, padding_y: p.gap },
-    header: { fill_width: true, gap: p.gap, align: 'start', padding_x: p.card_padding, padding_y: p.gap }, line: { fill_width: true, gap: p.gap, align: 'center' },
     grow: { grow: true, gap: 2 }, statusLine: { fill_width: true, justify: 'between', align: 'start', gap: p.gap },
-    scheduledEntry: { fill_width: true, align: 'stretch', padding_y: p.gap, gap: p.gap / 2 }, divider: { fill_width: true }, controls: { fill_width: true, align: 'center', wrap: true, gap: p.gap / 2 }, filters: { fill_width: true, align: 'center', wrap: true, gap: p.gap / 2 },
+    scheduledEntry: { fill_width: true, align: 'stretch', padding_y: p.gap, gap: p.gap / 2 }, divider: { fill_width: true }, controls: { fill_width: true, align: 'center', wrap: true, gap: p.gap / 2 },
     heading: { grow: true, foreground: 'text', font_family: 'Jost', font_weight: 700, font_size: 26, line_height: 32 },
     text: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: p.body_size, line_height: 21 },
     bold: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
@@ -154,7 +156,6 @@ const styles: DashboardLayout['styles'] = {
     row_time: { grow: false, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, max_lines: 1 },
     action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
-    search: { fill_width: true, min_height: 44, padding_x: 12, border_color: 'border', border_width: 1, radius: 22, foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 },
     body: { fill_width: true, align: 'stretch', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
     list: { fill_width: true, align: 'stretch' },
     section: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, padding_y: p.gap }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
@@ -166,10 +167,9 @@ const styles: DashboardLayout['styles'] = {
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
     // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
     avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
-    empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
+    empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap },
     // A pushed level's compact title, one line between Back and its actions.
     besideTitle: { foreground: 'text', font_family: 'Jost', font_weight: 700, font_size: 26, line_height: 32, text_align: 'center' },
-    pushedTitle: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24, text_align: 'center', max_lines: 1 },
     title: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, max_lines: 1 },
     titleLine: { grow: true, foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21, max_lines: 1 },
     settingRow: { fill_width: true, min_height: 56, align: 'center', gap: 16, padding_y: p.gap },
@@ -251,16 +251,18 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const blocked = values.mailbox === 'blocked'
   const searchOpen = !blocked && Boolean(values.q || values.search)
   const search = target({ search: searchOpen ? undefined : '1', q: undefined })
+  const { toggle, field } = listSearch('inbox-search', t('search_messages'), t('close_search'), search,
+    searchOpen ? { query: values.q ?? '', action: target({ search: '1', q: undefined }) } : undefined)
   // Past conversations and blocked guests are pages under Messages: a compact title on one line and the shared Back. Past is searched and filtered as the inbox is; Blocked is a plain list.
   // Back stands beside the title alone, so the search field and the filters start the body.
   const pushed = !current
   const headerLine: Node[] = [{ ...label('inbox-title', title, pushed ? 'pushedTitle' : 'heading'), role: 'heading' }]
-  if (!blocked) headerLine.push({ id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: search })
+  if (!blocked) headerLine.push(toggle)
   if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
     accessibility_label: t('messaging_settings'), action: { kind: 'route', presentation: 'page', ...messagingSettingsLink(scope.slug, { ...values, offset: undefined }) } })
   if (scope && !pushed) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: t('message_your_team'), action: link(base + '/new', 'message_team') })
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
-  if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
+  if (field) header.push(field)
   if (scope && !blocked) {
     const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
       { label: t('support'), value: 'support' }, { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]

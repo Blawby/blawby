@@ -269,19 +269,21 @@ async function offering(db: D1Database, env: CloudflareEnv, org: Org, input: { k
 }
 
 /**
- * The schema iOS 1.9.4–1.9.5 read Today's Add task form with: their bundled dashboard's own `shared/task-form.ts` (684181c5d, the same file in
- * 89054f82f and 22254108f), fetched from the public repository as the released-builds contract reads it.
+ * The bundled dashboard's own Today and Add task decoders. The released clients
+ * use a strict layout schema, including on the links below a filtered list.
  */
-async function releasedTaskFormSchema(): Promise<{ safeParse(value: unknown): { error?: { issues: unknown[] } } }> {
+async function releasedTaskSchema(screen: 'form' | 'today'): Promise<{ safeParse(value: unknown): { error?: { issues: unknown[] } } }> {
   const revision = '684181c5d53d88270f84082b0a2e4607c5f05d01'
   const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
-  if (!existsSync(`${directory}/shared/task-form.ts`)) {
+  if (!existsSync(`${directory}/shared/today-screen.ts`)) {
     mkdirSync(directory, { recursive: true })
     const git = (...args: string[]) => execFileSync('git', args, { cwd: directory, stdio: 'pipe' })
     git('init', '--quiet')
     git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'https://github.com/Blawby/blawby.git', revision)
-    git('checkout', '--quiet', 'FETCH_HEAD', '--', 'shared/task-form.ts', 'shared/dashboard-presentation.ts')
+    git('checkout', '--quiet', 'FETCH_HEAD', '--', 'shared/task-form.ts', 'shared/dashboard-presentation.ts',
+      'shared/today-screen.ts', 'shared/dashboard-layout.ts', 'shared/device-notifications.ts')
   }
+  if (screen === 'today') return (await import(`${directory}/shared/today-screen.ts`)).todayScreenResponseSchema
   return (await import(`${directory}/shared/task-form.ts`)).taskFormSchema
 }
 
@@ -307,7 +309,7 @@ test('Today shows every booking type as one card for its own business, with the 
     const taskForm = await app.request(Object.assign(new Request('https://proof.example/api/organizations/bistro/tasks/form?range=today', { headers: { origin: 'https://proof.example', authorization: `Bearer ${token}` } }),
       { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(taskForm.status, 200, await taskForm.clone().text())
-    assert.deepEqual((await releasedTaskFormSchema()).safeParse(await taskForm.json()).error?.issues ?? [], [])
+    assert.deepEqual((await releasedTaskSchema('form')).safeParse(await taskForm.json()).error?.issues ?? [], [])
 
     const localToday = localDateAt(new Date(), ZONE)
     const inTwoDays = addLocalDays(localToday, 2), inThreeDays = addLocalDays(localToday, 3)
@@ -767,8 +769,8 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     }
     const cards = (nodes: DashboardLayoutNode[] | undefined) => nodes?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
     const openFromCount = async (org: Org, bearer: string, range: TodayRange, category: TodayCategory, count: string, cardId: string) => {
-      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen.layout
-      const unfiltered = (await agenda(`/api/dashboard/today?document=true&org=${org}&range=${range}`)).body.children
+      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen
+      const unfiltered = (await agenda(`/api/dashboard/today?document=true&org=${org}&range=${range}`)).layout.body.children
       const links = unfiltered?.filter(node => node.role === 'heading').flatMap(node => node.children ?? []).filter(part => part.action)
       const allCards = cards(unfiltered)
       if (range === 'upcoming') {
@@ -784,14 +786,23 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       const base = `/dashboard/${org}`
       const back = range === 'upcoming' ? `${base}?range=upcoming` : base
       assert.equal(filter.to, `${back}${range === 'upcoming' ? '&' : '?'}category=${category}`)
-      const layout = await agenda(filter.document.endpoint)
+      if (category === 'change' || category === 'clean') {
+        const installed = await read(filter.document.endpoint, bearer)
+        assert.deepEqual((await releasedTaskSchema('today')).safeParse(installed).error?.issues ?? [], [])
+      }
+      const screen = await agenda(filter.document.endpoint)
+      const { layout } = screen
       const filtered = layout.body.children
       assert.ok(filtered)
       assert.equal(filtered.find(node => node.id === 'today-title')?.text, `You have ${count}`)
-      const controls = category === 'clean' || category === 'change' ? layout.header.children : filtered
-      const viewAll = controls?.find(node => node.id === 'today-view-all')?.action
-      assert.ok(viewAll?.kind === 'route')
-      assert.equal(viewAll.to, back)
+      if (category === 'clean' || category === 'change') {
+        assert.equal(screen.header_dismiss, true)
+        assert.equal(screen.back_to, back)
+      } else {
+        const viewAll = filtered.find(node => node.id === 'today-view-all')?.action
+        assert.ok(viewAll?.kind === 'route')
+        assert.equal(viewAll.to, back)
+      }
       const visible = cards(filtered)
       assert.deepEqual(visible?.map(card => card.id), [`today-item:${cardId}`])
       return { filtered, header: layout.header, open: visible?.[0]?.action, allCards }
@@ -843,24 +854,24 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       ['Ian wants to book', 'Initial Case Review · Assigned to Sam', 'Review the request', undefined])
     assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' })
     const changeList = await openFromCount('law', token!, 'today', 'change', '1 change request', `task:${proposal}`)
-    assert.equal(changeList.header.kind, 'row')
-    const controls = changeList.header.children
-    assert.deepEqual(controls?.map(node => node.id), ['tasks-title', 'today-view-all', 'task-kinds', 'today-full-tasks', 'tasks-search-toggle'])
-    assert.deepEqual(controls?.[0], { id: 'tasks-title', kind: 'text', role: 'heading', accessibility_label: 'Tasks' })
-    const strip = controls?.find(node => node.id === 'task-kinds')
+    const controls = changeList.header.children?.find(node => node.id === 'tasks-heading')?.children
+    assert.deepEqual(controls?.map(node => node.id), ['tasks-title', 'today-full-tasks', 'tasks-search-toggle'])
+    assert.equal(controls?.[0]?.role, 'heading')
+    assert.equal(controls?.[0]?.text, 'Tasks')
+    const strip = changeList.filtered.find(node => node.id === 'task-kinds')
     assert.deepEqual(strip?.children?.map(node => node.id), [
       'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-turnover', 'task-kind-maintenance',
       'task-kind-message_delivery', 'task-kind-booking_change', 'task-kind-order_fulfillment', 'task-kind-other',
     ])
     assert.deepEqual(strip?.children?.[0]?.children?.map(node => node.id), ['task-filter-today', 'task-filter-upcoming', 'task-filter-history'])
     const fullTasksLink = controls?.find(node => node.id === 'today-full-tasks')
-    assert.equal(fullTasksLink?.text, 'Tasks')
+    assert.equal(fullTasksLink?.text, 'View all')
     const fullTasks = fullTasksLink?.action
     assert.ok(fullTasks?.kind === 'route' && fullTasks.document?.kind === 'layout')
     assert.equal(fullTasks.to, '/dashboard/law/tasks?kind=booking_change')
     assert.equal(resolveDashboardRoute(fullTasks.to)?.id, 'organization-tasks')
     const tasksDocument = layoutDocumentSchema.parse(await read(fullTasks.document.endpoint, token!))
-    const taskKinds = tasksDocument.screen.layout.header?.children?.find(node => node.id === 'task-kinds')
+    const taskKinds = tasksDocument.screen.layout.body.children?.find(node => node.id === 'task-kinds')
     assert.equal(taskKinds?.children?.find(node => node.id === 'task-kind-booking_change')?.selected, true)
 
     const requestList = await openFromCount('law', token!, 'today', 'request', '1 request', `booking:${ian.body.booking_id}`)

@@ -67,8 +67,6 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
   styles.tasks_toolbar = { ...styles.filters, gap: 8, fill_width: true, justify: 'start' }
   styles.tasks_header = { ...styles.header, gap: 8, justify: 'start' }
   toolbarFilters(styles)
-  styles.tasks_title = { ...styles.title, fill_width: false, grow: true, text_align: 'start',
-    ...(client.surface === 'compact' && { max_lines: 1 }) }
   styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
 
   const destination = (target: TaskListQuery) =>
@@ -116,19 +114,19 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
   const body: Node[] = []
   const search = count ? taskCountDestination(slug, locale, count.category, { ...count.list, q: undefined }, undefined, true)
     : destination({ ...list, q: undefined, after: undefined })
-  const heading: Node = { ...label('tasks-title', title, 'tasks_title'), role: 'heading' }
   const header: Node = { id: 'tasks-header', kind: 'row', style: 'tasks_header', children: [
     { ...label('tasks-back', t('cms.back'), 'toolbar_filter'), action: returnAction },
   ] }
   if (client.surface === 'native') {
     // Released layout decoders support ordinary rows and external routes.
+    styles.tasks_title = { ...styles.title, fill_width: false, grow: true, text_align: 'start' }
     styles.tasks_native_filters = { ...styles.tasks_toolbar, wrap: true }
     body.push(rangeTabs, { id: 'tasks-kind-filters', kind: 'row', style: 'tasks_native_filters', children: [
       ...fullTasks, ...kindChips.filter(chip => chip.selected), mineChip, allChip, ...kindChips.filter(chip => !chip.selected),
     ] })
     if (list.q) body.push(label('tasks-search-query', platformText(locale, 'cms.search_value_1', { value_1: list.q }), 'caption'))
     const redirect = count ? taskCountDestination(slug, locale, count.category, count.list, undefined, true) : destination(list)
-    header.children!.push(heading)
+    header.children!.push({ ...label('tasks-title', title, 'tasks_title'), role: 'heading' })
     body.push({ ...label('tasks-search-web', t('cms.task_search_on_web'), 'filter'),
       action: { kind: 'route', presentation: 'external', to: new URL(buildPostLoginUrl({ redirect: redirect.to }), client.webOrigin).href },
     })
@@ -136,22 +134,20 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
     styles.tasks_filter_tabs = { ...styles.tasks_toolbar, fill_width: false }
     styles.tasks_search_bar = { ...styles.filters, gap: 8, grow: true }
     styles.tasks_search = { ...styles.filter, grow: true, padding_x: 12, align: 'start', text_align: 'start' }
-    if (count) styles.tasks_count_strip = { ...styles.tasks_filter_tabs, grow: true }
-    const strip: Node = { id: 'tasks-controls', kind: 'scroll_row', style: count ? 'tasks_count_strip' : 'tasks_toolbar', children: [
+    const strip: Node = { id: 'tasks-controls', kind: 'scroll_row', style: 'tasks_toolbar', children: [
       rangeTabs,
       { id: 'tasks-kind-filters', kind: 'row', style: 'tasks_filter_tabs', role: 'tablist',
         accessibility_label: t('cms.type'), children: [allChip, mineChip, ...kindChips] },
     ] }
-    if (count) body.push({ id: 'tasks-count-row', kind: 'row', style: 'tasks_toolbar', children: [strip, ...fullTasks] })
     header.children!.push({
-      id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', ...!count && { text: title }, accessibility_label: t('cms.close_search'), children: [
-        count ? heading : strip,
+      id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', text: title, accessibility_label: t('cms.close_search'), children: [
+        strip,
         { id: 'tasks-search', kind: 'search', style: 'tasks_search', input_key: 'q', text: list.q ?? '',
           accessibility_label: t('cms.search_tasks'), action: { kind: 'route', presentation: 'page', replace: true, ...search } },
         { id: 'tasks-search-toggle', kind: 'icon', style: 'launcher', icon: 'i-lucide-search', symbol: 'magnifyingglass',
           accessibility_label: t('cms.search_tasks') },
       ],
-    })
+    }, ...fullTasks)
   }
   return { title, styles, body, destination, header }
 }

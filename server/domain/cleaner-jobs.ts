@@ -5,7 +5,7 @@ import { MAX_BODY, jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessag
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
 import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
-import { notifyTaskStarting } from '~/server/utils/notifications'
+import { notifyTaskStarting, notifyTeamMessage } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -145,13 +145,15 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   const subjectIds = [...new Set(tasks.flatMap(task => task.job_booking_id && isJobTask(task) ? [task.job_booking_id] : []))]
   // A repair's conversation is its place's.
   const placeIds = [...new Set(tasks.flatMap(task => task.kind === 'maintenance' && task.location_id ? [task.location_id] : []))]
-  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; idempotency_key: string; member_id: string | null; job: string | null; body: string }>(db, `
+  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; pending_email_id: string | null; idempotency_key: string; member_id: string | null; job: string | null; body: string }>(db, `
     WITH relevant_threads AS (
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IN (SELECT value FROM json_each(?))
       UNION
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IS NULL AND location_id IN (SELECT value FROM json_each(?))
     )
     SELECT m.id AS message_id, m.conversation_id AS thread_id, COALESCE(t.booking_id, t.location_id) AS subject_id, t.participants_key,
+      (SELECT d.id FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status = 'pending'
+        AND d.channel = 'email' AND d.purpose = 'owner_alert' AND d.provider_message_id IS NULL) AS pending_email_id,
       json_extract(m.payload_json, '$.key') AS idempotency_key, json_extract(m.payload_json, '$.member_id') AS member_id, json_extract(m.payload_json, '$.job') AS job, m.body
     FROM relevant_threads r JOIN conversations t ON t.id = r.id JOIN messages m ON m.conversation_id = t.id
     WHERE m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND json_type(m.payload_json, '$.key') = 'text' ORDER BY m.conversation_id, m.sequence`,
@@ -163,7 +165,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     postsByThread.set(row.thread_id, (postsByThread.get(row.thread_id) ?? new Map()).set(row.idempotency_key, { id: row.message_id, job: row.job === null ? undefined : JSON.parse(row.job) as JobFacts, body: row.body }))
     threads.set(row.thread_id, { subject_id: row.subject_id, participants_key: row.participants_key })
   }
-  const postedFor = new Map(posted.map(row => [row.message_id, row.member_id]))
+  const postedById = new Map(posted.map(row => [row.message_id, row]))
   const seatUsers = new Map<string, string[]>()
   if (threads.size) {
     for (const seat of await queryAll<{ thread_id: string; user_id: string }>(db, `SELECT s.conversation_id AS thread_id, s.user_id FROM conversation_participants s
@@ -208,7 +210,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       const lastCard = (threadId: string) => [...postsByThread.get(threadId) ?? []].findLast(([key]) => isJobPost(key))
       const carries = (threadId: string) => { const last = lastPost(threadId); return last !== undefined && isJobPost(last[0]) }
       // Whose job the conversation's last card was. A card posted before cards said so is in a conversation with its one cleaner, or with the hosts alone.
-      const holder = (threadId: string) => postedFor.get(lastCard(threadId)![1].id)
+      const holder = (threadId: string) => postedById.get(lastCard(threadId)![1].id)?.member_id
         ?? (members.find(member => seatUsers.get(threadId)?.includes(member.userId) && !hostUsers.includes(member.userId))
           ?? members.find(member => member.id === task.assigned_member_id && hostUsers.includes(member.userId)))?.id
       // The conversation that carries the job now comes first.
@@ -281,6 +283,13 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })
         heldIn = result.threadId
+      } else if (!quiet) {
+        const assignment = postedById.get(last[1].id)
+        if (assignment?.pending_email_id && assignment.member_id === task.assigned_member_id) {
+          await notifyTeamMessage(env, db, { organizationId, threadId: assignment.thread_id, messageId: assignment.message_id,
+            category: 'tasks', senderName: organization.name, messagePreview: assignment.body, pendingEmailId: assignment.pending_email_id,
+            recipientUserIds: roster.cleaners.filter(userId => userId !== actorUserId && seatUsers.get(assignment.thread_id)?.includes(userId)) })
+        }
       }
       for (const reminder of reminders(task)) {
         if (now >= reminder.until) continue

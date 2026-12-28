@@ -314,13 +314,13 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY organization_id`, params },
     { query: `SELECT product_id, location_id, active, published FROM product_locations
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY location_id`, params },
-    { query: `SELECT product_id, collection_id, sort_order FROM collection_products
-      WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY collection_id`, params },
     // A session offering's booking; a home's is presented with its stay settings below.
     { query: `SELECT product_id, duration_minutes, seating_interval_minutes, default_capacity, confirmation_mode, online_payment_required, held_online, scheduling_mode, assigned_member_id, advance_notice_minutes, questions,
         party_size_min, party_size_max, minimum_guest_age, accessibility_contact_required, payment_basis, payment_min_party_size, deposit_minor,
         prepayment_minor, prepayment_basis, prepayment_refundable FROM product_booking_configs
       WHERE organization_id = ${org} AND unit = 'slot' AND product_id IN (${selection.query})`, params },
+    { query: `SELECT product_id, collection_id, sort_order FROM collection_products
+      WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY collection_id`, params },
     // The page each product owns: the source row that carries its product_id.
     { query: `SELECT product_id, id, path, title FROM content_documents
       WHERE organization_id = ${org} AND row_role = 'root' AND kind = 'page' AND product_id IN (${selection.query})`, params },
@@ -390,8 +390,8 @@ function hydrateProductRows(
   const priceRows = rowsAt(1)
   const publicationRows = rowsAt(2)
   const locationRows = rowsAt(3)
-  const collectionRows = rowsAt(4)
-  const bookingRows = rowsAt(5)
+  const bookingRows = rowsAt(4)
+  const collectionRows = rowsAt(5)
   const pageRows = rowsAt(6)
   const stockRows = rowsAt(8)
   for (const row of rowsAt(7)) {
@@ -831,7 +831,8 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
         AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
       WHERE p.organization_id = ${org} AND p.id IN (${inSet.query})
       ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params: typeof organizationId === 'string' ? [organizationId] : [] },
-    ...productHydrationQueries(organizationId, inSet).slice(0, 6),
+    // Grid membership and menu counts come from prepareCatalogMenu. Menu and editor reads still use each offering's collections.
+    ...productHydrationQueries(organizationId, inSet).slice(0, page ? 5 : 6),
     mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: inSet.query, params: [] } }),
     ...listing.queries,
   ])
@@ -3232,7 +3233,7 @@ function collectionRows(rows: Row[], images: Awaited<ReturnType<typeof readMedia
 
 interface CollectionReadScope { organizationId: string; locationId?: string | null; assignedUserId?: string; collectionIds?: readonly string[] }
 
-export function prepareCollectionList(input: { organizationId: string | { sql: string }; locationId?: string | null; assignedUserId?: OfferingReadScope; collectionIds?: readonly string[] | BatchQuery }) {
+export function prepareCollectionList(input: { organizationId: string | { sql: string }; locationId?: string | null; assignedUserId?: OfferingReadScope; collectionIds?: readonly string[] | BatchQuery; includeImages?: boolean }) {
   const assignment = input.assignedUserId ? assignedOfferingCondition(input.assignedUserId) : null
   const org = typeof input.organizationId === 'string' ? '?' : input.organizationId.sql
   const selection = `
@@ -3244,14 +3245,15 @@ export function prepareCollectionList(input: { organizationId: string | { sql: s
         WHERE cp.collection_id = collections.id AND cp.organization_id = collections.organization_id AND (${assignment.sql})))` : ''}
   `
   const params = [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), input.locationId === undefined ? 0 : 1, input.locationId ?? null, ...(input.collectionIds ? Array.isArray(input.collectionIds) ? [d1JsonArray(input.collectionIds)] : (input.collectionIds as BatchQuery).params ?? [] : []), ...assignment?.params ?? []]
+  const includeImages = input.includeImages !== false
   return {
     queries: [
       { query: `SELECT ${tableColumnsSql(schema.collections, 'collections')} ${selection} ORDER BY sort_order, name, id`, params },
-      mediaPlacementsQuery({ organizationId: input.organizationId, ownerType: 'collection', slot: 'image',
-        owners: { sql: `SELECT id ${selection}`, params } }),
+      ...(includeImages ? [mediaPlacementsQuery({ organizationId: input.organizationId, ownerType: 'collection', slot: 'image',
+        owners: { sql: `SELECT id ${selection}`, params } })] : []),
     ],
     read: ([rows, media]: Awaited<ReturnType<typeof executeBatch>>) =>
-      collectionRows(rows!.results as Row[], groupMediaPlacements(media!.results)),
+      collectionRows(rows!.results as Row[], includeImages ? groupMediaPlacements(media!.results) : new Map()),
   }
 }
 
@@ -3259,11 +3261,11 @@ export function prepareCollectionList(input: { organizationId: string | { sql: s
  * The catalog's offerings and sections as one location sees them, and its menu: the sections holding nothing but dishes, shared or at that
  * location, and whether any menu is there at all. The Catalog and Add read the same answer.
  */
-export function prepareCatalogMenu(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, locationId: string | null) {
+export function prepareCatalogMenu(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, locationId: string | null, includeImages = true) {
   const assignment = scope.assignedUserId ? assignedOfferingCondition(scope.assignedUserId) : null
   const org = typeof scope.organizationId === 'string' ? '?' : scope.organizationId.sql
   const scopeParams = [...typeof scope.organizationId === 'string' ? [scope.organizationId] : [], ...assignment?.params ?? []]
-  const collectionRead = prepareCollectionList(scope)
+  const collectionRead = prepareCollectionList({ ...scope, includeImages })
   const queries: BatchQuery[] = [{ query: `
       SELECT p.id, p.kind,
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id) AS has_location,

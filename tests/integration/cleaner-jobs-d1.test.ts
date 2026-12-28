@@ -1016,13 +1016,19 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await updateTask(db, ownerViewer, halClean.id, { version: halClean.version, assigned_member_id: 'm-cara' })
     const handedHal = (await taskRow(`turnover:${hal.id}`))!
     assert.deepEqual([handedHal.claim_role, handedHal.accepted_member_id, (await getTask(db, ownerViewer, halClean.id)).confirmation?.label], [null, null, 'Not confirmed yet'])
+    for (const status of ['done', 'skipped'] as const) await assert.rejects(closeTask(db, cara, halClean.id, { status, env }),
+      { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
+    const assignedBeforePost = await getTask(db, cara, halClean.id)
+    assert.deepEqual([assignedBeforePost.can.complete, assignedBeforePost.can.skip], [false, false])
 
     // The cleaner can finish as soon as D1 commits the assignment, while its email alert is still being prepared.
-    await setNotificationPreference(db, env, winner.principal.userId, 'tasks', { email: true, whatsapp: false, push: false })
-    const winningAssignment = db.prepare(`SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    for (const userId of new Set([winner.principal.userId, cara.principal.userId])) {
+      await setNotificationPreference(db, env, userId, 'tasks', { email: true, whatsapp: false, push: false })
+    }
+    const assignmentPosts = db.prepare(`SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
       WHERE c.organization_id = ? AND c.kind = 'team' AND c.booking_id = ? AND m.author_kind = ?
         AND json_extract(m.payload_json, '$.job.task_id') = ? AND json_extract(m.payload_json, '$.member_id') = ?`)
-      .bind(ORG, gus.id, PLATFORM_MESSAGE_AUTHOR_KIND, won.id, winner.memberId)
+    const winningAssignment = assignmentPosts.bind(ORG, gus.id, PLATFORM_MESSAGE_AUTHOR_KIND, won.id, winner.memberId)
     let interleavedPost: string | null = null
     const racing = new Proxy(db, { get(target, property) {
       if (property === 'batch') return async (...args: Parameters<D1Database['batch']>) => {
@@ -1043,24 +1049,40 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     } })
     const failingEnv = { ...env }
     delete failingEnv.EMAIL_REPLY_SECRET
-    await assert.rejects(postJobs(failingEnv, racing, ORG, [won.id], false, null), (error: unknown) => {
-      assert.ok(error instanceof AggregateError)
-      assert.equal(error.errors.length, 1)
-      const [notification] = error.errors
-      assert.ok(notification instanceof AggregateError && notification.cause instanceof Error)
-      assert.equal(notification.cause.message, 'EMAIL_REPLY_SECRET is required to sign and verify reply addresses')
-      return true
-    })
+    for (const [deliveryDb, taskId] of [[racing, won.id], [db, halClean.id]] as const) {
+      await assert.rejects(postJobs(failingEnv, deliveryDb, ORG, [taskId], false, null), (error: unknown) => {
+        assert.ok(error instanceof AggregateError)
+        assert.equal(error.errors.length, 1)
+        const [notification] = error.errors
+        assert.ok(notification instanceof AggregateError && notification.cause instanceof Error)
+        assert.equal(notification.cause.message, 'EMAIL_REPLY_SECRET is required to sign and verify reply addresses')
+        return true
+      })
+    }
     assert.ok(interleavedPost, 'the winning assignment committed before the alert failed')
 
-    // Replaying the queued claim keeps the same assignment post followed by the cleaner’s own Done.
-    for (const status of ['done', 'skipped'] as const) await assert.rejects(closeTask(db, cara, halClean.id, { status, env }),
-      { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
-    const assignedBeforePost = await getTask(db, cara, halClean.id)
-    assert.deepEqual([assignedBeforePost.can.complete, assignedBeforePost.can.skip], [false, false])
+    // The handoff's alert failed before any outcome existed. The cleaner can still finish before a retry.
+    const directAssignment = assignmentPosts.bind(ORG, hal.id, PLATFORM_MESSAGE_AUTHOR_KIND, halClean.id, cara.memberId)
+    const directPost = await directAssignment.first<{ id: string }>()
+    assert.ok(directPost, 'the direct assignment survives its alert failure')
+    const assignmentEmail = db.prepare(`SELECT id, status, json_extract(email_json, '$.message.to') AS recipient
+      FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'`).bind(directPost.id)
+    const pendingEmail = await assignmentEmail.first<{ id: string; status: string }>()
+    assert.ok(pendingEmail)
+    assert.equal(pendingEmail.status, 'pending')
+    const assignedAfterFailure = await getTask(db, cara, halClean.id)
+    assert.deepEqual([assignedAfterFailure.can.complete, assignedAfterFailure.can.skip], [true, true])
+    const closedAfterFailure = await closeTask(db, cara, halClean.id, { status: 'done', env })
+    const closedHal = await taskRow(`turnover:${hal.id}`)
+    assert.deepEqual([closedHal?.status, closedHal?.closed_by_user_id], ['done', cara.principal.userId])
+    // Reopen for the decline and claim flow below, and replay while the assignment is active.
+    await reopenTask(db, cara, halClean.id, { version: closedAfterFailure.version })
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:34'))
+    assert.deepEqual((await directAssignment.all()).results, [directPost], 'replay keeps the same sole direct assignment')
+    assert.deepEqual((await assignmentEmail.all()).results, [{ id: pendingEmail.id, status: 'sent', recipient: 'cara@example.test' }])
     const assignedAfterPost = await getTask(db, cara, halClean.id)
     assert.deepEqual([assignedAfterPost.can.complete, assignedAfterPost.can.skip], [true, true])
+    // Replaying the queued claim keeps the same assignment post followed by the cleaner’s own Done.
     assert.deepEqual((await db.prepare(`SELECT post.id AS post_id, m.body, m.author_user_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
       JOIN tasks t ON t.organization_id = c.organization_id AND t.subject_id = c.booking_id
       JOIN messages post ON post.conversation_id = c.id AND post.sequence < m.sequence

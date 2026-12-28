@@ -720,15 +720,16 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   }) : null
   const offeringQueries = offeringRead?.queries.map(statement => offeringGate
     ? withCte('offering_cards_visible', offeringGate, statement, true) : statement) ?? []
-  const menuRead = prepareCatalogMenu(scope, typeof query.location_id === 'string' ? query.location_id : null)
+  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
+  const menuRead = prepareCatalogMenu(scope, selected ?? null, !page)
   const locationGate = query.location_id === undefined ? offeringGate : null
   const locationRead = prepareDashboardLocations(locationGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId, scope.assignedUserId, true)
   const locationQueries = locationRead.queries.map(statement => locationGate
     ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
-  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
-  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
+  const homeOrganization = page ? `(SELECT organization_id FROM viewer WHERE vertical = 'lodging')` : BATCH_VIEWER.organization
+  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected), homeOrganization)
   const firstPage = page && query.cursor === undefined
-  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected) : null
+  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected, homeOrganization) : null
   const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
     WHERE pl.organization_id = ${kitchenOrganization} AND p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', BATCH_VIEWER.member, 'task')}`

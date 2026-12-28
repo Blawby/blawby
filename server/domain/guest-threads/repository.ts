@@ -11,7 +11,7 @@ import {
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
 import { conversationGuestName } from './inbox'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { GuestThreadSubmissionType, InboxFilterKind, InboxRow, ListGuestThreadsOptions } from './types'
 import { messageTimes } from '~/shared/message-times'
@@ -322,6 +322,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
 
 type ListRow = {
   id: string
+  off_page?: 0 | 1
   kind: 'contact' | 'booking' | 'team' | 'session'
   user_id: string | null
   name: string | null
@@ -410,22 +411,32 @@ function firstListedConversationQuery(organizationId: Parameters<typeof conversa
     params: [...scope.params, ...(opts.unreadOnly ? unread.params : []), opts.offset ?? 0] }
 }
 
-export function conversationListQuery(organizationId: string | { sql: string } | null, opts: Omit<ListGuestThreadsOptions, 'userId'> & { userId: string | { sql: string } }, now: Date): BatchQuery {
-  const scope = inboxScope(organizationId, opts, now.toISOString())
+export function conversationListQuery(organizationId: string | { sql: string } | null, opts: Omit<ListGuestThreadsOptions, 'userId'> & { userId: string | { sql: string } }, now: Date, beside?: string): BatchQuery {
+  const filter = beside !== undefined && typeof opts.kind === 'object' ? opts.kind?.filter : undefined
+  const options = filter ? { ...opts, kind: { filter: { query: 'SELECT filter FROM opening_filter' } } } : opts
+  const scope = inboxScope(organizationId, options, now.toISOString())
+  const selected = beside === undefined ? undefined : inboxScope(organizationId, { ...options, conversationIds: [beside], mailbox: null }, now.toISOString())
   const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'page.viewer_is_buyer')}` : ''
   const unread = unreadSql('gt', opts.userId)
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 200))
-  // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
-  return withClock(now, { query: `
+  const candidate = `gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, ${scope.user} AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}`
+  const viewerParams = typeof opts.userId === 'string' ? [opts.userId] : []
+  // Include the selected conversation before reading previews so a page row, including its lookahead, is projected once.
+  const statement = withClock(now, { query: `
     WITH page AS MATERIALIZED (
-      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, ${scope.user} AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      SELECT ${candidate}
       FROM ${scope.from}
       JOIN organization o ON o.id = gt.organization_id
       WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
       ORDER BY ${LIST_ORDER}
       LIMIT ? OFFSET ?
-    ), listed AS (
-    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${SUPPORT_CONVERSATION_SQL('gt')} AS support_case,
+    )${selected ? `, retained AS MATERIALIZED (
+      SELECT page.*, 0 AS off_page FROM page
+      UNION ALL
+      SELECT ${candidate}, 1 FROM ${selected.from}
+      WHERE gt.rowid NOT IN (SELECT thread_rowid FROM page) AND ${selected.where}
+    )` : ''}, listed AS (
+    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${selected ? 'page.off_page, ' : ''}${REPLY_CHANNEL_SQL} AS reply_channel, ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${SUPPORT_CONVERSATION_SQL('gt')} AS support_case,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title,
       -- A job's times are its home's: a clean's conversation names no location.
       COALESCE(job_task.timezone, bl.timezone, o.timezone) AS time_zone,
@@ -462,7 +473,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
           (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))`)}) AS record_image_url,
       latest.id AS latest_message_id,
       ${unread.sql} AS unread
-    FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
+    FROM ${selected ? 'retained AS page' : 'page'} CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
     LEFT JOIN messages latest ON latest.id = (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1)${jobTaskSql()}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
@@ -487,7 +498,9 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     LEFT JOIN messages e ON e.id = listed.latest_message_id
     LEFT JOIN user u ON u.id = e.author_user_id
     ORDER BY listed.last_message_at DESC, listed.id
-  `, params: [...typeof opts.userId === 'string' ? [opts.userId] : [], ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0, ...unread.params] })
+  `, params: [...viewerParams, ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0,
+    ...selected ? [...viewerParams, ...selected.params] : [], ...unread.params] })
+  return filter ? withCte('opening_filter', filter, statement, true) : statement
 }
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {
@@ -706,13 +719,17 @@ function requireInboxMembership(result: D1Result | undefined) {
 export function prepareInboxRead(organization: string | { sql: string } | null, options: Omit<ListGuestThreadsOptions, 'userId'>, user: string | { sql: string }, now = new Date(), beside?: string) {
   const scope = { ...options, buyerAudience: organization === null }
   return {
-    queries: [conversationListQuery(organization, { ...scope, userId: user }, now), hasUnreadQuery(organization, user, now),
-      ...beside === undefined ? [] : [conversationListQuery(organization, { ...scope, userId: user, conversationIds: [beside], mailbox: null, unreadOnly: false, limit: 1, offset: 0 }, now)]],
+    queries: [conversationListQuery(organization, { ...scope, userId: user }, now, beside), hasUnreadQuery(organization, user, now)],
     first: firstListedConversationQuery(organization, { ...scope, userId: user }, now),
-    read([list, unread, open]: D1Result[], userId: string) {
+    read([list, unread]: D1Result[], userId: string) {
       if (!list) throw new Error('Conversation list could not be read')
-      const present = (result: D1Result, mailbox = scope.mailbox) => presentConversationList(result.results as ListRow[], { ...scope, mailbox, userId }, now)
-      return { threads: present(list), has_unread: presentHasUnread(unread), beside: beside !== undefined && open ? present(open, 'past')[0] : undefined }
+      const rows = list.results as ListRow[]
+      const present = (items: ListRow[], mailbox = scope.mailbox) => presentConversationList(items, { ...scope, mailbox, userId }, now)
+      const threads = present(beside === undefined ? rows : rows.filter(row => !row.off_page))
+      const offPage = beside === undefined ? undefined : rows.find(row => row.off_page === 1)
+      // The selected thread can be the lookahead row used to compute pagination.
+      const open = offPage ? present([offPage], 'past')[0] : beside === undefined ? undefined : threads.find(row => row.id === beside)
+      return { threads, has_unread: presentHasUnread(unread), beside: open }
     },
   }
 }

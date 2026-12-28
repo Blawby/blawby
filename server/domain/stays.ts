@@ -719,10 +719,9 @@ export function prepareStayEditorHomes() {
 
 const homeListedAtSql = `EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = ?)`
 
-export function prepareStayHomeCards(page?: { size: number; after?: [string, string]; search?: string; locationId?: string }) {
+export function prepareStayHomeCards(page: { size: number; after?: [string, string]; search?: string; locationId?: string } | undefined, org: string) {
   const scope = viewerHomes()
-  if (!page) return prepareStayHomeSelection({ sql: BATCH_VIEWER.organization }, null, scope, true)
-  const org = BATCH_VIEWER.organization
+  if (!page) return prepareStayHomeSelection({ sql: org }, null, scope, true)
   const match = page.search ? homeNameAndAddressMatch(page.search, true) : null
   const homeIds = {
     query: `SELECT c.product_id AS id FROM product_stay_configs c
@@ -787,13 +786,13 @@ export function stayHomeNeeds(home: Pick<StayHome, 'base_price_minor' | 'host_pr
   ]
 }
 
-export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
+export function prepareStayHomeDraftTargets(locationId: string | undefined, organization: string): BatchQuery {
   return { query: `SELECT c.product_id, c.internal_name AS label,
     (SELECT json_group_array(listing_id ORDER BY listing_id) FROM product_airbnb_listings
       WHERE organization_id = c.organization_id AND product_id = c.product_id) AS airbnb_listing_ids
     FROM product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
-    WHERE c.organization_id = CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} THEN ${BATCH_VIEWER.organization} END
+    WHERE c.organization_id = CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} THEN ${organization} END
       AND p.active = 1 AND ${presentProductSql('p')} AND NOT ${liveHomeSql('p')}
       ${locationId ? `AND ${homeListedAtSql}` : ''}
     ORDER BY c.internal_name, c.product_id`, params: locationId ? [locationId] : [] }

@@ -471,18 +471,16 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
     try {
       await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: alert, recipientUserIds: recipients, leavingUserIds: input.leavingUserIds, category: 'tasks' })
     } catch (error) {
-      // Retry an unannounced post unless a later Done or Skip in this conversation already depends on it.
-      const taskId = input.memberId ? input.job?.task_id : undefined
-      await executeBatch(db, [{
-        query: `DELETE FROM messages WHERE organization_id = ? AND id = ?${taskId ? `
-          AND NOT EXISTS (SELECT 1 FROM messages outcome
-            WHERE outcome.organization_id = messages.organization_id AND outcome.conversation_id = messages.conversation_id
-              AND outcome.sequence > messages.sequence AND outcome.dedupe_key >= ? AND outcome.dedupe_key < ?)` : ''}`,
-        params: [input.organizationId, row.id, ...(taskId ? [`task-closed:${taskId}:`, `task-closed:${taskId};`] : [])],
-      }], { operation: 'Withdraw an automatic team message whose alert failed' })
+      // The assignment is already actionable. Keep its post and receipts even if the alert failed.
+      if (input.memberId) {
+        await publishThreadChanged(env, db, threadId, 'MESSAGE_CREATE', { message_id: row.id }, { id: row.id, sequence: row.sequence })
+      } else {
+        await executeBatch(db, [{
+          query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id],
+        }], { operation: 'Withdraw an automatic team message whose alert failed' })
+      }
       throw error
     }
-    // Told and kept: a refresh that fails is reported, and the next change refreshes the open inboxes.
     await publishThreadChanged(env, db, threadId, 'MESSAGE_CREATE', { message_id: row.id }, { id: row.id, sequence: row.sequence })
   }
   return { threadId, messageId: row.id, created }

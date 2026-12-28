@@ -49,14 +49,14 @@ export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: {
   } }
 }
 
-export function prepareDashboardCatalogHomes(cardsOnly: boolean, locale: string, page?: Parameters<typeof prepareStayHomeCards>[0], showSetup = true) {
-  const homes = cardsOnly ? prepareStayHomeCards(page) : prepareStayHomesDocument(null)
-  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, locale, showSetup)
+export function prepareDashboardCatalogHomes(cardsOnly: boolean, locale: string, page: Parameters<typeof prepareStayHomeCards>[0], showSetup: boolean, organizationSql: string) {
+  const homes = cardsOnly ? prepareStayHomeCards(page, organizationSql) : prepareStayHomesDocument(null)
+  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, locale, showSetup, organizationSql)
 }
 
-function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, locale: string, showSetup = true) {
-  const draft = showSetup ? prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member }) : null
-  const plan = showSetup ? prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) : null
+function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, locale: string, showSetup = true, organizationSql = BATCH_VIEWER.organization) {
+  const draft = showSetup ? prepareStayHomeSetupDraft({ sql: organizationSql }, { sql: BATCH_VIEWER.member }) : null
+  const plan = showSetup ? prepareOrganizationPlan({ sql: organizationSql }) : null
   return { queries: [...homes.queries, ...draft && plan ? [draft.query, plan.query] : []], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
     const managesStays = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
     const manage = managesStays && await roleAllows({ ...organization, permissions: { products: ['update'] } })

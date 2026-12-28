@@ -24,6 +24,14 @@ import { formQuestionsSummary } from '~/server/utils/form-question-editing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 
+/** The complete orders needed by the Collections editor's add, move and remove actions. */
+export const dashboardCollectionOrder: BatchQuery = {
+  // Start with the business's collections so the collection order index serves each lookup.
+  query: `SELECT cp.collection_id, cp.product_id FROM collections c CROSS JOIN collection_products cp ON cp.collection_id = c.id
+    WHERE c.organization_id = editor_product.organization_id AND ${BATCH_VIEWER.organizationWide} = 1 ORDER BY cp.collection_id, cp.sort_order, cp.product_id`,
+  params: [],
+}
+
 export function prepareDashboardOffering(organizationId: string | { sql: string }, productId: string) {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   const params = typeof organizationId === 'string' ? [organizationId] : []
@@ -33,10 +41,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
   const collectionEnd = locationPlan.queries.length + collectionPlan.queries.length
   const readMembers = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] }))
   const queries: BatchQuery[] = [...locationPlan.queries, ...collectionPlan.queries, {
-    // From the business's own sections: no index of their products starts with the business, so read directly it walks every business's.
-    query: `SELECT cp.collection_id, cp.product_id FROM collections c CROSS JOIN collection_products cp ON cp.collection_id = c.id
-      WHERE c.organization_id = ${organization} AND ${BATCH_VIEWER.organizationWide} = 1 ORDER BY cp.collection_id, cp.sort_order, cp.product_id`, params,
-  }, {
     query: `SELECT ${MEMBER_NAME_SQL} AS name FROM member m JOIN user u ON u.id = m.userId
       LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
       WHERE m.organizationId = ${organization} AND m.id IN (SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = m.organizationId AND product_id = ?) AND (${readMembers} OR m.userId = ${BATCH_VIEWER.user})`,
@@ -130,10 +134,10 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       }], listed ? t(`product_detail_purpose_${listed}`) : undefined, undefined, false)
       if (definition.key === 'featured') field_documents[`attributes/${definition.id}`]!.commit = { kind: 'submit_request', path: endpoint, method: 'PATCH', base: { updated_at: product.updated_at, details_mode: 'merge' }, return_to: `${web}${webQuery}` }
     }
-    if (wide || stay) {
+    const collectionEditor = wide || stay ? (order: D1Result): CatalogScreenDocument => {
       const noun = dish ? 'section' : 'collection'
       const memberships = new Map<string, string[]>()
-      for (const { collection_id, product_id } of rows[collectionEnd]!.results as { collection_id: string; product_id: string }[]) {
+      for (const { collection_id, product_id } of order.results as { collection_id: string; product_id: string }[]) {
         const ids = memberships.get(collection_id)
         if (ids) ids.push(product_id)
         else memberships.set(collection_id, [product_id])
@@ -154,7 +158,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       })
       const saved = new Set(product.collections.map(row => row.collection_id))
       const available = targets.filter(target => !saved.has(target.id))
-      field_documents.collections = {
+      return {
         title: t(dish ? 'menu_sections' : 'collections'), fields: [], presentation: dashboardPresentation, image_size: 48,
         empty_title: t(dish ? 'not_in_a_menu_section' : 'not_in_a_collection'),
         toolbar: wide ? [actionRow('add-to-collection', 'add', t(dish ? 'add_to_section' : 'add_to_collection'), {
@@ -175,9 +179,9 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
           ]
         }),
       }
-    }
+    } : undefined
     if (stay) {
-      return { locations, collections, offering: null, field_documents, assigned_member_name: assigned, pricing: null, kind_options: [] }
+      return { locations, collections, offering: null, field_documents, collectionEditor, assigned_member_name: assigned, pricing: null, kind_options: [] }
     }
     field_documents.description = form(description, [
       { key: 'description', label: description, kind: 'textarea', value: product.description, optional: true, trim: true, max_length: PRODUCT_LIMITS.description, text_editor: { counted: true } },
@@ -334,6 +338,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
         ? [leaf('team', t('team'))] : []),
     ] }
-    return { locations, collections, offering, field_documents, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value] })) : [] }
+    return { locations, collections, offering, field_documents, collectionEditor, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value] })) : [] }
   } }
 }

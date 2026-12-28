@@ -20,7 +20,7 @@ import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
 import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
-import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, turnoverDetail, turnoverGuestSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
+import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, TURNOVER_TITLE_MARKERS, turnoverDetail, turnoverGuestSql, turnoverTitleForms, turnoverTitleFormSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { BATCH_VIEWER, conversationBookingDetailsSql, ownConversationBookingSql } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -137,7 +137,6 @@ const jobTaskSql = () => `
 
 /** What the post of every clean says after the guest's first name, whoever leaves and whichever home (cleaner-jobs.ts posts it in English), as the index folds it. */
 const cleanPostWords = memoize(() => foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim()), { getKey: () => 'en' })
-const [NAME, COUNT] = ['\uE000', '\uE001']
 /** A keyboard types ' where a title has ’. One character for one, so a position in the text holds. */
 const straightQuotes = (text: string) => text.replaceAll('’', "'")
 /** Scripts written without spaces, where two characters already say as much as three letters. */
@@ -146,17 +145,13 @@ type CleanTitleForm = { named: number; many: number; tokens: string[][]; countPh
 const cleanTitleForms = new Map<string, CleanTitleForm[]>()
 /** The forms a clean's title takes in a language ("Clean up after a guest", "… Omar’s group of 2"), each word split around the name and the number. */
 function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
+  const [, count] = TURNOVER_TITLE_MARKERS
   let forms = cleanTitleForms.get(locale)
   if (!forms) {
-    forms = [
-      { named: 0, many: 0, group: platformText(locale, 'cms_metadata.today.a_guest') },
-      { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count: COUNT }) },
-      { named: 1, many: 0, group: NAME },
-      { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: NAME, count: COUNT }) },
-    ].map(({ group, ...form }) => ({
+    forms = turnoverTitleForms(locale).map(({ group, title, ...form }) => ({
       ...form,
-      tokens: straightQuotes(foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }))).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)),
-      countPhrase: straightQuotes(foldSearchText(group)).split(/\S*\uE000\S*/).find(part => part.includes(COUNT))?.trim(),
+      tokens: straightQuotes(foldSearchText(title)).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)),
+      countPhrase: straightQuotes(foldSearchText(group)).split(/\S*\uE000\S*/).find(part => part.includes(count))?.trim(),
     }))
     cleanTitleForms.set(locale, forms)
   }
@@ -170,6 +165,7 @@ function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
  * says it. Null when no word is the title's.
  */
 function cleanTitleWords(query: string, locale: string, user: string): { terms: string[]; sql: string; params: string[] } | null {
+  const [NAME, COUNT] = TURNOVER_TITLE_MARKERS
   const words = searchWords(query)
   const forms = cleanTitleFormsIn(locale)
   const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
@@ -222,7 +218,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
         UNION ALL SELECT clean.id, json_extract(told.payload_json, '$.job.guest'), json_extract(told.payload_json, '$.job.party')
         FROM clean CROSS JOIN messages told ON told.id = ${toldJobSql('clean', 'thread_id')} WHERE NOT clean.visible
       ) SELECT titled.id, json_extract(answer.value, '$[2]') AS word FROM titled CROSS JOIN json_each(?) answer
-        WHERE json_extract(answer.value, '$[0]') = (trim(COALESCE(titled.guest, '')) <> '') AND json_extract(answer.value, '$[1]') = (titled.party > 1)
+        WHERE 2 * json_extract(answer.value, '$[0]') + json_extract(answer.value, '$[1]') = ${turnoverTitleFormSql('trim(titled.guest)', 'titled.party')}
           AND (json_extract(answer.value, '$[3]') IS NULL OR titled.party GLOB json_extract(answer.value, '$[3]'))
           AND (json_extract(answer.value, '$[4]') IS NULL OR EXISTS (SELECT 1 FROM matched WHERE matched.id = titled.id AND matched.word = json_extract(answer.value, '$[4]'))))` }
 }

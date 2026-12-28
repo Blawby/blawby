@@ -15,7 +15,7 @@ import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBoo
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql, guestConversationSql, messageQueries, participantGuard } from '~/server/domain/conversations'
-import { firstName } from '~/server/domain/guest-threads/presentation'
+import { firstName, jobTitle } from '~/server/domain/guest-threads/presentation'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePhotoPlacements, messagePhotoRowsSql, MessagePhotoRejection, uploadMessagePhotos, type MessagePhoto, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
@@ -123,6 +123,21 @@ export const jobPostAssigneeSql = (task: string, message: string) => `(json_extr
 
 export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay
   WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
+
+export const TURNOVER_TITLE_MARKERS = ['\uE000', '\uE001'] as const
+
+/** Localized title templates, indexed by whether the guest is named and whether they are a group. */
+export function turnoverTitleForms(locale: string) {
+  const [name, count] = TURNOVER_TITLE_MARKERS
+  return [
+    { named: 0, many: 0, group: platformText(locale, 'cms_metadata.today.a_guest') },
+    { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count }) },
+    { named: 1, many: 0, group: name },
+    { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name, count }) },
+  ].map(form => ({ ...form, title: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: form.group }) }))
+}
+
+export const turnoverTitleFormSql = (name: string, party: string) => `(2 * (NULLIF(${name}, '') IS NOT NULL) + (${party} > 1))`
 
 /** The active team conversation. A reader must sit in it with the current assignee. */
 function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean }): string {
@@ -1043,7 +1058,7 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
       const stay = context.stay(row.subject_id!)
       if (!stay || !product) throw new Error(`Turnover ${row.id} has no stay or home`)
       booking_id = stay.id
-      title = capital(tx('clean_up_after_group', { group: guestGroup(stay.guest_name, stay.adults + stay.children, locale) }))
+      title = jobTitle({ kind: 'turnover', title: row.title, guest: stay.guest_name, party: stay.adults + stay.children }, locale)
       const window = turnoverWindow(row, stay.check_out_date, locale)
       checkoutSide = { label: 'Checkout', time: window.start ?? tx('time_not_set'), guest: who(stay.guest_name) }
       const next = context.arrival(stay)
@@ -1325,8 +1340,12 @@ const TODAY_ORDER: Record<TaskKind, number> = { message_delivery: 0, turnover: 1
 /** Notes shown on both Today and Full Tasks cards belong to the viewer's open work. */
 const taskCardNotesSql = (member: string) => `CASE WHEN t.status = 'open' AND t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${member} THEN t.notes END`
 
-function taskSearch(q: string) {
+function taskSearch(q: string, locale: string) {
   const name = "json_extract(r.payload_json, '$.guest.name')"
+  const [nameMarker, countMarker] = TURNOVER_TITLE_MARKERS
+  const template = `json_extract(?, '$[' || ${turnoverTitleFormSql('first_name', 'b.party_size')} || ']')`
+  const turnoverTitle = `(SELECT replace(replace(${template}, '${countMarker}', b.party_size), '${nameMarker}', COALESCE(first_name, ''))
+    FROM (SELECT ${guestFirstNameSql(name)} AS first_name) WHERE r.id IS NOT NULL)`
   const guest = `CASE
     WHEN ${guestConversationSql('r')} AND (
       ${conversationMemberSql('r', 'm.userId')}
@@ -1335,7 +1354,7 @@ function taskSearch(q: string) {
     WHEN t.kind <> 'maintenance' OR (t.status = 'open' AND report.body <> '') THEN ${guestFirstNameSql(name)}
     END`
   const fields = {
-    title: 't.title',
+    title: `CASE WHEN t.kind = 'turnover' THEN ${turnoverTitle} ELSE t.title END`,
     notes: taskCardNotesSql('m.id'),
     template_title: 'message.template_title',
     order_number: 'CAST(o.number AS TEXT)',
@@ -1349,7 +1368,8 @@ function taskSearch(q: string) {
   }
   const match = searchFieldsMatchSql(q, Object.keys(fields))
   if (!match) return null
-  return { ...match, columns: Object.entries(fields).map(([column, value]) => `${value} AS ${column}`).join(', '), joins: `
+  return { ...match, titleForms: JSON.stringify(turnoverTitleForms(locale).map(form => form.title)),
+    columns: Object.entries(fields).map(([column, value]) => `${value} AS ${column}`).join(', '), joins: `
     LEFT JOIN scheduled_guest_messages message ON t.subject_type = 'scheduled_guest_message' AND message.organization_id = t.organization_id AND message.id = t.subject_id
     LEFT JOIN bookings b ON b.organization_id = t.organization_id AND b.id = COALESCE(${jobBookingIdSql('t')}, message.booking_id)
     LEFT JOIN messages report ON t.subject_type = 'message' AND report.organization_id = t.organization_id AND report.id = t.subject_id
@@ -1393,7 +1413,7 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
       params.push(...taskHistoryCursor(query.after))
     }
   }
-  const search = query.q ? taskSearch(query.q) : null
+  const search = query.q ? taskSearch(query.q, locale) : null
   const order = history ? 'closed_at DESC, id DESC' : 'COALESCE(starts_at, due_at, created_at), id'
   const access = `WITH task_access AS MATERIALIZED (
       SELECT organization_id, member_id AS id, user_id AS userId,
@@ -1414,7 +1434,7 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
     : `${access} ${candidates}`
   const listed = {
     sql: `${selection}${history ? ' ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`,
-    params: [...statusParams, ...params, ...search?.params ?? [], ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []],
+    params: [...search ? [search.titleForms] : [], ...statusParams, ...params, ...search?.params ?? [], ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []],
   }
   const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }, {
     query: `SELECT ${tableColumnsSql(tasks, 't')}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone,

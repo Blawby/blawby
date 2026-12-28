@@ -2,7 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND, type ConversationPage } from '../../share
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
-import { H3 } from 'nitro/h3'
+import { H3, H3Event } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import sharp from 'sharp'
 import type { DbClient } from '../../server/db/index.ts'
@@ -13,7 +13,7 @@ import { conversationPageFor } from './support/conversation-page.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
-import { acceptTask, closeTask, createTask, declineTask, getTask, jobEndKeys, jobKey, listTasks, maintenanceOptions, prepareTask, reopenTask, taskViewer, updateTask, type TaskRow, type TaskView } from '../../server/domain/tasks.ts'
+import { acceptTask, closeTask, createTask, declineTask, getTask, jobEndKeys, jobKey, listTasks, maintenanceOptions, parseTaskListQuery, prepareTask, reopenTask, taskViewer, updateTask, type TaskRow, type TaskView } from '../../server/domain/tasks.ts'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
 import { CONVERSATION_LEVEL_ID, resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import { platformText } from '../../shared/platform-locales.ts'
@@ -1027,6 +1027,23 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal(offerDetail.find(row => row.id === 'summary')?.summary?.split('\n').at(-1),
       platformText('en', 'cms.task_offered_to_the_home_s_cleaners'))
     assert.equal(offerDetail.some(row => row.id === 'job-conversation-unavailable' || row.label === unavailableLabel), false)
+
+    // View all from the searched Cleans count keeps the job for the same cleaner and day.
+    const headline = 'Clean up after Gus'
+    const scopedUrl = new URL('/api/dashboard/today', 'https://proof.example')
+    scopedUrl.search = new URLSearchParams({ org: ORG, document: 'true', category: 'clean', q: headline }).toString()
+    const scopedCleans = await readToday({ slug: ORG, userId: cara.principal.userId, range: 'today', now: offerAt, document: true,
+      presentation: { env, event: new H3Event(new Request(scopedUrl)) } })
+    assert.deepEqual(scopedCleans.cards.map(card => [card.id, card.headline]), [[offerId, headline]])
+    const viewAll = scopedCleans.document?.screen.layout.header.children?.find(node => node.id === 'tasks-heading')
+      ?.children?.find(node => node.id === 'today-full-tasks')?.action
+    assert.ok(viewAll?.kind === 'route' && viewAll.document?.kind === 'layout')
+    const listQuery = parseTaskListQuery(Object.fromEntries(new URL(viewAll.document.endpoint, scopedUrl).searchParams))
+    assert.deepEqual([listQuery.range, listQuery.assignee, listQuery.kind, listQuery.q], ['today', 'all', 'turnover', headline])
+    const allCleans = await listTasks(db, cara, { ...listQuery, q: undefined }, offerAt)
+    assert.equal(allCleans.sections.flatMap(section => section.tasks).find(task => task.id === gusClean.id)?.title, headline)
+    const matchingCleans = await listTasks(db, cara, listQuery, offerAt)
+    assert.deepEqual(matchingCleans.sections.flatMap(section => section.tasks.map(task => [task.id, task.title])), [[gusClean.id, headline]])
 
     // Both contenders read the task through the detail GET's D1 plan before either can accept it.
     const detailPlan = prepareTask(taskId, { now: offerAt })

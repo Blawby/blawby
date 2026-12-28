@@ -1,5 +1,5 @@
 import type { DashboardDocumentLink } from './dashboard-presentation'
-import { addLocalDays } from './calendar-date.ts'
+import { addLocalDays, isValidCalendarDate } from './calendar-date.ts'
 import { localDateAt } from '../utils/timezone.ts'
 
 export const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
@@ -60,6 +60,28 @@ export function parseCalendarEditorHomeIds(value: unknown): string[] | null {
   try { ids = JSON.parse(value) } catch { return null }
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 || !ids.every(id => typeof id === 'string' && id && id.trim() === id)) return null
   return new Set(ids).size === ids.length ? ids : null
+}
+
+/** The grid's selection, with an exclusive end for each range. */
+export function calendarNightRanges(query: URLSearchParams): Array<[string, string]> | null {
+  const listed = query.get('ranges')
+  let pairs: unknown
+  try { pairs = listed ? JSON.parse(listed) : [[query.get('from'), query.get('to')]] } catch { return null }
+  if (!Array.isArray(pairs) || !pairs.length || !pairs.every(pair =>
+    Array.isArray(pair) && pair.length === 2 && isValidCalendarDate(pair[0]) && isValidCalendarDate(pair[1]) && pair[0] < pair[1])) return null
+  return pairs as Array<[string, string]>
+}
+
+/** An external selection without a grid date opens at its first selected night. */
+export function selectedNightsEntryAddress(address: string) {
+  if (!/^\/dashboard\/(?!account\/)[^/?#]+\/calendar\/nights(?:\/[^/?#]+)?\/*\?/.test(address)) return address
+  const { pathname, searchParams: query } = new URL(address, 'https://dashboard.local')
+  if (query.has('date') || query.has('month') || !parseCalendarEditorHomeIds(query.get('product_ids'))) return address
+  const pairs = calendarNightRanges(query)
+  if (!pairs) return address
+  const first = pairs.reduce((earliest, [from]) => from < earliest ? from : earliest, pairs[0]![0])
+  query.set('date', first)
+  return pathname.replace(/\/+$/, '') + '?' + query
 }
 
 /**

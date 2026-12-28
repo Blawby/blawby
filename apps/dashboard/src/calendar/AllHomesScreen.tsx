@@ -9,8 +9,8 @@ import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ChevronRight, Plus, Search, X } from '../Glyphs'
 import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, TriangleAlert } from '../ScreenGlyphs'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
-import { homeCalendarToday } from '../../../../shared/business-calendar'
-import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
+import { calendarNightRanges, homeCalendarToday, parseCalendarEditorHomeIds } from '../../../../shared/business-calendar'
+import { addLocalDays } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
@@ -322,6 +322,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   const [search, setSearch] = useState(() => restored?.search ?? routeSearch ?? document.search ?? '')
   const previousSearch = useRef(search)
   const searchQuery = search.trim()
+  const [submittedSearch, setSubmittedSearch] = useState(searchQuery)
   const [showSearch, setShowSearch] = useState(false)
   // A query keeps its field: the host sees, edits and clears what they searched for, including after the calendar is read again.
   const searchOpen = showSearch || search.length > 0
@@ -335,14 +336,15 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   // The nights the panel beside the grid edits are its address's: a link or a reload draws them, and closing the panel leaves them drawn as they were before it opened.
   const editing = address?.pathname.includes('/calendar/nights') === true
   const routed = useMemo(() => {
-    const ids = editing ? JSON.parse(address!.searchParams.get('product_ids') ?? 'null') as unknown : null
-    if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string')) return null
+    if (!editing || !address) return null
+    const ids = parseCalendarEditorHomeIds(address.searchParams.get('product_ids'))
+    if (!ids) return null
     // Separate dates are a list of [from, to) pairs, each drawn from its first night to its last.
-    const listed = address!.searchParams.get('ranges')
-    const pairs = listed ? JSON.parse(listed) as unknown : [[address!.searchParams.get('from'), address!.searchParams.get('to')]]
-    if (!Array.isArray(pairs) || !pairs.length || !pairs.every(pair => Array.isArray(pair) && isValidCalendarDate(pair[0]) && isValidCalendarDate(pair[1]) && pair[0] < pair[1])) return null
-    const ranges = (pairs as Array<[string, string]>).map(([from, to]) => [from, addLocalDays(to, -1)] as [string, string])
-    return { ids: ids as string[], start: ranges[0]![0], end: ranges.at(-1)![1], ...(listed ? { ranges } : {}) }
+    const listed = address.searchParams.get('ranges')
+    const pairs = calendarNightRanges(address.searchParams)
+    if (!pairs) return null
+    const ranges = pairs.map(([from, to]) => [from, addLocalDays(to, -1)] as [string, string])
+    return { ids, start: ranges[0]![0], end: ranges.at(-1)![1], ...(listed ? { ranges } : {}) }
   }, [editing, route])
   const routedKey = routed && JSON.stringify(routed)
   const [selected, select] = useState<Selected | null>(restored?.selected ?? routed)
@@ -466,8 +468,11 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
   const paged = Boolean(firstDates?.pagination) || new URLSearchParams(viewport.endpoint.split('?')[1]).get('view') === 'homes_page'
+  const searchTogether = Platform.OS !== 'web' && paged
+  const searchPending = searchTogether && searchQuery !== '' && searchQuery !== submittedSearch
   // Read the visible dates after scrolling settles.
-  const data = useHomeCalendar({ scope, operation: viewport, todayByTimezone: document.today_by_timezone, viewport: refreshing || scrolling ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
+  const data = useHomeCalendar({ scope, operation: viewport, todayByTimezone: document.today_by_timezone, viewport: refreshing || scrolling || searchPending ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
+  const gridLoading = searchPending || data.loading
   // Dates read again on a pull or a refresh. A failed read is the grid's to show.
   const { reread } = data
   // The document carries the first page's opening dates: the ones on screen are read with it, and the pull ends once both are drawn.
@@ -479,7 +484,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     if (window) reread(window)
     void reload!().then(() => startTransition(() => setPull('grid')))
   }
-  const gridRead = !scrolling && !data.rereading && !data.loading
+  const gridRead = !scrolling && !data.rereading && !gridLoading
   useEffect(() => { if (pull === 'grid' && gridRead) setPull(undefined) }, [pull, gridRead])
   const { subscribeRefresh } = host
   useEffect(() => reload && subscribeRefresh(() => {
@@ -666,6 +671,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
       if (reveal && Platform.OS !== 'web' && mounted.current) {
         previousSearch.current = ''
         pendingRow.current = rowPosition.current = position.row
+        setSubmittedSearch('')
         setSearch('')
         setShowSearch(false)
         select(null)
@@ -858,9 +864,10 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   })
   // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
   const searchingBookings = Boolean(searchQuery)
-  const bookingOnly = searchingBookings && !refreshing && !data.loading && !data.error && !rows.length
+  const bookingOnly = searchingBookings && !refreshing && !gridLoading && !data.error && !rows.length
   const updateSearch = (text: string) => {
     if (text.trim() !== searchQuery) setSearchWriteError(undefined)
+    if (!text.trim()) setSubmittedSearch('')
     setSearch(text)
   }
   const finishDrag = () => { dragStart.current = null }
@@ -972,7 +979,8 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     </View>}
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
       query={searchQuery} revision={revision} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
-      fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
+      onSearch={searchTogether ? setSubmittedSearch : undefined}
+      fill={bookingOnly} inventoryLoading={gridLoading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
       open={booking => { if (booking.to) void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
@@ -1027,12 +1035,12 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
       </Animated.ScrollView>}
       {pull && <ActivityIndicator accessibilityLabel={labels.loading} color={colors.secondary} style={[styles.pulled, { top: dayHeaderHeight }]} />}
       {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
-        {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} />
+        {refreshing || gridLoading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} />
           : <EmptyPanel title={search && labels.no_match ? labels.no_match.replace('{value_1}', search) : labels.empty} illustration={labels.empty_image} ink={colors} />}
-        {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
+        {!search && !refreshing && !gridLoading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>
-    {selected && !shown && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.selectionFooter, { borderColor: colors.border }]}>
+    {selected && !shown && (refreshing || !window || gridLoading || selectedRows.length > 0) && <View style={[styles.selectionFooter, { borderColor: colors.border }]}>
       <View>
         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{selectionLabel(selected)}</Text>
         {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16 }}>{labels.cannot_edit}</Text> : null}

@@ -15,8 +15,9 @@ type SearchState = {
   failure?: { offset: number; message: string }
 }
 
-export function BookingSearch({ query, revision, operation, read, colors, retry, fill, inventoryLoading, dayLabel, open }: {
+export function BookingSearch({ query, revision, operation, read, colors, retry, fill, inventoryLoading, dayLabel, open, onSearch }: {
   query: string
+  onSearch?: (query: string) => void
   /** A new read of the calendar's document: the same query searches again, keeping the results it shows until the new ones land. */
   revision: number
   operation: HomeCalendarViewport['booking_search']
@@ -64,13 +65,16 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
   }, [operation.endpoint, operation.error_label, query, read, say])
 
   useEffect(() => {
-    const timer = setTimeout(() => { void load(0) }, 250)
+    const timer = setTimeout(() => {
+      onSearch?.(query)
+      void load(0)
+    }, 250)
     return () => {
       clearTimeout(timer)
       pending.current?.abort()
       pending.current = null
     }
-  }, [load, revision])
+  }, [load, revision, onSearch, query])
 
   const { bookings, nextOffset, loading, failure } = result
   if (!fill && !bookings.length && !loading && !failure) return null

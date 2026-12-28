@@ -27,7 +27,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, stayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -84,7 +84,7 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   ) : null
   const patchBody = patch && 'body' in patch ? patch.body : undefined
   const changesStay = patchBody ? bookingPatchChangesStay(patchBody) : false
-  const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, patchBody!) : []
+  const stayQueries = changesStay ? stayEditQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, patchBody!) : []
   const [memberResult, bookingResult, stayResult, homeResult, ...nightResults] = await executeBatch(db, [
     membership, withViewer(membership, bookingAccessQuery(bookingId)), ...stayQueries.map(query => withViewer(membership, query)),
   ], { operation: 'Read dashboard booking access' })
@@ -222,7 +222,7 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery, now: s
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
-    threadOperationalRecordQuery(conversationId, undefined, now),
+    threadOperationalRecordQuery({ sql: term("access_row.managed AND access_row.status = 'pending' AND access_row.respond_by IS NOT NULL", 'conversation_id') }, undefined, now),
     pendingStayChangesQuery({ bookingId: managed('booking_id'), conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
   ] : []
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
@@ -398,7 +398,10 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
   const offset = query.offset === undefined ? 0 : Number(query.offset)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
-  const found = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true, includeCleaningCalendar })
+  const found = bookedRecordsInRange(BATCH_VIEWER, {
+    search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true, includeCleaningCalendar,
+    includeStaySegments: false, sessionConversations: false,
+  })
   // Each result carries the cover photo of what was booked, so its card shows the home; never the business's logo in its place.
   const pictures = mediaPlacementsJsonSql({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product',
     owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')}` } })

@@ -46,19 +46,22 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
 ) {
   getEventContext(event).dashboardPageAssembly = true
   const expo = await readPage()
-  const levels = 'paint' in answer ? resolveDashboardLevels(url.pathname + url.search) : []
+  const requested = url.pathname + url.search
+  const levels = 'paint' in answer ? resolveDashboardLevels(answer.paint.url) : []
   // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
   // Consume the server's destination before Expo reads window.location. The actual viewport decides whether a beside pane fits.
   const entryAddress = level && (level.id === CONVERSATION_LEVEL_ID || level.id === ACCOUNT_CONVERSATION_LEVEL_ID || level.id === 'organization-billing') && 'paint' in answer && answer.paint.opened[0]
-  const entryScript = entryAddress ? `<script>
-if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) {
+  const entryScript = 'paint' in answer && (entryAddress || answer.paint.url !== requested) ? `<script>
+{
   const element = document.getElementById(${JSON.stringify(DASHBOARD_PAYLOAD_ELEMENT)})
   const payload = JSON.parse(element.textContent)
-  payload.paint.url = payload.paint.opened.shift()
-  history.replaceState(history.state, '', payload.paint.url)
-  element.textContent = JSON.stringify(payload)
+  ${entryAddress ? `if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) payload.paint.url = payload.paint.opened.shift()` : ''}
+  if (payload.paint.url !== location.pathname + location.search) {
+    history.replaceState(history.state, '', payload.paint.url + location.hash)
+    element.textContent = JSON.stringify(payload)
+  }
 }
 </script>` : ''
   const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
@@ -67,7 +70,7 @@ if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) {
   const failure = 'unavailable' in answer && answer.unavailable === 'read' ? personalWorkspace(locale).chrome : undefined
   const unavailable = 'unavailable' in answer ? answer.unavailable : 'notFound' in answer ? answer.notFound : undefined
   const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint },
-    ...unavailable && { unavailable: { url: url.pathname + url.search, state: unavailable, ...'return_to' in answer && { return_to: answer.return_to }, ...'detail' in answer && { detail: answer.detail } } },
+    ...unavailable && { unavailable: { url: requested, state: unavailable, ...'return_to' in answer && { return_to: answer.return_to }, ...'detail' in answer && { detail: answer.detail } } },
     ...failure && { read_failure: { title: failure.page_failure_label, image: failure.load_failure_image, retry_label: failure.retry_label } },
     vapid_public_key: vapidPublicKey }
   const paneScripts = [...levels, ...opened].flatMap(level => {

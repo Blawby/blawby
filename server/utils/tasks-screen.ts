@@ -23,8 +23,8 @@ const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit'] as const
 type TaskLeaf = typeof LEAVES[number]
 type TaskFilters = TaskListQuery & { search?: '1' }
 const COUNT_KINDS = {
-  clean: ['turnover'], task: ['custom', 'maintenance', 'order_fulfillment'], change: ['booking_change'], message: ['message_delivery'],
-} as const satisfies Record<string, readonly TaskKind[]>
+  clean: ['turnover'], task: undefined, change: ['booking_change'], message: ['message_delivery'],
+} as const satisfies Record<string, readonly TaskKind[] | undefined>
 type TaskCount = { category: keyof typeof COUNT_KINDS; range: TodayRange; filters: TaskFilters }
 
 const endpoint = (slug: string, query: Record<string, string>) => '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'tasks', ...query })
@@ -73,7 +73,7 @@ const taskListPage = (slug: string, params: Record<string, string>) => ({ kind: 
 export function taskCountScope(category: TodayCategory | undefined, range: TodayRange, query: URLSearchParams): TaskCount | undefined {
   if (!category || !Object.hasOwn(COUNT_KINDS, category)) return undefined
   const key = category as TaskCount['category']
-  return { category: key, range, filters: taskFilters({ range, kind: COUNT_KINDS[key].join(','), q: query.get('q'), search: query.get('search'), assignee: query.get('assignee') === 'me' ? 'me' : 'all' }) }
+  return { category: key, range, filters: taskFilters({ range, kind: COUNT_KINDS[key]?.join(','), q: query.get('q'), search: query.get('search'), assignee: query.get('assignee') === 'me' ? 'me' : 'all' }) }
 }
 
 export function taskCountPath(slug: string, { category, range, filters }: TaskCount) {
@@ -190,10 +190,11 @@ function taskControls(slug: string, locale: string, list: TaskFilters, scope?: T
     const selected = value === 'all' ? !selectedKinds.length : members.some(kind => selectedKinds.includes(kind))
     const next = scope ? members : selected ? selectedKinds.filter(kind => members.every(member => member !== kind)) : [...new Set([...selectedKinds, ...members])]
     return { id: `task-kind-${value}`, kind: 'text', text: label, selected, style: selected ? 'filter_on' : 'filter',
-      action: scope && selected && selectedKinds.every(kind => members.some(member => member === kind)) ? scopedTarget(scope, {}) : target({ kind: value === 'all' ? undefined : next.join(',') || undefined }) }
+      action: scope && selected && value !== 'all' && selectedKinds.every(kind => members.some(member => member === kind)) ? scopedTarget(scope, {}) : target({ kind: value === 'all' ? undefined : next.join(',') || undefined }) }
   })
-  const titles = kinds.filter(({ members }) => members.some(kind => selectedKinds.includes(kind))).map(({ label }) => label)
-  const title = [ranges[list.range], titles.length ? new Intl.ListFormat(locale).format(titles) : platformText(locale, 'cms_metadata.notifications.tasks')].join(' · ')
+  const tasksLabel = platformText(locale, 'cms_metadata.notifications.tasks')
+  const titles = browser ? kinds.filter(({ members }) => members.some(kind => selectedKinds.includes(kind))).map(({ label }) => label) : []
+  const title = browser ? [ranges[list.range], titles.length ? new Intl.ListFormat(locale).format(titles) : tasksLabel].join(' · ') : tasksLabel
   const searchOpen = Boolean(list.search || list.q)
   const searchLabel = t('search_tasks')
   const search = (open: boolean, q?: string) => {
@@ -202,8 +203,9 @@ function taskControls(slug: string, locale: string, list: TaskFilters, scope?: T
   }
   return { title, kinds: kindNodes,
     ...(scope ? { fullList: target({}) } : {}),
-    filters: [...rangeFilters.slice(0, 2), { value: 'mine', label: t('assigned_to_me'), selected: list.assignee === 'me',
-      action: scope ? scopedTarget(scope, { assignee: list.assignee === 'me' ? 'all' : 'me' }) : target({ assignee: list.assignee === 'me' ? undefined : 'me' }) }, rangeFilters[2]!],
+    filters: rangeFilters,
+    assignee: { value: 'mine', label: t('assigned_to_me'), selected: list.assignee === 'me',
+      action: scope ? scopedTarget(scope, { assignee: list.assignee === 'me' ? 'all' : 'me' }) : target({ assignee: list.assignee === 'me' ? undefined : 'me' }) },
     search: { label: searchLabel, toggle: browser ? external(browser(search(true, list.q).to)) : search(!searchOpen),
       ...searchOpen && !browser ? { field: { to: search(true).to, query: list.q ?? '' } } : {} } }
 }

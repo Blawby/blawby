@@ -70,7 +70,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   [catalog('view=billing&leaf=index')]: ['Plan and billing'],
   [catalog('view=payments&leaf=index')]: ['Payments', 'Accept online payments'],
   [catalog('view=shipping&leaf=index')]: ['Shipping and pickup', 'No shipping zones yet'],
-  '/api/dashboard/today?org=org-a&document=true&view=tasks': ['Today · Tasks', 'No tasks here.'],
+  '/api/dashboard/today?org=org-a&document=true&view=tasks': ['Tasks', 'No tasks here.'],
   [catalog('view=team-conversation')]: ['Message your team'],
   '/api/dashboard/members/invitations?org=org-a': ['Invite a team member'],
   '/api/dashboard/scheduled-guest-messages?path=%2Fdashboard%2Forg-a%2Fmessages%2Fscheduled': ['Sent and upcoming'],

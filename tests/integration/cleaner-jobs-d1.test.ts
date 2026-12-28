@@ -994,10 +994,19 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(!(await halDeparture())?.line?.includes('Clean scheduled'), 'nobody has the clean yet')
     const onOffer = (await getTask(db, ownerViewer, halClean.id)).card
     assert.deepEqual([onOffer?.detail, onOffer?.state], ['', null])
+    const halThread = (await teamThreads(owner)).find(item => item.booking_id === hal.id)
+    assert.ok(halThread)
+    const beforeClaim = await conversationPageFor(db, env, cara.principal, halThread.id)
     await acceptTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
+    const beforeHandover = await conversationPageFor(db, env, cara.principal, halThread.id)
+    assert.deepEqual(beforeHandover.entries.map(entry => entry.id), beforeClaim.entries.map(entry => entry.id),
+      'claiming an offer adds no transcript entry while the previous cleaner can still read the thread')
     assert.equal((await getTask(db, ownerViewer, halClean.id)).confirmation?.label, 'Confirmed by Dot')
     assert.deepEqual(await halWords(), ['Dot accepted', 'Dot accepted'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
+    const claimedJob = await conversationPageFor(db, env, managerCleaner.principal, halThread.id)
+    assert.deepEqual(claimedJob.entries.flatMap(entry => entry.type === 'message' && claimedJob.job_actions?.[entry.id] === halClean.id
+      ? [entry.job_confirmation] : []), ['confirmed'])
     await declineTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
     const heldByHost = await getTask(db, ownerViewer, halClean.id)
     assert.deepEqual(await halWords(), ['Cam has it', 'Cam has it'])

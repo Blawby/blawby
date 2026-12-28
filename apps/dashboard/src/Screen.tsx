@@ -21,6 +21,7 @@ import { inkOf } from './ink'
 import { useBreakpoints } from './shell/breakpoints'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
+type LayoutRoute = Extract<DashboardLayoutAction, { kind: 'route' }>
 function routeKey(path: string, origin: string) {
   const url = new URL(path, origin)
   url.searchParams.sort()
@@ -104,6 +105,17 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     restoreOffset.current = undefined
   }, [document, path])
   const covered = useContext(DialogsHidden)
+  const origin = host.apiBaseUrl
+  const routeUrl = route ? new URL(route, origin) : undefined
+  const searchOpen = routeUrl?.searchParams.get('search') === '1' || Boolean(routeUrl?.searchParams.get('q'))
+  const pendingSearch = useRef<{ timer: ReturnType<typeof setTimeout>; apply(target: LayoutRoute): LayoutRoute }>(undefined)
+  const cancelSearch = useCallback(() => {
+    const pending = pendingSearch.current
+    pendingSearch.current = undefined
+    clearTimeout(pending?.timer)
+    return pending
+  }, [])
+  useLayoutEffect(() => () => { cancelSearch() }, [cancelSearch, covered, routeUrl?.pathname, searchOpen])
   const due = useRef<string | undefined>(undefined)
   const refresh = useCallback(async () => {
     due.current = undefined
@@ -290,16 +302,45 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const handlers = useRef({ perform, deviceAction })
   handlers.current = { perform, deviceAction }
   const layoutHandlers = useMemo(() => ({
-    action: (value: DashboardLayoutAction, node?: string, item?: string) => void handlers.current.perform(value, node, item),
+    action: (value: DashboardLayoutAction, node: DashboardLayoutNode, item?: string) => {
+      if (value.kind === 'route') {
+        const pending = cancelSearch()
+        if (pending && value.presentation === 'page' && node.kind === 'text' && node.selected !== undefined) value = pending.apply(value)
+      }
+      void handlers.current.perform(value, node.id, item)
+    },
+    search: (target: LayoutRoute, key: string, query: string, immediate: boolean) => {
+      cancelSearch()
+      const text = query.trim()
+      // A URL with only a query can open the field too. Keep it open when a chip applies a cleared query.
+      const open = new URL(target.to, origin).searchParams.get('search')
+      const withQuery = (address: string) => {
+        const url = new URL(address, origin)
+        if (open !== null) url.searchParams.set('search', open)
+        if (text) url.searchParams.set(key, text)
+        else url.searchParams.delete(key)
+        return url.pathname + url.search
+      }
+      const apply = (route: LayoutRoute): LayoutRoute => ({
+        ...route, to: withQuery(route.to),
+        ...(route.document && { document: { ...route.document, endpoint: withQuery(route.document.endpoint) } }),
+      })
+      const navigate = () => {
+        pendingSearch.current = undefined
+        void handlers.current.perform(apply({ ...target, replace: true }))
+      }
+      if (immediate) navigate()
+      else pendingSearch.current = { apply, timer: setTimeout(navigate, 250) }
+    },
     deviceAction: (command: DeviceCommand) => void handlers.current.deviceAction(command),
     dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),
-  }), [])
+  }), [cancelSearch, origin])
   const deviceView = useMemo(() => ({ device, states: sheet?.states }), [device, sheet?.states])
   const head = screen?.layout.header
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={layoutInk} origin={host.apiBaseUrl} here={route ? new URL(route, host.apiBaseUrl).pathname : undefined} embeddingOrigin={host.embeddingOrigin}
+      ink={layoutInk} origin={origin} here={routeUrl?.pathname} embeddingOrigin={host.embeddingOrigin}
       acting={acting} failures={failures} suggestedReplies={host.suggestedReplies} {...layoutHandlers} />
   }
   function onPaint(_width: number, height: number) {

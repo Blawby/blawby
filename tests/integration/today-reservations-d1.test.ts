@@ -838,9 +838,9 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     // From each role's Upcoming count, open the exact filtered set and then its card.
     const clean = await task('turnover', stay.id)
     const openFromCount = async (org: Org, bearer: string, category: 'consultation' | 'clean', count: string, cardId: string, userId: string) => {
-      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen.layout.body.children
+      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen.layout
       const cards = (nodes: DashboardLayoutNode[] | undefined) => nodes?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
-      const upcoming = await agenda(`/api/dashboard/today?document=true&org=${org}&range=upcoming`)
+      const upcoming = (await agenda(`/api/dashboard/today?document=true&org=${org}&range=upcoming`)).body.children
       const allCards = cards(upcoming)
       const heading = upcoming?.find(node => node.id === 'today-title')
       assert.equal(heading?.text, `You have ${count}`)
@@ -850,9 +850,11 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       const filter = links?.[0]?.action
       assert.ok(filter?.kind === 'route' && filter.document?.kind === 'agenda')
       assert.equal(filter.to, `/dashboard/${org}?range=upcoming&category=${category}`)
-      const filtered = await agenda(filter.document.endpoint)
+      const layout = await agenda(filter.document.endpoint)
+      const filtered = layout.body.children
       assert.equal(filtered?.find(node => node.id === 'today-title')?.text, `You have ${count}`)
-      const viewAll = filtered?.find(node => node.id === 'today-view-all')?.action
+      const controls = category === 'clean' ? layout.header.children : filtered
+      const viewAll = controls?.find(node => node.id === 'today-view-all')?.action
       assert.ok(viewAll?.kind === 'route')
       assert.equal(viewAll.to, `/dashboard/${org}?range=upcoming`)
       const visible = cards(filtered)

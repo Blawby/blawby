@@ -2166,21 +2166,21 @@ export interface StayCalendarStay {
   dues?: StayCalendarDue[]
 }
 
-/** The exact homes the authorized workspace calendar may read. */
-export function stayCalendarHomeIds(input: { productId: string | null; productIds?: string[]; locationId?: string; search?: string; page?: { after?: [string, string]; size: number } }, viewer = BATCH_VIEWER, includeDisplayName = false): BatchQuery {
+/** The exact homes the authorized workspace calendar may read. A page with no size is every home from its cursor on, each with the name it is ordered by. */
+export function stayCalendarHomeIds(input: { productId: string | null; productIds?: string[]; locationId?: string; search?: string; page?: { after?: [string, string]; size?: number } }, viewer = BATCH_VIEWER): BatchQuery {
   const { productId, productIds, locationId, search, page } = input
   const match = search ? homeNameAndAddressMatch(search, false) : null
   const products = productIds ? { sql: 'c.product_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet(productIds)] }
     : productId ? { sql: 'c.product_id = ?', params: [productId] } : { sql: 'p.active = 1', params: [] }
-  return { query: `SELECT c.product_id AS id${includeDisplayName ? `, ${homeDisplayNameSql} AS display_name` : ''} FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+  return { query: `SELECT c.product_id AS id${page && !page.size ? `, ${homeDisplayNameSql} AS display_name` : ''} FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     ${search ? 'JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id' : ''}
     WHERE c.organization_id = ${viewer.organization} AND ${presentProductSql('p')} AND ${products.sql}
     AND (${viewer.organizationWide} = 1 OR ${homeCalendarMemberScope('c', viewer.member, viewer.role!)})
     ${locationId ? 'AND c.location_id = ?' : ''}
     ${match ? `AND ${match.sql}` : ''}
     ${page?.after ? `AND (${homeDisplayNameSql}, c.product_id) > (?, ?)` : ''}
-    ${page ? `ORDER BY ${homeDisplayNameSql}, c.product_id LIMIT ?` : ''}`,
-    params: [...products.params, ...locationId ? [locationId] : [], ...match?.params ?? [], ...page?.after ?? [], ...page ? [page.size] : []] }
+    ${page?.size ? `ORDER BY ${homeDisplayNameSql}, c.product_id LIMIT ?` : ''}`,
+    params: [...products.params, ...locationId ? [locationId] : [], ...match?.params ?? [], ...page?.after ?? [], ...page?.size ? [page.size] : []] }
 }
 
 /** A home's cover, or its first active gallery photo, by the placement index. */
@@ -2191,7 +2191,7 @@ function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery, driv
 
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar<Stays extends false | undefined = undefined>(
-  input: Parameters<typeof stayCalendarHomeIds>[0] & { from: string; to: string; cancelled?: boolean; includeTimed?: boolean; showBookingWindow?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
+  input: Omit<Parameters<typeof stayCalendarHomeIds>[0], 'page'> & { page?: { after?: [string, string]; size: number }; from: string; to: string; cancelled?: boolean; includeTimed?: boolean; showBookingWindow?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
     /** False for a screen that draws the homes' nights and neither their stays nor their photos: neither is read. */
     stays?: Stays },
 ) {
@@ -2202,10 +2202,8 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
   const viewer = memberFields('merged_set')
   const organization: BatchQuery = { query: viewer.organization, params: [] }
   const homes = stayCalendarHomeIds(input)
-  const { page } = input
-  // The first page needs the full count. A cursor page only needs one extra ID to know whether another page exists.
-  const set = { ...stayCalendarHomeIds({ ...input, page: page?.after && { after: page.after, size: page.size + 1 } }, memberFields('viewer'), Boolean(page)),
-    context: 'viewer', order: page && 'display_name, id' }
+  // A page's set is every home from its cursor on, in order: the page is its first `size`, and its length is how many there are.
+  const set = { ...stayCalendarHomeIds({ ...input, page: input.page && { after: input.page.after } }, memberFields('viewer')), context: 'viewer', order: input.page && 'display_name, id' }
   const shown: BatchQuery = input.page
     ? { query: 'SELECT value AS product_id FROM json_each(merged_set.ids) WHERE key < ?', params: [input.page.size] }
     : { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
@@ -2251,12 +2249,12 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       // A moved stay with no part at these homes on these dates is not on them: the home it is at now did not hold it then.
       const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
         record => shown.has(record.product_id) && (moved.has(record.id) || !staySegmentsFrom(record.segments_json))).map(({ name: _name, ...stay }) => stay)
-      const selectedHomeCount = page ? Number((rows.at(-1)!.results[0] as { home_count: number }).home_count) : listed.length
+      const homeCount = input.page ? Number((rows.at(-1)!.results[0] as { home_count: number }).home_count) : listed.length
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(fields.map(field => [field, home[field]])) as Stays extends false ? Omit<StayCalendarHome, 'photos'> : StayCalendarHome, listing_status: home.listing_status, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
         weekdayRules: new Map<string, StayRestrictedWeekdays>(listed.map(home => [home.product_id, home])),
         stays, segments, records: records as BookedRecordInRange[],
-        homeCount: page?.after ? undefined : selectedHomeCount, hasNextHome: page ? selectedHomeCount > page.size : false,
+        homeCount, hasNextHome: input.page ? homeCount > input.page.size : false,
       }
     },
   }

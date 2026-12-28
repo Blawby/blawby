@@ -35,6 +35,22 @@ async function open(page: Page, path: string) {
   await waitForNuxtHydration(page)
 }
 
+async function expectPhoneTaskStrip(page: Page) {
+  const strip = page.getByTestId('tasks-controls')
+  await expect(strip).toBeInViewport({ ratio: 1 })
+  const chips = strip.locator('[role="tab"], [data-testid="tasks-assigned-to-me"]')
+  await expect.poll(() => chips.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid'))))
+    .toEqual(expect.arrayContaining(['tasks-today', 'tasks-upcoming', 'tasks-history', 'tasks-assigned-to-me', 'tasks-kind-all', 'tasks-kind-booking_review']))
+  await expect.poll(() => chips.evaluateAll(elements => {
+    const centers = elements.map(element => {
+      const { top, height } = element.getBoundingClientRect()
+      return top + height / 2
+    })
+    return Math.max(...centers) - Math.min(...centers)
+  })).toBeLessThanOrEqual(1)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width)
+}
+
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   const home = tenant.products['cabin-03']!
@@ -100,9 +116,11 @@ test('Today renders daily cleaning assignments from the workspace document', asy
       await expect.poll(itemIds).toEqual(expected)
       await open(page, page.url())
       if (category === 'clean') {
+        await expectPhoneTaskStrip(page)
         await expect(page.getByTestId('tasks-upcoming')).toHaveAttribute('aria-selected', 'true')
         await expect(page.getByTestId('tasks-kind-turnover')).toHaveAttribute('aria-selected', 'true')
-        await expect(page.getByTestId('today-full-tasks')).toBeVisible()
+        await expect(page.getByTestId('tasks-kind-turnover')).toBeInViewport({ ratio: 1 })
+        await expect(page.getByTestId('today-full-tasks')).toBeInViewport({ ratio: 1 })
         const toggle = page.getByTestId('tasks-search-toggle')
         const search = page.getByTestId('tasks-search')
         await expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -214,17 +232,35 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
 
     await open(page, pagePath)
     await page.getByTestId('today-tasks').click()
-    const kindFilters = page.getByTestId('tasks-kind-filters')
-    const otherTasks = kindFilters.getByTestId('tasks-kind-booking_review')
-    await expect(kindFilters).toBeInViewport({ ratio: 1 })
+    const strip = page.getByTestId('tasks-controls')
+    const otherTasks = strip.getByTestId('tasks-kind-booking_review')
+    const stripOffset = () => strip.evaluate(element => element.scrollLeft)
+    await expectPhoneTaskStrip(page)
+    await expect.poll(stripOffset).toBe(0)
+    await expect(strip.getByTestId('tasks-today')).toBeInViewport({ ratio: 1 })
     await expect(otherTasks).toBeVisible()
     await expect(otherTasks).not.toBeInViewport()
-    await otherTasks.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-default-strip-phone.png') })
+    const box = await strip.boundingBox()
+    if (!box) throw new Error('The Tasks filter strip has no visible viewport')
+    const scrollDistance = await strip.evaluate(element => element.scrollWidth - element.clientWidth)
+    const swipe = await page.context().newCDPSession(page)
+    await swipe.send('Input.synthesizeScrollGesture', {
+      x: box.x + box.width * 0.8, y: box.y + box.height / 2, gestureSourceType: 'touch',
+      xDistance: -scrollDistance,
+    }).finally(() => swipe.detach())
+    await expect.poll(stripOffset).toBeGreaterThan(0)
     await expect(otherTasks).toBeInViewport({ ratio: 1 })
+    const scrolled = await stripOffset()
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-scrolled-strip-phone.png') })
     await otherTasks.click()
     await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(otherTasks).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => Math.abs(await stripOffset() - scrolled)).toBeLessThanOrEqual(1)
 
     const taskCard = page.getByTestId(`today-item:task:${task.id}`)
+    const firstTask = page.getByTestId(/^today-item:task:/).first()
+    const markDone = page.getByTestId(`today-item-done:task:${task.id}`)
     const openTask = page.getByTestId(`open:task:${task.id}`)
     const searchBar = page.getByTestId('tasks-header').getByTestId('tasks-search-bar')
     const title = searchBar.getByTestId('tasks-title')
@@ -238,8 +274,14 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(search).toHaveCount(0)
     await expect(openTask).toHaveAttribute('href', `${tasksPath}&task_id=${task.id}`)
     await expect(taskCard).toBeInViewport()
+    await expect(markDone).toHaveAccessibleName(platformText('en', 'cms_metadata.today.mark_as_done'))
     await page.screenshot({ path: testInfo.outputPath('today-tasks-empty-search-phone.png') })
     const closedCardTop = await taskCard.evaluate(card => card.getBoundingClientRect().top)
+    const firstTaskBox = () => firstTask.evaluate(card => {
+      const { left, top } = card.getBoundingClientRect()
+      return { id: card.getAttribute('data-testid'), left, top }
+    })
+    const beforeSearch = await firstTaskBox()
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await expect(toggle).toHaveAccessibleName(platformText('en', 'cms.close_search'))
@@ -247,6 +289,9 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(search).toBeFocused()
     await expect(search).toHaveValue('')
     await expect.poll(() => taskCard.evaluate(card => card.getBoundingClientRect().top)).toBe(closedCardTop)
+    await expect.poll(firstTaskBox).toEqual(beforeSearch)
+    await expectPhoneTaskStrip(page)
+    await expect.poll(async () => Math.abs(await stripOffset() - scrolled)).toBeLessThanOrEqual(1)
     await page.screenshot({ path: testInfo.outputPath('today-tasks-empty-focused-search-phone.png') })
     await search.fill('unlisted task search')
     await expect(page.getByTestId('tasks-empty-text')).toBeVisible()
@@ -319,7 +364,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(page).toHaveURL(new URL(pagePath, baseURL).href)
     await page.getByTestId('today-count-task').click()
     await expect(page).toHaveURL(new URL(`${pagePath}?category=task`, baseURL).href)
-    const markDone = page.getByTestId(`today-item-done:task:${task.id}`)
+    await expectPhoneTaskStrip(page)
     await expect(markDone).toBeVisible()
     await openTask.click()
     await expect(page).toHaveURL(new URL(`${pagePath}?category=task&task_id=${task.id}`, baseURL).href)

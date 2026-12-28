@@ -104,19 +104,16 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
     ...workspaceAgendaDestination(slug, locale, list.range === 'history' ? 'today' : list.range) }
   const fullTasks: Node[] = count ? [{ ...label('today-full-tasks', title, 'toolbar_filter'),
     action: { kind: 'route', presentation: 'page', ...destination(list) } }] : []
-  const filters = [
-    ...kindChips.filter(chip => chip.selected),
-    { ...label('tasks-assigned-to-me', mine, assignedToMe ? 'toolbar_filter_on' : 'toolbar_filter'), selected: assignedToMe,
-      action: count ? countRoute(count, { assignee }) : filter({ assignee }) },
-    chip('tasks-kind-all', all, !count && !selectedKinds.size, filter({ kind: undefined })),
-    ...kindChips.filter(chip => !chip.selected),
-  ]
-  const body: Node[] = [
-    { id: 'tasks-ranges', kind: client.surface === 'compact' ? 'scroll_row' : 'row',
-      style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.work_view'),
-      children: (['today', 'upcoming', 'history'] as const).map(range => chip('tasks-' + range, ranges[range], list.range === range,
-        count && list.range === range ? countRoute(count) : filter({ range }))) },
-  ]
+  const mineChip = { ...label('tasks-assigned-to-me', mine, assignedToMe ? 'toolbar_filter_on' : 'toolbar_filter'), selected: assignedToMe,
+    action: count ? countRoute(count, { assignee }) : filter({ assignee }) }
+  const allChip = chip('tasks-kind-all', all, !count && !selectedKinds.size, filter({ kind: undefined }))
+  const rangeTabs: Node = {
+    id: 'tasks-ranges', kind: 'row', style: client.surface === 'native' ? 'tasks_toolbar' : 'tasks_filter_tabs',
+    role: 'tablist', accessibility_label: t('cms.work_view'),
+    children: (['today', 'upcoming', 'history'] as const).map(range => chip('tasks-' + range, ranges[range], list.range === range,
+      count && list.range === range ? countRoute(count) : filter({ range }))),
+  }
+  const body: Node[] = []
   const search = count ? taskCountDestination(slug, locale, count.category, { ...count.list, q: undefined }, undefined, true)
     : destination({ ...list, q: undefined, after: undefined })
   const heading: Node = { ...label('tasks-title', title, 'tasks_title'), role: 'heading' }
@@ -126,7 +123,9 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
   if (client.surface === 'native') {
     // Released layout decoders support ordinary rows and external routes.
     styles.tasks_native_filters = { ...styles.tasks_toolbar, wrap: true }
-    body.push({ id: 'tasks-kind-filters', kind: 'row', style: 'tasks_native_filters', children: [...fullTasks, ...filters] })
+    body.push(rangeTabs, { id: 'tasks-kind-filters', kind: 'row', style: 'tasks_native_filters', children: [
+      ...fullTasks, ...kindChips.filter(chip => chip.selected), mineChip, allChip, ...kindChips.filter(chip => !chip.selected),
+    ] })
     if (list.q) body.push(label('tasks-search-query', platformText(locale, 'cms.search_value_1', { value_1: list.q }), 'caption'))
     const redirect = count ? taskCountDestination(slug, locale, count.category, count.list, undefined, true) : destination(list)
     header.children!.push(heading)
@@ -134,14 +133,16 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
       action: { kind: 'route', presentation: 'external', to: new URL(buildPostLoginUrl({ redirect: redirect.to }), client.webOrigin).href },
     })
   } else {
-    styles.tasks_filter_tabs = { ...styles.tasks_toolbar, fill_width: false, grow: true }
+    styles.tasks_filter_tabs = { ...styles.tasks_toolbar, fill_width: false }
     styles.tasks_search_bar = { ...styles.filters, gap: 8, grow: true }
     styles.tasks_search = { ...styles.filter, grow: true, padding_x: 12, align: 'start', text_align: 'start' }
-    body.push({ id: 'tasks-controls', kind: 'row', style: 'tasks_toolbar', children: [
-      ...fullTasks,
-      { id: 'tasks-kind-filters', kind: 'scroll_row', style: 'tasks_filter_tabs', role: 'tablist',
-        accessibility_label: t('cms.type'), children: filters },
-    ] })
+    if (count) styles.tasks_count_strip = { ...styles.tasks_filter_tabs, grow: true }
+    const strip: Node = { id: 'tasks-controls', kind: 'scroll_row', style: count ? 'tasks_count_strip' : 'tasks_toolbar', children: [
+      rangeTabs,
+      { id: 'tasks-kind-filters', kind: 'row', style: 'tasks_filter_tabs', role: 'tablist',
+        accessibility_label: t('cms.type'), children: [allChip, mineChip, ...kindChips] },
+    ] }
+    body.push(count ? { id: 'tasks-count-row', kind: 'row', style: 'tasks_toolbar', children: [strip, ...fullTasks] } : strip)
     header.children!.push({
       id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', accessibility_label: t('cms.close_search'), children: [
         heading,

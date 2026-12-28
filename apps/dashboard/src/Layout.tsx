@@ -52,6 +52,11 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
     textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
   }
 }
+// A filtered URL can open with its selected tab beyond the first screenful.
+function revealTab(tab: React.ComponentRef<typeof Pressable> | null) {
+  if (tab instanceof HTMLElement) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
 export function Layout(props: Props) {
   const { node, styles, ink, device, deviceStates, busy } = props
   const [width, setWidth] = useState(0)
@@ -144,7 +149,8 @@ export function Layout(props: Props) {
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both.
     const nested = link && node.role === 'listitem'
     const keepsSearch = node.selected !== undefined || node.id === 'today-full-tasks'
-    const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    const pressable = <Pressable ref={Platform.OS === 'web' && node.role === 'tab' && node.selected ? revealTab : undefined}
+      {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, keepsSearch) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }

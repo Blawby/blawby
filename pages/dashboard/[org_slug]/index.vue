@@ -37,14 +37,16 @@ const documentPath = computed(() => {
   }
   return agendaPath + stringifyQuery({ ...agendaQuery.value, q: tasksView.value ? route.query.q : undefined })
 })
-// A count's search URL adds view=tasks. Keep the count as the screen identity
-// while the query changes. Leaving the list discards its pending search.
+// Changing a work filter updates the document in place so the strip keeps its
+// scroll position. A count stays the same screen when search adds view=tasks.
 const screenKey = computed(() => {
   if (taskId.value || route.query.task_id !== undefined) return documentPath.value
   const query = agendaQuery.value
   return agendaPath + stringifyQuery({
     ...query,
-    range: query.range === undefined ? 'today' : query.range,
+    kind: undefined,
+    assignee: undefined,
+    range: tasksView.value && !query.category ? undefined : query.range ?? 'today',
     view: query.category ? undefined : query.view,
   })
 })

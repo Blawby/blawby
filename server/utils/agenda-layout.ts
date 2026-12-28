@@ -71,6 +71,7 @@ export function businessTodayScreen(
   if (released) {
     styles.count_heading = { fill_width: true, align: 'center', justify: 'center', wrap: true, gap: dashboardPresentation.gap / 2 }
     styles.count_literal = { ...styles.heading, fill_width: false, font_size: 20, font_weight: 600, line_height: 28 }
+    styles.count_link = { ...styles.count_literal, foreground: 'accent', min_height: dashboardFilterChip.min_height, justify: 'center' }
   }
   const ranges = agendaFilters(workspaceAgendaFilters(slug, locale), range, locale)
   const headerChildren: Node[] = [ranges]
@@ -102,7 +103,7 @@ export function businessTodayScreen(
     if (category || !parts) return label
     const children = parts.map((part, index): Node => ({
       id: `${id}:${part.category ?? index}`, kind: 'text', text: part.text,
-      ...(released ? { style: part.category ? 'filter' : 'count_literal' } : {}),
+      ...(released ? { style: part.category ? 'count_link' : 'count_literal' } : {}),
       ...(part.category ? { accessibility_label: part.text,
         action: { kind: 'route', presentation: 'page', ...workspaceAgendaTarget(slug, range, locale, workspaceTodayPath(slug, range, part.category)) } } : {}),
     }))

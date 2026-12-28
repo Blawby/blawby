@@ -149,6 +149,14 @@ export const hostHoldsCleanSql = (task: string) => `(${task}.kind = 'turnover' A
   SELECT ${jobAssigneeSql('host_home.organization_id', 'host_home.assigned_member_id')} FROM product_booking_configs host_home
   WHERE host_home.organization_id = ${task}.organization_id AND host_home.product_id = ${task}.product_id))`
 
+function confirmedTurnover(task: TaskRow): boolean {
+  return task.kind === 'turnover' && Boolean(task.accepted_member_id) && task.accepted_member_id === task.assigned_member_id
+}
+
+function acceptedByViewer(task: TaskRow, viewer: TaskViewer): boolean {
+  return confirmedTurnover(task) && task.assigned_member_id === viewer.memberId
+}
+
 // ---------------------------------------------------------------------------
 // Subject writes. Each returns statements for the batch that changes the
 // subject, so the task and its subject commit together.
@@ -1208,7 +1216,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const mine = assignee?.you ?? false
   const reachable = viewer.manage || mine || PERSON_WORK.has(row.kind) || row.kind === 'booking_change'
   const personClosed = (row.status === 'done' || row.status === 'skipped') && row.closed_by_user_id !== null
-  const confirmed = row.kind === 'turnover' && Boolean(row.accepted_member_id) && row.accepted_member_id === row.assigned_member_id
+  const confirmed = confirmedTurnover(row)
   const host_held = context.hostHeld.has(row.id)
   const confirmation: TaskView['confirmation'] = row.kind !== 'turnover' || row.status !== 'open' ? null : {
     state: confirmed || host_held ? 'confirmed' : offered ? 'offered' : 'not_confirmed',
@@ -1456,6 +1464,10 @@ export function prepareTask(taskId: string, { view = 'screen', now = new Date(),
       if (row.awaiting_first_post && !task.claim) {
         task.can.accept = false
         task.can.decline = false
+        if (acceptedByViewer(row, viewer)) {
+          task.can.complete = false
+          if (task.action?.type === 'complete') task.action = null
+        }
       }
       return task
     },
@@ -1741,8 +1753,9 @@ export async function taskViewForUser(db: DbClient, env: MediaLinkEnv, organizat
 }
 
 export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, now = new Date()): Promise<TaskView> {
-  const row = await readTaskRow(db, viewer, taskId)
-  return present(row, viewer, await loadContext(db, viewer, [row]), now)
+  const plan = prepareTask(taskId, { view: 'json', now })
+  const member = membershipByIdQuery(viewer.principal.organizationId, viewer.principal.userId)
+  return plan.read(await executeBatch(db, plan.queries.map(statement => withViewer(member, statement)), { operation: 'Read task detail' }), viewer)
 }
 
 // ---------------------------------------------------------------------------
@@ -2033,15 +2046,17 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const itemOrder = checked ? checked.items.filter(item => itemPhotos.has(item.id)).map(item => item.id) : []
   const photos = [...itemOrder.map(id => itemPhotos.get(id)!), ...input.photos ?? []]
   const authored = note !== null || photos.length > 0 || checked !== null || skippedChecklist
+  const requiresAssignmentPost = input.status === 'done' && acceptedByViewer(current, viewer)
   // A job closes in its conversation too: "Done" is the person's own message there, and nobody is alerted.
   // The conversation that carries this job is the one its automatic post went to, and the closer must still sit in it.
   // A maintenance job's conversation is its place's, with no booking.
   const hasThread = current.kind === 'maintenance' || (view.booking_id && isJobTask(current))
   const thread = hasThread ? await queryFirst<{ id: string | null }>(db, `WITH t(id, product_id, organization_id, booking_id, assigned_member_id, kind, subject_type) AS (VALUES (?, ?, ?, ?, ?, ?, ?))
-    SELECT (${jobConversationSql('t', { booking: 't.booking_id', user: '?' })}) AS id FROM t`,
+    SELECT (${jobConversationSql('t', { booking: 't.booking_id', user: '?', requireCurrentPost: requiresAssignmentPost })}) AS id FROM t`,
   [current.id, current.product_id, organizationId, view.booking_id, current.assigned_member_id, current.kind, current.subject_type, viewer.principal.userId]) : null
   const conversationId = thread?.id
-  if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
+  if (authored && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
+  if (!conversationId && requiresAssignmentPost) jobConversationPending(viewer)
   const assetIds = await uploadMessagePhotos(db, input.env, organizationId, photos, { source: 'uploaded', userId: viewer.principal.userId },
     MAX_MESSAGE_PHOTOS + itemOrder.length, 'cloudflare_r2').catch((error: unknown) => {
     if (error instanceof MessagePhotoRejection) throw new HTTPError({ statusCode: 422, message: error.message, data: { code: 'INVALID_PHOTO', field: 'photos' }, cause: error })
@@ -2071,7 +2086,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
     { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_VERSION_CONFLICT') END" },
     taskEventQuery(viewer, current, input.status === 'done' ? 'task.completed' : 'task.skipped', { after: { status: input.status } }),
     ...message?.queries ?? [],
-    ...(message && authored ? [
+    ...(message && (authored || requiresAssignmentPost) ? [
       { query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM messages WHERE id = ?) THEN NULL ELSE json('TASK_THREAD_ACCESS_CHANGED') END", params: [message.id] },
       ...messagePhotoPlacements(organizationId, message.id, assetIds, now),
       ...[...new Set(submission?.items.flatMap(item => item.reference_photo ? [item.reference_photo.id] : []) ?? [])].map((assetId, sortOrder) =>
@@ -2113,6 +2128,11 @@ const DECLINE_REASON_MAX = 500
 
 export const acceptedCleanLine = (name: string) => `${name} accepted this clean.`
 
+function jobConversationPending(viewer: TaskViewer): never {
+  const { event } = viewer.principal
+  fail(409, 'JOB_CONVERSATION_PENDING', platformText(event ? applicationLocale(event) : 'en', 'cms.task_conversation_unavailable'), 'task_id')
+}
+
 async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string> {
   const row = await queryFirst<{ name: string }>(db, 'SELECT u.name FROM user u WHERE u.id = ?', [viewer.principal.userId])
   if (!row) throw new Error(`User ${viewer.principal.userId} is missing`)
@@ -2125,7 +2145,7 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
  * assignment is posted is announced by that first post.
  */
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
-  const { organizationId, userId, event } = viewer.principal
+  const { organizationId, userId } = viewer.principal
   const reader = { booking: jobBookingIdSql('t'), user: '?', requireCurrentPost: true }
   const conversation: BatchQuery = {
     query: `(SELECT (${jobConversationSql('t', reader)}) FROM tasks t WHERE t.organization_id = ? AND t.id = ?)`,
@@ -2134,7 +2154,7 @@ async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, 
   let conversationId: string | BatchQuery = conversation
   if (!allowUnposted) {
     const thread = await queryFirst<{ id: string | null }>(db, `SELECT ${conversation.query} AS id`, conversation.params)
-    if (!thread?.id) fail(409, 'JOB_CONVERSATION_PENDING', platformText(event ? applicationLocale(event) : 'en', 'cms.task_conversation_unavailable'), 'task_id')
+    if (!thread?.id) jobConversationPending(viewer)
     conversationId = thread.id
   }
   return messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,

@@ -34,6 +34,25 @@ export function agendaToTodayCard(item: AgendaItem, input: { resolved_at: string
 /** How far ahead the business's Upcoming reads its reservations, and so how far ahead a booked client is offered a welcome. */
 export const UPCOMING_RESERVATION_DAYS = 30
 
+export type TodayRange = 'today' | 'upcoming'
+
+export const TODAY_CATEGORY_LABELS = {
+  reservation: { today: 'cms_metadata.today.count_reservation_count_reservations', upcoming: 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations' },
+  consultation: { today: 'cms_metadata.today.count_consultation_count_consultations', upcoming: 'cms_metadata.today.count_upcoming_consultation_count_upcoming_consultations' },
+  class: { today: 'cms_metadata.today.count_class_count_classes', upcoming: 'cms_metadata.today.count_upcoming_class_count_upcoming_classes' },
+  clean: { today: 'cms_metadata.today.count_home_to_clean_count_homes_to_clean', upcoming: 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean' },
+  follow_up: { today: 'cms_metadata.today.count_follow_up_count_follow_ups', upcoming: 'cms_metadata.today.count_upcoming_follow_up_count_upcoming_follow_ups' },
+  request: { today: 'cms_metadata.today.count_request_count_requests', upcoming: 'cms_metadata.today.count_upcoming_request_count_upcoming_requests' },
+  change: { today: 'cms_metadata.today.count_change_request_count_change_requests', upcoming: 'cms_metadata.today.count_upcoming_change_request_count_upcoming_change_requests' },
+  message: { today: 'cms_metadata.today.count_message_that_didn_t_send_count_messages_that_didn_t_send', upcoming: 'cms_metadata.today.count_upcoming_message_that_didn_t_send_count_upcoming_messages_that_didn_t_send' },
+  task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
+  listing_issue: { today: 'cms_metadata.today.count_listing_issue_count_listing_issues', upcoming: 'cms_metadata.today.count_upcoming_listing_issue_count_upcoming_listing_issues' },
+  payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
+} as const
+
+export type TodayCategory = keyof typeof TODAY_CATEGORY_LABELS
+export type TodayHeadingPart = string | { category: TodayCategory; label: string }
+
 /** Business Today tiles supported by released native clients. */
 export type TodayIcon = 'i-lucide-house' | 'i-lucide-ticket' | 'i-lucide-scale' | 'i-lucide-utensils'
   | 'i-lucide-calendar-check' | 'i-lucide-list-checks' | 'i-lucide-credit-card' | 'i-lucide-package'

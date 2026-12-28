@@ -3,6 +3,7 @@
 </template>
 
 <script setup lang="ts">
+import { stringifyQuery } from 'vue-router'
 import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
 const route = useRoute()
 const { t, locale } = useI18n()
@@ -15,9 +16,11 @@ const documentPath = computed(() => {
     if (!organizationId.value) throw createError({ statusCode: 404, statusMessage: t('cms.organization_not_found') })
     return `/api/organizations/${encodeURIComponent(organizationId.value)}/tasks/${encodeURIComponent(taskId.value)}?document=true`
   }
-  return '/api/dashboard/today?' + new URLSearchParams({
+  return '/api/dashboard/today?' + stringifyQuery({
     document: 'true', range: route.query.range === 'upcoming' ? 'upcoming' : 'today', locale: locale.value,
     org: String(route.params.org_slug),
+    category: route.query.category,
+    task_id: route.query.task_id,
   })
 })
 

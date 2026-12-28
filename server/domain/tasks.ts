@@ -680,22 +680,23 @@ async function loadContext(db: DbClient, viewer: TaskViewer, rows: TaskRow[]): P
 
 const initialOf = (name: string) => name.trim().charAt(0).toUpperCase()
 
-function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date): TaskView {
+function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, locale?: string): TaskView {
   const zone = row.timezone
   const today = localDateAt(now, zone)
-  const time = (instant: string) => formatTimestamp(instant, 'en', zone, { hour: 'numeric', minute: '2-digit' })
-  const day = (instant: string) => formatTimestamp(instant, 'en', zone, { weekday: 'short', month: 'short', day: 'numeric' })
-  const calendarDay = (date: string) => formatCalendarDate(date, 'en', { weekday: 'short', month: 'short', day: 'numeric' })
+  const wording = (legacy: string, key: string, values?: Record<string, string | number>) => locale === undefined ? legacy : platformText(locale, key, values)
+  const time = (instant: string) => formatTimestamp(instant, locale ?? 'en', zone, { hour: 'numeric', minute: '2-digit' })
+  const day = (instant: string) => formatTimestamp(instant, locale ?? 'en', zone, { weekday: 'short', month: 'short', day: 'numeric' })
+  const calendarDay = (date: string) => formatCalendarDate(date, locale ?? 'en', { weekday: 'short', month: 'short', day: 'numeric' })
   const sameDay = (a: string, b: string) => localDateAt(new Date(a), zone) === localDateAt(new Date(b), zone)
   const product = row.product_id ? context.product(row.product_id) : null
   const place = product?.name ?? (row.location_id ? context.locations.get(row.location_id) ?? null : null)
   const member = row.assigned_member_id ? context.people.get(row.assigned_member_id) : null
-  const assignee: TaskPerson | null = row.assigned_member_id && member ? { type: 'member', id: row.assigned_member_id, name: member.userId === viewer.principal.userId ? 'You' : member.name, initial: initialOf(member.name), you: member.userId === viewer.principal.userId } : null
+  const assignee: TaskPerson | null = row.assigned_member_id && member ? { type: 'member', id: row.assigned_member_id, name: member.userId === viewer.principal.userId ? wording('You', 'cms.you_08b041') : member.name, initial: initialOf(member.name), you: member.userId === viewer.principal.userId } : null
   const closerName = row.closed_by_user_id === null ? null : row.closed_by_user_id === viewer.principal.userId ? 'You' : context.users.get(row.closed_by_user_id) ?? 'A former member'
   const closer: TaskPerson | null = closerName === null ? null : { type: 'member', id: row.closed_by_user_id!, name: closerName, initial: initialOf(closerName === 'You' ? context.users.get(row.closed_by_user_id!) ?? 'Y' : closerName), you: closerName === 'You' }
   const conversation = (conversation_id: string | null) => conversation_id ? guestConversationPath(context.slug, conversation_id) : null
   const bookingPath = (bookingId: string) => bookingEditorPath(context.slug, bookingId)
-  const who = (name: string | null) => name ? firstName(name) : 'Guest'
+  const who = (name: string | null) => name ? firstName(name) : wording('Guest', context.vertical === 'service' ? 'cms_metadata.stay.client' : 'cms.guest')
   let status_line: string | null = null, title = '', when: string | null = null, detail: string | null = null, error: string | null = null, path: string | null = null
   let booking_id = row.subject_type === 'booking' ? row.subject_id : null
   let conversation_id: string | null = null
@@ -711,20 +712,23 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       const stay = context.stay(row.subject_id!)
       if (!stay || !product) throw new Error(`Turnover ${row.id} has no stay or home`)
       booking_id = stay.id
-      title = `Clean up after ${guestGroup(stay.guest_name, stay.adults + stay.children)}`
+      const group = guestGroup(stay.guest_name, stay.adults + stay.children, locale)
+      title = wording(`Clean up after ${group}`, 'cms_metadata.today.clean_up_after_group', { group })
       status_line = product.name
       // The stored window: checkout, and the next arrival when it is the same day.
       const checkout = row.starts_at === null ? null : time(row.starts_at)
-      checkoutSide = { label: 'Checkout', time: checkout ?? 'Time not set', guest: who(stay.guest_name) }
+      const untimed = wording('Time not set', 'cms_metadata.today.time_not_set')
+      checkoutSide = { label: 'Checkout', time: checkout ?? untimed, guest: who(stay.guest_name) }
       const next = context.arrival(stay)
       const cleanDay = row.starts_at === null ? stay.check_out_date : bookingDay(row.starts_at, zone)
       const arrival = next?.check_in_date === cleanDay ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null
       checklist = resolveTaskChecklist(product.checklist, arrival, isOrganizationWideRole(viewer.principal.role))
       if (next) {
-        const localTime = row.due_at === null ? 'Time not set' : time(row.due_at)
+        const localTime = row.due_at === null ? untimed : time(row.due_at)
         const party = next.adults + next.children
+        const guests = wording(`${party} ${party === 1 ? 'guest' : 'guests'}`, 'cms_metadata.stay.value_guest_value_guests', { count: party, value: party })
         checkinSide = { label: 'Check-in', time: next.check_in_date === stay.check_out_date ? localTime : `${calendarDay(next.check_in_date)}, ${localTime}`,
-          guest: `${who(next.guest_name)} · ${party} ${party === 1 ? 'guest' : 'guests'}` }
+          guest: `${who(next.guest_name)} · ${guests}` }
       }
       when = checkout && row.due_at !== null && sameDay(row.starts_at!, row.due_at) ? `${checkout} – ${time(row.due_at)}` : checkout
       // The job as its team reads it: "Clean Ocean Avenue Studio after Parity checks out, Sun Nov 15, 11:00 AM."
@@ -741,14 +745,16 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       booking_id = message.booking_id
       // Only what our own record knows: the message, and that it did not send.
       error = `${message.template_title} didn’t send`
-      detail = message.unreachable_reason ?? (message.status === 'needs_review' ? 'Its send was already used for a different message. Check the conversation before sending it again.' : 'You can send it yourself from the conversation.')
+      detail = message.unreachable_reason ?? (message.status === 'needs_review'
+        ? wording('Its send was already used for a different message. Check the conversation before sending it again.', 'cms.review')
+        : wording('You can send it yourself from the conversation.', 'cms_metadata.today.send_it_yourself'))
       const stay = context.stay(message.booking_id)
       if (stay) {
         const home = context.product(stay.product_id)?.name ?? null
         const arrival = stay.check_in_date > today
           ? stay.check_in_date === addLocalDays(today, 1) ? 'Arriving tomorrow' : `Arriving ${calendarDay(stay.check_in_date)}`
           : stay.check_in_date === today ? 'Arriving today' : stay.check_out_date > today ? 'Staying now' : `Checked out ${calendarDay(stay.check_out_date)}`
-        status_line = [arrival, home].filter(Boolean).join(' · ')
+        status_line = [locale === undefined ? arrival : null, home].filter(Boolean).join(' · ')
         title = who(stay.guest_name)
         path = conversation(message.conversation_id) ?? bookingPath(message.booking_id)
         action = { type: 'open', label: message.conversation_id ? 'Open conversation' : 'Open stay', path }
@@ -757,11 +763,12 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
         const record = context.records.get(message.booking_id)
         if (!record) throw new Error(`Delivery task ${row.id} has no booking`)
         const request = record.conversation_id ? context.requests.get(record.conversation_id) : undefined
-        title = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? 'Guest'
+        title = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? who(null)
         status_line = [`${day(record.starts_at)}, ${time(record.starts_at)}`, place].filter(Boolean).join(' · ')
         path = conversation(message.conversation_id)
         action = path ? { type: 'open', label: 'Open conversation', path } : { type: 'complete', label: 'Done' }
       }
+      error = wording(error, 'cms_metadata.today.message_to_guest_didn_t_send', { message: message.template_title, guest: title })
       sheet = { heading: 'Message', title, date: null }
       face = 'compact'
       avatar = { initial: initialOf(title), tone: 'cool' }
@@ -772,8 +779,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       const request = record?.conversation_id ? context.requests.get(record.conversation_id) : undefined
       if (!record?.conversation_id || !request) throw new Error(`Review task ${row.id} has no booking conversation`)
       conversation_id = record.conversation_id
-      title = request.guest_name ? firstName(request.guest_name) : request.participant ?? 'Guest'
-      status_line = ['Waiting for your approval', place].filter(Boolean).join(' · ')
+      title = request.guest_name ? firstName(request.guest_name) : request.participant ?? who(null)
+      status_line = [wording('Waiting for your approval', 'cms_metadata.today.review_the_request'), place].filter(Boolean).join(' · ')
       const nights = record.unit === 'nights'
       const checkin = nights ? bookingDay(record.starts_at, record.timezone) : null
       const checkout = nights ? bookingDay(record.ends_at, record.timezone) : null
@@ -792,9 +799,11 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       const request = conversation_id ? context.requests.get(conversation_id) : undefined
       if (!conversation_id || !request) throw new Error(`Change task ${row.id} has no booking conversation`)
       booking_id = stay?.id ?? (record ? row.subject_id : null)
-      title = request.guest_name ? firstName(request.guest_name) : request.participant ?? 'Guest'
-      const status = row.starts_at === null ? 'Change requested'
-        : row.starts_at > now.toISOString() ? 'Change proposal waiting on the guest' : 'Change proposal expired'
+      title = request.guest_name ? firstName(request.guest_name) : request.participant ?? who(null)
+      const status = row.starts_at === null ? wording('Change requested', 'cms.change_requested')
+        : row.starts_at > now.toISOString()
+          ? wording('Change proposal waiting on the guest', 'cms.waiting_for_value_1_to_respond', { value_1: title })
+          : wording('Change proposal expired', 'cms.expired')
       status_line = [status, place].filter(Boolean).join(' · ')
       detail = record ? `${day(record.starts_at)}, ${time(record.starts_at)}` : null
       path = booking_id ? bookingPath(booking_id) : null
@@ -809,11 +818,13 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       // The guest's words are context: a job whose report left with its conversation is still the job.
       const report = row.subject_type === 'message' ? context.reports.get(row.subject_id!) : undefined
       title = row.title!
-      status_line = ['Maintenance', place].filter(Boolean).join(' · ')
+      status_line = [wording('Maintenance', 'cms_metadata.registry.maintenance_17ccfa'), place].filter(Boolean).join(' · ')
       // What the guest said, by first name: the job's people read it without the guest's conversation.
       if (report?.body) {
         const words = report.body.length > REPORT_QUOTE_MAX ? `${report.body.slice(0, REPORT_QUOTE_MAX - 1).trimEnd()}…` : report.body
-        detail = `${report.guest_name ? firstName(report.guest_name) : report.participant ?? 'The guest'} wrote: “${words}”`
+        const reporter = report.guest_name ? firstName(report.guest_name) : report.participant ?? wording('The guest', 'cms.guest')
+        detail = locale === undefined ? `${reporter} wrote: “${words}”`
+          : `${platformText(locale, 'cms.reported_by_value_1', { value_1: reporter })}\n“${words}”`
       }
       // The guest's conversation opens for the people who manage the business.
       conversation_id = viewer.manage && report ? report.conversation_id : null
@@ -826,10 +837,12 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       const order = context.orders.get(row.subject_id!)
       if (!order) throw new Error(`Order task ${row.id} has no order`)
       const shipping = order.delivery_method === 'shipping'
-      title = shipping ? `Ship order #${order.number} to ${who(order.guest_name)}` : `Order #${order.number} for pickup by ${who(order.guest_name)}`
-      status_line = [shipping ? `Ship to ${order.country ?? ''}`.trim() : 'Pickup', place].filter(Boolean).join(' · ')
+      const buyer = order.guest_name ? firstName(order.guest_name) : wording('Guest', 'cms_metadata.today.the_buyer')
+      title = wording(shipping ? `Ship order #${order.number} to ${buyer}` : `Order #${order.number} for pickup by ${buyer}`,
+        shipping ? 'cms_metadata.today.ship_order_number_to_buyer' : 'cms_metadata.today.order_number_for_pickup_by_buyer', { number: order.number, buyer })
+      status_line = [shipping ? wording(`Ship to ${order.country ?? ''}`.trim(), 'shop.shipping') : wording('Pickup', 'cms.pickup'), locale && shipping ? order.country : null, place].filter(Boolean).join(' · ')
       detail = order.items
-      when = row.due_at ? `Ship by ${day(row.due_at)}` : null
+      when = row.due_at ? wording(`Ship by ${day(row.due_at)}`, 'cms_metadata.today.ship_by_date', { date: day(row.due_at) }) : null
       conversation_id = order.conversation_id
       path = conversation(conversation_id)
       action = path ? { type: 'open', label: shipping ? 'Ship' : 'Collected', path } : null
@@ -840,7 +853,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       break
     }
     case 'custom':
-      status_line = ['Task', place].filter(Boolean).join(' · ')
+      status_line = locale === undefined ? ['Task', place].filter(Boolean).join(' · ') : place
       title = row.title!
       detail = row.notes
       sheet = { heading: 'Task', title, date: row.due_at ? day(row.due_at) : null }
@@ -848,13 +861,16 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
       break
   }
   // Its next guests have arrived: the clean can still be closed late, but it is no longer today's work.
-  if (row.kind === 'turnover' && row.status === 'open' && row.due_at !== null && row.due_at <= now.toISOString()) status_line = `Not marked done · ${status_line}`
+  if (row.kind === 'turnover' && row.status === 'open' && row.due_at !== null && row.due_at <= now.toISOString()) status_line = `${wording('Not marked done', 'cms_metadata.today.not_cleaned_yet')} · ${status_line}`
   if (row.status !== 'open') {
     face = 'compact'
     when = null
     error = null
     const at = sameDay(row.closed_at!, now.toISOString()) ? time(row.closed_at!) : day(row.closed_at!)
-    status_line = `${row.status === 'done' ? 'Done' : row.status === 'skipped' ? PERSON_WORK.has(row.kind) ? 'Skipped' : 'Dismissed' : 'Cancelled'} at ${at}`
+    const closed = row.status === 'done' ? wording('Done', 'cms.done') : row.status === 'skipped'
+      ? PERSON_WORK.has(row.kind) ? wording('Skipped', 'cms.skipped') : wording('Dismissed', 'cms.dismissed')
+      : wording('Cancelled', 'cms.cancelled')
+    status_line = locale === undefined ? `${closed} at ${at}` : `${closed} · ${at}`
     detail = null
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.
@@ -904,7 +920,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
 // Reads.
 // ---------------------------------------------------------------------------
 
-export interface TaskListQuery { range: 'today' | 'upcoming'; assignee: 'me' | 'all' | string; location_id?: string; status?: TaskStatus; kind?: TaskKind }
+export interface TaskListQuery { range: 'today' | 'upcoming'; assignee: 'me' | 'all' | string; location_id?: string; status?: TaskStatus; kind?: TaskKind | readonly TaskKind[]; q?: string }
 
 const STATUSES: readonly TaskStatus[] = ['open', 'done', 'skipped', 'cancelled']
 
@@ -914,9 +930,10 @@ export function parseTaskListQuery(query: Record<string, unknown>, defaults: Par
   if (range !== 'today' && range !== 'upcoming') fail(400, 'INVALID_TASK_QUERY', 'range must be today or upcoming', 'range')
   const status = read('status')
   if (status !== undefined && !STATUSES.includes(status as TaskStatus)) fail(400, 'INVALID_TASK_QUERY', 'status must be open, done, skipped or cancelled', 'status')
-  const kind = read('kind')
-  if (kind !== undefined && !TASK_KINDS.includes(kind as TaskKind)) fail(400, 'INVALID_TASK_QUERY', `kind must be one of ${TASK_KINDS.join(', ')}`, 'kind')
-  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind: kind as TaskKind | undefined }
+  const kinds = read('kind')?.split(',').map(value => value.trim()) as TaskKind[] | undefined
+  if (kinds?.some(kind => !TASK_KINDS.includes(kind))) fail(400, 'INVALID_TASK_QUERY', `kind must be one of ${TASK_KINDS.join(', ')}`, 'kind')
+  const kind = kinds?.length === 1 ? kinds[0] : kinds
+  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind, q: read('q')?.trim() || undefined }
 }
 
 /** Today's open work in the owner's order: failed deliveries, turnovers, then everything else. */
@@ -939,7 +956,8 @@ export function prepareTaskList(query: TaskListQuery, now = new Date()) {
   if (query.assignee === 'me') filters.push(`t.assigned_member_id = ${BATCH_VIEWER.member}`)
   else if (query.assignee !== 'all') { filters.push('t.assigned_member_id = ?'); params.push(query.assignee) }
   if (query.location_id) { filters.push('t.location_id = ?'); params.push(query.location_id) }
-  if (query.kind) { filters.push('t.kind = ?'); params.push(query.kind) }
+  if (typeof query.kind === 'string') { filters.push('t.kind = ?'); params.push(query.kind) }
+  else if (query.kind) { filters.push('t.kind IN (SELECT value FROM json_each(?))'); params.push(d1JsonStringSet(query.kind)) }
   const closedSince = new Date(now.getTime() - 2 * 86_400_000).toISOString()
   const statusSql = query.status ? 't.status = ?' : `((t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
   const statusParams = query.status ? [query.status] : [now.toISOString(), query.range, closedSince]
@@ -973,7 +991,19 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
   const shown = rows.filter(row => query.range === 'today' ? isToday(row) : row.status === 'open' && !isToday(row))
   if (!shown.length) return { resolved_at: now.toISOString(), sections: [] }
   const context = await taskContext(viewer.principal.env, organizationId, rows, related)
-  const views = shown.map(row => ({ row, view: present(row, viewer, context, now) }))
+  const search = query.q?.toLowerCase()
+  // Search the complete scoped range using the names the viewer's cards expose.
+  const views = shown.flatMap(row => {
+    const view = present(row, viewer, context, now)
+    if (search) {
+      const report = view.detail && row.kind === 'maintenance' && row.subject_type === 'message' && row.subject_id
+        ? context.reports.get(row.subject_id) : undefined
+      const reporter = report?.guest_name ? firstName(report.guest_name) : report?.participant
+      const names = [view.title, view.place, view.assignee?.name, view.sheet.checkout?.guest, view.sheet.checkin?.guest, reporter]
+      if (!names.some(name => name?.toLowerCase().includes(search))) return []
+    }
+    return [{ row, view }]
+  })
   const resolved_at = now.toISOString()
   if (query.range === 'today') {
     const open = views.filter(item => item.row.status === 'open').sort((a, b) => TODAY_ORDER[a.row.kind] - TODAY_ORDER[b.row.kind]).map(item => item.view)
@@ -1147,6 +1177,57 @@ export async function taskViewForUser(db: DbClient, env: MediaLinkEnv, organizat
 export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, now = new Date()): Promise<TaskView> {
   const row = await readTaskRow(db, viewer, taskId)
   return present(row, viewer, await loadContext(db, viewer, [row]), now)
+}
+
+/** The task detail and its authorized destinations, in the caller's dashboard membership batch. */
+export function prepareTaskDetail(taskId: string, now: Date, locale: string) {
+  const org = BATCH_VIEWER.organization
+  const user = BATCH_VIEWER.user
+  const listed = {
+    sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${org} AND t.id = ?
+      AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['read'] }))}
+      AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`,
+    params: [taskId],
+  }
+  const queries = [{
+    query: `SELECT t.*,
+      (SELECT c.id FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
+        WHERE c.organization_id = t.organization_id AND c.kind = 'team' AND t.kind IN ('turnover', 'maintenance')
+          AND c.booking_id IS ${jobBookingIdSql('t')} AND ${conversationMemberSql('c', user)}
+          AND ((t.status = 'open' AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND ${jobPostMatchSql('t', 'm')}
+            AND EXISTS (SELECT 1 FROM conversation_participants seat JOIN member assigned
+              ON assigned.organizationId = c.organization_id AND assigned.userId = seat.user_id
+              WHERE seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.role = 'member' AND assigned.id = t.assigned_member_id))
+            OR (t.closed_at IS NOT NULL AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version))
+        ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS team_conversation_id,
+      (SELECT c.id FROM conversations c WHERE c.organization_id = t.organization_id AND ${conversationMemberSql('c', user)}
+        AND c.id = CASE t.subject_type
+          WHEN 'message' THEN (SELECT m.conversation_id FROM messages m WHERE m.organization_id = t.organization_id AND m.id = t.subject_id)
+          WHEN 'order' THEN (SELECT o.conversation_id FROM orders o WHERE o.organization_id = t.organization_id AND o.id = t.subject_id)
+          WHEN 'booking' THEN (SELECT booked.id FROM conversations booked WHERE booked.organization_id = t.organization_id AND booked.kind = 'booking' AND booked.booking_id = t.subject_id)
+          WHEN 'scheduled_guest_message' THEN (SELECT booked.id FROM scheduled_guest_messages g JOIN conversations booked
+            ON booked.organization_id = g.organization_id AND booked.booking_id = g.booking_id AND booked.kind = 'booking'
+            WHERE g.organization_id = t.organization_id AND g.id = t.subject_id)
+        END) AS subject_conversation_id
+      FROM (${listed.sql}) t`,
+    params: listed.params,
+  }, ...taskContextQueries({ sql: org }, listed, { sql: user })]
+  return {
+    queries,
+    async read([taskRows, ...related]: D1Result[], principal: MemberAccessPrincipal) {
+      const viewer = await taskViewer(principal)
+      const row = taskRows!.results[0] as (TaskRow & { team_conversation_id: string | null; subject_conversation_id: string | null }) | undefined
+      if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
+      const context = await taskContext(principal.env, principal.organizationId, [row], related)
+      const task = present(row, viewer, context, now, locale)
+      const canComplete = await roleAllows({ ...principal, permissions: { task: ['complete'] } })
+      return {
+        task, organization_id: principal.organizationId, vertical: context.vertical, can_complete: canComplete,
+        team_conversation_id: row.team_conversation_id,
+        subject_conversation_id: task.conversation_id === row.subject_conversation_id ? row.subject_conversation_id : null,
+      }
+    },
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
-import type { BusinessToday, TodayCard, TodayItem } from '~/shared/dashboard-today'
+import type { BusinessToday, TodayCard, TodayCategory, TodayHeadingPart, TodayItem, TodayRange } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/utils/today-illustration'
@@ -27,15 +27,27 @@ export function personalAgendaFilters(locale: string) {
 
 /** Both the workspace tab and the in-screen filter open the same authorized agenda. */
 export function workspaceAgendaFilters(slug: string, locale: string) {
-  const base = `/dashboard/${encodeURIComponent(slug)}`
   return (['today', 'upcoming'] as const).map(value => ({
     value, label: platformText(locale, 'cms.' + value),
-    to: value === 'today' ? base : base + '?range=upcoming',
-    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + new URLSearchParams({ org: slug, range: value, document: 'true', locale }), refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+    ...workspaceAgendaDestination(slug, locale, value),
   }))
 }
 
-function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: 'today' | 'upcoming', locale: string): Node {
+export function workspaceAgendaDestination(slug: string, locale: string, range: TodayRange, selection: { category?: TodayCategory; task_id?: string } = {}) {
+  const pageQuery = new URLSearchParams()
+  if (selection.category) pageQuery.set('category', selection.category)
+  if (range === 'upcoming') pageQuery.set('range', range)
+  if (selection.task_id) pageQuery.set('task_id', selection.task_id)
+  const documentQuery = new URLSearchParams({ org: slug, range, document: 'true', locale })
+  if (selection.category) documentQuery.set('category', selection.category)
+  if (selection.task_id) documentQuery.set('task_id', selection.task_id)
+  return {
+    to: `/dashboard/${encodeURIComponent(slug)}${pageQuery.size ? '?' + pageQuery : ''}`,
+    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + documentQuery, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+  }
+}
+
+function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: TodayRange | undefined, locale: string): Node {
   const nodes = items.map(item => {
     const selected = range === item.value
     return { ...text('today-range-' + item.value, item.label, selected ? 'filter_on' : 'filter'), role: 'tab' as const, selected,
@@ -46,13 +58,14 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: '
 
 /** The same node tree supplies the controls, their order, artwork, type and interaction to all compact and wide renderers. */
 export function businessTodayScreen(
-  organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
+  organizationId: string, slug: string, range: TodayRange, data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
-  cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> = [],
+  { category, heading, cleaningAssignments }: { category?: TodayCategory; heading: TodayHeadingPart[];
+    cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> },
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
-  const headerChildren: Node[] = [agendaFilters(workspaceAgendaFilters(slug, locale), range, locale)]
+  const headerChildren: Node[] = [agendaFilters(workspaceAgendaFilters(slug, locale), category ? undefined : range, locale)]
   const operations: NonNullable<Node['options']> = []
   if (data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
     action: { kind: 'route', to: base + (range === 'today' ? '?create=task' : '?create=task&range=upcoming'),
@@ -66,7 +79,13 @@ export function businessTodayScreen(
       { ...trigger, kind: 'menu', accessibility_label: platformText(locale, 'cms.add'), options: operations })
   }
   const site = range === 'today' && !data.cards.length ? data.website : null
-  const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
+  const title: Node = !category && heading.some(part => typeof part !== 'string')
+    ? { ...group('row', 'today-title', 'count_heading', heading.flatMap((part, index): Node[] => {
+      if (typeof part === 'string') return part.trim() ? [text(`today-title-part-${index}`, part, 'count_literal')] : []
+      return [{ ...text(`today-count-${part.category}`, part.label, 'filter'),
+        action: { kind: 'route', presentation: 'page', ...workspaceAgendaDestination(slug, locale, range, { category: part.category }) } }]
+    })), role: 'heading' }
+    : { ...text('today-title', data.title, 'heading'), role: 'heading' }
   const content: Node[] = []
   if (cleaningAssignments.length) {
     content.push(group('column', 'cleaning-assignments', 'site', [
@@ -87,7 +106,12 @@ export function businessTodayScreen(
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
   } else if (data.cards.length) {
-    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(agendaCard)), role: 'list' })
+    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => {
+      const task = !card.to && card.id.startsWith('task:')
+      const taskDetail: Route | undefined = task ? { kind: 'route', presentation: 'page',
+        ...workspaceAgendaDestination(slug, locale, range, { category, task_id: card.id.slice('task:'.length) }) } : undefined
+      return agendaCard(card, taskDetail, locale)
+    })), role: 'list' })
   } else if (!cleaningAssignments.length) {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
@@ -146,6 +170,8 @@ function agendaStyles(): DashboardLayout['styles'] {
     graphic: { fill_width: true, image_ratio: 4 / 3, image_fit: 'cover', radius: p.corner_radius },
     art: { width: 72, height: 72, image_fit: 'contain' },
     heading: { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true },
+    count_heading: { fill_width: true, align: 'center', justify: 'center', wrap: true, gap: p.gap / 2 },
+    count_literal: type(20, 600, 28, 'Jost'),
     title: { ...type(22, 600, 28, 'Jost'), text_align: 'center', fill_width: true },
     body_text: type(p.body_size, 400, 21), detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
     caption: { ...type(p.body_size, 400, 21), foreground: 'secondary', text_align: 'center', fill_width: true },
@@ -164,11 +190,11 @@ function agendaStyles(): DashboardLayout['styles'] {
   return styles
 }
 
-function agendaCard(card: TodayItem): DashboardLayoutNode {
+function agendaCard(card: TodayItem, taskDetail: Route | undefined, locale: string): DashboardLayoutNode {
   const children: Node[] = []
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
     ?? (isOfferingSetupPath(card.to.split('?')[0]!) ? 'offering_onboarding' : 'dashboard_destination')),
-    ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : undefined
+    ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : taskDetail
   let update: Extract<DashboardLayoutAction, { kind: 'submit' }> | undefined
   if ((card.claim || card.done) && !card.id.startsWith('task:')) throw new Error('Only Today task cards can mutate a task')
   const taskId = card.id.slice('task:'.length)
@@ -190,8 +216,9 @@ function agendaCard(card: TodayItem): DashboardLayoutNode {
   })
   if (navigate || update) {
     children.push({ id: 'divider:' + card.id, kind: 'divider', style: 'divider' })
-    const labels = [text('action-title:' + card.id, card.claim?.label ?? card.action.title, 'action_title')]
-    if (card.action.detail) labels.push(text('action-detail:' + card.id, card.action.detail, 'action_detail'))
+    const opensTask = taskDetail && !update
+    const labels = [text('action-title:' + card.id, opensTask ? platformText(locale, 'cms.details') : card.claim?.label ?? card.action.title, 'action_title')]
+    if (!opensTask && card.action.detail) labels.push(text('action-detail:' + card.id, card.action.detail, 'action_detail'))
     const id = (card.claim ? 'today-item-claim:' : card.done ? 'today-item-done:' : 'action:') + card.id
     const row = group('row', id, 'action_row', [group('column', 'action-copy:' + card.id, 'labels', labels),
       glyph('action-icon:' + card.id, update ? 'i-lucide-circle-check' : 'i-lucide-chevron-right', update ? 'checkmark.circle' : 'chevron.right')])

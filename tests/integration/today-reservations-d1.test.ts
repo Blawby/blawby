@@ -18,6 +18,8 @@ import { handleTaskTools } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
 import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
+import { platformText } from '../../shared/platform-locales.ts'
+import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
@@ -80,16 +82,19 @@ async function boot(overrides?: Partial<CloudflareEnv>) {
   const app = new H3()
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
-  const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
+  const readToday = async (path: string, native = false) => {
     const headers = new Headers({ origin: 'https://proof.example' })
     if (native) headers.set('authorization', `Bearer ${token}`)
     else headers.set('cookie', cookie)
-    const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/today?org=${org}&range=${range}`, { headers }),
+    const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), { headers }),
       { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(response.status, 200, await response.clone().text())
-    return await response.json() as Today
+    return response.json()
   }
-  return { runtime, db, env, events, app, token, cookie, event: () => new H3Event(request()), today }
+  const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> =>
+    await readToday(`/api/dashboard/today?org=${org}&range=${range}`, native) as Today
+  const todayDocument = async (path: string) => todayScreenResponseSchema.parse(await readToday(path)).screen.layout.body
+  return { runtime, db, env, events, app, token, cookie, event: () => new H3Event(request()), today, todayDocument }
 }
 
 test('MCP Ads writes refresh the dashboard without advancing the public site revision', async (t) => {
@@ -219,7 +224,7 @@ async function offering(db: D1Database, env: CloudflareEnv, org: Org, input: { k
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
 
 test('Today shows every booking type as one card for its own business, with the welcome as its action only where it applies', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, events, app, token, event, today } = await boot()
+  const { runtime, db, env, events, app, token, event, today, todayDocument } = await boot()
   try {
     const nativeToday = await today('bistro', 'today', true)
     assert.ok(nativeToday.website)
@@ -322,6 +327,26 @@ test('Today shows every booking type as one card for its own business, with the 
     ])
     assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
     assert.equal(inn.cards[0]!.when, formatCalendarRange(inTwoDays, addLocalDays(inTwoDays, 3), 'en-US'))
+    const mixed = await todayDocument('/api/dashboard/today?org=inn&range=upcoming&document=true&locale=en')
+    const headingLinks = mixed.children?.find(node => node.id === 'today-title')?.children?.filter(node => node.action)
+    assert.deepEqual(headingLinks?.map(node => node.id), ['today-count-reservation', 'today-count-clean'])
+    for (const [category, cardId, labelKey] of [
+      ['reservation', `booking:${stay.id}`, 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations'],
+      ['clean', `task:${turnover}`, 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean'],
+    ] as const) {
+      const link = headingLinks?.find(node => node.id === `today-count-${category}`)
+      const label = platformText('en', labelKey, { count: 1 })
+      assert.equal(link?.text, label)
+      assert.ok(link?.action?.kind === 'route' && link.action.document?.kind === 'agenda')
+      const destination = new URL(link.action.to, 'https://proof.example')
+      assert.equal(destination.pathname, '/dashboard/inn')
+      assert.deepEqual(Object.fromEntries(destination.searchParams), { range: 'upcoming', category })
+
+      const selected = await todayDocument(link.action.document.endpoint)
+      assert.equal(selected.children?.find(node => node.id === 'today-title')?.text,
+        platformText('en', 'cms_metadata.today.you_have_items', { items: label }))
+      assert.deepEqual(selected.children?.find(node => node.id === 'today-list')?.children?.map(node => node.id), [`today-item:${cardId}`])
+    }
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [
       { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4', line: 'bistro office', action: { title: 'Say hello to your guests', detail: 'See if they have any questions' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },

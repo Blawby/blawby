@@ -12,6 +12,7 @@ import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { homeCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { platformText } from '../../shared/platform-locales'
 import { localDateAt } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -63,6 +64,43 @@ test('Today renders daily cleaning assignments from the workspace document', asy
     await expect(cleaning.getByText(team.host.name, { exact: true })).toBeVisible()
     await expect(cleaning.getByText('Cabin 03', { exact: true })).toBeVisible()
     await cleaning.screenshot({ path: testInfo.outputPath('today-cleaning-assignments.png') })
+
+    const agenda = `/dashboard/${tenant.slug}`
+    const items = page.getByTestId('today-list').locator('[data-testid^="today-item:"]')
+    const itemIds = () => items.evaluateAll(cards => cards.map(card => card.getAttribute('data-testid')!))
+    const params = () => Object.fromEntries(new URL(page.url()).searchParams)
+    await page.setViewportSize(PHONE)
+    const arrivalsAndDepartures = (await itemIds()).filter(id => /^today-item:(arrival|departure):/.test(id))
+    expect(arrivalsAndDepartures).toContain(`today-item:departure:${stay.booking_id}`)
+    await page.getByTestId('today-count-reservation').click()
+    await expect.poll(params).toEqual({ category: 'reservation' })
+    await expect.poll(itemIds).toEqual(arrivalsAndDepartures)
+
+    await page.getByTestId('today-range-upcoming').click()
+    await expect.poll(params).toEqual({ range: 'upcoming' })
+    const reservations = page.getByTestId('today-count-reservation')
+    const cleans = page.getByTestId('today-count-clean')
+    await expect(reservations).toBeVisible()
+    await expect(cleans).toBeVisible()
+    const upcoming = await itemIds()
+    await page.screenshot({ path: testInfo.outputPath('today-upcoming-categories-phone.png') })
+    for (const [category, type, labelKey] of [
+      ['reservation', 'booking', 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations'],
+      ['clean', 'task', 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean'],
+    ] as const) {
+      const expected = upcoming.filter(id => id.startsWith(`today-item:${type}:`))
+      expect(expected.length).toBeGreaterThan(0)
+      const count = page.getByTestId(`today-count-${category}`)
+      await expect(count).toHaveText(platformText('en', labelKey, { count: expected.length }))
+      await count.click()
+      await expect.poll(() => new URL(page.url()).pathname).toBe(agenda)
+      await expect.poll(params).toEqual({ range: 'upcoming', category })
+      await expect.poll(itemIds).toEqual(expected)
+      await page.screenshot({ path: testInfo.outputPath(`today-upcoming-${category}-phone.png`) })
+      await page.getByTestId('today-range-upcoming').click()
+      await expect.poll(params).toEqual({ range: 'upcoming' })
+      await expect.poll(itemIds).toEqual(upcoming)
+    }
   } finally {
     try {
       if (stay) await call('cancel_product_booking', { booking_id: stay.booking_id, version: stay.version, idempotency_key: `cancel-daily-cleaning-${today}` })
@@ -144,7 +182,28 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(page).toHaveURL(destination)
     const persisted = await page.request.get(`${tasks}/${task.id}`)
     expect(persisted.status()).toBe(200)
-    await expect(persisted.json()).resolves.toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries' } })
+    const before = await persisted.json()
+    expect(before).toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries', status: 'open' } })
+
+    await page.setViewportSize(PHONE)
+    await open(page, pagePath)
+    await page.getByTestId('today-count-task').click()
+    await expect(page).toHaveURL(new URL(`${pagePath}?category=task`, baseURL).href)
+    const openTask = page.getByTestId(`open:task:${task.id}`)
+    const markDone = page.getByTestId(`today-item-done:task:${task.id}`)
+    await expect(markDone).toBeVisible()
+    await openTask.click()
+    await expect(page).toHaveURL(new URL(`${pagePath}?category=task&task_id=${task.id}`, baseURL).href)
+    await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
+    await expect(page.getByTestId('task-done')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('today-task-detail-phone.png') })
+    await page.getByTestId('task-back').click()
+    await expect(page).toHaveURL(new URL(`${pagePath}?category=task`, baseURL).href)
+    await expect(markDone).toBeVisible()
+    const after = await page.request.get(`${tasks}/${task.id}`)
+    expect(after.status()).toBe(200)
+    await expect(after.json()).resolves.toEqual(before)
+
     const taskPage = `${pagePath}/tasks/${task.id}`
     await open(page, taskPage)
     await expect(page).toHaveURL(new URL(taskPage, baseURL).href)

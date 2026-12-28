@@ -108,7 +108,11 @@ function assigneeJobPostSql(task: string, conversation: string, message: string)
   const assignee = `(SELECT assigned.userId FROM member assigned WHERE assigned.organizationId = ${task}.organization_id AND assigned.id = ${task}.assigned_member_id)`
   return `${message}.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND ${jobPostMatchSql(task, message)}
     AND ${conversationMemberSql(conversation, assignee)}
-    AND NOT EXISTS (SELECT 1 FROM conversation_participants seat JOIN member other
+    AND ${jobCrewMatchesSql(task, conversation)}`
+}
+
+export function jobCrewMatchesSql(task: string, conversation: string): string {
+  return `NOT EXISTS (SELECT 1 FROM conversation_participants seat JOIN member other
       ON other.organizationId = seat.organization_id AND other.userId = seat.user_id
       WHERE seat.organization_id = ${task}.organization_id AND seat.conversation_id = ${conversation}.id AND seat.role = 'member'
         AND other.id <> ${task}.assigned_member_id AND NOT ${roleMatchesSql('other.role', workspaceManagementRoles)})`
@@ -1294,12 +1298,14 @@ export async function taskViewForUser(db: DbClient, env: MediaLinkEnv, organizat
 }
 
 export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, now = new Date(), locale?: string): Promise<TaskView> {
-  const row = await readTaskRow(db, viewer, taskId)
-  return present(row, viewer, await loadContext(db, viewer, [row]), now, locale)
+  const detail = prepareTaskDetail(taskId, now, locale)
+  const membership = membershipByIdQuery(viewer.principal.organizationId, viewer.principal.userId)
+  const rows = await executeBatch(db, detail.queries.map(query => withViewer(membership, query)), { operation: 'Read task detail' })
+  return (await detail.read(rows, viewer.principal)).task
 }
 
 /** The task detail and its authorized destinations, in the caller's dashboard membership batch. */
-export function prepareTaskDetail(taskId: string, now: Date, locale: string) {
+export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
   const org = BATCH_VIEWER.organization
   const user = BATCH_VIEWER.user
   const role = BATCH_VIEWER.role!
@@ -1347,13 +1353,16 @@ export function prepareTaskDetail(taskId: string, now: Date, locale: string) {
       if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
       const context = await taskContext(principal.env, principal.organizationId, [row], related)
       const task = present(row, viewer, context, now, locale)
+      const awaitingFirstPost = Boolean(row.awaiting_first_post && task.assignee && !task.claim)
+      task.can.accept = task.can.accept && !awaitingFirstPost
+      task.can.decline = task.can.decline && !awaitingFirstPost
       const canComplete = await roleAllows({ ...principal, permissions: { task: ['complete'] } })
       return {
         task, organization_id: principal.organizationId, vertical: context.vertical, can_complete: canComplete,
         team_conversation_id: row.team_conversation_id,
         subject_conversation_id: task.conversation_id === row.subject_conversation_id ? row.subject_conversation_id : null,
         booking_path: row.can_open_booking && task.booking_id && task.path === bookingEditorPath(context.slug, task.booking_id) ? task.path : null,
-        awaiting_first_post: Boolean(row.awaiting_first_post && task.assignee && !task.claim),
+        awaiting_first_post: awaitingFirstPost,
         ios: principal.event?.context.iosAppVersion !== undefined,
       }
     },

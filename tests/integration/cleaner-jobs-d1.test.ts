@@ -254,11 +254,24 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // A job the owner takes for themselves has its conversation too, with the hosts alone: the job is posted there and its morning reminder follows, once.
     const leeTurnover = (await taskRow(`turnover:${lee.id}`))!
     const ownerViewer = await taskViewer(principal('owner', 'owner'))
-    await updateTask(db, ownerViewer, leeTurnover.id, { version: leeTurnover.version, assigned_member_id: 'm-owner' })
+    const leeCookThread = (await teamThreads(owner)).find(item => item.booking_id === lee.id && item.participants.some(person => person.id === cook.userId))
+    assert.ok(leeCookThread)
+    const reassignedLee = await updateTask(db, ownerViewer, leeTurnover.id, { version: leeTurnover.version, assigned_member_id: ownerViewer.memberId })
+    const previousLeePage = await conversationPageFor(db, env, owner, leeCookThread.id)
+    const previousLeePost = previousLeePage.entries.find(entry => entry.type === 'message' && entry.job && previousLeePage.job_actions?.[entry.id] === leeTurnover.id)
+    assert.ok(previousLeePost, 'the previous cleaner’s post and its job action are still visible')
+    assert.equal(previousLeePage.job_responses?.[previousLeePost.id], undefined, 'the owner cannot respond from the previous cleaner’s thread')
+    const pendingLee = { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } }
+    await assert.rejects(acceptTask(db, ownerViewer, leeTurnover.id, { version: reassignedLee.version }), pendingLee)
+    await assert.rejects(declineTask(db, ownerViewer, leeTurnover.id, { version: reassignedLee.version }), pendingLee)
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '08:05'))
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '08:06'))
     const leeThreads = (await teamThreads(owner)).filter(item => item.booking_id === lee.id)
     const ownThread = leeThreads.find(item => item.participants.every(person => person.id === 'owner' || person.id === 'admin'))!
+    const ownLeePage = await conversationPageFor(db, env, owner, ownThread.id)
+    const ownLeePost = ownLeePage.entries.find(entry => entry.type === 'message' && entry.job && ownLeePage.job_actions?.[entry.id] === leeTurnover.id)
+    assert.ok(ownLeePost)
+    assert.deepEqual(ownLeePage.job_responses, { [ownLeePost.id]: { task_id: leeTurnover.id, version: reassignedLee.version } })
     assert.deepEqual((await automatic(ownThread.id)).map(message => message.key).filter(key => !key.startsWith('reminder:') || key.includes(':morning:')), [jobKey(leeTurnover), `reminder:${leeTurnover.id}:morning:${day(5)}`])
     // The cook, who had it, is told.
     assert.ok((await automatic(leeThreads.find(item => item.participants.some(person => person.id === 'cook'))!.id)).some(message => message.key === `released:${leeTurnover.id}`))
@@ -500,12 +513,16 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const beforeHandoverPost = await readHandedOnDetail()
     assert.equal(beforeHandoverPost.find(node => node.id === 'task-job-pending')?.text, platformText('en', 'cms.task_conversation_unavailable'))
     assert.equal(beforeHandoverPost.some(node => node.id === 'task-team-conversation' || node.id === 'task-accept'), false)
+    const pendingTask = await getTask(db, dot, eveClean.id)
+    assert.deepEqual([pendingTask.version, pendingTask.can.accept, pendingTask.can.decline], [handedOn.version, false, false])
     const pending = { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } }
     await assert.rejects(acceptTask(db, dot, eveClean.id, { version: handedOn.version }), pending)
     await assert.rejects(declineTask(db, dot, eveClean.id, { version: handedOn.version }), pending)
     assert.deepEqual(await taskRow(`turnover:${eve.id}`), handedOn)
 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))
+    const postedTask = await getTask(db, dot, eveClean.id)
+    assert.deepEqual([postedTask.version, postedTask.can.accept, postedTask.can.decline], [handedOn.version, true, true])
     const afterHandoverPost = await readHandedOnDetail()
     assert.equal(afterHandoverPost.some(node => node.id === 'task-job-pending'), false)
     const teamAction = afterHandoverPost.find(node => node.id === 'task-team-conversation')?.action

@@ -33,7 +33,7 @@ export function taskDetailScreen(detail: Detail, { agenda, slug, locale }: {
     const label = task.kind === 'turnover' ? t('cms.accept') : t('cms_metadata.today.claim')
     actions.push(button('task-claim', label, submit('PATCH', task.claim.path, { claim: true, version: task.claim.version },
       { version: task.claim.version + 1, assignee: { you: true } })))
-  } else if (task.can.accept && can_complete && !awaiting_first_post) {
+  } else if (task.can.accept && can_complete) {
     // The released Swift host authorizes this POST in Messages, through its existing job controls.
     if (detail.ios) {
       if (team) actions.push(button('task-accept', t('cms_metadata.today.accept_or_hand_it_back'), team))

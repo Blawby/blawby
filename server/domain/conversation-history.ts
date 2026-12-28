@@ -23,7 +23,7 @@ import { conversationHistorySql, conversationMessage, groupConversationEntries, 
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, parseGuestRequest, participantLabel } from './requests'
-import { jobBookingIdSql, jobPostMatchSql, taskScopeSql } from './tasks'
+import { jobBookingIdSql, jobCrewMatchesSql, jobPostMatchSql, taskScopeSql } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -238,7 +238,8 @@ export async function loadConversationPage(
                 SELECT 1 FROM product_stay_configs home WHERE home.product_id = t.product_id
                   AND home.organization_id = t.organization_id AND json_array_length(home.turnover_checklist) > 0
               ) AS has_checklist,
-              t.kind = 'turnover' AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id AS respond,
+              t.kind = 'turnover' AND t.assigned_member_id = c.member_id AND t.accepted_member_id IS NOT c.member_id
+                AND ${jobCrewMatchesSql('t', 'c')} AS respond,
               CASE WHEN c.kind = 'team' AND EXISTS (
               SELECT 1 FROM conversation_participants seat JOIN member assigned
                 ON assigned.id = t.assigned_member_id AND assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id

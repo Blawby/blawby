@@ -1,8 +1,11 @@
 import { platformText } from '~/shared/platform-locales'
+import { businessCalendarLink } from '~/shared/business-calendar'
+import { catalogFilterLink } from '~/shared/catalog-screen'
 import type { TaskListQuery } from '~/server/domain/tasks'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
+import { productEditorPath } from './dashboard-links'
 import type { BusinessToday, TodayCard, TodayCategory, TodayHeadingPart, TodayItem, TodayRange } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
@@ -34,7 +37,7 @@ export function workspaceAgendaFilters(slug: string, locale: string) {
   }))
 }
 
-type TaskSelection = { view: 'tasks'; task_id?: string } & Partial<Omit<TaskListQuery, 'range'>>
+type TaskSelection = { view: 'tasks'; category?: TodayCategory; task_id?: string } & Partial<Omit<TaskListQuery, 'range'>>
 type AgendaSelection = { category?: TodayCategory; task_id?: string }
 
 export function workspaceAgendaDestination(slug: string, locale: string, ...[range, selection = {}]:
@@ -50,10 +53,9 @@ export function workspaceAgendaDestination(slug: string, locale: string, ...[ran
     if (status) pageQuery.set('status', status)
     if (q) pageQuery.set('q', q)
     if (after) pageQuery.set('after', after)
-  } else {
-    if (selection.category) pageQuery.set('category', selection.category)
-    if (range === 'upcoming') pageQuery.set('range', range)
   }
+  if (selection.category) pageQuery.set('category', selection.category)
+  if (!('view' in selection) && range === 'upcoming') pageQuery.set('range', range)
   if (selection.task_id) pageQuery.set('task_id', selection.task_id)
   const documentQuery = new URLSearchParams({ org: slug, range, document: 'true', locale })
   pageQuery.forEach((value, key) => documentQuery.set(key, value))
@@ -72,16 +74,30 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: T
   return { ...group('row', 'today-ranges', 'filters', nodes), role: 'tablist', accessibility_label: platformText(locale, 'cms.work_view') }
 }
 
+type CategoryDestinations = {
+  homesFrom?: string
+  calendarList?: { month: string; kinds: string }
+  paymentsToCollect?: boolean
+  listingHomeIds?: string[]
+  canEditListing: boolean
+}
+
 /** The same node tree supplies the controls, their order, artwork, type and interaction to all compact and wide renderers. */
 export function businessTodayScreen(
   organizationId: string, slug: string, range: TodayRange, data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
-  { category, heading, cleaningAssignments }: { category?: TodayCategory; heading: TodayHeadingPart[];
-    cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }> },
+  { category, heading, cleaningAssignments, categoryDestinations, taskControls }: { category?: TodayCategory; heading: TodayHeadingPart[];
+    categoryDestinations: CategoryDestinations;
+    cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>;
+    taskControls?: { title: string; styles: DashboardLayout['styles']; header: Node; body: Node[];
+      detail: (taskId: string) => ReturnType<typeof workspaceAgendaDestination> } },
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
-  const styles = agendaStyles()
-  const headerChildren: Node[] = [agendaFilters(workspaceAgendaFilters(slug, locale), category ? undefined : range, locale)]
+  const styles = taskControls?.styles ?? agendaStyles()
+  const header = taskControls?.header ?? group('row', 'today-toolbar', 'header', [
+    agendaFilters(workspaceAgendaFilters(slug, locale), category ? undefined : range, locale),
+  ])
+  const headerChildren = header.children!
   if (!category) {
     styles.header = { ...styles.header, wrap: true }
     headerChildren.push({
@@ -90,10 +106,10 @@ export function businessTodayScreen(
     })
   }
   const operations: NonNullable<Node['options']> = []
-  if (data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
+  if (!taskControls && data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
     action: { kind: 'route', to: base + (range === 'today' ? '?create=task' : '?create=task&range=upcoming'),
       presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range) } })
-  if (data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
+  if (!taskControls && data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
     action: { ...route(base + '/bookings/stay/new', 'create_stay'), context: { homes: data.home_context.homes.map(home => ({ ...home })) } } })
   if (operations.length) {
     const only = operations.length === 1 ? operations[0] : undefined
@@ -109,7 +125,7 @@ export function businessTodayScreen(
         action: { kind: 'route', presentation: 'page', ...workspaceAgendaDestination(slug, locale, range, { category: part.category }) } }]
     })), role: 'heading' }
     : { ...text('today-title', data.title, 'heading'), role: 'heading' }
-  const content: Node[] = []
+  const content: Node[] = taskControls ? [...taskControls.body] : []
   if (cleaningAssignments.length) {
     content.push(group('column', 'cleaning-assignments', 'site', [
       { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
@@ -129,20 +145,31 @@ export function businessTodayScreen(
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
   } else if (data.cards.length) {
-    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => {
+    content.push(title)
+    content.push({ ...group('grid', 'today-list', 'grid', data.cards.map(card => {
       const task = !card.to && card.id.startsWith('task:')
+      const taskId = card.id.slice('task:'.length)
       const taskDetail: Route | undefined = task ? { kind: 'route', presentation: 'page',
-        ...workspaceAgendaDestination(slug, locale, range, { category, task_id: card.id.slice('task:'.length) }) } : undefined
+        ...(taskControls ? taskControls.detail(taskId) : workspaceAgendaDestination(slug, locale, range, { category, task_id: taskId })) } : undefined
       return agendaCard(card, taskDetail, locale)
     })), role: 'list' })
+    const { homesFrom, calendarList, paymentsToCollect, listingHomeIds } = categoryDestinations
+    // Released iOS Today hosts use this action name for a signed-in dashboard page.
+    const link = (id: string, label: string, to: string): Node => ({ ...text(id, platformText(locale, label), 'filter'), action: route(to, 'website-content') })
+    if (homesFrom) content.push(link('today-category-homes-calendar', 'cms.homes', businessCalendarLink(slug, { view: 'homes', from: homesFrom }).to))
+    if (calendarList) content.push(link('today-category-calendar', 'cms.open_calendar', businessCalendarLink(slug, { view: 'list', ...calendarList }).to))
+    if (paymentsToCollect) content.push(link('today-category-payments', 'cms.payments_to_collect', base + '/payments/unpaid'))
+    if (categoryDestinations.canEditListing && listingHomeIds?.length === 1) content.push(link('today-category-publication', 'cms.listing_status', productEditorPath(slug, listingHomeIds[0]!) + '/publication?kind=stay'))
+    else if (listingHomeIds?.length) content.push(link('today-category-listings', 'cms.homes', catalogFilterLink(slug, 'stay').to))
   } else if (!cleaningAssignments.length) {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
-    content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
+    content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' },
+      taskControls ? { ...text('tasks-empty-text', platformText(locale, 'cms.no_results_found'), 'heading'), role: 'status' } : title]))
   }
   const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({
-    title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
-    layout: { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
+    title: taskControls?.title ?? platformText(locale, 'cms.today'), presentation: dashboardPresentation,
+    layout: { header, body: group('column', 'today-body', 'body', content), styles },
     refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS, sheet,
   })
 }

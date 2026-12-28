@@ -92,12 +92,23 @@ test('Today renders daily cleaning assignments from the workspace document', asy
       expect(expected.length).toBeGreaterThan(0)
       const count = page.getByTestId(`today-count-${category}`)
       await expect(count).toHaveText(platformText('en', labelKey, { count: expected.length }))
-      await count.click()
+      await count.focus()
+      await expect(count).toBeFocused()
+      await page.keyboard.press('Enter')
       await expect.poll(() => new URL(page.url()).pathname).toBe(agenda)
       await expect.poll(params).toEqual({ range: 'upcoming', category })
       await expect.poll(itemIds).toEqual(expected)
+      await open(page, page.url())
+      if (category === 'clean') {
+        await expect(page.getByTestId('tasks-upcoming')).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByTestId('tasks-kind-turnover')).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByTestId('tasks-search')).toBeVisible()
+        await expect(page.getByTestId('today-full-tasks')).toBeVisible()
+      }
+      await expect.poll(params).toEqual({ range: 'upcoming', category })
+      await expect.poll(itemIds).toEqual(expected)
       await page.screenshot({ path: testInfo.outputPath(`today-upcoming-${category}-phone.png`) })
-      await page.getByTestId('today-range-upcoming').click()
+      await page.getByTestId(category === 'clean' ? 'tasks-back' : 'today-range-upcoming').click()
       await expect.poll(params).toEqual({ range: 'upcoming' })
       await expect.poll(itemIds).toEqual(upcoming)
     }
@@ -190,7 +201,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await open(page, taskPage)
     await expect(page).toHaveURL(new URL(taskPage, baseURL).href)
     await expect(page.getByTestId('task-title')).toHaveText('Review outstanding inquiries')
-    await page.screenshot({ path: testInfo.outputPath('standalone-task-destination.png') })
+    await page.screenshot({ path: testInfo.outputPath('today-standalone-task-destination.png') })
 
     await open(page, pagePath)
     await page.getByTestId('today-tasks').click()
@@ -202,6 +213,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     const search = page.getByTestId('tasks-search')
     const tasksPath = `${pagePath}?view=tasks&range=today&kind=booking_review%2Ccustom`
     await expect(openTask).toHaveAttribute('href', `${tasksPath}&task_id=${task.id}`)
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-empty-search-phone.png') })
     await search.fill('unlisted task search')
     await expect(page.getByTestId('tasks-empty-text')).toBeVisible()
     await expect(openTask).toHaveCount(0)
@@ -216,6 +228,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(search).toHaveValue('outstanding')
     await expect(openTask).toHaveAttribute('href', detailPath)
     await expect(search).toBeFocused()
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-focused-search-phone.png') })
     await openTask.click()
     await expect(page).toHaveURL(new URL(detailPath, baseURL).href)
     await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
@@ -226,7 +239,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(page.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
     await expect(openTask).toBeVisible()
     const tasksBody = page.getByTestId('tasks-body')
-    await tasksBody.screenshot({ path: testInfo.outputPath('tasks-search-phone.png'),
+    await tasksBody.screenshot({ path: testInfo.outputPath('today-tasks-search-phone.png'),
       mask: [tasksBody.locator(`[data-testid^="today-item:task:"]:not([data-testid="today-item:task:${task.id}"])`)] })
 
     await page.getByTestId('tasks-back').click()

@@ -3,13 +3,14 @@ import { agendaCard, agendaStyles, workspaceAgendaDestination } from '~/server/u
 import type { DashboardLayoutAction, DashboardLayoutNode } from '~/shared/dashboard-layout'
 import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import type { TodayItem } from '~/shared/dashboard-today'
+import type { TodayCategory, TodayItem, TodayRange } from '~/shared/dashboard-today'
 import { platformText } from '~/shared/platform-locales'
 import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen } from '~/shared/today-screen'
 import { formatCalendarDate } from '~/utils/timezone'
 
 type Node = DashboardLayoutNode
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>
+const label = (id: string, text: string, style: string): Node => ({ id, kind: 'text', text, style })
 
 const kinds = [
   { values: ['turnover'], label: 'cms.cleans' },
@@ -20,21 +21,42 @@ const kinds = [
   { values: ['booking_review', 'custom'], label: 'cms.other_tasks' },
 ] as const satisfies ReadonlyArray<{ values: readonly TaskKind[]; label: string }>
 
+const countKinds = {
+  clean: ['turnover'],
+  task: ['custom', 'maintenance', 'order_fulfillment'],
+  change: ['booking_change'],
+  message: ['message_delivery'],
+} as const satisfies Partial<Record<TodayCategory, readonly TaskKind[]>>
+
+export type TaskCountCategory = keyof typeof countKinds
+
+export function isTaskCountCategory(category: unknown): category is TaskCountCategory {
+  return typeof category === 'string' && Object.hasOwn(countKinds, category)
+}
+
+type CountList = Pick<TaskListQuery, 'assignee' | 'q'> & { range: TodayRange }
+type Client = { surface: 'web' } | { surface: 'native'; webOrigin: string }
+
+export function taskCountDestination(slug: string, locale: string, category: TaskCountCategory, list: CountList, task_id?: string, search = false) {
+  return search || list.q || list.assignee !== 'all'
+    ? workspaceAgendaDestination(slug, locale, list.range, { ...list, view: 'tasks', category, task_id })
+    : workspaceAgendaDestination(slug, locale, list.range, { category, task_id })
+}
+
 const icons: Record<TaskKind, TodayItem['icon']> = {
   turnover: 'i-lucide-house', maintenance: 'i-lucide-list-checks', message_delivery: 'i-lucide-calendar-check',
   booking_change: 'i-lucide-calendar-check', booking_review: 'i-lucide-calendar-check',
   order_fulfillment: 'i-lucide-package', custom: 'i-lucide-list-checks',
 }
 
-export function tasksScreen({ slug, locale, list, viewer, sections, next_cursor, client }: {
+function taskControls({ slug, locale, list, memberId, client, count }: {
   slug: string
   locale: string
   list: TaskListQuery
-  viewer: TaskViewer
-  sections: readonly TaskSection[]
-  next_cursor?: string | null
-  client: { surface: 'web' } | { surface: 'native'; webOrigin: string }
-}): AgendaScreen {
+  memberId: string
+  client: Client
+  count?: { category: TaskCountCategory; list: CountList }
+}) {
   const t = (key: string) => platformText(locale, key)
   const ranges = {
     today: t('cms.today'), upcoming: t('cms.upcoming'), history: t('cms.closed'),
@@ -43,29 +65,35 @@ export function tasksScreen({ slug, locale, list, viewer, sections, next_cursor,
   const mine = t('cms.task_filter_assigned_to_me')
   const styles = agendaStyles()
   styles.tasks_toolbar = { ...styles.filters, fill_width: true, wrap: true, justify: 'center' }
-  styles.tasks_header = { ...styles.header, justify: 'start' }
+  styles.tasks_header = { ...styles.header, justify: 'start', ...(count && { wrap: true }) }
   styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
 
-  const label = (id: string, text: string, style: string): Node => ({ id, kind: 'text', text, style })
-  const route = (to: string): Route => ({ kind: 'route', presentation: 'page', to, native: 'dashboard_destination' })
   const destination = (target: TaskListQuery) =>
     workspaceAgendaDestination(slug, locale, target.range, { ...target, view: 'tasks' })
   const filter = (change: Partial<TaskListQuery>): Route => {
     const target = { ...list, ...change, after: undefined }
+    if (change.range === 'history' && target.status === 'open') delete target.status
+    if (count && change.range !== 'history') target.status = 'open'
     return { kind: 'route', presentation: 'page', ...destination(target), replace: true }
   }
   const chip = (id: string, text: string, selected: boolean, action: Route): Node => ({
     ...label(id, text, selected ? 'filter_on' : 'filter'), role: 'tab', selected, action,
   })
-  const selectedKinds = new Set(typeof list.kind === 'string' ? [list.kind] : list.kind)
+  const selectedKinds = new Set(count ? countKinds[count.category] : typeof list.kind === 'string' ? [list.kind] : list.kind)
   const kindLabels = kinds.filter(({ values }) => values.some(value => selectedKinds.has(value))).map(({ label }) => t(label))
-  const title = [ranges[list.range], kindLabels.length ? new Intl.ListFormat(locale).format(kindLabels) : t('cms_metadata.notifications.tasks')].join(' · ')
+  const title = [ranges[list.range], count?.category === 'task' || !kindLabels.length
+    ? t('cms_metadata.notifications.tasks') : new Intl.ListFormat(locale).format(kindLabels)].join(' · ')
+  const countRoute = (scope: NonNullable<typeof count>, change: Partial<CountList> = {}): Route => ({
+    kind: 'route', presentation: 'page', replace: true,
+    ...taskCountDestination(slug, locale, scope.category, { ...scope.list, ...change }),
+  })
   const categories: Node = {
     id: 'tasks-kind-filters', kind: 'row', style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.type'),
     children: [
       chip('tasks-kind-all', all, !selectedKinds.size, filter({ kind: undefined })),
       ...kinds.map(({ values, label: key }) => {
         const selected = values.some(value => selectedKinds.has(value))
+        if (count) return chip('tasks-kind-' + values[0], t(key), selected, selected && selectedKinds.size === 1 ? countRoute(count) : filter({ kind: values }))
         const next = new Set(selectedKinds)
         for (const value of values) {
           if (selected) next.delete(value)
@@ -76,25 +104,55 @@ export function tasksScreen({ slug, locale, list, viewer, sections, next_cursor,
     ],
   }
 
-  const assignedToMe = list.assignee === 'me' || list.assignee === viewer.memberId
+  const assignedToMe = list.assignee === 'me' || list.assignee === memberId
+  const assignee = assignedToMe ? 'all' : 'me'
   const returnAction: Route = { kind: 'route', presentation: 'page', replace: true,
     ...workspaceAgendaDestination(slug, locale, list.range === 'history' ? 'today' : list.range) }
   const body: Node[] = [
     { id: 'tasks-ranges', kind: 'row', style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.work_view'),
-      children: (['today', 'upcoming', 'history'] as const).map(range => chip('tasks-' + range, ranges[range], list.range === range, filter({ range }))) },
+      children: (['today', 'upcoming', 'history'] as const).map(range => chip('tasks-' + range, ranges[range], list.range === range,
+        count && list.range === range ? countRoute(count) : filter({ range }))) },
     categories,
     { id: 'tasks-filters', kind: 'row', style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.assigned'),
-      children: [chip('tasks-assigned-to-me', mine, assignedToMe, filter({ assignee: assignedToMe ? 'all' : 'me' }))] },
+      children: [chip('tasks-assigned-to-me', mine, assignedToMe, count ? countRoute(count, { assignee }) : filter({ assignee }))] },
   ]
+  const search = count ? taskCountDestination(slug, locale, count.category, count.list, undefined, true)
+    : destination(client.surface === 'web' ? { ...list, after: undefined } : list)
+  if (count) body.push({ ...label('today-full-tasks', t('cms_metadata.notifications.tasks'), 'filter'),
+    action: { kind: 'route', presentation: 'page', ...destination(list) } })
   if (client.surface === 'web') {
     styles.tasks_search = { ...styles.filter, fill_width: true, max_width: 380, align: 'start', text_align: 'start' }
     body.push({ id: 'tasks-search', kind: 'search', style: 'tasks_search', input_key: 'q', text: list.q ?? '',
-      accessibility_label: t('cms.search_tasks'), action: { kind: 'route', presentation: 'page', to: filter({}).to } })
+      accessibility_label: t('cms.search_tasks'), action: { kind: 'route', presentation: 'page', to: search.to } })
   } else {
     if (list.q) body.push(label('tasks-search-query', platformText(locale, 'cms.search_value_1', { value_1: list.q }), 'caption'))
     body.push({ ...label('tasks-search-web', t('cms.task_search_on_web'), 'filter'),
-      action: { kind: 'route', presentation: 'external', to: new URL(buildPostLoginUrl({ redirect: destination(list).to }), client.webOrigin).href } })
+      action: { kind: 'route', presentation: 'external', to: new URL(buildPostLoginUrl({ redirect: search.to }), client.webOrigin).href } })
   }
+  return { title, styles, body, destination, header: {
+    id: 'tasks-header', kind: 'row', style: 'tasks_header', children: [
+      { ...label('tasks-back', t('cms.back'), 'filter'), action: returnAction },
+      { ...label('tasks-title', title, 'heading'), role: 'heading' },
+    ],
+  } satisfies Node }
+}
+
+export function taskCountControls(slug: string, locale: string, category: TaskCountCategory, list: CountList, memberId: string, client: Client) {
+  return taskControls({ slug, locale, list: { ...list, kind: countKinds[category] }, memberId, client, count: { category, list } })
+}
+
+export function tasksScreen({ slug, locale, list, viewer, sections, next_cursor, client }: {
+  slug: string
+  locale: string
+  list: TaskListQuery
+  viewer: TaskViewer
+  sections: readonly TaskSection[]
+  next_cursor?: string | null
+  client: Client
+}): AgendaScreen {
+  const t = (key: string) => platformText(locale, key)
+  const route = (to: string): Route => ({ kind: 'route', presentation: 'page', to, native: 'dashboard_destination' })
+  const { title, styles, body, destination, header } = taskControls({ slug, locale, list, memberId: viewer.memberId, client })
 
   const visible = sections.filter(section => section.tasks.length)
   if (list.range === 'history') {
@@ -127,10 +185,7 @@ export function tasksScreen({ slug, locale, list, viewer, sections, next_cursor,
   return agendaScreenSchema.parse({
     title, presentation: dashboardPresentation, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS,
     layout: { styles,
-      header: { id: 'tasks-header', kind: 'row', style: 'tasks_header', children: [
-        { ...label('tasks-back', t('cms.back'), 'filter'), action: returnAction },
-        { ...label('tasks-title', title, 'heading'), role: 'heading' },
-      ] },
+      header,
       body: { id: 'tasks-body', kind: 'column', style: 'body', children: body },
     },
   })

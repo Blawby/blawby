@@ -1,11 +1,13 @@
 import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
-import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
+import { roleMatchesSql, workspaceCalendarRoles, workspaceManagementRoles } from '~/utils/organization-access'
 import { HTTPError, type H3Event } from 'nitro'
+import { getQuery } from 'nitro/h3'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { prepareTaskDetail, prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { GUEST_UNREACHABLE_MESSAGE } from '~/server/domain/guest-threads/operations'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -29,8 +31,9 @@ import { turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checkl
 import { businessTodayScreen, workspaceAgendaDestination } from '~/server/utils/agenda-layout'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { taskDetailScreen } from '~/server/utils/task-detail-layout'
-import { tasksScreen } from '~/server/utils/tasks-screen'
+import { isTaskCountCategory, taskCountControls, taskCountDestination, tasksScreen } from '~/server/utils/tasks-screen'
 import type { AgendaScreen } from '~/shared/today-screen'
+import { matchesSearch } from '~/shared/search'
 
 /*
   Today and Upcoming for the person looking: the bookings they host in the
@@ -44,8 +47,9 @@ import type { AgendaScreen } from '~/shared/today-screen'
 /** A card as it is built: what it counts as, where it sorts, the bookings it stands for and the local day it is on. */
 interface Card extends TodayItem { noun: TodayCategory | 'setup'; order: [number, string]; bookings: string[]; day: string }
 
-type TodayReadInput = { slug: string; range: TodayRange; now: Date; locale?: string; staffAccessWrites?: boolean;
+type TodayReadInput = { range: TodayRange; now: Date; locale?: string; staffAccessWrites?: boolean;
   category?: TodayCategory;
+  countList?: Pick<TaskListQuery, 'assignee' | 'q'>;
   presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean }; document?: boolean;
   native?: { env: CloudflareEnv; event: H3Event; query: TaskListQuery } }
 
@@ -62,8 +66,19 @@ export function prepareTodayTaskDocument(
     membership: BatchQuery; now: Date; locale: string;
     env: CloudflareEnv; event: H3Event; native: boolean
   },
-  selection: { taskId?: string; list: TaskListQuery } | { taskId: string; range: TodayRange; category?: TodayCategory },
+  selection: { list: TaskListQuery } | { taskId: string; list: TaskListQuery } | { taskId: string; range: TodayRange; category?: TodayCategory },
 ) {
+  // The web Tasks route carries the live search input. A category on that
+  // route keeps its Today card plan when the user searches or selects their work.
+  const requestedCategory = 'list' in selection ? getQuery(event).category : undefined
+  const count = 'list' in selection && selection.list.range !== 'history' && isTaskCountCategory(requestedCategory)
+    && !selection.list.kind && !selection.list.status && !selection.list.location_id
+    && (selection.list.assignee === 'all' || selection.list.assignee === 'me')
+    ? { category: requestedCategory, list: { ...selection.list, range: selection.list.range } } : null
+  if (count && !('taskId' in selection)) {
+    return prepareToday({ membership, now, locale, range: count.list.range, category: count.category,
+      countList: count.list, document: true, presentation: { env, event } })
+  }
   const document = (queries: BatchQuery[], render: (
     rows: D1Result[], principal: ReturnType<typeof joinedMemberPrincipal>, slug: string,
   ) => Promise<AgendaScreen>) => ({
@@ -75,10 +90,10 @@ export function prepareTodayTaskDocument(
       return { document: { screen: await render(rows, principal, viewer.slug) } }
     },
   })
-  if (!('list' in selection) || selection.taskId !== undefined) {
+  if ('taskId' in selection) {
     const detail = prepareTaskDetail(selection.taskId, now, locale)
     return document(detail.queries, async (rows, principal, slug) => {
-      const agenda = 'list' in selection
+      const agenda = count ? taskCountDestination(slug, locale, count.category, count.list) : 'list' in selection
         ? workspaceAgendaDestination(slug, locale, selection.list.range, { ...selection.list, view: 'tasks' })
         : workspaceAgendaDestination(slug, locale, selection.range, { category: selection.category })
       return taskDetailScreen(await detail.read(rows, principal), { agenda, slug, locale })
@@ -94,8 +109,8 @@ export function prepareTodayTaskDocument(
   })
 }
 
-export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
-  const { range, now, locale = 'en', category, staffAccessWrites = true } = input
+export function prepareToday(input: TodayReadInput & ({ userId: string; slug: string } | { membership: BatchQuery; slug?: string })) {
+  const { range, now, staffAccessWrites = true } = input
   const utcDay = now.toISOString().slice(0, 10)
   const from = utcDay, to = range === 'today' ? utcDay : addLocalDays(utcDay, UPCOMING_RESERVATION_DAYS + 1)
   const wideFrom = `${addLocalDays(from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
@@ -147,6 +162,10 @@ async function presentToday(
     homes: import('~/server/domain/stays').StayHome[] },
 ) {
   const { range, now, native, category, staffAccessWrites = true, locale = 'en' } = input
+  const countCategory = input.document && isTaskCountCategory(category) ? category : null
+  const presentation = input.presentation ?? native
+  const { assignee = 'all', q } = input.countList ?? {}
+  const countList = { range, assignee, q }
   const viewer = todayViewer(viewerResult!)
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['read'] } })
   const manage = viewer.organization_wide === 1
@@ -258,7 +277,8 @@ async function presentToday(
 
   const payments = new Map<string, OpenWorkRow[]>()
   const cleaningAssignments = new Map<string, { label: string; homes: Array<{ id: string; label: string }> }>()
-  for (const work of workResult!.results as OpenWorkRow[]) {
+  const workRows = workResult!.results as OpenWorkRow[]
+  for (const work of workRows) {
     if (work.kind === PAYMENT_TASK_KIND) {
       // One card for everything a booking has to pay, built below once every task is read.
       if (range === 'today' && administration && work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
@@ -333,8 +353,21 @@ async function presentToday(
       const image = work.product_kind === 'table' ? picture('business_location', work.location_id) : picture('product', work.product_id)
       if (work.kind === 'message_delivery') {
         if (!work.message_title) throw new Error(`Delivery task ${work.id} has no scheduled message`)
-        add({ id: `task:${work.id}`, noun: 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to, draft: null,
-          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }), action: work.unreachable_reason
+        // The scheduler uses this reason when there is no guest contact to send to.
+        const missingEmail = input.document && work.unreachable_reason === GUEST_UNREACHABLE_MESSAGE
+        let guestEditor = missingEmail && administration && work.booking_unit === 'nights'
+          ? recordPath(work.booking_id, null, 0) + '/guest' : null
+        if (guestEditor && countCategory) {
+          // Keep view=tasks even when a search has been cleared.
+          const { to } = taskCountDestination(viewer.slug, locale, countCategory, countList, undefined, input.countList !== undefined)
+          guestEditor += new URL(to, 'https://blawby.internal').search
+        }
+        add({ id: `task:${work.id}`, noun: missingEmail ? 'task' : 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, icon: todayIcon(work.product_kind), line: place, to: guestEditor ?? to, draft: null,
+          headline: platformText(locale, missingEmail ? 'cms_metadata.today.message_guest' : 'cms_metadata.today.message_to_guest_didn_t_send',
+            { message: work.message_title, guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }), action: missingEmail
+            ? { title: platformText(locale, guestEditor ? 'cms.email' : opens ? 'cms.open_conversation' : 'cms_metadata.today.open_booking'),
+              detail: platformText(locale, 'cms.add_the_guest_s_email_to_message_them_from_blawby') }
+            : work.unreachable_reason
             ? { title: opens ? platformText(locale, 'cms.open_conversation') : platformText(locale, 'cms_metadata.today.open_booking'), detail: work.unreachable_reason }
             : { title: platformText(locale, 'cms_metadata.today.send_it_yourself'), detail: opens ? platformText(locale, 'cms_metadata.today.open_guest_s_conversation', { guest: guest ?? platformText(locale, 'cms_metadata.today.the_guest') }) : platformText(locale, 'cms_metadata.today.open_the_reservation') } })
       } else {
@@ -456,8 +489,15 @@ async function presentToday(
   }
 
   cards.sort((a, b) => a.order[0] - b.order[0] || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
-  const visibleCards = category ? cards.filter(card => card.noun === category) : cards
-  const heading = agendaHeading(visibleCards, range, locale, category)
+  const categoryCards = category ? cards.filter(card => card.noun === category) : cards
+  const heading = agendaHeading(categoryCards, range, locale, category)
+  const assigned = countCategory && assignee === 'me'
+    ? new Set(workRows.filter(work => work.assigned_to_viewer).map(work => `task:${work.id}`))
+    : null
+  const visibleCards = countCategory && (assigned || q) ? categoryCards.filter(card =>
+    (!assigned || assigned.has(card.id)) && (!q || matchesSearch(q, [
+      card.headline, card.line, card.when, card.to || card.claim || card.done ? card.action.detail : null,
+    ]))) : categoryCards
   const canUpdateOperations = await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } })
   const response: BusinessToday = {
     title: heading.map(part => typeof part === 'string' ? part : part.label).join(''),
@@ -481,7 +521,6 @@ async function presentToday(
   const mayPreview = input.document ? !category && cards.length === 0 && cleaningAssignments.size === 0 && (privateSite || viewer.status === 'active')
     : privateSite || viewer.status === 'active' && cards.every(card => card.noun === 'setup')
   let website: BusinessToday['website'] = null
-  const presentation = input.presentation ?? native
   if (presentation && range === 'today' && !native?.query.kind && !native?.query.location_id && administration && viewer.onboarding_status === 'active'
     && mayPreview && !isDemoOrganization(viewer)) {
     if (!viewer.public_url) throw new HTTPError({ statusCode: 409, message: 'Configure the website address before opening its preview', data: { code: 'TODAY_WEBSITE_ADDRESS_REQUIRED', field: 'website.address' } })
@@ -504,10 +543,46 @@ async function presentToday(
     }
   }
   const feed = { ...response, website }
+  const bearer = presentation && /^Bearer\s/i.test(presentation.event.req.headers.get('authorization') ?? '')
+  const taskControls = countCategory && {
+    ...taskCountControls(viewer.slug, locale, countCategory, countList, viewer.member_id,
+      bearer ? { surface: 'native', webOrigin: platformOrigin(presentation.env) } : { surface: 'web' }),
+    detail: (taskId: string) => taskCountDestination(viewer.slug, locale, countCategory, countList, taskId),
+  }
+  let homesFrom: string | undefined
+  let calendarList: { month: string; kinds: string } | undefined
+  let listingHomeIds: string[] | undefined
+  if (input.document && category && visibleCards.length) {
+    const homeIds = new Set(context.homes.map(home => home.product_id))
+    if ((category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request') &&
+      viewer.role.split(',').some(role => workspaceCalendarRoles.some(allowed => allowed === role.trim()))) {
+      const records = new Map((recordResult!.results as BookedRecordInRange[]).map(record => [record.id, record]))
+      const kinds = new Set<'booking' | 'stay'>()
+      let listDay: string | undefined
+      for (const card of visibleCards) {
+        for (const bookingId of card.bookings) {
+          const record = records.get(bookingId)!
+          if (record.unit === 'nights' && category === 'reservation' && homeIds.has(record.product_id)) {
+            homesFrom ??= card.day
+          } else {
+            listDay ??= card.day
+            kinds.add(record.unit === 'nights' ? 'stay' : 'booking')
+          }
+        }
+      }
+      if (listDay) calendarList = { month: listDay.slice(0, 7), kinds: [...kinds].join(',') }
+    }
+    if (category === 'listing_issue' && await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { products: ['read'] } })) {
+      const taskIds = new Set(visibleCards.map(card => card.id))
+      listingHomeIds = [...new Set((workResult!.results as OpenWorkRow[]).flatMap(work =>
+        work.product_id && homeIds.has(work.product_id) && taskIds.has('task:' + work.id) ? [work.product_id] : []))]
+    }
+  }
   const document = input.document ? {
     screen: businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale,
-      { category, heading, cleaningAssignments: category ? [] : [...cleaningAssignments.values()] },
+      { category, heading, taskControls: taskControls ?? undefined, cleaningAssignments: category ? [] : [...cleaningAssignments.values()],
+        categoryDestinations: { homesFrom, calendarList, listingHomeIds, canEditListing: listingHomeIds?.length === 1 && await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { products: ['update'] } }), paymentsToCollect: category === 'payment' && administration } },
     ),
   } : null
   return { ...feed, document,

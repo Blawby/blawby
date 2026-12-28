@@ -21,8 +21,8 @@ const agendaQuery = computed(() => ({
   org: String(route.params.org_slug),
   category: route.query.category,
   task_id: route.query.task_id,
+  view: tasksView.value ? 'tasks' : undefined,
   ...(tasksView.value && {
-    view: 'tasks',
     kind: route.query.kind,
     assignee: route.query.assignee,
     location_id: route.query.location_id,
@@ -37,10 +37,17 @@ const documentPath = computed(() => {
   }
   return agendaPath + stringifyQuery({ ...agendaQuery.value, q: tasksView.value ? route.query.q : undefined })
 })
-// Keep the search input mounted while its query changes. Other destinations discard its pending search.
-const screenKey = computed(() => tasksView.value && route.query.task_id === undefined
-  ? agendaPath + stringifyQuery(agendaQuery.value)
-  : documentPath.value)
+// A count's search URL adds view=tasks. Keep the count as the screen identity
+// while the query changes. Leaving the list discards its pending search.
+const screenKey = computed(() => {
+  if (taskId.value || route.query.task_id !== undefined) return documentPath.value
+  const query = agendaQuery.value
+  return agendaPath + stringifyQuery({
+    ...query,
+    range: query.range === undefined ? 'today' : query.range,
+    view: query.category ? undefined : query.view,
+  })
+})
 
 definePageMeta({ layout: 'dashboard', tab: 'today', key: route => route.params.task_id ? route.path : `today:${route.params.org_slug}` })
 </script>

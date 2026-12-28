@@ -24,6 +24,7 @@ import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { localDateTimeToInstant } from '../../utils/timezone.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import todayRoute from '../../server/api/dashboard/today.get.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
@@ -31,6 +32,8 @@ import { applySchema } from './support/schema.ts'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storeReferencePhoto } from '../../server/domain/home-checklists.ts'
 import { setHomeCleaning } from '../../server/domain/home-cleaning.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
+import { platformText } from '../../shared/platform-locales.ts'
+import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 
 // A cleaner's job is a team conversation: the job is posted there when it is
@@ -187,6 +190,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const token = signed.headers.get('set-auth-token')
     assert.ok(token)
     const app = new H3()
+    app.get('/api/dashboard/today', todayRoute)
     app.get('/api/media/:asset_id', privateMediaRoute)
     const taskRoute = '/api/organizations/:organization_id/tasks/:task_id'
     app.post(`${taskRoute}/read`, readTaskRoute)
@@ -383,8 +387,32 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const cy = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'cy', check_in_date: day(12), check_out_date: day(14), adults: 3, children: 1, guest_name: 'Cy', guest_email: 'cy@example.test', total_minor: 15_000 })
     const sameDayArrival = await required()
     assert.deepEqual([sameDayArrival.arrival, sameDayArrival.items.find(item => item.id === towels)!.required], [{ guests: 4, check_in_date: day(12) }, 4])
+    // The same Today detail links to the team conversation once the assignment is posted.
+    const detailUrl = new URL('/api/dashboard/today', 'https://proof.example')
+    detailUrl.search = new URLSearchParams({ org: ORG, range: 'today', document: 'true', locale: 'en', task_id: annTurnover.id }).toString()
+    const readAssignedDetail = async () => {
+      const response = await app.request(Object.assign(new Request(detailUrl, { headers: { authorization: `Bearer ${token}` } }),
+        { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      const { children } = todayScreenResponseSchema.parse(await response.json()).screen.layout.body
+      assert.ok(children)
+      return children
+    }
+    const beforePost = await readAssignedDetail()
+    const unavailable = beforePost.find(node => node.id === 'task-job-pending')
+    assert.deepEqual([unavailable?.kind, unavailable?.role, unavailable?.text, unavailable?.action],
+      ['text', 'status', platformText('en', 'cms.task_conversation_unavailable'), undefined])
+    assert.equal(beforePost.some(node => node.id === 'task-team-conversation'), false)
+
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:20'))
+    const afterPost = await readAssignedDetail()
     const annThread = (await teamThreads(cook)).find(item => item.booking_id === ann.id)!
+    assert.equal(afterPost.some(node => node.id === 'task-job-pending'), false)
+    const openConversation = afterPost.find(node => node.id === 'task-team-conversation')
+    assert.deepEqual([openConversation?.text, openConversation?.action], [platformText('en', 'cms.open_conversation'), {
+      kind: 'route', presentation: 'page', native: 'team_conversation',
+      to: `/dashboard/${ORG}/messages/${annThread.id}`, query: { conversation_id: annThread.id },
+    }])
     const offered = await conversationPageFor(db, env, cook, annThread.id)
     const assignment = offered.entries.find(entry => entry.type === 'message' && entry.job)
     assert.ok(assignment)
@@ -563,6 +591,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(cleanerDetail)
     const cleanerActions = cleanerDetail.layout.body.children
     assert.deepEqual(cleanerActions?.find(node => node.id === 'task-claim')?.action, claimAction)
+    assert.equal(cleanerActions?.some(node => node.id === 'task-job-pending'), false)
     assert.equal(cleanerActions?.some(node => ['task-accept', 'task-done', 'task-booking', 'task-subject-conversation'].includes(node.id)), false)
     const back = cleanerDetail.layout.header.children?.find(node => node.id === 'task-back')?.action
     assert.ok(back?.kind === 'route')

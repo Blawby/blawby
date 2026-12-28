@@ -43,6 +43,7 @@ interface Props {
   search(target: Extract<DashboardLayoutAction, { kind: 'route' }>, key: string, query: string, immediate: boolean): void
   deviceAction(value: DeviceCommand): void
   rowMenu?: RowMenu
+  searchTrigger?: { ref: React.RefObject<React.ComponentRef<typeof Pressable> | null>; expanded: boolean }
 }
 export const commands = {
   enable: 'enableNotifications', retry_enable: 'enableNotifications', disable: 'disableNotifications',
@@ -122,7 +123,11 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   if (node.condition === 'device_detail' && !detail) return null
   if (node.condition === 'device_error') return null
 
-  const renderChild = (child: DashboardLayoutNode, rowMenu?: RowMenu) => <Layout key={child.id} {...props} item={item} pending={busy && child.kind === 'icon'} node={child} rowMenu={rowMenu} />
+  const searchToggle = Platform.OS === 'web' && node.kind === 'row'
+    ? node.children?.find(child => child.kind === 'icon' && child.input_key && child.action?.kind === 'route') : undefined
+  const searchExpanded = Boolean(searchToggle && node.children?.some(child => child.kind === 'search' && child.input_key === searchToggle.input_key))
+  const renderChild = (child: DashboardLayoutNode, rowMenu?: RowMenu) => <Layout key={child.id} {...props} item={item} pending={busy && child.kind === 'icon'} node={child} rowMenu={rowMenu}
+    searchTrigger={child === searchToggle ? { ref: control, expanded: searchExpanded } : undefined} />
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
     'aria-selected': node.selected, accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
 
@@ -150,7 +155,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const glyph = () => <View style={{ flexShrink: 0 }}><Picture name={node.icon} size={s.width ?? s.font_size ?? 20} color={label.color as string} required /></View>
   // A pending action's check turns to a spinner of the same size, as Vue's card.
   if (node.kind === 'icon') {
-    if (node.action) return <Pressable {...aria} role="button" disabled={busy} onPress={() => props.action(node.action!, node, item)}
+    if (node.action) return <Pressable {...aria} ref={props.searchTrigger?.ref} aria-expanded={props.searchTrigger?.expanded} role="button" disabled={busy} onPress={() => props.action(node.action!, node, item)}
       style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
       {busy ? <ActivityIndicator color={label.color as string} /> : glyph()}
     </Pressable>
@@ -289,7 +294,17 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   // A failed change stays under its item's content; a row's content keeps its row above it.
   if (failure) return <View {...aria} {...keys} style={[frame, { flexDirection: 'column' }]}>
     {node.kind === 'row' ? <View style={{ flexDirection: 'row', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap }}>{children}</View> : children}{note(failure)}</View>
-  return <View {...aria} {...keys} style={layout}>{children}</View>
+  const closeSearch = searchExpanded ? searchToggle?.action : undefined
+  // React Native Web stops TextInput key events from bubbling to the row.
+  const searchKeys = searchToggle && closeSearch ? { onKeyDownCapture: (event: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDownCapture']>>[0]) => {
+    const { nativeEvent } = event
+    if (nativeEvent.key !== 'Escape' || ('isComposing' in nativeEvent && nativeEvent.isComposing)) return
+    event.preventDefault()
+    event.stopPropagation()
+    control.current?.focus()
+    props.action(closeSearch, searchToggle, item)
+  } } : undefined
+  return <View {...aria} {...keys} {...searchKeys} style={layout}>{children}</View>
 
   function note(said: ItemFailure | undefined) {
     if (!said) return null

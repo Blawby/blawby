@@ -849,7 +849,7 @@ function stayHomeQueries(
   organization: BatchQuery,
   product: string | BatchQuery | null,
   scope: { sql: string; params: unknown[] },
-  projection: 'full' | 'calendar' | 'card' | 'name' = 'full',
+  projection: 'full' | 'calendar' | 'night-editor' | 'card' | 'name' = 'full',
   paged = false,
   priceAt?: string,
   viewer = BATCH_VIEWER,
@@ -859,13 +859,15 @@ function stayHomeQueries(
   const full = projection === 'full'
   const card = projection === 'card'
   const selected = paged && target
+  const listingColumns = projection === 'name' || projection === 'night-editor' || scope.sql === PUBLIC_STAY_SQL ? ''
+    : `${PUBLIC_STAY_SQL} AS website, ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels, `
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,
     ${liveHomeSql('p')} AS live, m.enabled AS channel_enabled, m.import_stage AS channel_stage`
   return [{
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
            p.name, ${includeRemovedWithStays === true ? `p.removed_at, CASE WHEN p.removed_at IS NULL THEN '[]' ELSE ${unitHomeStaysSql('c')} END AS unit_stays, ${unitManageSql('c', viewer.member, viewer.role!)} AS can_manage_unit,` : ''} c.unit_id, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency
-           ${projection === 'name' ? '' : `, ${scope.sql === PUBLIC_STAY_SQL ? '' : `${PUBLIC_STAY_SQL} AS website, ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels,`} b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
+           ${projection === 'name' ? '' : `, ${listingColumns}b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
@@ -2192,7 +2194,7 @@ function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery, driv
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar<Stays extends false | undefined = undefined>(
   input: Omit<Parameters<typeof stayCalendarHomeIds>[0], 'page'> & { page?: { after?: [string, string]; size: number }; from: string; to: string; cancelled?: boolean; includeTimed?: boolean; showBookingWindow?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean
-    /** False for a screen that draws the homes' nights and neither their stays nor their photos: neither is read. */
+    /** False for Selected nights, which draws nightly settings without the grid's stays, photos or listing status. */
     stays?: Stays },
 ) {
   const memberFields = (alias: string) => ({
@@ -2215,7 +2217,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
     : input.productId ? { query: 'SELECT ?', params: [input.productId] } : homes
   const nightQueries = homeNightsQueries(input.page ? organization : { query: BATCH_VIEWER.organization, params: [] }, input.page ? shown : asked, input.from, input.to, { channel: true, visiblePage: Boolean(input.page), explainMinimumGaps: input.explainMinimumGaps, viewer: input.page ? viewer : BATCH_VIEWER })
   const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown, Boolean(input.page)) : { sql: shown.query, params: shown.params }
-  const [homeRows, homePrices] = stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar', Boolean(input.page), undefined, viewer)
+  const [homeRows, homePrices] = stayHomeQueries(organization, shown, { sql: '1', params: [] }, input.stays === false ? 'night-editor' : 'calendar', Boolean(input.page), undefined, viewer)
   const homeQueries = [
     { ...homeRows, order: 'internal_name, product_id' }, homePrices,
     ...input.stays === false ? [] : [mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners })],
@@ -2229,7 +2231,8 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
       const rows = parts
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
       const calendarHome = (home: StayHomeSelection, row: Record<string, unknown>) => ({
-        ...home, listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null),
+        ...home,
+        listing_status: (input.stays === false ? undefined : listingStatus(Number(row.website) === 1, row.listing_channels as string | null)) as Stays extends false ? undefined : ListingStatus,
         can_edit_nights: manage || Number(row.can_edit_nights) === 1,
       })
       const listed: Array<ReturnType<typeof calendarHome> & Partial<Pick<StayHome, 'photos'>>> = input.stays === false

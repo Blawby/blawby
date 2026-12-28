@@ -46,7 +46,7 @@ type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 export type DashboardAnswer =
   | { redirect: string }
   | ({ notFound: DashboardNotFound; context: DashboardContext | null } & DashboardRefusalDetails)
-  | { paint: DashboardFirstPaint; context: DashboardContext | null }
+  | { paint: DashboardFirstPaint; levels: readonly DashboardLevel[]; context: DashboardContext | null }
 
 /** How many rows first paint follows a screen opening on arrival. */
 const OPENING_HOPS = 3
@@ -146,7 +146,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
       documents, ...accountShell && { account_shell: accountShell },
     }
-    return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
+    return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), levels, context }
   } catch (error) {
     if (!HTTPError.isError(error)) throw error
     if (error.status === 401) return { redirect: buildLoginUrl({ redirect: url }) }

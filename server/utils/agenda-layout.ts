@@ -272,12 +272,13 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
   styles.task_search = { grow: true, height: size, padding_x: 12, border_color: 'border', border_width: 1, radius: size / 2,
     foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 }
   styles.task_link = { ...styles.action_title, min_height: size, justify: 'center', max_width: 96, max_lines: 1, shrink: true }
+  const searchKey = 'q'
   const field: Node = search.field ? { id: 'tasks-search', kind: 'search', style: 'task_search', accessibility_label: search.label, text: search.field.query,
-    input_key: 'q', action: { kind: 'route', presentation: 'page', replace: true, to: search.field.to } } : titleNode
+    input_key: searchKey, action: { kind: 'route', presentation: 'page', replace: true, to: search.field.to } } : titleNode
   const header = group('row', 'tasks-header', 'header', [
     ...back ? [{ ...back, style: 'task_link' }] : [], field,
     { ...(search.field ? glyph('tasks-search-toggle', 'i-lucide-x', 'xmark') : glyph('tasks-search-toggle', 'i-lucide-search', 'magnifyingglass')),
-      accessibility_label: search.field ? platformText(locale, 'cms.close_search') : search.label, action: search.toggle },
+      accessibility_label: search.field ? platformText(locale, 'cms.close_search') : search.label, input_key: searchKey, action: search.toggle },
   ])
   if (fullTasks) {
     styles.task_ranges = { ...styles.filters, fill_width: false }

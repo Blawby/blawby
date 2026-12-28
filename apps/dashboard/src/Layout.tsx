@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Archive, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen, X } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
@@ -183,14 +183,23 @@ function SearchBar({ frame, heading, field, toggle, ...props }: Props & {
 }) {
   const [open, setOpen] = useState(Boolean(field.text))
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const restoreFocus = useRef(false)
+  const { busy } = props
+  useLayoutEffect(() => {
+    // Clearing a committed query disables the toggle until navigation finishes.
+    if (!open && !busy && restoreFocus.current) {
+      restoreFocus.current = false
+      trigger.current?.focus()
+    }
+  }, [open, busy])
   const buttonStyle = props.styles[toggle.style!]
   if (!buttonStyle) throw new Error('A search bar requires a toggle style')
 
   function close() {
-    if (props.busy) return
+    if (busy) return
+    restoreFocus.current = true
     setOpen(false)
     props.search(field, '', 'close')
-    trigger.current?.focus()
   }
 
   const Icon = open ? X : Search
@@ -205,7 +214,7 @@ function SearchBar({ frame, heading, field, toggle, ...props }: Props & {
       },
     })}>
     {open ? <Layout {...props} node={field} /> : <Layout {...props} node={heading} />}
-    <Pressable ref={trigger} testID={toggle.id} role="button" disabled={props.busy}
+    <Pressable ref={trigger} testID={toggle.id} role="button" disabled={busy}
       accessibilityLabel={open ? props.node.accessibility_label : toggle.accessibility_label}
       aria-expanded={open} style={nativeStyle(buttonStyle, props.ink)}
       onPress={open ? close : () => setOpen(true)}>

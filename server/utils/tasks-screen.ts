@@ -1,5 +1,5 @@
 import { taskUpdatePath, type TaskKind, type TaskListQuery, type TaskSection, type TaskView, type TaskViewer } from '~/server/domain/tasks'
-import { agendaCard, agendaStyles, workspaceAgendaDestination } from '~/server/utils/agenda-layout'
+import { agendaCard, agendaStyles, toolbarFilters, workspaceAgendaDestination } from '~/server/utils/agenda-layout'
 import type { DashboardLayoutAction, DashboardLayoutNode } from '~/shared/dashboard-layout'
 import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -66,8 +66,7 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
   const styles = agendaStyles()
   styles.tasks_toolbar = { ...styles.filters, gap: 8, fill_width: true, justify: 'start' }
   styles.tasks_header = { ...styles.header, gap: 8, justify: 'start' }
-  styles.tasks_filter = { ...styles.filter, font_size: 14, padding_x: 10 }
-  styles.tasks_filter_on = { ...styles.filter_on, font_size: 14, padding_x: 10 }
+  toolbarFilters(styles)
   styles.tasks_title = { ...styles.title, fill_width: false, grow: true, text_align: 'start',
     ...(client.surface === 'compact' && { max_lines: 1 }) }
   styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
@@ -81,7 +80,7 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
     return { kind: 'route', presentation: 'page', ...destination(target), replace: true }
   }
   const chip = (id: string, text: string, selected: boolean, action: Route): Node => ({
-    ...label(id, text, selected ? 'tasks_filter_on' : 'tasks_filter'), role: 'tab', selected, action,
+    ...label(id, text, selected ? 'toolbar_filter_on' : 'toolbar_filter'), role: 'tab', selected, action,
   })
   const selectedKinds = new Set(typeof list.kind === 'string' ? [list.kind] : list.kind)
   const title = t('cms_metadata.notifications.tasks')
@@ -103,11 +102,11 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
   const assignee = assignedToMe ? 'all' : 'me'
   const returnAction: Route = { kind: 'route', presentation: 'page', replace: true,
     ...workspaceAgendaDestination(slug, locale, list.range === 'history' ? 'today' : list.range) }
-  const fullTasks: Node[] = count ? [{ ...label('today-full-tasks', title, 'tasks_filter'),
+  const fullTasks: Node[] = count ? [{ ...label('today-full-tasks', title, 'toolbar_filter'),
     action: { kind: 'route', presentation: 'page', ...destination(list) } }] : []
   const filters = [
     ...kindChips.filter(chip => chip.selected),
-    { ...label('tasks-assigned-to-me', mine, assignedToMe ? 'tasks_filter_on' : 'tasks_filter'), selected: assignedToMe,
+    { ...label('tasks-assigned-to-me', mine, assignedToMe ? 'toolbar_filter_on' : 'toolbar_filter'), selected: assignedToMe,
       action: count ? countRoute(count, { assignee }) : filter({ assignee }) },
     chip('tasks-kind-all', all, !count && !selectedKinds.size, filter({ kind: undefined })),
     ...kindChips.filter(chip => !chip.selected),
@@ -122,7 +121,7 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
     : destination({ ...list, q: undefined, after: undefined })
   const heading: Node = { ...label('tasks-title', title, 'tasks_title'), role: 'heading' }
   const header: Node = { id: 'tasks-header', kind: 'row', style: 'tasks_header', children: [
-    { ...label('tasks-back', t('cms.back'), 'tasks_filter'), action: returnAction },
+    { ...label('tasks-back', t('cms.back'), 'toolbar_filter'), action: returnAction },
   ] }
   if (client.surface === 'native') {
     // Released layout decoders support ordinary rows and external routes.

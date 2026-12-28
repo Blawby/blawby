@@ -549,9 +549,9 @@ async function presentToday(
     }
   }
   const feed = { ...response, website }
+  const client = tasksClient(presentation)
   const taskControls = countCategory && {
-    ...taskCountControls(viewer.slug, locale, countCategory, countList, viewer.member_id,
-      tasksClient(presentation)),
+    ...taskCountControls(viewer.slug, locale, countCategory, countList, viewer.member_id, client),
     detail: (taskId: string) => taskCountDestination(viewer.slug, locale, countCategory, countList, taskId),
   }
   let homesFrom: string | undefined
@@ -586,7 +586,7 @@ async function presentToday(
   const document = input.document ? {
     screen: businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale,
-      { category, heading, taskControls: taskControls ?? undefined, cleaningAssignments: category ? [] : [...cleaningAssignments.values()],
+      { category, heading, surface: client.surface, taskControls: taskControls ?? undefined, cleaningAssignments: category ? [] : [...cleaningAssignments.values()],
         categoryDestinations: { homesFrom, calendarList, listingHomeIds, canEditListing: listingHomeIds?.length === 1 && await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { products: ['update'] } }), paymentsToCollect: category === 'payment' && administration } },
     ),
   } : null

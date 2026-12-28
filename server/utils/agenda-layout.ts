@@ -65,10 +65,11 @@ export function workspaceAgendaDestination(slug: string, locale: string, ...[ran
   }
 }
 
-function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: TodayRange | undefined, locale: string): Node {
+function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: TodayRange | undefined, locale: string, compact = false): Node {
+  const style = compact ? 'toolbar_filter' : 'filter'
   const nodes = items.map(item => {
     const selected = range === item.value
-    return { ...text('today-range-' + item.value, item.label, selected ? 'filter_on' : 'filter'), role: 'tab' as const, selected,
+    return { ...text('today-range-' + item.value, item.label, selected ? style + '_on' : style), role: 'tab' as const, selected,
       action: { kind: 'route' as const, presentation: 'page' as const, to: item.to, document: item.document, replace: true } }
   })
   return { ...group('row', 'today-ranges', 'filters', nodes), role: 'tablist', accessibility_label: platformText(locale, 'cms.work_view') }
@@ -86,7 +87,8 @@ type CategoryDestinations = {
 export function businessTodayScreen(
   organizationId: string, slug: string, range: TodayRange, data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
-  { category, heading, cleaningAssignments, categoryDestinations, taskControls }: { category?: TodayCategory; heading: TodayHeadingPart[];
+  { category, heading, surface, cleaningAssignments, categoryDestinations, taskControls }: { category?: TodayCategory; heading: TodayHeadingPart[];
+    surface: 'compact' | 'native';
     categoryDestinations: CategoryDestinations;
     cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>;
     taskControls?: { title: string; styles: DashboardLayout['styles']; header: Node; body: Node[];
@@ -95,15 +97,22 @@ export function businessTodayScreen(
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = taskControls?.styles ?? agendaStyles()
   const header = taskControls?.header ?? group('row', 'today-toolbar', 'header', [
-    agendaFilters(workspaceAgendaFilters(slug, locale), category ? undefined : range, locale),
+    agendaFilters(workspaceAgendaFilters(slug, locale), category ? undefined : range, locale, !category),
   ])
   const headerChildren = header.children!
   if (!category) {
-    styles.header = { ...styles.header, wrap: true }
+    styles.header = { ...styles.header, gap: 8, wrap: surface === 'native' }
+    styles.filters = { ...styles.filters, gap: 8 }
+    toolbarFilters(styles)
     headerChildren.push({
-      ...text('today-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'filter'),
+      ...text('today-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'toolbar_filter'),
       action: { kind: 'route', presentation: 'page', ...workspaceAgendaDestination(slug, locale, range, { view: 'tasks' }) },
     })
+    if (surface === 'compact') {
+      styles.today_views = { ...styles.filters, grow: true }
+      const views = headerChildren.splice(0)
+      headerChildren.push({ id: 'today-views', kind: 'scroll_row', style: 'today_views', children: views })
+    }
   }
   const operations: NonNullable<Node['options']> = []
   if (!taskControls && data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
@@ -194,6 +203,11 @@ function notificationSheet(platforms: NotificationSheet['platforms'], detail: st
       ]),
     ]),
   }
+}
+
+export function toolbarFilters(styles: DashboardLayout['styles']) {
+  styles.toolbar_filter = { ...styles.filter, font_size: 14, padding_x: 10 }
+  styles.toolbar_filter_on = { ...styles.filter_on, font_size: 14, padding_x: 10 }
 }
 
 export function agendaStyles(): DashboardLayout['styles'] {

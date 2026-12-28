@@ -638,7 +638,7 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
       ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(post, Boolean(post.published_at)))),
         typeof post.slug === 'string' && post.slug ? tenantBlogPostPath(post.slug, articleCollectionOf(post.collection)) : null, String(organization_id), context, env),
       author: articleAuthor(post),
-      body: renderContentBlocksToMarkdown(rawBlocks),
+      get body() { return renderContentBlocksToMarkdown(rawBlocks) },
       content_document: { document, blocks },
       editor_surface: surface,
       editor_organization_name: editor_name,

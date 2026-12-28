@@ -296,6 +296,9 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await waitForNuxtHydration(page)
     await expectFilteredTasks()
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    // The server renders the field before the signed-in dashboard accepts input.
+    await search.click()
+    await expect(search).toBeFocused()
     await search.press('Escape')
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(toggle).toBeFocused()

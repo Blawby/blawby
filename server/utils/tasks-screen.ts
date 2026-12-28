@@ -136,7 +136,7 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   const base = tasksPath(slug)
   if (!(LEAVES as readonly string[]).includes(leaf)) throw new HTTPError({ statusCode: 404, message: 'Task screen not found' })
   if (typeof query.task_id !== 'string' || !query.task_id) throw new HTTPError({ statusCode: 400, message: 'Choose a task' })
-  const plan = prepareTask(query.task_id, { includeOutcomeConversation: leaf !== 'edit', locale: applicationLocale(event) })
+  const plan = prepareTask(query.task_id, { view: leaf === 'edit' ? 'edit' : 'screen', locale: applicationLocale(event) })
   const filters = taskFilters(query)
   const agenda = todayBack(event, slug, query.back)
   const back = agenda ? undefined : historyBack(event, base, filters, query.back)

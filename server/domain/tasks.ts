@@ -125,8 +125,8 @@ export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(
   WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
 
 /** The active team conversation. A reader must sit in it with the current assignee. */
-function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean }): string {
-  return `SELECT c.id FROM conversations c
+function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean }): string {
+  return `SELECT ${reader.existsOnly ? '1' : 'c.id'} FROM conversations c
     JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
     WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team'
       AND c.booking_id IS ${reader.booking}
@@ -135,7 +135,7 @@ function jobConversationSql(task: string, reader: { booking: string; user: strin
       AND ${jobAssigneeSeatedSql(task, 'c')}
       ${reader.requireCurrentPost ? `AND ${jobPostAssigneeSql(task, 'm')}` : ''}
       AND ${jobPostMatchSql(task, 'm')}
-    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`
+    ${reader.existsOnly ? '' : 'ORDER BY m.created_at DESC, m.id DESC LIMIT 1'}`
 }
 
 /**
@@ -1412,13 +1412,14 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
 }
 
 /** One task in the viewer's authorization and data batch, scoped as the list is. */
-export function prepareTask(taskId: string, { includeOutcomeConversation = true, now = new Date(), locale = 'en' } = {}) {
+export function prepareTask(taskId: string, { view = 'screen', now = new Date(), locale = 'en' }: { view?: 'screen' | 'edit' | 'json'; now?: Date; locale?: string } = {}) {
   const listed = { sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${BATCH_VIEWER.organization} AND t.id = ?
     AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['read'] }))}
     AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
   const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })
+  const currentPost = { booking: jobBookingIdSql('t'), user: BATCH_VIEWER.user, requireCurrentPost: true }
   const queries = [{
-    query: includeOutcomeConversation ? `SELECT t.*,
+    query: view === 'screen' ? `SELECT t.*,
       CASE WHEN t.status = 'open' AND t.kind IN ('turnover', 'maintenance') AND t.assigned_member_id IS NOT NULL
         THEN CASE
           WHEN t.assigned_member_id = ${BATCH_VIEWER.member} THEN t.outcome_conversation_id IS NULL
@@ -1429,13 +1430,16 @@ export function prepareTask(taskId: string, { includeOutcomeConversation = true,
           })})
         END END AS awaiting_first_post
       FROM (SELECT t.*, CASE WHEN t.status = 'open'
-        THEN (${jobConversationSql('t', { booking: jobBookingIdSql('t'), user: BATCH_VIEWER.user, requireCurrentPost: true })})
+        THEN (${jobConversationSql('t', currentPost)})
         WHEN t.closed_at IS NOT NULL THEN (
           SELECT c.id FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
           WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
             AND ${conversationMemberSql('c', BATCH_VIEWER.user, 'team')}
         ) END AS outcome_conversation_id
-        FROM (${listed.sql}) t) t` : listed.sql,
+        FROM (${listed.sql}) t) t` : view === 'json' ? `SELECT t.*,
+      CASE WHEN t.status = 'open' AND t.kind = 'turnover' AND t.assigned_member_id = ${BATCH_VIEWER.member}
+        THEN NOT EXISTS (${jobConversationSql('t', { ...currentPost, existsOnly: true })}) END AS awaiting_first_post
+      FROM (${listed.sql}) t` : listed.sql,
     params: listed.params,
   }, ...context.queries]
   return {

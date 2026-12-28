@@ -601,6 +601,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await acceptTask(db, cara, fayClean.id, { version: (await taskRow(`turnover:${fay.id}`))!.version })
     // Offered to all: the host holds it until the first cleaner to accept takes it; a race leaves exactly one holding it.
     await setHomeCleaning(db, env, manager, cabin.id, { offer_cleans_to_all: true })
+    await saveHomeChecklist(db, env, manager, cabin.id, { items: [], expected_revision: (await readHomeChecklist(db, env, manager, cabin.id)).revision })
     assert.equal((await taskRow(`turnover:${fay.id}`))!.accepted_member_id, 'm-cara', 'an accepted clean stays with its cleaner')
     const gus = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'gus', check_in_date: day(26), check_out_date: day(27), adults: 1, guest_name: 'Gus', guest_email: 'gus@example.test', total_minor: 15_000 })
     const gusClean = (await taskRow(`turnover:${gus.id}`))!
@@ -667,6 +668,16 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(race.some(result => result.status === 'rejected' && (result.reason as { data?: { code?: string } }).data?.code === 'TASK_CLAIM_UNAVAILABLE'))
     const won = (await taskRow(`turnover:${gus.id}`))!
     assert.ok(['m-cara', 'm-dot'].includes(won.assigned_member_id!) && won.accepted_member_id === won.assigned_member_id && won.claim_role === null)
+    // Plain Done must reach the winning cleaner’s team even when they accept before the assignment is posted.
+    const winner = won.assigned_member_id === cara.memberId ? cara : dot
+    const claimed = race.find(result => result.status === 'fulfilled')!.value
+    assert.deepEqual([claimed.can.complete, claimed.action], [false, null])
+    const pendingActions = (await readOpenedJob(winner.principal.userId))?.layout.body.children
+    assert.equal(pendingActions?.some(node => node.id === 'task-job-pending'), true)
+    assert.equal(pendingActions?.some(node => node.id === 'task-done'), false)
+    await assert.rejects(closeTask(db, winner, won.id, { status: 'done', env }),
+      { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
+    assert.equal((await taskRow(`turnover:${gus.id}`))!.status, 'open')
     const otherCleaner = won.assigned_member_id === cara.memberId ? dot : cara
     assert.equal((await readOfferedToday(otherCleaner.principal.userId)).cards.some(card => card.id === taskCardId), false)
     await assert.rejects(readOpenedJob(otherCleaner.principal.userId), { status: 404, data: { code: 'TASK_NOT_FOUND' } })
@@ -678,6 +689,15 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const handedHal = (await taskRow(`turnover:${hal.id}`))!
     assert.deepEqual([handedHal.claim_role, handedHal.accepted_member_id, (await getTask(db, ownerViewer, halClean.id)).confirmation?.label], [null, null, 'Not confirmed yet'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:34'))
+    assert.equal((await readOpenedJob(winner.principal.userId))?.layout.body.children?.some(node => node.id === 'task-done'), true)
+    await closeTask(db, winner, won.id, { status: 'done', env })
+    assert.deepEqual((await db.prepare(`SELECT m.body, m.author_user_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      JOIN tasks t ON t.organization_id = c.organization_id AND t.subject_id = c.booking_id
+      JOIN messages post ON post.conversation_id = c.id AND post.sequence < m.sequence
+        AND post.author_kind = ? AND instr(post.body, ?) > 0
+      WHERE t.id = ? AND t.status = 'done' AND c.kind = 'team' AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version`)
+      .bind(PLATFORM_MESSAGE_AUTHOR_KIND, winner === cara ? 'Cara accepted this clean.' : 'Dot accepted this clean.', won.id).all()).results,
+    [{ body: 'Done', author_user_id: winner.principal.userId }])
     await assert.rejects(acceptTask(db, dot, halClean.id, { version: handedHal.version }), { status: 404 })
 
     // A default-assigned clean can open to the other cleaners, including a cleaner who manages guest messages.

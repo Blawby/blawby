@@ -118,6 +118,20 @@ function assigneeJobPostSql(task: string, conversation: string, message: string)
     AND ${jobCrewMatchesSql(task, conversation)}`
 }
 
+function assigneeJobConversationQuery(viewer: TaskViewer, taskId: string) {
+  return {
+    query: `SELECT c.id FROM tasks t, conversations c
+      JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
+      WHERE t.organization_id = ? AND t.id = ? AND ${jobThreadSql('t', 'c')} AND ${assigneeJobPostSql('t', 'c', 'm')} AND t.assigned_member_id = ?
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
+    params: [viewer.principal.organizationId, taskId, viewer.memberId],
+  }
+}
+
+function jobConversationPending(): never {
+  fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
+}
+
 export function jobCrewMatchesSql(task: string, conversation: string): string {
   return `NOT EXISTS (SELECT 1 FROM conversation_participants seat JOIN member other
       ON other.organizationId = seat.organization_id AND other.userId = seat.user_id
@@ -1308,6 +1322,10 @@ export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, 
   return (await detail.read(rows, viewer.principal)).task
 }
 
+function acceptedByViewer(task: TaskRow, viewer: TaskViewer): boolean {
+  return task.kind === 'turnover' && task.accepted_member_id === viewer.memberId && task.assigned_member_id === viewer.memberId
+}
+
 /** The task detail and its authorized destinations, in the caller's dashboard membership batch. */
 export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
   const org = BATCH_VIEWER.organization
@@ -1360,6 +1378,10 @@ export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
       const awaitingFirstPost = Boolean(row.awaiting_first_post && task.assignee && !task.claim)
       task.can.accept = task.can.accept && !awaitingFirstPost
       task.can.decline = task.can.decline && !awaitingFirstPost
+      if (awaitingFirstPost && acceptedByViewer(row, viewer)) {
+        task.can.complete = false
+        if (task.action?.type === 'complete') task.action = null
+      }
       const canComplete = await roleAllows({ ...principal, permissions: { task: ['complete'] } })
       return {
         task, organization_id: principal.organizationId, vertical: context.vertical, can_complete: canComplete,
@@ -1651,11 +1673,13 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const itemOrder = checked ? checked.items.filter(item => itemPhotos.has(item.id)).map(item => item.id) : []
   const photos = [...itemOrder.map(id => itemPhotos.get(id)!), ...input.photos ?? []]
   const authored = note !== null || photos.length > 0 || checked !== null || skippedChecklist
+  const requiresJobPost = input.status === 'done' && acceptedByViewer(current, viewer)
   // A job closes in its conversation too: "Done" is the person's own message there, and nobody is alerted.
   // The conversation that carries this job is the one its automatic post went to, and the closer must still sit in it.
   // A maintenance job's conversation is its place's, with no booking.
   const hasThread = current.kind === 'maintenance' || (view.booking_id && isJobTask(current))
-  const thread = hasThread ? await queryFirst<{ id: string }>(db, `WITH t(id, product_id) AS (SELECT ?, ?)
+  const conversation = requiresJobPost ? assigneeJobConversationQuery(viewer, taskId) : hasThread ? {
+    query: `WITH t(id, product_id) AS (SELECT ?, ?)
       SELECT c.id FROM t, conversations c
       JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
       JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.role = 'member' AND seat.user_id = ?
@@ -1664,8 +1688,12 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
          JOIN member assigned ON assigned.organizationId = c.organization_id AND assigned.userId = assignee.user_id
          WHERE assignee.conversation_id = c.id AND assignee.role = 'member' AND assigned.id = ?)
        AND ${jobPostMatchSql('t', 'm')}
-     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`, [current.id, current.product_id, viewer.principal.userId, organizationId, view.booking_id, current.assigned_member_id]) : null
-  if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !thread) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
+     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
+    params: [current.id, current.product_id, viewer.principal.userId, organizationId, view.booking_id, current.assigned_member_id],
+  } : null
+  const thread = conversation ? await queryFirst<{ id: string }>(db, conversation.query, conversation.params) : null
+  if (authored && !thread) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
+  if (requiresJobPost && !thread) jobConversationPending()
   const assetIds = await uploadMessagePhotos(db, input.env, organizationId, photos, { source: 'uploaded', userId: viewer.principal.userId }, MAX_MESSAGE_PHOTOS + itemOrder.length).catch((error: unknown) => {
     if (error instanceof MessagePhotoRejection) fail(422, 'INVALID_PHOTO', error.message, 'photos')
     throw error
@@ -1690,7 +1718,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
     { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_VERSION_CONFLICT') END" },
     taskEventQuery(viewer, current, input.status === 'done' ? 'task.completed' : 'task.skipped', { after: { status: input.status } }),
     ...message?.queries ?? [],
-    ...(message && authored ? [
+    ...(message && (authored || requiresJobPost) ? [
       { query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM messages WHERE id = ?) THEN NULL ELSE json('TASK_THREAD_ACCESS_CHANGED') END", params: [message.id] },
       ...messagePhotoPlacements(organizationId, message.id, assetIds, now),
       ...[...new Set(submission?.items.flatMap(item => item.reference_photo ? [item.reference_photo.id] : []) ?? [])].map((assetId, sortOrder) =>
@@ -1744,16 +1772,12 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
  * post includes the acceptance.
  */
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
-  const query = `SELECT c.id FROM tasks t, conversations c
-    JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
-    WHERE t.organization_id = ? AND t.id = ? AND ${jobThreadSql('t', 'c')} AND ${assigneeJobPostSql('t', 'c', 'm')} AND t.assigned_member_id = ?
-    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`
-  const params = [viewer.principal.organizationId, task.id, viewer.memberId]
+  const { query, params } = assigneeJobConversationQuery(viewer, task.id)
   // Resolve the post in the claim batch so a just-published post can receive the answer.
   let conversationId: string | BatchQuery = { query: `(${query})`, params }
   if (!allowUnposted) {
     const thread = await queryFirst<{ id: string }>(db, query, params)
-    if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
+    if (!thread) jobConversationPending()
     conversationId = thread.id
   }
   return messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,

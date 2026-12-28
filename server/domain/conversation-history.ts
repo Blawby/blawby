@@ -388,7 +388,11 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     const helpCase = !installedApp && role === 'member' && conversation.kind === 'contact' && isHelpFormCase(conversation.payload_json)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
     const owed = context.owed === null ? null : JSON.parse(context.owed) as OwedTask
-    const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
+    const consultation = thread?.kind === 'booking' && context.vertical === 'service'
+    const participantName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
+    const unnamedClient = consultation && !participantName.trim()
+    // Installed clients require a visible message author even when the consultation has no name.
+    const guestName = unnamedClient ? platformText(locale, 'cms_metadata.stay.client') : participantName
     const sessionGuests = context.session_guests === null ? [] : JSON.parse(context.session_guests) as { booking_id: string; user_id: string | null; name: string | null }[]
     const sessionGuestName = (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => {
       if (conversation.kind !== 'session' || message.author_kind !== 'guest') return null
@@ -402,8 +406,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       ] : []
     // A submitted checklist's reference photos are linked for this reader as the page is read.
     const references = await submittedReferencePhotos(env, (messageRows!.results as HistoryRow[]).map(row => row.reference_assets))
-    // A guest or a contact reports a fault in a place; an Instagram or Facebook conversation has no place to fix.
-    const createsTasks = role === 'member' && membership && !context.social && (conversation.kind === 'contact' || conversation.kind === 'booking')
+    // Office repairs can come from contact messages. Consultation threads are for client intake and booking activity.
+    const reportsMaintenance = role === 'member' && membership && !context.social && !consultation && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })
     const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
     const turnovers = new Map(jobs.flatMap(({ post }) => post?.turnover ? [[post.id, post.turnover] as const] : []))
@@ -416,7 +420,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
             ...entry.comment && context.social ? [{ label: platformText(locale, 'cms.reply_publicly'), icon: 'i-lucide-message-circle-reply', symbol: 'arrowshape.turn.up.left',
               action: { kind: 'route' as const, presentation: 'dialog' as const, to: guestConversationPath(context.organization_slug, conversation.id),
                 document: { kind: 'catalog_screen' as const, endpoint: `/api/messages/${encodeURIComponent(conversation.id)}/comment-reply?${new URLSearchParams({ message_id: entry.id })}` } } }] : [],
-            ...createsTasks ? [taskReportAction(conversation.organization_id, context.organization_slug, conversation.id, entry.id, locale)] : [],
+            ...reportsMaintenance ? [taskReportAction(conversation.organization_id, context.organization_slug, conversation.id, entry.id, locale)] : [],
           ]
           return actions.length ? { ...entry, actions } : entry
         }),
@@ -456,7 +460,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         booking_id: canReadBooking ? conversation.booking_id : null,
         order_id: canReadOrder ? context.order_id : null,
         organization_slug: context.organization_slug,
-        ...(role === 'member' && conversation.kind === 'booking' && !context.support ? { customer_name: guestName } : {}),
+        ...(role === 'member' && conversation.kind === 'booking' && !context.support && !unnamedClient ? { customer_name: participantName } : {}),
         vertical: context.vertical,
         activity_path: activityPath,
         reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now, locale) : undefined,
@@ -473,13 +477,12 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
       ...(jobChecklists.length ? { job_checklists: jobChecklists } : {}),
       ...(owed && role === 'member' ? { owed: {
-        kind: owed[0], text: owedWork(owed, guestName ? firstName(guestName) : null, context.product_kind === 'service', locale, now),
+        kind: owed[0], text: owedWork(owed, !unnamedClient && participantName ? firstName(participantName) : null, context.product_kind === 'service', locale, now),
         ...(owed[0] === 'message_delivery' && conversation.booking_id ? { to: `${bookingEditorPath(context.organization_slug, conversation.booking_id)}/guest` } : {}),
       } } : {}),
       ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
       ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
-      // A guest's message can become a maintenance job for whoever creates tasks.
-      ...(createsTasks ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(guestName) } } : {}),
+      ...(reportsMaintenance ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(participantName) } } : {}),
       ...(failedSends.length ? { failed_sends: failedSends } : {}),
       ...(failedRows.length > FAILED_SENDS_SHOWN ? { failed_sends_outbox: { label: platformText(locale, 'cms.more_messages_were_not_sent'), to: scheduledMessagesLink(context.organization_slug, new URLSearchParams({ conversation_id: conversation.id })).to } } : {}),
     }

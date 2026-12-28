@@ -19,6 +19,7 @@ import { firstName } from '~/server/domain/guest-threads/presentation'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePhotoPlacements, messagePhotoRowsSql, MessagePhotoRejection, uploadMessagePhotos, type MessagePhoto, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
+import { applicationLocale } from '~/server/utils/localization'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { viewerClock } from '~/server/utils/request-scope'
 import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
@@ -119,17 +120,16 @@ export const jobPostAssigneeSql = (task: string, message: string) => `(json_extr
 export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay
   WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
 
-/** The active team conversation that both this reader and the current assignee sit in. */
-function jobConversationSql(task: string, booking: string, user: string): string {
+/** The active team conversation. A reader must sit in it with the current assignee. */
+function jobConversationSql(task: string, reader?: { booking: string; user: string; requireCurrentPost?: boolean }): string {
   return `SELECT c.id FROM conversations c
     JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-    JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.role = 'member' AND seat.user_id = ${user}
-    WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team' AND c.booking_id IS ${booking}
-      AND (${task}.kind = 'maintenance' OR (c.booking_id IS NOT NULL
-        AND ${task}.kind = 'turnover'))
-      AND EXISTS (SELECT 1 FROM conversation_participants assignee
-        JOIN member assigned ON assigned.organizationId = c.organization_id AND assigned.userId = assignee.user_id
-        WHERE assignee.conversation_id = c.id AND assignee.role = 'member' AND assigned.id = ${task}.assigned_member_id)
+    WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team'
+      ${reader ? `AND c.booking_id IS ${reader.booking}
+      AND (${task}.kind = 'maintenance' OR (c.booking_id IS NOT NULL AND ${task}.kind = 'turnover'))
+      AND ${conversationMemberSql('c', reader.user, 'team')}
+      AND ${jobAssigneeSeatedSql(task, 'c')}` : ''}
+      ${reader?.requireCurrentPost ? `AND ${jobPostAssigneeSql(task, 'm')}` : ''}
       AND ${jobPostMatchSql(task, 'm')}
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`
 }
@@ -1410,14 +1410,29 @@ export function prepareTask(taskId: string, { includeOutcomeConversation = true,
     AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
   const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })
   const queries = [{
-    query: includeOutcomeConversation ? `SELECT t.*, CASE WHEN t.status = 'open'
-      THEN (${jobConversationSql('t', jobBookingIdSql('t'), BATCH_VIEWER.user)}) END AS outcome_conversation_id
-      FROM (${listed.sql}) t` : listed.sql,
+    query: includeOutcomeConversation ? `SELECT t.*,
+      CASE WHEN t.status = 'open' AND t.kind IN ('turnover', 'maintenance') AND t.assigned_member_id IS NOT NULL
+        THEN CASE
+          WHEN t.assigned_member_id = ${BATCH_VIEWER.member} THEN t.outcome_conversation_id IS NULL
+          WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN NOT EXISTS (
+            SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
+            WHERE c.organization_id = t.organization_id AND c.kind = 'team' AND c.booking_id IS ${jobBookingIdSql('t')}
+              AND (t.kind = 'turnover' OR c.location_id = t.location_id)
+              AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
+              AND instr(json_extract(m.payload_json, '$.key'), '${JOB_POST_PREFIX}' || t.id || ':') = 1
+          )
+        END END AS awaiting_first_post
+      FROM (SELECT t.*, CASE WHEN t.status = 'open'
+        THEN (${jobConversationSql('t', { booking: jobBookingIdSql('t'), user: BATCH_VIEWER.user, requireCurrentPost: true })}) END AS outcome_conversation_id
+        FROM (${listed.sql}) t) t` : listed.sql,
     params: listed.params,
   }, ...context.queries]
   return {
     queries,
-    outcomeConversationId: ([read]: D1Result[]) => (read!.results[0] as { outcome_conversation_id?: string | null } | undefined)?.outcome_conversation_id ?? null,
+    jobConversation: ([read]: D1Result[]) => {
+      const row = read!.results[0] as { outcome_conversation_id?: string | null; awaiting_first_post?: number | null }
+      return { outcomeConversationId: row.outcome_conversation_id ?? null, awaitingFirstPost: Boolean(row.awaiting_first_post) }
+    },
     read: async ([read, ...rows]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
       const related = context.read(rows)
       const row = read!.results[0] as TaskRow | undefined
@@ -1917,7 +1932,7 @@ async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, versi
     fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This task is no longer available to claim', 'version')
   }
   const now = new Date().toISOString()
-  const entry = offered ? await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now) : []
+  const entry = offered ? await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now, true) : []
   const [result] = await executeBatch(db, [{
     query: `UPDATE tasks AS t SET assigned_member_id = ?, ${offered ? 'accepted_member_id = ?, accepted_at = ?, claim_role = NULL, ' : ''}version = version + 1, updated_at = ?
       WHERE t.organization_id = ? AND t.id = ? AND ${audience} AND t.status = 'open' AND ${offered ? 't.accepted_member_id IS NULL AND t.claim_role IS NOT NULL' : 't.assigned_member_id IS NULL'} AND t.version = ?
@@ -2001,7 +2016,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   // A maintenance job's conversation is its place's, with no booking.
   const hasThread = current.kind === 'maintenance' || (view.booking_id && isJobTask(current))
   const thread = hasThread ? await queryFirst<{ id: string | null }>(db, `WITH t(id, product_id, organization_id, booking_id, assigned_member_id, kind, subject_type) AS (VALUES (?, ?, ?, ?, ?, ?, ?))
-    SELECT (${jobConversationSql('t', 't.booking_id', '?')}) AS id FROM t`,
+    SELECT (${jobConversationSql('t', { booking: 't.booking_id', user: '?' })}) AS id FROM t`,
   [current.id, current.product_id, organizationId, view.booking_id, current.assigned_member_id, current.kind, current.subject_type, viewer.principal.userId]) : null
   const conversationId = thread?.id
   if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
@@ -2084,13 +2099,13 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
  * The line a job's answer writes into the conversation that carries the job now, for the batch that
  * changes the task. A job whose conversation has not been written yet cannot be answered.
  */
-async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string): Promise<BatchQuery[]> {
-  const thread = await queryFirst<{ id: string }>(db, `WITH t(id, product_id) AS (SELECT ?, ?)
-    SELECT c.id FROM t, conversations c JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-    WHERE c.organization_id = ? AND c.kind = 'team' AND ${jobPostMatchSql('t', 'm')}
-    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
-  [task.id, task.product_id, viewer.principal.organizationId])
-  if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
+async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, claimingOffer = false): Promise<BatchQuery[]> {
+  const { organizationId, userId, event } = viewer.principal
+  const reader = claimingOffer ? undefined : { booking: jobBookingIdSql('t'), user: '?', requireCurrentPost: true }
+  const thread = await queryFirst<{ id: string | null }>(db, `WITH t(id, product_id, organization_id, kind, subject_type, subject_id, assigned_member_id) AS (VALUES (?, ?, ?, ?, ?, ?, ?))
+    SELECT (${jobConversationSql('t', reader)}) AS id FROM t`,
+  [task.id, task.product_id, organizationId, task.kind, task.subject_type, task.subject_id, task.assigned_member_id, ...claimingOffer ? [] : [userId]])
+  if (!thread?.id) fail(409, 'JOB_CONVERSATION_PENDING', platformText(event ? applicationLocale(event) : 'en', 'cms.task_conversation_unavailable'), 'task_id')
   return messageQueries({ conversationId: thread.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
     payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } }).queries

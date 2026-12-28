@@ -1632,14 +1632,17 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const query = firstName.toUpperCase()
   const title = platformText('en', 'cms_metadata.today.clean_up_after_group', { group: firstName })
   const search = page.getByTestId('tasks-search')
+  await page.screenshot({ path: info.outputPath('today-tasks-closed-search-375.png') })
   await page.getByTestId('tasks-search-toggle').click()
+  await expect(search).toBeVisible()
+  await page.screenshot({ path: info.outputPath('today-tasks-empty-search-375.png') })
   await search.fill(query)
   const filteredTasks = (url: URL) => url.pathname === tasksPath && url.searchParams.get('range') === 'upcoming'
     && url.searchParams.get('kind') === 'turnover' && url.searchParams.get('q') === query
   await expect(page).toHaveURL(filteredTasks)
   await expect(results).toHaveCount(1)
   await expect(result.getByTestId(`title:task:${jobId}`)).toHaveText(title)
-  await captureWholePage(page, info.outputPath('today-tasks-search-375.png'))
+  await page.screenshot({ path: info.outputPath('today-tasks-search-375.png') })
 
   // Nobody accepts their own home's clean: its page has Mark as done.
   await result.click()

@@ -35,7 +35,9 @@ import { prepareToday } from '../../server/domain/today.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
 import { bookingScreenEndpoint, teamScreenEndpoint } from '../../shared/catalog-routes.ts'
+import { CONVERSATION_LEVEL_ID, resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
+import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
 import bookingRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
@@ -429,7 +431,12 @@ test('Today shows every booking type as one card for its own business, with the 
       assert.deepEqual(['org', 'document', 'range', 'category'].map(key => endpoint.searchParams.get(key)), ['inn', 'true', 'upcoming', category])
       const layout = todayScreenResponseSchema.parse(await readDocument(action.document.endpoint, { cookie })).screen.layout
       assert.equal(layout.body.children?.find(node => node.id === 'today-title')?.text, `You have ${countLink.text}`)
-      assert.deepEqual(layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children?.map(card => card.id) ?? []), [`today-item:${cardId}`])
+      const cards = layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
+      assert.deepEqual(cards?.map(card => card.id), [`today-item:${cardId}`])
+      const open = cards?.[0]?.action
+      assert.ok(open?.kind === 'route')
+      assert.equal(open.to, inn.cards[index]!.to)
+      assert.equal(resolveDashboardRoute(open.to)?.org, 'inn')
     }
     const androidAction = stayCard(await readDocument(upcomingPath, { authorization: `Bearer ${token}` }))?.action
     assert.equal(androidAction?.kind, 'route')
@@ -726,7 +733,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       assert.equal(signed.status, 200)
       return signed.headers.get('set-auth-token')!
     }
-    await signIn('sam', 'Sam Hill', 'law', 'admin')
+    const adminToken = await signIn('sam', 'Sam Hill', 'law', 'admin')
     const miaToken = await signIn('mia', 'Mia Torres', 'inn', 'cleaner')
 
     // The words of one task's card on the Tasks list, top to bottom, without the clock's.
@@ -741,15 +748,17 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       return ['title', 'line', 'action-title', 'action-detail'].map(part => words.get(`${part}:task:${id}`))
     }
     // The dot on the Today tab, as the shell, Today and Tasks each answer it.
+    const read = async (path: string, bearer: string, headers: Record<string, string> = {}) => {
+      const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), {
+        headers: { authorization: `Bearer ${bearer}`, origin: 'https://proof.example', ...headers },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200, await response.clone().text())
+      return response.json()
+    }
     const dot = async (org: Org, bearer = token!) => {
-      const read = async (path: string) => {
-        const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { headers: { authorization: `Bearer ${bearer}`, origin: 'https://proof.example' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-        assert.equal(response.status, 200, await response.clone().text())
-        return response.json()
-      }
-      const { organizations } = await read('/api/account/organizations') as { organizations: Array<{ slug: string; has_today_work: boolean }> }
-      return [organizations.find(entry => entry.slug === org)?.has_today_work, (await read(`/api/dashboard/today?document=true&org=${org}`) as { has_today_work: boolean }).has_today_work,
-        (await read(`/api/dashboard/today?document=true&view=tasks&org=${org}`) as { has_today_work: boolean }).has_today_work]
+      const { organizations } = await read('/api/account/organizations', bearer) as { organizations: Array<{ slug: string; has_today_work: boolean }> }
+      return [organizations.find(entry => entry.slug === org)?.has_today_work, (await read(`/api/dashboard/today?document=true&org=${org}`, bearer) as { has_today_work: boolean }).has_today_work,
+        (await read(`/api/dashboard/today?document=true&view=tasks&org=${org}`, bearer) as { has_today_work: boolean }).has_today_work]
     }
     const on = [true, true, true], off = [false, false, false]
     assert.deepEqual(await dot('law'), off)
@@ -826,6 +835,45 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
 
     assert.deepEqual(await dot('inn'), off)
 
+    // From each role's Upcoming count, open the exact filtered set and then its card.
+    const clean = await task('turnover', stay.id)
+    const openFromCount = async (org: Org, bearer: string, category: 'consultation' | 'clean', count: string, cardId: string, userId: string) => {
+      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen.layout.body.children
+      const cards = (nodes: DashboardLayoutNode[] | undefined) => nodes?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
+      const upcoming = await agenda(`/api/dashboard/today?document=true&org=${org}&range=upcoming`)
+      const allCards = cards(upcoming)
+      const heading = upcoming?.find(node => node.id === 'today-title')
+      assert.equal(heading?.text, `You have ${count}`)
+      const links = heading?.children?.filter(part => part.action)
+      assert.deepEqual(links?.map(part => part.accessibility_label), [count])
+      assert.deepEqual(allCards?.map(card => card.id), [`today-item:${cardId}`])
+      const filter = links?.[0]?.action
+      assert.ok(filter?.kind === 'route' && filter.document?.kind === 'agenda')
+      assert.equal(filter.to, `/dashboard/${org}?range=upcoming&category=${category}`)
+      const filtered = await agenda(filter.document.endpoint)
+      assert.equal(filtered?.find(node => node.id === 'today-title')?.text, `You have ${count}`)
+      const viewAll = filtered?.find(node => node.id === 'today-view-all')?.action
+      assert.ok(viewAll?.kind === 'route')
+      assert.equal(viewAll.to, `/dashboard/${org}?range=upcoming`)
+      const visible = cards(filtered)
+      assert.deepEqual(visible?.map(card => card.id), [`today-item:${cardId}`])
+      const open = visible?.[0]?.action
+      assert.ok(open?.kind === 'route')
+      assert.deepEqual(open, allCards?.[0]?.action)
+      const destination = resolveDashboardRoute(open.to)
+      assert.ok(destination?.id === CONVERSATION_LEVEL_ID)
+      assert.equal(destination.org, org)
+      const path = new URL(destination.documentPath, 'https://proof.example')
+      const conversationId = /^\/api\/messages\/([^/]+)\/screen$/.exec(path.pathname)?.[1]
+      assert.ok(conversationId)
+      return loadConversationPage(db, env, { organizationId: org, userId, conversationId: decodeURIComponent(conversationId) }, { before: null, limit: 40 })
+    }
+    const consultation = await openFromCount('law', adminToken, 'consultation', '1 upcoming consultation', `booking:${evaId}`, 'sam')
+    assert.equal(consultation.conversation.booking_id, evaId)
+    const job = await openFromCount('inn', miaToken, 'clean', '1 upcoming home to clean', `task:${clean}`, 'mia')
+    assert.equal(job.conversation.kind, 'team')
+    assert.deepEqual(Object.values(job.job_actions ?? {}), [clean])
+
     // Noah arrives today owing his stay: once what he paid elsewhere is recorded, nothing is left for today.
     const arrives = localDateAt(new Date(), ZONE)
     const noah = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'noah', check_in_date: arrives, check_out_date: addLocalDays(arrives, 1), adults: 1, guest_name: 'Noah Kim', guest_email: 'noah@proof.example', total_minor: 15_000 })
@@ -839,7 +887,6 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.deepEqual(await dot('inn'), off)
 
     // Mia is the cottage's host, so its clean is hers with nothing to accept, and the owner reads that she has it.
-    const clean = await task('turnover', stay.id)
     assert.deepEqual(await card('inn', clean, miaToken, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Open the job', undefined])
     assert.deepEqual(await card('inn', clean, token!, 'upcoming'), ['Clean up after Diana’s group of 2', 'Seaview Cottage', 'Mia has it', undefined])
 

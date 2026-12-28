@@ -214,7 +214,18 @@ function conversationList(context: RouteContext, slug: string, mailbox?: 'past')
 
 /** The business routes whose documents come from a shared link builder rather than the screen table. */
 const SPECIAL = ([
-  ['', (context, slug) => ({ screen: 'today', org: slug, documentPath: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today', org: slug, ...(context.query.category !== undefined ? { category: context.query.category } : {}) }) })],
+  ['', (context, slug) => {
+    // Preserve repeated values so Today can reject invalid range and category selections.
+    const address = new URLSearchParams(context.fullPath.slice(context.path.length))
+    const query = new URLSearchParams({ document: 'true' })
+    if (!address.has('range')) query.set('range', 'today')
+    for (const range of address.getAll('range')) query.append('range', range)
+    query.set('org', slug)
+    for (const key of ['category', 'assignee', 'q', 'search']) {
+      for (const value of address.getAll(key)) query.append(key, value)
+    }
+    return { screen: 'today', org: slug, documentPath: '/api/dashboard/today?' + query }
+  }],
   ['messages', (context, slug) => conversationList(context, slug)],
   ['messages/settings', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
   ['messages/settings/suggested-replies', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)), 'suggested-replies').document.endpoint, slug)],
@@ -294,7 +305,7 @@ const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'ac
 /** Whether a screen under a product's editor is one of its field documents: an offering's own field, or a home's listing leaf of that name. */
 export const productFieldScreen = (screen: string) => match(tables.products, '/' + screen)?.entry.field === true
 
-/** `under` names the level a screen opens beside when it is not the nearest one above it, and `over` the address of the screen a sheet was opened from. */
+/** `under` names the level a screen opens beside, and `over` names its explicit dismiss address and, for a fixed sheet, its backdrop. */
 interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string; over?: string }
 
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
@@ -356,8 +367,11 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
-  const over = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(over !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under }, ...over !== undefined && { over } }
+  const opener = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
+  // A guest form opened from Today dismisses there while keeping the reservation as its parent pane.
+  const over = entry.component === 'booking' && entry.leaf === 'guest' && slug !== null
+    ? guestTodayBack(slug, context.query.back) ?? opener : opener
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under }, ...over !== undefined && { over } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {
@@ -458,7 +472,7 @@ export function childAddress(address: string, segment: string, query: Readonly<R
 export interface DashboardLevel extends DashboardRoute, LevelFlags {
   /** The URL path of this level, without its query. */
   path: string
-  /** The address of the screen a sheet was opened from, which closing it returns to. */
+  /** The explicit dismiss address. A fixed sheet also uses it as its backdrop. */
   over?: string
 }
 
@@ -491,7 +505,7 @@ function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardL
     if (levels[0]?.id === flags.id) continue
     const beside = length === segments.length && (flags.thirdPane || flags.id === 'organization-upgrade') && target.searchParams.get('pane') === 'beside'
     levels.unshift({ ...route, ...flags, path, ...beside && { index: true, beside: true as const, query: [...flags.query ?? [], 'pane'] }, ...over !== undefined && { over } })
-    if (over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
+    if (flags.sheet && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)
   }
@@ -570,6 +584,12 @@ export function dashboardRedirect(url: string): string | undefined {
 /** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..` (written plainly or as `%2e`), and an optional query. */
 export const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*)?$/.test(path) && path.split('?')[0]!.split('/').slice(2)
   .every(segment => !['', '.', '..'].includes(segment.replace(/%2e/gi, '.')))
+
+/** Keep the same Today filters for Save, Back and Close on the guest form. */
+export function guestTodayBack(slug: string, path: string | null | undefined) {
+  const today = `/dashboard/${encodeURIComponent(slug)}`
+  return path && (path === today || path.startsWith(`${today}?`)) && isDashboardPath(path) ? path : undefined
+}
 
 /** A screen's Back to `path`, which must be in the workspace `slug`'s own dashboard: a document never sends its reader to another workspace. */
 export function dashboardBackTo(slug: string, path: string) {

@@ -389,7 +389,7 @@ test('MCP site-page saves and product publication link to the guest page or the 
   }
 })
 
-test('dashboard search opens the signed-in business’s record', async ({ page, baseURL }) => {
+test('dashboard search opens the signed-in business’s record', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('legal')
   await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
   await page.goto(`/dashboard/${tenant.slug}/menu`)
@@ -398,6 +398,7 @@ test('dashboard search opens the signed-in business’s record', async ({ page, 
   await dialog.getByPlaceholder('Search…').fill('Preparing for your legal consultation')
   const result = dialog.getByText('Preparing for your legal consultation', { exact: true })
   await expect(result).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('menu-parity-dashboard-search-1280.png') })
   await result.click()
   await expect(page).toHaveURL(new RegExp(`/dashboard/${tenant.slug}/website/blog/`))
 

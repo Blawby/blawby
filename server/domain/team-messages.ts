@@ -45,7 +45,7 @@ export interface TeamParticipant {
   image: string | null
 }
 
-const MAX_BODY = 5000
+export const MAX_BODY = 5000
 const MAX_THREAD_MEMBERS = 50
 const MAX_GROUP_NAME = 100
 const ROLE_ORDER = new Map([['owner', 0], ['admin', 1]])

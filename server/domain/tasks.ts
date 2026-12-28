@@ -107,7 +107,11 @@ const jobThreadSql = (task: string, conversation: string) => `${conversation}.or
 function assigneeJobPostSql(task: string, conversation: string, message: string): string {
   const assignee = `(SELECT assigned.userId FROM member assigned WHERE assigned.organizationId = ${task}.organization_id AND assigned.id = ${task}.assigned_member_id)`
   return `${message}.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND ${jobPostMatchSql(task, message)}
-    AND ${conversationMemberSql(conversation, assignee)}`
+    AND ${conversationMemberSql(conversation, assignee)}
+    AND NOT EXISTS (SELECT 1 FROM conversation_participants seat JOIN member other
+      ON other.organizationId = seat.organization_id AND other.userId = seat.user_id
+      WHERE seat.organization_id = ${task}.organization_id AND seat.conversation_id = ${conversation}.id AND seat.role = 'member'
+        AND other.id <> ${task}.assigned_member_id AND NOT ${roleMatchesSql('other.role', workspaceManagementRoles)})`
 }
 
 /**
@@ -905,7 +909,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const available = context.claimable.has(row.id) && (offered || (!viewer.manage && row.assigned_member_id === null))
   if (available) {
     status_line = product?.name ?? null
-    detail = null
+    if (!assignee?.you) detail = null
     action = null
   }
   const mine = assignee?.you ?? false
@@ -936,7 +940,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     image_url: image, status_line, title, place, when, detail, error, note: outcome?.note ? `“${outcome.note}”` : null,
     person: row.status === 'open' ? assignee : closer, assignee, action, sheet: { ...sheet, checkout: checkoutSide, checkin: checkinSide },
     ...(available ? { claim: { label: 'Claim', path: taskUpdatePath(row.organization_id, row.id), version: row.version } } : {}),
-    starts_at: row.starts_at, due_at: row.due_at, timezone: zone, notes: available ? null : row.notes,
+    starts_at: row.starts_at, due_at: row.due_at, timezone: zone, notes: available && !mine ? null : row.notes,
     outcome, checklist: row.status === 'open' ? checklist : null, confirmation,
     path, product_id: row.product_id, location_id: row.location_id, booking_id, conversation_id, can,
     dismiss: can.skip ? { label: PERSON_WORK.has(row.kind) ? 'Skip' : 'Dismiss' } : null,
@@ -1552,6 +1556,9 @@ async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, versi
     fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This task is no longer available to claim', 'version')
   }
   const now = new Date().toISOString()
+  const entry = offered && current.assigned_member_id === viewer.memberId
+    ? await jobEntryQueries(db, viewer, current, acceptedCleanLine(await memberFirstName(db, viewer)), { task_response: 'accepted' }, now, { allowUnposted: true })
+    : []
   const [result] = await executeBatch(db, [{
     query: `UPDATE tasks AS t SET assigned_member_id = ?, ${offered ? 'accepted_member_id = ?, accepted_at = ?, claim_role = NULL, ' : ''}version = version + 1, updated_at = ?
       WHERE t.organization_id = ? AND t.id = ? AND ${audience} AND t.status = 'open' AND ${offered ? 't.accepted_member_id IS NULL AND t.claim_role IS NOT NULL' : 't.assigned_member_id IS NULL'} AND t.version = ?
@@ -1560,7 +1567,7 @@ async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, versi
   }, { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_CLAIM_UNAVAILABLE') END" },
   taskEventQuery(viewer, current, 'task.assigned', {
     before: { assigned_member_id: current.assigned_member_id }, after: { assigned_member_id: viewer.memberId },
-  }, false)], { operation: 'Claim task' }).catch((error: unknown) => {
+  }, false), ...entry], { operation: 'Claim task' }).catch((error: unknown) => {
     if (/malformed JSON/.test(error instanceof Error ? error.message : String(error))) fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This task is no longer available to claim', 'version')
     throw error
   })
@@ -1720,16 +1727,23 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
 
 /**
  * The line a job's answer writes into the conversation that carries the job now, for the batch that
- * changes the task. A job whose conversation has not been written yet cannot be answered.
+ * changes the task. For an offered job claimed by its holder before posting, the first assignment
+ * post includes the acceptance.
  */
-async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string): Promise<BatchQuery[]> {
-  const thread = await queryFirst<{ id: string }>(db, `SELECT c.id FROM tasks t, conversations c
+async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
+  const query = `SELECT c.id FROM tasks t, conversations c
     JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
     WHERE t.organization_id = ? AND t.id = ? AND ${jobThreadSql('t', 'c')} AND ${assigneeJobPostSql('t', 'c', 'm')} AND t.assigned_member_id = ?
-    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
-  [viewer.principal.organizationId, task.id, viewer.memberId])
-  if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
-  return messageQueries({ conversationId: thread.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`
+  const params = [viewer.principal.organizationId, task.id, viewer.memberId]
+  // Resolve the post in the claim batch so a just-published post can receive the answer.
+  let conversationId: string | BatchQuery = { query: `(${query})`, params }
+  if (!allowUnposted) {
+    const thread = await queryFirst<{ id: string }>(db, query, params)
+    if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
+    conversationId = thread.id
+  }
+  return messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
     payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } }).queries
 }

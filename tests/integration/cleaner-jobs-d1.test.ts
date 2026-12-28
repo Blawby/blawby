@@ -30,7 +30,7 @@ import readTaskRoute from '../../server/api/organizations/[organization_id]/task
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
 import { applySchema } from './support/schema.ts'
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storeReferencePhoto } from '../../server/domain/home-checklists.ts'
-import { setHomeCleaning } from '../../server/domain/home-cleaning.ts'
+import { readHomeTeam, setHomeCleaning } from '../../server/domain/home-cleaning.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { platformText } from '../../shared/platform-locales.ts'
 import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
@@ -670,8 +670,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
     })
     // Holding the job for the home does not grant access to the claim pool.
-    await db.prepare("UPDATE member SET role = 'property_manager,cleaner' WHERE id = 'm-cook'").run()
-    const hostCleaner = await taskViewer(principal('cook', 'property_manager,cleaner'))
+    await db.prepare("UPDATE member SET role = 'admin,cleaner' WHERE id = 'm-cook'").run()
+    const hostCleaner = await taskViewer(principal('cook', 'admin,cleaner'))
     assert.equal((await getTask(db, hostCleaner, halClean.id)).can.accept, false)
     await assert.rejects(acceptTask(db, hostCleaner, halClean.id, { version: offeredHal.version }), {
       data: { code: 'TASK_CLAIM_UNAVAILABLE', field: 'version' },
@@ -699,16 +699,64 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(currentThread)
     assert.notEqual(currentThread, priorThread)
     const currentPage = await conversationPageFor(db, env, managerCleaner.principal, currentThread)
+    assert.deepEqual(currentPage.conversation.participants.map(person => person.id).sort(), ['admin', 'cook', 'dot', 'owner'])
     const confirmedPost = currentPage.entries.find(entry => entry.type === 'message' && currentPage.job_actions?.[entry.id] === halClean.id)
     assert.ok(confirmedPost?.type === 'message' && confirmedPost.automatic && confirmedPost.job)
     assert.equal(confirmedPost.job_confirmation, 'confirmed')
     await declineTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
+    const handoffWake = queue.pending.findLast(item => item.body.type === 'jobs.changed' && item.body.task_ids.includes(halClean.id))
+    assert.ok(handoffWake)
     const afterDecline = await conversationPageFor(db, env, owner, currentThread)
     assert.deepEqual(afterDecline.entries.flatMap(entry => entry.type === 'message' && entry.job
       ? entry.body?.split('\n').filter(line => line === 'Dot accepted this clean.') ?? [] : []), ['Dot accepted this clean.'])
     const heldByHost = await getTask(db, ownerViewer, halClean.id)
     assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
       ['Cam Cook', 'not_confirmed', ['Cara', 'Dot']])
+
+    // The host becomes eligible while holding the clean, before the handoff is posted.
+    await setListingAccess(db, env, ownerPrincipal, { listingId: cabin.id, memberId: hostCleaner.memberId, access: 'tasks' })
+    const hostTeam = await readHomeTeam(db, manager, cabin.id)
+    assert.equal(hostTeam.host.member_id, hostCleaner.memberId)
+    const hostGrant = hostTeam.members.find(member => member.member_id === hostCleaner.memberId)
+    assert.deepEqual([hostGrant?.role, hostGrant?.access, hostGrant?.cleaner], ['admin,cleaner', 'tasks', true])
+    const hostOffer = await getTask(db, hostCleaner, halClean.id)
+    assert.deepEqual([hostOffer.assignee?.you, hostOffer.confirmation?.state, hostOffer.can.accept], [true, 'offered', true])
+    const newHalThreads = async () => (await db.prepare(`SELECT id FROM conversations
+      WHERE organization_id = ? AND kind = 'team' AND booking_id = ? AND id NOT IN (?, ?)`)
+      .bind(ORG, hal.id, priorThread, currentThread).all<{ id: string }>()).results.map(thread => thread.id)
+    const acceptance = 'Cam accepted this clean.'
+    const assertPreviousCleanersSeeNoAcceptance = async () => {
+      for (const [viewer, threadId] of [[cara, priorThread], [managerCleaner, currentThread]] as const) {
+        const previousPage = await conversationPageFor(db, env, viewer.principal, threadId)
+        assert.equal(previousPage.entries.some(entry => entry.type === 'message' && entry.body?.includes(acceptance)), false)
+      }
+    }
+    assert.deepEqual(await newHalThreads(), [])
+    await assertPreviousCleanersSeeNoAcceptance()
+
+    await updateTask(db, hostCleaner, halClean.id, { version: hostOffer.version, claim: true })
+    const confirmedByHost = await getTask(db, ownerViewer, halClean.id)
+    assert.deepEqual([confirmedByHost.version, confirmedByHost.assignee, confirmedByHost.confirmation?.state, confirmedByHost.confirmation?.declined],
+      [hostOffer.version + 1, heldByHost.assignee, 'confirmed', heldByHost.confirmation?.declined])
+    assert.ok(queue.pending.includes(handoffWake))
+    await assertPreviousCleanersSeeNoAcceptance()
+
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:36'))
+    const hostThreads = await newHalThreads()
+    assert.equal(hostThreads.length, 1)
+    const [hostThread] = hostThreads
+    assert.ok(hostThread)
+    const readHostPage = () => conversationPageFor(db, env, hostCleaner.principal, hostThread)
+    const hostClaimPage = await readHostPage()
+    assert.deepEqual(hostClaimPage.conversation.participants.map(person => person.id).sort(), ['admin', 'cook', 'owner'])
+    assert.deepEqual(hostClaimPage.entries.flatMap(entry => entry.type === 'message' && entry.job ? [entry.job_confirmation] : []), ['confirmed'])
+    assert.deepEqual(hostClaimPage.entries.flatMap(entry => entry.type === 'message'
+      ? (entry.body?.split('\n') ?? []).filter(line => line === acceptance).map(() => [entry.automatic, Boolean(entry.job)]) : []), [[true, true]])
+
+    await queue.deliver(env, handoffWake)
+    assert.deepEqual(await newHalThreads(), hostThreads)
+    assert.deepEqual((await readHostPage()).entries.map(entry => entry.id), hostClaimPage.entries.map(entry => entry.id))
+    await assertPreviousCleanersSeeNoAcceptance()
   } finally {
     await runtime.dispose()
   }

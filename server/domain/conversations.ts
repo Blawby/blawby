@@ -286,7 +286,7 @@ export interface MessageInput {
 }
 
 /** The instant a message sorts its conversation by: the channel's own time when it gave one. */
-function messageTime(input: MessageInput, occurredAt: string): string {
+function messageTime(input: Pick<MessageInput, 'payload'>, occurredAt: string): string {
   const provider = input.payload?.provider_inserted_at
   if (typeof provider !== 'string' || !provider) return occurredAt
   const instant = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(provider) ? provider : `${provider}Z`)
@@ -302,25 +302,26 @@ function messageTime(input: MessageInput, occurredAt: string): string {
  * only where this batch wrote the message, so a replay of its dedupe key moves
  * nothing.
  */
-export function messageQueries(input: MessageInput): { id: string; dedupeKey: string; queries: BatchQuery[] } {
+export function messageQueries(input: Omit<MessageInput, 'conversationId'> & { conversationId: string | BatchQuery }): { id: string; dedupeKey: string; queries: BatchQuery[] } {
   const id = input.id ?? crypto.randomUUID()
   const dedupeKey = input.dedupeKey ?? `message:${id}`
   const createdAt = new Date().toISOString()
   const occurredAt = input.occurredAt ?? createdAt
-  const written = 'EXISTS (SELECT 1 FROM messages written WHERE written.id = ?)'
+  const conversation = typeof input.conversationId === 'string' ? { query: '?', params: [input.conversationId] } : input.conversationId
+  const written = '(SELECT conversation_id FROM messages WHERE id = ?)'
   const queries: BatchQuery[] = [{
     query: `INSERT INTO messages (id, organization_id, conversation_id, sequence, author_kind, author_user_id, channel, body, event_name, payload_json, dedupe_key, occurred_at, created_at)
       SELECT ?, c.organization_id, c.id, COALESCE((SELECT MAX(prior.sequence) FROM messages prior WHERE prior.conversation_id = c.id), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        FROM conversations c WHERE c.id = ?${input.guard ? ` AND (${input.guard.sql})` : ''}
+        FROM conversations c WHERE c.id = ${conversation.query}${input.guard ? ` AND (${input.guard.sql})` : ''}
       ON CONFLICT (dedupe_key) DO NOTHING`,
     params: [id, isPlatformMessageAuthor(input.authorKind) ? PLATFORM_MESSAGE_AUTHOR_KIND : input.authorKind, input.authorUserId, input.channel ?? null, input.body ?? null, input.eventName ?? null,
-      JSON.stringify(input.payload ?? {}), dedupeKey, occurredAt, createdAt, input.conversationId, ...(input.guard?.params ?? [])],
+      JSON.stringify(input.payload ?? {}), dedupeKey, occurredAt, createdAt, ...(conversation.params ?? []), ...(input.guard?.params ?? [])],
   }, {
-    query: `UPDATE conversations SET last_message_at = max(last_message_at, ?) WHERE id = ? AND ${written}`,
-    params: [messageTime(input, occurredAt), input.conversationId, id],
+    query: `UPDATE conversations SET last_message_at = max(last_message_at, ?) WHERE id = ${written}`,
+    params: [messageTime(input, occurredAt), id],
   }, {
-    query: `UPDATE conversation_participants SET archived_at = NULL WHERE conversation_id = ? AND archived_at IS NOT NULL AND user_id IS NOT ? AND ${written}`,
-    params: [input.conversationId, input.authorUserId, id],
+    query: `UPDATE conversation_participants SET archived_at = NULL WHERE conversation_id = ${written} AND archived_at IS NOT NULL AND user_id IS NOT ?`,
+    params: [id, input.authorUserId],
   }]
   if (input.authorUserId && !isPlatformMessageAuthor(input.authorKind)) {
     queries.push({

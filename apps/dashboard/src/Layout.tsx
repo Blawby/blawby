@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
-import { Archive, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen, X } from './Glyphs'
+import { Archive, ArrowLeft, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
@@ -20,7 +20,8 @@ interface Props {
   busy: boolean
   suggestedReplies?: DashboardHost['suggestedReplies']
   action(value: DashboardLayoutAction, keepsSearch?: boolean): void
-  search(node: DashboardLayoutNode, value: string, mode: 'edit' | 'submit' | 'close'): void
+  search(node: DashboardLayoutNode, value: string, mode: 'edit' | 'submit'): void
+  expandedSearch?: string
   deviceAction(value: DeviceCommand): void
 }
 const commands = {
@@ -31,7 +32,7 @@ const icons = {
   'i-lucide-plus': Plus, 'i-lucide-chevron-right': ChevronRight, 'i-lucide-circle-check': CircleCheck, 'i-lucide-search': Search,
   'i-lucide-settings': Settings, 'i-lucide-square-pen': SquarePen, 'i-lucide-ellipsis': Ellipsis, 'i-lucide-archive': Archive,
   'i-lucide-mail-open': MailOpen, 'i-lucide-mail-plus': MailPlus, 'i-lucide-house': House, 'i-lucide-bed-double': BedDouble,
-  'i-lucide-calendar-check': CalendarCheck, 'i-lucide-list-plus': ListPlus,
+  'i-lucide-calendar-check': CalendarCheck, 'i-lucide-list-plus': ListPlus, 'i-lucide-arrow-left': ArrowLeft,
 }
 const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
 
@@ -69,7 +70,11 @@ export function Layout(props: Props) {
   if (node.condition === 'device_detail' && !detail) return null
   if (node.condition === 'device_error' && !device?.error) return null
 
-  const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} node={child} />
+  const searchField = node.children?.find(child => child.kind === 'search')
+  const searchToggle = searchField && node.children?.flatMap(child => child.children ?? [])
+    .find(child => child.id === searchField.id + '-toggle')
+  const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} node={child}
+    expandedSearch={searchToggle?.id ?? props.expandedSearch} />
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
     ...(Platform.OS === 'web' ? {
       'aria-selected': node.role === 'tab' ? node.selected : undefined,
@@ -80,13 +85,6 @@ export function Layout(props: Props) {
     <Pressable key={action.kind} testID={node.id} role="button" disabled={busy}
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
   if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} search={props.search} />
-  if (node.kind === 'search_bar') {
-    const [controls, field, toggle] = node.children ?? []
-    if (!controls || field?.kind !== 'search' || field.action?.kind !== 'route' || !toggle) {
-      throw new Error('A search bar requires controls, a search field, and a toggle')
-    }
-    return <SearchBar {...props} frame={frame} controls={controls} field={field} toggle={toggle} />
-  }
   if (node.kind === 'scroll_row') {
     const { width, maxWidth, flexGrow, flexShrink, ...content } = frame
     return <ScrollView {...aria} horizontal directionalLockEnabled nestedScrollEnabled keyboardShouldPersistTaps="handled"
@@ -107,9 +105,9 @@ export function Layout(props: Props) {
   const glyph = () => {
     const Icon = icons[node.icon as keyof typeof icons]
     if (!Icon) throw new Error('Unrecognized dashboard icon ' + node.icon)
-    return <Icon size={s.width ?? s.font_size ?? 20} color={label.color as string} />
+    return <Icon size={s.font_size ?? s.width ?? 20} color={label.color as string} />
   }
-  if (node.kind === 'icon') return glyph()
+  if (node.kind === 'icon' && !node.action) return glyph()
   if (node.kind === 'preview') {
     const viewport = s.preview_viewport_width
     if (!viewport || !s.image_ratio) throw new Error('The website preview requires a viewport width and aspect ratio')
@@ -137,11 +135,15 @@ export function Layout(props: Props) {
   }
   const children = node.kind === 'text'
     ? <Text style={label} numberOfLines={s.max_lines}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
-    : node.children?.map(renderChild)
+    : node.kind === 'icon' ? glyph() : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{node.icon && !node.children?.length ? glyph() : children}</ActionDisclosure>
   if (node.action) {
     const action = node.action
+    if (node.kind === 'icon' && node.id.endsWith('-search-toggle')) {
+      return <SearchToggle node={node} busy={busy} style={frame} open={props.expandedSearch === node.id}
+        toggle={() => props.action(action)}>{children}</SearchToggle>
+    }
     const link = action.kind === 'route' && action.presentation !== 'dialog'
     // On web a link is a real anchor, so open-in-new-tab and middle-click work; a plain click still navigates through the host.
     const target = link ? new URL(action.to, props.origin) : undefined
@@ -156,7 +158,16 @@ export function Layout(props: Props) {
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]} numberOfLines={s.max_lines}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
-  return <View {...aria} style={layout}>{children}</View>
+  const closeSearch = searchToggle?.action
+  return <View {...aria} style={layout} {...(Platform.OS === 'web' && closeSearch && {
+    onKeyDownCapture(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+      if (!busy && event.nativeEvent.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        props.action(closeSearch)
+      }
+    },
+  })}>{children}</View>
 }
 
 function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'node' | 'ink' | 'action'> & {
@@ -185,56 +196,18 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
   </View>
 }
 
-function SearchBar({ frame, controls, field, toggle, ...props }: Props & {
-  frame: ViewStyle; controls: DashboardLayoutNode; field: DashboardLayoutNode; toggle: DashboardLayoutNode
+function SearchToggle({ node, style, busy, open, toggle, children }: Pick<Props, 'node' | 'busy'> & {
+  style: ViewStyle; open: boolean; toggle(): void; children: React.ReactNode
 }) {
-  const [open, setOpen] = useState(Boolean(field.text))
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
-  const restoreFocus = useRef(false)
-  const { busy } = props
+  const wasOpen = useRef(open)
   useLayoutEffect(() => {
-    // Clearing a committed query disables the toggle until navigation finishes.
-    if (!open && !busy && restoreFocus.current) {
-      restoreFocus.current = false
-      trigger.current?.focus()
-    }
-  }, [open, busy])
-  const buttonStyle = props.styles[toggle.style!]
-  if (!buttonStyle) throw new Error('A search bar requires a toggle style')
-  const search: Props['search'] = (node, value, mode) => props.search(value.trim() ? node : { ...node, action: props.node.action }, value, mode)
-
-  function close() {
     if (busy) return
-    restoreFocus.current = true
-    setOpen(false)
-    search(field, '', 'close')
-  }
-
-  const Icon = open ? X : Search
-  return <View testID={props.node.id} style={[frame, { flexDirection: 'row', minWidth: 0 }]}
-    onAccessibilityEscape={open ? close : undefined} {...(Platform.OS === 'web' && {
-      onKeyDownCapture(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
-        if (open && event.nativeEvent.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          close()
-        }
-      },
-    })}>
-    {props.node.text && <Text role="heading" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>
-      {props.node.text}
-    </Text>}
-    <View style={{ flex: 1, minWidth: 0, display: open ? 'none' : 'flex' }}>
-      <Layout {...props} node={controls} />
-    </View>
-    {open && <Layout {...props} node={field} search={search} />}
-    <Pressable ref={trigger} testID={toggle.id} role="button" disabled={busy}
-      accessibilityLabel={open ? props.node.accessibility_label : toggle.accessibility_label}
-      aria-expanded={open} style={nativeStyle(buttonStyle, props.ink)}
-      onPress={open ? close : () => setOpen(true)}>
-      <Icon size={20} color={props.ink.text} />
-    </Pressable>
-  </View>
+    if (wasOpen.current && !open) trigger.current?.focus()
+    wasOpen.current = open
+  }, [open, busy])
+  return <Pressable ref={trigger} testID={node.id} role="button" disabled={busy} accessibilityLabel={node.accessibility_label}
+    aria-expanded={open} style={style} onPress={toggle}>{children}</Pressable>
 }
 
 /** A search field that replaces the screen's route with its query as the reader types. */

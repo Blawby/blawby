@@ -35,7 +35,7 @@ const documentPath = computed(() => {
     if (!organizationId.value) throw createError({ statusCode: 404, statusMessage: t('cms.organization_not_found') })
     return `/api/organizations/${encodeURIComponent(organizationId.value)}/tasks/${encodeURIComponent(taskId.value)}?document=true`
   }
-  return agendaPath + stringifyQuery({ ...agendaQuery.value, q: tasksView.value ? route.query.q : undefined })
+  return agendaPath + stringifyQuery({ ...agendaQuery.value, q: tasksView.value ? route.query.q : undefined, search: route.query.search })
 })
 // Changing a work filter updates the document in place so the strip keeps its
 // scroll position. A count stays the same screen when search adds view=tasks.

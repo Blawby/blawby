@@ -139,11 +139,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     catch (cause) { setActionError(cause instanceof Error ? cause.message : String(cause)) }
     finally { lock.current = false; setBusy(false) }
   }
-  function search(node: DashboardLayoutNode, value: string, mode: 'edit' | 'submit' | 'close') {
+  function search(node: DashboardLayoutNode, value: string, mode: 'edit' | 'submit') {
     if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')
     cancelSearch()
     const key = node.input_key
-    if (mode === 'close' && (!route || !new URL(route, host.apiBaseUrl).searchParams.has(key))) return
     const url = new URL(node.action.to, host.apiBaseUrl)
     const query = value.trim()
     if (query) url.searchParams.set(key, query)
@@ -156,20 +155,29 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function perform(action: DashboardLayoutAction, keepsSearch = false) {
     if (action.kind === 'route') {
       const pending = cancelSearch()
-      if (keepsSearch && action.document) {
+      const webAgenda = Platform.OS === 'web' && action.document?.kind === 'agenda'
+      const url = webAgenda || (keepsSearch && action.document) ? new URL(action.to, host.apiBaseUrl) : undefined
+      const taskDetail = webAgenda && url?.searchParams.has('task_id')
+        && (url.searchParams.get('view') === 'tasks' || url.searchParams.has('category'))
+      if (url && (keepsSearch || taskDetail)) {
         // The URL already has the committed query even while its document is loading.
-        const agendaRoute = Platform.OS === 'web' && action.document.kind === 'agenda' && route
-          ? new URL(route, host.apiBaseUrl) : undefined
+        const agendaRoute = webAgenda && route ? new URL(route, host.apiBaseUrl) : undefined
         const source = pending?.url ?? (agendaRoute?.searchParams.get('view') === 'tasks' ? agendaRoute : undefined)
         if (source) {
           const key = pending?.key ?? 'q'
           const query = source.searchParams.get(key)
-          const url = new URL(action.to, host.apiBaseUrl)
-          if (query) {
-            // A count's unfiltered destination omits the view that accepts search.
-            if (source.searchParams.get('view') === 'tasks' && !url.searchParams.has('view')) url.searchParams.set('view', 'tasks')
-            url.searchParams.set(key, query)
-          } else url.searchParams.delete(key)
+          // A count's unfiltered detail omits the view and may omit the range it requires.
+          if ((query || taskDetail) && source.searchParams.get('view') === 'tasks' && !url.searchParams.has('view')) {
+            url.searchParams.set('view', 'tasks')
+            const range = source.searchParams.get('range')
+            if (taskDetail && range && !url.searchParams.has('range')) url.searchParams.set('range', range)
+          }
+          if (taskDetail) {
+            if (source.searchParams.get('search') === '1') url.searchParams.set('search', '1')
+            if (pending || query !== url.searchParams.get(key)) url.searchParams.delete('after')
+          }
+          if (query) url.searchParams.set(key, query)
+          else url.searchParams.delete(key)
           action = { ...action, to: url.pathname + url.search + url.hash }
         }
       }

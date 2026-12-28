@@ -37,8 +37,8 @@ export function workspaceAgendaFilters(slug: string, locale: string) {
   }))
 }
 
-type TaskSelection = { view: 'tasks'; category?: TodayCategory; task_id?: string } & Partial<Omit<TaskListQuery, 'range'>>
-type AgendaSelection = { category?: TodayCategory; task_id?: string }
+type AgendaSelection = { category?: TodayCategory; task_id?: string; search?: boolean }
+type TaskSelection = AgendaSelection & { view: 'tasks' } & Partial<Omit<TaskListQuery, 'range'>>
 
 export function workspaceAgendaDestination(slug: string, locale: string, ...[range, selection = {}]:
   [range: TodayRange, selection?: AgendaSelection] | [range: TaskListQuery['range'], selection: TaskSelection]) {
@@ -56,6 +56,7 @@ export function workspaceAgendaDestination(slug: string, locale: string, ...[ran
   }
   if (selection.category) pageQuery.set('category', selection.category)
   if (!('view' in selection) && range === 'upcoming') pageQuery.set('range', range)
+  if (selection.search) pageQuery.set('search', '1')
   if (selection.task_id) pageQuery.set('task_id', selection.task_id)
   const documentQuery = new URLSearchParams({ org: slug, range, document: 'true', locale })
   pageQuery.forEach((value, key) => documentQuery.set(key, value))

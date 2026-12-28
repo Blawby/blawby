@@ -16,6 +16,7 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+import { listSearch, listToolbarStyles } from './list-toolbar'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
@@ -92,9 +93,7 @@ const styles: DashboardLayout['styles'] = {
     text: { foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: p.body_size, line_height: 21 },
     bold: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
     detail: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
-    action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
-    selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
-    search: { fill_width: true, min_height: 44, padding_x: 12, border_color: 'border', border_width: 1, radius: 22, foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 },
+    ...listToolbarStyles,
     body: { fill_width: true, align: 'stretch', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
     list: { fill_width: true, align: 'stretch' }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
     photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
@@ -136,13 +135,15 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
     return { kind: 'route', presentation: 'page', replace: true, ...inboxScreenLink(slug, next) }
   }
   const searchOpen = Boolean(values.q || values.search)
-  const headerLine: Node[] = [{ ...label('inbox-title', title, 'heading'), role: 'heading' },
-    { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? 'Close search' : 'Search messages', action: target({ search: searchOpen ? undefined : '1', q: undefined }) }]
+  const search = listSearch('inbox-search', {
+    label: 'Search messages', closeLabel: 'Close search', q: values.q, open: searchOpen,
+    toggle: target({ search: searchOpen ? undefined : '1', q: undefined }), edit: target({ search: '1', q: undefined }),
+  })
+  const headerLine: Node[] = [{ ...label('inbox-title', title, 'heading'), role: 'heading' }, search.trigger]
   if (scope) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
     accessibility_label: 'Messaging settings', action: { ...target({ settings: '1' }), presentation: 'dialog', return_to: target({}).to } })
   if (scope) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: 'Message your team', action: link(base + '/new', 'message_team') })
-  const header = [group('row', 'inbox-heading', 'line', headerLine)]
-  if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: 'Search messages', text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
+  const header = [group('row', 'inbox-heading', 'line', headerLine), ...search.fields]
   if (scope) {
     const kinds = [{ label: 'All', value: undefined }, { label: scope.vertical === 'service' ? 'Clients' : 'Guests', value: 'guests' },
       ...(scope.hosts_stays ? [{ label: 'Airbnb Support', value: 'support' }] : []), { label: 'Team', value: 'team' }]

@@ -42,7 +42,7 @@ const layoutAction = z.discriminatedUnion('kind', [
 export type DashboardLayoutAction = z.infer<typeof layoutAction>
 
 const nodeFields = z.object({
-  id: z.string().min(1), kind: z.enum(['row', 'scroll_row', 'column', 'grid', 'text', 'image', 'icon', 'divider', 'spacer', 'menu', 'preview', 'search', 'search_bar', 'toggle']),
+  id: z.string().min(1), kind: z.enum(['row', 'scroll_row', 'column', 'grid', 'text', 'image', 'icon', 'divider', 'spacer', 'menu', 'preview', 'search', 'toggle']),
   style: z.string().optional(), text: z.string().optional(), url: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
   accessibility_label: z.string().optional(), role: z.enum(['heading', 'tab', 'tablist', 'status', 'alert', 'list', 'listitem']).optional(),
   input_key: z.string().optional(), selected: z.boolean().optional(), action: layoutAction.optional(),

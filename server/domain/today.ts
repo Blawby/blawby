@@ -65,7 +65,7 @@ function tasksClient(context?: { env: CloudflareEnv; event: H3Event }) {
   const bearer = context && /^Bearer\s/i.test(context.event.req.headers.get('authorization') ?? '')
   return bearer
     ? { surface: 'native' as const, webOrigin: platformOrigin(context.env) }
-    : { surface: 'compact' as const }
+    : { surface: 'compact' as const, search: context && getQuery(context.event).search === '1' }
 }
 
 export function prepareTodayTaskDocument(
@@ -99,10 +99,12 @@ export function prepareTodayTaskDocument(
   })
   if ('taskId' in selection) {
     const detail = prepareTaskDetail(selection.taskId, now, locale)
+    const client = tasksClient({ env, event })
+    const search = client.surface === 'compact' && client.search
     return document(detail.queries, async (rows, principal, slug) => {
-      const agenda = count ? taskCountDestination(slug, locale, count.category, count.list) : 'list' in selection
-        ? workspaceAgendaDestination(slug, locale, selection.list.range, { ...selection.list, view: 'tasks' })
-        : workspaceAgendaDestination(slug, locale, selection.range, { category: selection.category })
+      const agenda = count ? taskCountDestination(slug, locale, count.category, { ...count.list, search }, undefined, search) : 'list' in selection
+        ? workspaceAgendaDestination(slug, locale, selection.list.range, { ...selection.list, view: 'tasks', search })
+        : workspaceAgendaDestination(slug, locale, selection.range, { category: selection.category, search })
       return taskDetailScreen(await detail.read(rows, principal), { agenda, slug, locale })
     })
   }
@@ -170,8 +172,9 @@ async function presentToday(
   const { range, now, native, category, staffAccessWrites = true, locale = 'en' } = input
   const countCategory = input.document && isTaskCountCategory(category) ? category : null
   const presentation = input.presentation ?? native
+  const client = tasksClient(presentation)
   const { assignee = 'all', q } = input.countList ?? {}
-  const countList = { range, assignee, q }
+  const countList = { range, assignee, q, search: client.surface === 'compact' && client.search }
   const viewer = todayViewer(viewerResult!)
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['read'] } })
   const manage = viewer.organization_wide === 1
@@ -549,10 +552,9 @@ async function presentToday(
     }
   }
   const feed = { ...response, website }
-  const client = tasksClient(presentation)
   const taskControls = countCategory && {
     ...taskCountControls(viewer.slug, locale, countCategory, countList, viewer.member_id, client),
-    detail: (taskId: string) => taskCountDestination(viewer.slug, locale, countCategory, countList, taskId),
+    detail: (taskId: string) => taskCountDestination(viewer.slug, locale, countCategory, countList, taskId, countList.search && input.countList !== undefined),
   }
   let homesFrom: string | undefined
   let calendarList: { month: string; kinds: string } | undefined

@@ -140,14 +140,17 @@ function sheetBackdrop(address: string) {
   return leaf.over ?? (parent && paneAddress(parent.path, new URL(address, 'https://blawby.invalid').searchParams, leaf.query))
 }
 
+function sameTodayView(shown: URLSearchParams, asked: URLSearchParams) {
+  return shown.get('category') === asked.get('category') && (shown.get('range') ?? 'today') === (asked.get('range') ?? 'today')
+}
+
 function matchesVisit(address: string, to: string) {
   const asked = new URL(to, 'https://blawby.invalid')
   const shown = new URL(address, asked.origin)
   if (shown.pathname !== asked.pathname || shown.searchParams.get('editMode') !== asked.searchParams.get('editMode')) return false
   // Today, Upcoming and their category views share a path but have separate visits.
   if (resolveDashboardLevels(to).at(-1)?.id === 'today') {
-    if (shown.searchParams.get('category') !== asked.searchParams.get('category') ||
-      (shown.searchParams.get('range') ?? 'today') !== (asked.searchParams.get('range') ?? 'today')) return false
+    if (!sameTodayView(shown.searchParams, asked.searchParams)) return false
     asked.searchParams.delete('range')
   }
   // All Homes carries the grid's opening `from` as `date` when `from` becomes the night selection.
@@ -271,10 +274,23 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       const { routes, index } = context.stack.current
       const active = dashboardVisitAddress(routes[index])
       if (System.OS === 'web' || active === undefined || screenAddress(active) !== screenAddress(to)) router.push(to as Href)
+      return
     }
-    // A form names its parent without the filters the reader opened it with.
-    else if (System.OS !== 'web' && context.here.current.path.startsWith(to.split('?')[0] + '/')) dismiss(context.stack.current, to)
-    else router.replace(to as Href)
+    if (System.OS !== 'web') {
+      const target = new URL(to, apiBaseUrl)
+      const path = target.pathname
+      const { routes, index } = context.stack.current
+      // A form names its parent without the filters the reader opened it with.
+      if (context.here.current.path.startsWith(path + '/')) return dismiss(context.stack.current, to)
+      // Keep the focused search field and scrolled filters mounted as the query changes.
+      const active = dashboardVisitAddress(routes[index])
+      if (path === context.here.current.path && active?.split('?')[0] === path) {
+        const id = resolveDashboardLevels(to).at(-1)?.id
+        if (id === 'organization-tasks' || (id === 'today' && target.searchParams.has('category') &&
+          sameTodayView(new URL(active, apiBaseUrl).searchParams, target.searchParams))) return router.navigate(to as Href)
+      }
+    }
+    router.replace(to as Href)
   }
   const organization = () => {
     if (!context.org || !context.organizationId) throw new Error('Organization context is unavailable')

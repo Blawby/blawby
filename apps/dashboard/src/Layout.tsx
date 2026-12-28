@@ -201,12 +201,13 @@ function SearchBar({ frame, controls, field, toggle, ...props }: Props & {
   }, [open, busy])
   const buttonStyle = props.styles[toggle.style!]
   if (!buttonStyle) throw new Error('A search bar requires a toggle style')
+  const search: Props['search'] = (node, value, mode) => props.search(value.trim() ? node : { ...node, action: props.node.action }, value, mode)
 
   function close() {
     if (busy) return
     restoreFocus.current = true
     setOpen(false)
-    props.search(field, '', 'close')
+    search(field, '', 'close')
   }
 
   const Icon = open ? X : Search
@@ -226,7 +227,7 @@ function SearchBar({ frame, controls, field, toggle, ...props }: Props & {
     <View style={{ flex: 1, minWidth: 0, display: open ? 'none' : 'flex' }}>
       <Layout {...props} node={controls} />
     </View>
-    {open && <Layout {...props} node={field} />}
+    {open && <Layout {...props} node={field} search={search} />}
     <Pressable ref={trigger} testID={toggle.id} role="button" disabled={busy}
       accessibilityLabel={open ? props.node.accessibility_label : toggle.accessibility_label}
       aria-expanded={open} style={nativeStyle(buttonStyle, props.ink)}

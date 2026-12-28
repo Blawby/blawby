@@ -112,8 +112,6 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
       count && list.range === range ? countRoute(count) : filter({ range }))),
   }
   const body: Node[] = []
-  const search = count ? taskCountDestination(slug, locale, count.category, { ...count.list, q: undefined }, undefined, true)
-    : destination({ ...list, q: undefined, after: undefined })
   const header: Node = { id: 'tasks-header', kind: 'row', style: 'tasks_header', children: [
     { ...label('tasks-back', t('cms.back'), 'toolbar_filter'), action: returnAction },
   ] }
@@ -131,6 +129,9 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
       action: { kind: 'route', presentation: 'external', to: new URL(buildPostLoginUrl({ redirect: redirect.to }), client.webOrigin).href },
     })
   } else {
+    const clearSearch = count ? countRoute(count, { q: undefined }) : filter({ q: undefined })
+    const search = count ? { ...clearSearch,
+      ...taskCountDestination(slug, locale, count.category, { ...count.list, q: undefined }, undefined, true) } : clearSearch
     styles.tasks_filter_tabs = { ...styles.tasks_toolbar, fill_width: false }
     styles.tasks_search_bar = { ...styles.filters, gap: 8, grow: true }
     styles.tasks_search = { ...styles.filter, grow: true, padding_x: 12, align: 'start', text_align: 'start' }
@@ -140,10 +141,10 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
         accessibility_label: t('cms.type'), children: [allChip, mineChip, ...kindChips] },
     ] }
     header.children!.push({
-      id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', text: title, accessibility_label: t('cms.close_search'), children: [
+      id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', text: title, accessibility_label: t('cms.close_search'), action: clearSearch, children: [
         strip,
         { id: 'tasks-search', kind: 'search', style: 'tasks_search', input_key: 'q', text: list.q ?? '',
-          accessibility_label: t('cms.search_tasks'), action: { kind: 'route', presentation: 'page', replace: true, ...search } },
+          accessibility_label: t('cms.search_tasks'), action: search },
         { id: 'tasks-search-toggle', kind: 'icon', style: 'launcher', icon: 'i-lucide-search', symbol: 'magnifyingglass',
           accessibility_label: t('cms.search_tasks') },
       ],

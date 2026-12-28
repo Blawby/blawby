@@ -795,9 +795,12 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }])
 
     // Provider mode refuses the opted-in cleaner's reserved address before contacting Resend.
-    const fayWake = queue.pending.find(({ body }) => body.type === 'stay.changed' && body.booking_id === fay.id)
+    const fayIndex = queue.pending.findIndex(({ body }) => body.type === 'stay.changed' && body.booking_id === fay.id)
+    assert.notEqual(fayIndex, -1)
+    const [fayWake] = queue.pending.splice(fayIndex, 1)
     assert.ok(fayWake)
-    await queue.deliver({ ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'sender@proof.example', RESEND_API_KEY: undefined }, fayWake)
+    await assert.rejects(queue.deliver({ ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'sender@proof.example', RESEND_API_KEY: undefined }, fayWake),
+      /notifyTeamMessage failed/)
     const fayAssignment = db.prepare(`SELECT m.id AS message_id, c.id AS thread_id, d.id AS receipt_id, d.status, d.error,
         d.provider_message_id, json_extract(d.email_json, '$.message.to') AS recipient
       FROM conversations c JOIN messages m ON m.conversation_id = c.id

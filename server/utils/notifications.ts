@@ -438,6 +438,13 @@ function emailProvider(env: NotificationEnv) {
   return getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only'
 }
 
+/** A replay can find the assignment email already resolved by the original send. */
+function checkAssignmentEmailOutcome(delivery: GuestThreadDeliveryRow): void {
+  if (delivery.status === 'skipped' || (isDeliverySent(delivery) && delivery.provider_message_id)) return
+  if (delivery.status === 'failed' && delivery.error) throw new RecordedDeliveryFailure(`Email delivery failed: ${delivery.error}`)
+  throw new Error(`Invalid assignment email outcome: ${delivery.status}`)
+}
+
 async function sendEmailNotification(
   env: NotificationEnv,
   db: DbClient,
@@ -466,6 +473,7 @@ async function sendEmailNotification(
     if (opts.pendingEmailId !== deliveryContext?.idempotencyKey) throw new Error('Pending email does not match this notification')
     delivery = await getDeliveryById(db, opts.pendingEmailId)
     if (!delivery) throw new Error('The pending notification email was not found')
+    if (delivery.status !== 'pending' || delivery.provider_message_id) return checkAssignmentEmailOutcome(delivery)
   } else if (deliveryContext) {
     delivery = await createDeliveryReceipt(db, {
       subject: deliveryContext.subject, channel: 'email', provider: emailProvider(env),
@@ -678,7 +686,7 @@ function memberNotificationSends(
     && primary.origin === platformOrigin(env) && primary.pathname.endsWith('/messages/' + encodeURIComponent(conversation_id))
   const destination = thread
     ? conversationDestination(primary.pathname + primary.search, booking_id ? conversationReservationPath(primary.pathname, booking_id) : undefined)
-    : undefined
+    : input.target.kind === 'team' ? primary.pathname + primary.search : undefined
   const message = destination ? { ...input.message, primaryAction: { ...input.message.primaryAction, url: new URL(destination, primary).href } } : input.message
   // Frozen apps still read the target's kind and record id.
   const path = devices.some(device => device.kind !== 'web') ? destination ?? targetPath(env, db, input.organizationId, input.target) : undefined
@@ -2063,10 +2071,10 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
   const notification = await prepareTeamMessageNotification(env, db, input)
   if (input.pendingEmailId && !notification?.receipt) {
     // The original address is no longer eligible. A later opt-in must not send this stale alert.
-    await recordDeliveryOutcome(db, {
+    const outcome = await recordDeliveryOutcome(db, {
       deliveryId: input.pendingEmailId, status: 'skipped', error: 'The original recipient is no longer eligible for this assignment email.',
     })
-    return
+    return checkAssignmentEmailOutcome(outcome)
   }
   await notification?.send(input.pendingEmailId)
 }
@@ -2112,7 +2120,8 @@ export async function prepareTeamMessageNotification(env: NotificationEnv, db: D
           ? { message: { ...message, primaryAction: { url: tasksUrl, label: 'Open your tasks' }, finePrint: undefined }, target: { kind: 'link' as const, url: tasksUrl } }
           : { message, target: { kind: 'team' as const, conversation_id: input.threadId } },
       })))
-      raiseUnrecordedOwnerAlertFailures('notifyTeamMessage', `team thread ${input.threadId}`, results.map(result => ({ result, task: 'teamMessage' })))
+      const reportFailures = pendingEmailId ? raiseFailures : raiseUnrecordedOwnerAlertFailures
+      reportFailures('notifyTeamMessage', `team thread ${input.threadId}`, results.map(result => ({ result, task: 'teamMessage' })))
     },
   }
 }

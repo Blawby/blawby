@@ -142,10 +142,10 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
       { id: 'tasks-kind-filters', kind: 'row', style: 'tasks_filter_tabs', role: 'tablist',
         accessibility_label: t('cms.type'), children: [allChip, mineChip, ...kindChips] },
     ] }
-    body.push(count ? { id: 'tasks-count-row', kind: 'row', style: 'tasks_toolbar', children: [strip, ...fullTasks] } : strip)
+    if (count) body.push({ id: 'tasks-count-row', kind: 'row', style: 'tasks_toolbar', children: [strip, ...fullTasks] })
     header.children!.push({
-      id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', accessibility_label: t('cms.close_search'), children: [
-        heading,
+      id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', ...!count && { text: title }, accessibility_label: t('cms.close_search'), children: [
+        count ? heading : strip,
         { id: 'tasks-search', kind: 'search', style: 'tasks_search', input_key: 'q', text: list.q ?? '',
           accessibility_label: t('cms.search_tasks'), action: { kind: 'route', presentation: 'page', replace: true, ...search } },
         { id: 'tasks-search-toggle', kind: 'icon', style: 'launcher', icon: 'i-lucide-search', symbol: 'magnifyingglass',

@@ -81,11 +81,11 @@ export function Layout(props: Props) {
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
   if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} search={props.search} />
   if (node.kind === 'search_bar') {
-    const [heading, field, toggle] = node.children ?? []
-    if (!heading || field?.kind !== 'search' || field.action?.kind !== 'route' || !toggle) {
-      throw new Error('A search bar requires a heading, search field, and toggle')
+    const [controls, field, toggle] = node.children ?? []
+    if (!controls || field?.kind !== 'search' || field.action?.kind !== 'route' || !toggle) {
+      throw new Error('A search bar requires controls, a search field, and a toggle')
     }
-    return <SearchBar {...props} frame={frame} heading={heading} field={field} toggle={toggle} />
+    return <SearchBar {...props} frame={frame} controls={controls} field={field} toggle={toggle} />
   }
   if (node.kind === 'scroll_row') {
     const { width, maxWidth, flexGrow, flexShrink, ...content } = frame
@@ -149,7 +149,8 @@ export function Layout(props: Props) {
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both.
     const nested = link && node.role === 'listitem'
     const keepsSearch = node.selected !== undefined || node.id === 'today-full-tasks'
-    const pressable = <Pressable ref={Platform.OS === 'web' && node.role === 'tab' && node.selected ? revealTab : undefined}
+    // The default All filter should leave the start of the Tasks strip in view.
+    const pressable = <Pressable ref={Platform.OS === 'web' && node.role === 'tab' && node.selected && node.id !== 'tasks-kind-all' ? revealTab : undefined}
       {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, keepsSearch) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
@@ -184,8 +185,8 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
   </View>
 }
 
-function SearchBar({ frame, heading, field, toggle, ...props }: Props & {
-  frame: ViewStyle; heading: DashboardLayoutNode; field: DashboardLayoutNode; toggle: DashboardLayoutNode
+function SearchBar({ frame, controls, field, toggle, ...props }: Props & {
+  frame: ViewStyle; controls: DashboardLayoutNode; field: DashboardLayoutNode; toggle: DashboardLayoutNode
 }) {
   const [open, setOpen] = useState(Boolean(field.text))
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
@@ -219,7 +220,13 @@ function SearchBar({ frame, heading, field, toggle, ...props }: Props & {
         }
       },
     })}>
-    {open ? <Layout {...props} node={field} /> : <Layout {...props} node={heading} />}
+    {props.node.text && <Text role="heading" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>
+      {props.node.text}
+    </Text>}
+    <View style={{ flex: 1, minWidth: 0, display: open ? 'none' : 'flex' }}>
+      <Layout {...props} node={controls} />
+    </View>
+    {open && <Layout {...props} node={field} />}
     <Pressable ref={trigger} testID={toggle.id} role="button" disabled={busy}
       accessibilityLabel={open ? props.node.accessibility_label : toggle.accessibility_label}
       aria-expanded={open} style={nativeStyle(buttonStyle, props.ink)}

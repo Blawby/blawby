@@ -35,13 +35,22 @@ async function open(page: Page, path: string) {
   await waitForNuxtHydration(page)
 }
 
-async function expectPhoneTaskStrip(page: Page) {
+async function expectPhoneTaskStrip(page: Page, view: 'scoped' | 'full' = 'scoped') {
   const strip = page.getByTestId('tasks-controls')
   await expect(strip).toBeInViewport({ ratio: 1 })
   const chips = strip.locator('[role="tab"], [data-testid="tasks-assigned-to-me"]')
   await expect.poll(() => chips.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid'))))
     .toEqual(expect.arrayContaining(['tasks-today', 'tasks-upcoming', 'tasks-history', 'tasks-assigned-to-me', 'tasks-kind-all', 'tasks-kind-booking_review']))
-  await expect.poll(() => chips.evaluateAll(elements => {
+  let controls = chips
+  if (view === 'full') {
+    const back = page.getByTestId('tasks-back')
+    const searchToggle = page.getByTestId('tasks-search-toggle')
+    await expect(back).toBeInViewport({ ratio: 1 })
+    await expect(searchToggle).toBeInViewport({ ratio: 1 })
+    await expect(page.getByTestId('tasks-title')).toBeHidden()
+    controls = controls.or(back).or(searchToggle)
+  }
+  await expect.poll(() => controls.evaluateAll(elements => {
     const centers = elements.map(element => {
       const { top, height } = element.getBoundingClientRect()
       return top + height / 2
@@ -234,8 +243,11 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await page.getByTestId('today-tasks').click()
     const strip = page.getByTestId('tasks-controls')
     const otherTasks = strip.getByTestId('tasks-kind-booking_review')
+    const back = page.getByTestId('tasks-back')
+    const toggle = page.getByTestId('tasks-search-toggle')
+    const search = page.getByTestId('tasks-search')
     const stripOffset = () => strip.evaluate(element => element.scrollLeft)
-    await expectPhoneTaskStrip(page)
+    await expectPhoneTaskStrip(page, 'full')
     await expect.poll(stripOffset).toBe(0)
     await expect(strip.getByTestId('tasks-today')).toBeInViewport({ ratio: 1 })
     await expect(otherTasks).toBeVisible()
@@ -246,6 +258,8 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await page.mouse.wheel(scrollDistance, 0)
     await expect.poll(stripOffset).toBeGreaterThan(0)
     await expect(otherTasks).toBeInViewport({ ratio: 1 })
+    await expect(back).toBeInViewport({ ratio: 1 })
+    await expect(toggle).toBeInViewport({ ratio: 1 })
     const scrolled = await stripOffset()
     await page.screenshot({ path: testInfo.outputPath('today-tasks-scrolled-strip-phone.png') })
     await otherTasks.click()
@@ -257,13 +271,8 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     const firstTask = page.getByTestId(/^today-item:task:/).first()
     const markDone = page.getByTestId(`today-item-done:task:${task.id}`)
     const openTask = page.getByTestId(`open:task:${task.id}`)
-    const searchBar = page.getByTestId('tasks-header').getByTestId('tasks-search-bar')
-    const title = searchBar.getByTestId('tasks-title')
-    const toggle = searchBar.getByTestId('tasks-search-toggle')
-    const search = searchBar.getByTestId('tasks-search')
     const tasksPath = `${pagePath}?view=tasks&range=today&kind=booking_review%2Ccustom`
     const tasksUrl = new URL(tasksPath, baseURL)
-    await expect(title).toBeVisible()
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(toggle).toHaveAccessibleName(platformText('en', 'cms.search_tasks'))
     await expect(search).toHaveCount(0)
@@ -280,14 +289,23 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await expect(toggle).toHaveAccessibleName(platformText('en', 'cms.close_search'))
-    await expect(title).toHaveCount(0)
+    await expect(strip).toBeHidden()
     await expect(search).toBeFocused()
     await expect(search).toHaveValue('')
     await expect.poll(() => taskCard.evaluate(card => card.getBoundingClientRect().top)).toBe(closedCardTop)
     await expect.poll(firstTaskBox).toEqual(beforeSearch)
-    await expectPhoneTaskStrip(page)
-    await expect.poll(async () => Math.abs(await stripOffset() - scrolled)).toBeLessThanOrEqual(1)
     await page.screenshot({ path: testInfo.outputPath('today-tasks-empty-focused-search-phone.png') })
+    await search.press('Escape')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggle).toBeFocused()
+    await expect(search).toHaveCount(0)
+    await expectPhoneTaskStrip(page, 'full')
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+    await expect(otherTasks).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => Math.abs(await stripOffset() - scrolled)).toBeLessThanOrEqual(1)
+    await toggle.click()
+    await expect(search).toBeFocused()
     await search.fill('unlisted task search')
     await expect(page.getByTestId('tasks-empty-text')).toBeVisible()
     await expect(openTask).toHaveCount(0)
@@ -314,8 +332,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
         return actual.href === new URL(searchPath, baseURL).href
       })
       await expect(search).toHaveValue('outstanding')
-      await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
-      await expect(page.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+      await expect(strip).toBeHidden()
       await expect(openTask).toBeVisible()
     }
     await expect(search).toHaveValue('outstanding')
@@ -342,8 +359,10 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await search.press('Escape')
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(toggle).toBeFocused()
-    await expect(title).toBeVisible()
     await expect(search).toHaveCount(0)
+    await expectPhoneTaskStrip(page, 'full')
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
     await expect(page).toHaveURL(url => {
       const actual = new URL(url)
       actual.search = actual.searchParams.toString()
@@ -355,7 +374,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(search).toHaveValue('')
     await search.fill('outstanding')
     await expectFilteredTasks()
-    await page.getByTestId('tasks-back').click()
+    await back.click()
     await expect(page).toHaveURL(new URL(pagePath, baseURL).href)
     await page.getByTestId('today-count-task').click()
     await expect(page).toHaveURL(new URL(`${pagePath}?category=task`, baseURL).href)

@@ -113,9 +113,13 @@ export const jobAssigneeSeatedSql = (task: string, conversation: string) => `EXI
   JOIN member assigned ON assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id
   WHERE seat.conversation_id = ${conversation}.id AND seat.role = 'member' AND assigned.id = ${task}.assigned_member_id)`
 
-/** Older posts recorded the assignment through the conversation's seats alone. */
-export const jobPostAssigneeSql = (task: string, message: string) => `(json_extract(${message}.payload_json, '$.member_id') IS NULL
-  OR json_extract(${message}.payload_json, '$.member_id') = ${task}.assigned_member_id)`
+/** An older post belongs to its seated cleaner, even when a host also sits in that conversation. */
+export const jobPostAssigneeSql = (task: string, message: string) => `(json_extract(${message}.payload_json, '$.member_id') = ${task}.assigned_member_id
+  OR (json_extract(${message}.payload_json, '$.member_id') IS NULL AND NOT EXISTS (
+    SELECT 1 FROM conversation_participants seat
+    JOIN member cleaner ON cleaner.organizationId = seat.organization_id AND cleaner.userId = seat.user_id
+    WHERE seat.conversation_id = ${message}.conversation_id AND seat.organization_id = ${task}.organization_id
+      AND seat.role = 'member' AND cleaner.id <> ${task}.assigned_member_id AND NOT ${roleMatchesSql('cleaner.role', workspaceManagementRoles)})))`
 
 export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay
   WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
@@ -2107,14 +2111,17 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
   const { organizationId, userId, event } = viewer.principal
   const reader = { booking: jobBookingIdSql('t'), user: '?', requireCurrentPost: true }
-  const thread = await queryFirst<{ id: string | null }>(db, `WITH t(id, product_id, organization_id, kind, subject_type, subject_id, assigned_member_id) AS (VALUES (?, ?, ?, ?, ?, ?, ?))
-    SELECT (${jobConversationSql('t', reader)}) AS id FROM t`,
-  [task.id, task.product_id, organizationId, task.kind, task.subject_type, task.subject_id, task.assigned_member_id, userId])
-  if (!thread?.id) {
-    if (allowUnposted) return []
-    fail(409, 'JOB_CONVERSATION_PENDING', platformText(event ? applicationLocale(event) : 'en', 'cms.task_conversation_unavailable'), 'task_id')
+  const conversation: BatchQuery = {
+    query: `(SELECT (${jobConversationSql('t', reader)}) FROM tasks t WHERE t.organization_id = ? AND t.id = ?)`,
+    params: [userId, organizationId, task.id],
   }
-  return messageQueries({ conversationId: thread.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
+  let conversationId: string | BatchQuery = conversation
+  if (!allowUnposted) {
+    const thread = await queryFirst<{ id: string | null }>(db, `SELECT ${conversation.query} AS id`, conversation.params)
+    if (!thread?.id) fail(409, 'JOB_CONVERSATION_PENDING', platformText(event ? applicationLocale(event) : 'en', 'cms.task_conversation_unavailable'), 'task_id')
+    conversationId = thread.id
+  }
+  return messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
     payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } }).queries
 }

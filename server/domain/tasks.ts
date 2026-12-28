@@ -100,6 +100,16 @@ export function jobPostMatchSql(task: string, message: string): string {
 }
 export const jobEndKeys = (taskId: string) => JOB_END_STATES.map(state => `${state}:${taskId}`)
 
+const jobThreadSql = (task: string, conversation: string) => `${conversation}.organization_id = ${task}.organization_id
+  AND ${conversation}.kind = 'team' AND ${conversation}.booking_id IS ${jobBookingIdSql(task)}
+  AND (${task}.kind = 'turnover' OR (${task}.kind = 'maintenance' AND ${conversation}.location_id = ${task}.location_id))`
+
+function assigneeJobPostSql(task: string, conversation: string, message: string): string {
+  const assignee = `(SELECT assigned.userId FROM member assigned WHERE assigned.organizationId = ${task}.organization_id AND assigned.id = ${task}.assigned_member_id)`
+  return `${message}.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND ${jobPostMatchSql(task, message)}
+    AND ${conversationMemberSql(conversation, assignee)}`
+}
+
 /**
  * Who a job is given when it is written: the offering's or home's member, else
  * the organization's owner (the first, by when they joined). A job is never
@@ -1023,7 +1033,7 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
 }
 
 /** Task cards can be included in the screen's authorization and data batch. */
-export function prepareTaskList(query: TaskListQuery, now = new Date()) {
+export function prepareTaskList(query: TaskListQuery, now = new Date(), locale?: string) {
   const history = query.range === 'history'
   const organization = BATCH_VIEWER.organization
   const filters: string[] = []
@@ -1074,10 +1084,10 @@ export function prepareTaskList(query: TaskListQuery, now = new Date()) {
     },
     ...taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }),
   ]
-  return { queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(rows, viewer, query, now) }
+  return { queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(rows, viewer, query, now, locale) }
 }
 
-async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date): Promise<TaskList> {
+async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date, locale?: string): Promise<TaskList> {
   const organizationId = viewer.principal.organizationId
   if (query.assignee !== 'all' && query.assignee !== 'me' && !viewer.manage && query.assignee !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'You can list your own tasks only', 'assignee')
   const rows = read!.results as Array<TaskRow & { checkout_at: string | null; checkout_timezone: string | null }>
@@ -1089,7 +1099,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
     const last = page.at(-1)!
     return {
       resolved_at,
-      sections: [{ id: 'history', title: null, subtitle: null, tasks: page.map(row => present(row, viewer, context, now)) }],
+      sections: [{ id: 'history', title: null, subtitle: null, tasks: page.map(row => present(row, viewer, context, now, locale)) }],
       next_cursor: rows.length > page.length ? `${last.closed_at!}|${last.id}` : null,
     }
   }
@@ -1109,7 +1119,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
   const shown = rows.filter(row => query.range === 'today' ? isToday(row) : row.status === 'open' && !isToday(row))
   if (!shown.length) return { resolved_at, sections: [] }
   const context = await taskContext(viewer.principal.env, organizationId, rows, related)
-  const views = shown.map(row => ({ row, view: present(row, viewer, context, now) }))
+  const views = shown.map(row => ({ row, view: present(row, viewer, context, now, locale) }))
   if (query.range === 'today') {
     const open = views.filter(item => item.row.status === 'open').sort((a, b) => TODAY_ORDER[a.row.kind] - TODAY_ORDER[b.row.kind]).map(item => item.view)
     const closed = views.filter(item => item.row.status !== 'open').sort((a, b) => b.row.closed_at!.localeCompare(a.row.closed_at!)).map(item => item.view)
@@ -1295,22 +1305,19 @@ export function prepareTaskDetail(taskId: string, now: Date, locale: string) {
     params: [],
   })
   const booking = `CASE t.subject_type WHEN 'booking' THEN t.subject_id WHEN 'scheduled_guest_message' THEN g.booking_id END`
-  const jobThreads = `c.organization_id = t.organization_id AND c.kind = 'team' AND c.booking_id IS ${jobBookingIdSql('t')}
-    AND (t.kind = 'turnover' OR (t.kind = 'maintenance' AND c.location_id = t.location_id))`
-  const assignee = '(SELECT assigned.userId FROM member assigned WHERE assigned.organizationId = t.organization_id AND assigned.id = t.assigned_member_id)'
+  const jobThreads = jobThreadSql('t', 'c')
+  const assigneePost = assigneeJobPostSql('t', 'c', 'm')
   const queries = [{
     query: `SELECT t.*,
       (SELECT c.id FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
         WHERE ${jobThreads} AND ${conversationMemberSql('c', user)}
-          AND ((t.status = 'open' AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND ${jobPostMatchSql('t', 'm')}
-            AND ${conversationMemberSql('c', assignee)})
+          AND ((t.status = 'open' AND ${assigneePost})
             OR (t.closed_at IS NOT NULL AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version))
         ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS team_conversation_id,
       CASE WHEN t.status = 'open' AND t.kind IN ('turnover', 'maintenance')
         AND (t.assigned_member_id = ${BATCH_VIEWER.member} OR ${roleMatchesSql(role, workspaceManagementRoles)})
         THEN NOT EXISTS (SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
-          WHERE ${jobThreads} AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-          AND instr(json_extract(m.payload_json, '$.key'), '${JOB_POST_PREFIX}' || t.id || ':') = 1)
+          WHERE ${jobThreads} AND ${assigneePost})
         ELSE 0 END AS awaiting_first_post,
       (SELECT c.id FROM conversations c WHERE c.organization_id = t.organization_id AND ${conversationMemberSql('c', user)}
         AND c.id = CASE t.subject_type
@@ -1715,11 +1722,16 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
  * changes the task. A job whose conversation has not been written yet cannot be answered.
  */
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string): Promise<BatchQuery[]> {
-  const thread = await queryFirst<{ id: string }>(db, `WITH t(id, product_id) AS (SELECT ?, ?)
-    SELECT c.id FROM t, conversations c JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-    WHERE c.organization_id = ? AND c.kind = 'team' AND ${jobPostMatchSql('t', 'm')}
+  // Offered cleans can be claimed by eligible cleaners outside the conversation.
+  const offered = task.claim_role !== null
+  const lookup = offered
+    ? `c.organization_id = t.organization_id AND c.kind = 'team' AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND ${jobPostMatchSql('t', 'm')}`
+    : `${jobThreadSql('t', 'c')} AND ${assigneeJobPostSql('t', 'c', 'm')} AND t.assigned_member_id = ?`
+  const thread = await queryFirst<{ id: string }>(db, `SELECT c.id FROM tasks t, conversations c
+    JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
+    WHERE t.organization_id = ? AND t.id = ? AND ${lookup}
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
-  [task.id, task.product_id, viewer.principal.organizationId])
+  [viewer.principal.organizationId, task.id, ...(offered ? [] : [viewer.memberId])])
   if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
   return messageQueries({ conversationId: thread.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,

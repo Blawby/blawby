@@ -100,7 +100,7 @@ export function prepareTodayTaskDocument(
     })
   }
   const list = selection.list
-  const tasks = prepareTaskList(list, now)
+  const tasks = prepareTaskList(list, now, locale)
   return document(tasks.queries, async (rows, principal, slug) => {
     const viewer = await taskViewer(principal)
     const { sections, next_cursor } = await tasks.read(rows, viewer)
@@ -490,7 +490,6 @@ async function presentToday(
 
   cards.sort((a, b) => a.order[0] - b.order[0] || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
   const categoryCards = category ? cards.filter(card => card.noun === category) : cards
-  const heading = agendaHeading(categoryCards, range, locale, category)
   const assigned = countCategory && assignee === 'me'
     ? new Set(workRows.filter(work => work.assigned_to_viewer).map(work => `task:${work.id}`))
     : null
@@ -498,6 +497,7 @@ async function presentToday(
     (!assigned || assigned.has(card.id)) && (!q || matchesSearch(q, [
       card.headline, card.line, card.when, card.to || card.claim || card.done ? card.action.detail : null,
     ]))) : categoryCards
+  const heading = agendaHeading(visibleCards, range, locale, category)
   const canUpdateOperations = await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } })
   const response: BusinessToday = {
     title: heading.map(part => typeof part === 'string' ? part : part.label).join(''),

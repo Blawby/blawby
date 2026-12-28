@@ -487,9 +487,35 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal((await getTask(db, ownerViewer, eveClean.id)).confirmation?.label, 'Not confirmed yet')
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:30'))
     await declineTask(db, cara, eveClean.id, { version: eveClean.version, reason: 'Away that week' })
-    assert.equal((await taskRow(`turnover:${eve.id}`))!.assigned_member_id, 'm-dot')
+    const handedOn = (await taskRow(`turnover:${eve.id}`))!
+    assert.equal(handedOn.assigned_member_id, dot.memberId)
+    const readHandedOnDetail = async () => {
+      const url = new URL('/api/dashboard/today', 'https://proof.example')
+      url.search = new URLSearchParams({ org: ORG, document: 'true', locale: 'en', task_id: eveClean.id }).toString()
+      const plan = prepareDashboardToday(ORG, { env, event: new H3Event(new Request(url)) }, true)(membershipBySlugQuery(ORG, dot.principal.userId))
+      const children = (await plan.read(await executeBatch(db, plan.queries))).document?.screen.layout.body.children
+      assert.ok(children)
+      return children
+    }
+    const beforeHandoverPost = await readHandedOnDetail()
+    assert.equal(beforeHandoverPost.find(node => node.id === 'task-job-pending')?.text, platformText('en', 'cms.task_conversation_unavailable'))
+    assert.equal(beforeHandoverPost.some(node => node.id === 'task-team-conversation' || node.id === 'task-accept'), false)
+    const pending = { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } }
+    await assert.rejects(acceptTask(db, dot, eveClean.id, { version: handedOn.version }), pending)
+    await assert.rejects(declineTask(db, dot, eveClean.id, { version: handedOn.version }), pending)
+    assert.deepEqual(await taskRow(`turnover:${eve.id}`), handedOn)
+
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))
-    await declineTask(db, dot, eveClean.id, { version: (await taskRow(`turnover:${eve.id}`))!.version, reason: null })
+    const afterHandoverPost = await readHandedOnDetail()
+    assert.equal(afterHandoverPost.some(node => node.id === 'task-job-pending'), false)
+    const teamAction = afterHandoverPost.find(node => node.id === 'task-team-conversation')?.action
+    assert.ok(teamAction?.kind === 'route' && teamAction.native === 'team_conversation')
+    const conversationId = teamAction.query?.conversation_id
+    assert.ok(typeof conversationId === 'string')
+    const page = await conversationPageFor(db, env, dot.principal, conversationId)
+    assert.deepEqual(Object.values(page.job_responses ?? {}), [{ task_id: eveClean.id, version: handedOn.version }])
+    await declineTask(db, dot, eveClean.id, { version: handedOn.version, reason: null })
+    assert.ok((await automatic(conversationId)).some(message => message.key === `response:${eveClean.id}:${handedOn.version + 1}`))
     assert.equal((await taskRow(`turnover:${eve.id}`))!.assigned_member_id, 'm-cook', 'with no cleaner left it reaches the host')
     assert.deepEqual((await getTask(db, ownerViewer, eveClean.id)).confirmation?.declined, [{ name: 'Cara', reason: 'Away that week' }, { name: 'Dot', reason: null }])
     // The host is alerted by the job's post in their own conversation, which says who could not do it and why.

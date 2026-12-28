@@ -346,6 +346,14 @@ test('Today shows every booking type as one card for its own business, with the 
       assert.equal(selected.children?.find(node => node.id === 'today-title')?.text,
         platformText('en', 'cms_metadata.today.you_have_items', { items: label }))
       assert.deepEqual(selected.children?.find(node => node.id === 'today-list')?.children?.map(node => node.id), [`today-item:${cardId}`])
+
+      if (category === 'clean') {
+        const filtered = await todayDocument(`${link.action.document.endpoint}&view=tasks&assignee=me&q=no-matching-task`)
+        assert.equal(filtered.children?.find(node => node.id === 'today-title'), undefined)
+        assert.equal(filtered.children?.find(node => node.id === 'today-list'), undefined)
+        assert.equal(filtered.children?.find(node => node.id === 'today-empty')?.children?.find(node => node.id === 'tasks-empty-text')?.text,
+          platformText('en', 'cms.no_results_found'))
+      }
     }
     // A restaurant has no host-written preparation, so its reservation has no welcome.
     assert.deepEqual(bistro.cards.map(shape), [

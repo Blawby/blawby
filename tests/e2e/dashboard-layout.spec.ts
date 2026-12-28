@@ -358,7 +358,16 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     const markDone = page.getByTestId(`today-item-done:task:${task.id}`)
     const openTask = page.getByTestId(`open:task:${task.id}`)
     const tasksPath = `${pagePath}?view=tasks&range=today&kind=booking_review%2Ccustom`
-    const tasksUrl = new URL(tasksPath, baseURL)
+    const expectTaskUrl = async (path: string) => {
+      // Vue and URLSearchParams serialize commas and the order of q and search differently.
+      const expected = new URL(path, baseURL)
+      expected.searchParams.sort()
+      await expect(page).toHaveURL(url => {
+        const actual = new URL(url)
+        actual.searchParams.sort()
+        return actual.href === expected.href
+      })
+    }
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(toggle).toHaveAccessibleName(platformText('en', 'cms.search_tasks'))
     await expect(search).toHaveCount(0)
@@ -407,10 +416,10 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(openTask).toHaveAttribute('href', emptySearchDetailPath)
     await expect(search).toHaveValue('')
     await openTask.click()
-    await expect(page).toHaveURL(new URL(emptySearchDetailPath, baseURL).href)
+    await expectTaskUrl(emptySearchDetailPath)
     await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
     await page.getByTestId('task-back').click()
-    await expect(page).toHaveURL(new URL(emptySearchPath, baseURL).href)
+    await expectTaskUrl(emptySearchPath)
     await expectPhoneTaskStrip(page, 'full', true)
     await expect(search).toHaveValue('')
     await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
@@ -435,14 +444,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     const searchPath = `${tasksPath}&q=outstanding&search=1`
     const detailPath = `${searchPath}&task_id=${task.id}`
     const expectFilteredTasks = async () => {
-      // Typing adds q after search. The server emits q before search in links.
-      const expected = new URL(searchPath, baseURL)
-      expected.searchParams.sort()
-      await expect(page).toHaveURL(url => {
-        const actual = new URL(url)
-        actual.searchParams.sort()
-        return actual.href === expected.href
-      })
+      await expectTaskUrl(searchPath)
       await expect(search).toHaveValue('outstanding')
       await expectPhoneTaskStrip(page, 'full', true)
       await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
@@ -454,10 +456,9 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(search).toBeFocused()
     await page.screenshot({ path: testInfo.outputPath('today-tasks-focused-search-phone.png') })
     await openTask.click()
-    await expect(page).toHaveURL(new URL(detailPath, baseURL).href)
+    await expectTaskUrl(detailPath)
     await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
     await page.getByTestId('task-back').click()
-    await expect(page).toHaveURL(new URL(searchPath, baseURL).href)
     await expectFilteredTasks()
     const tasksBody = page.getByTestId('tasks-body')
     await expect(taskCard).toBeInViewport()
@@ -479,11 +480,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expectPhoneTaskStrip(page, 'full')
     await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
     await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
-    await expect(page).toHaveURL(url => {
-      const actual = new URL(url)
-      actual.search = actual.searchParams.toString()
-      return actual.href === tasksUrl.href
-    })
+    await expectTaskUrl(tasksPath)
     await expect(openTask).toHaveAttribute('href', `${tasksPath}&task_id=${task.id}`)
     await toggle.click()
     await expect(search).toBeFocused()

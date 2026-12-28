@@ -436,7 +436,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     const images = new Map(offerings.map(entry => [entry.product.id, entry.image]))
     for (const row of dishRows) row.image = mediaStillUrl(images.get(row.id))
   }
-  const listing_context = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
+  const lodging = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
+  const listing_context = lodging?.listing_context ?? null
   const ships = products.some(product => product.kind === 'item')
   const pickup = products.some(product => product.kind === 'dish')
   const settings = wide && layout !== 'listings' && kind !== 'stay' && (ships || pickup) ? {
@@ -484,16 +485,18 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   const resume = listings?.resume_home_setup
-  const resumeRow = resume && { ...addHome, label: resume.label, summary: resume.detail, to: resume.to,
-    menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }] }
+  const draftRow: CatalogRow | null = resume || (listings && lodging?.removeOnlyDraft) ? {
+    ...(resume ? { ...addHome, label: resume.label, summary: resume.detail, to: resume.to } : { id: addHome.id, label: t('draft') }),
+    menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }],
+  } : null
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
-      resumeRow || { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
+      draftRow || { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
       { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
         to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
-  } else if (!location && resumeRow) {
-    document.intro = { rows: [...required.slice(0, 1), resumeRow] }
+  } else if (!location && draftRow) {
+    document.intro = { rows: [...required.slice(0, 1), draftRow] }
   } else if (required.length) document.intro = { rows: required.slice(0, 1) }
   if (!isMenu) {
     document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }

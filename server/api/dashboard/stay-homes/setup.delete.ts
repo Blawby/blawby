@@ -1,8 +1,9 @@
-import { defineHandler } from 'nitro'
-import { requireManager, stayAccessFor } from '~/server/domain/stays'
+import { defineHandler, HTTPError } from 'nitro'
+import { stayAccessFor } from '~/server/domain/stays'
 import { jsonResponse } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
+import { platformText } from '~/shared/platform-locales'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { removeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 
@@ -10,7 +11,7 @@ import { removeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 export default defineHandler(async (event) => {
   const { env, db, organization } = await readDashboardMemberResources(event)
   const locale = applicationLocale(event)
-  requireManager(await stayAccessFor(memberAccessPrincipal(organization, { env, event })))
+  if (!(await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage) throw new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.only_managers_can_remove_listing'), data: { code: 'STAY_ROLE_REQUIRED' } })
   await removeStayHomeSetupDraft(db, organization, locale)
   return jsonResponse({ status: 'deleted' })
 })

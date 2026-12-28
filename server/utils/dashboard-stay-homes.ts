@@ -31,7 +31,10 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
 
 export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: { calendar?: boolean; locale?: string } = {}) {
   const homes = prepareStayHomesDocument(null)
-  if (!calendar) return prepareDashboardHomeSetup(homes, locale)
+  if (!calendar) {
+    const plan = prepareDashboardHomeSetup(homes, locale)
+    return { queries: plan.queries, read: async (...args: Parameters<typeof plan.read>) => (await plan.read(...args)).listing_context }
+  }
   const connection = prepareChannexStatus({ sql: BATCH_VIEWER.organization })
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, locale)
   return { queries: [...homes.queries, ...connection.queries, capabilities.query], async read(rows: D1Result[], organization: DashboardOrganizationRow, context?: { env: CloudflareEnv; userId: string }) {
@@ -55,12 +58,16 @@ function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows:
   const draft = showSetup ? prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member }) : null
   const plan = showSetup ? prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) : null
   return { queries: [...homes.queries, ...draft && plan ? [draft.query, plan.query] : []], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
-    const manage = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
-      && await roleAllows({ ...organization, permissions: { products: ['update'] } })
+    const managesStays = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
+    const manage = managesStays && await roleAllows({ ...organization, permissions: { products: ['update'] } })
     const listed = homes.read(rows)
-    if (!draft || !plan) return { homes: listed, manage, first_home_setup: null, resume_home_setup: null }
-    return stayHomeSetup(organization, listed, manage, manage ? draft.read(rows[homes.queries.length]!) : null,
-      manage && getPlanEntitlements(plan.read(rows[homes.queries.length + 1]!, organization.id)).channel_sync === true, locale)
+    if (!draft || !plan) return { listing_context: { homes: listed, manage, first_home_setup: null, resume_home_setup: null }, removeOnlyDraft: false }
+    const saved = managesStays ? draft.read(rows[homes.queries.length]!) : null
+    return {
+      listing_context: stayHomeSetup(organization, listed, manage, manage ? saved : null,
+        manage && getPlanEntitlements(plan.read(rows[homes.queries.length + 1]!, organization.id)).channel_sync === true, locale),
+      removeOnlyDraft: !manage && saved !== null && !saved.finishHash,
+    }
   } }
 }
 

@@ -1016,6 +1016,31 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
       ['Cam Cook', 'confirmed', ['Cara', 'Dot']])
 
+    // The home's host can claim the offer after being granted task access as a cleaner.
+    await setListingAccess(db, env, ownerPrincipal, { listingId: cabin.id, memberId: hostCleaner.memberId, access: 'tasks' })
+    await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:36'))
+    const hostOffer = await getTask(db, hostCleaner, halClean.id)
+    assert.deepEqual([hostOffer.confirmation?.state, hostOffer.can.accept], ['offered', true])
+    const beforeHostClaim = (await taskRow(`turnover:${hal.id}`))!
+    assert.deepEqual([beforeHostClaim.assigned_member_id, beforeHostClaim.accepted_member_id, beforeHostClaim.claim_role],
+      [hostCleaner.memberId, null, 'cleaner'])
+    const hostPosts = await automatic(halThread.id)
+    const hostAssignment = hostPosts.at(-1)
+    assert.ok(hostAssignment?.key.startsWith(`${jobKey(beforeHostClaim)}:after:`))
+    assert.match(hostAssignment.body, /^Clean Cabin after Hal checks out, /)
+
+    await updateTask(db, hostCleaner, halClean.id, { version: hostOffer.version, claim: true })
+    const afterHostClaim = (await taskRow(`turnover:${hal.id}`))!
+    assert.deepEqual([afterHostClaim.assigned_member_id, afterHostClaim.accepted_member_id, afterHostClaim.claim_role, afterHostClaim.version],
+      [hostCleaner.memberId, hostCleaner.memberId, null, beforeHostClaim.version + 1])
+    const hostAcceptedPosts = await automatic(halThread.id)
+    assert.deepEqual(hostAcceptedPosts.slice(0, -1), hostPosts)
+    const hostAcceptedPage = await conversationPageFor(db, env, owner, halThread.id)
+    const hostAcceptance = hostAcceptedPage.entries.find(entry => entry.id === hostAcceptedPosts.at(-1)?.id)
+    assert.equal(hostAcceptance?.type === 'message' && hostAcceptance.body, 'Cam accepted this clean.')
+    await queue.runNext(env, 'jobs.changed')
+    assert.deepEqual(await automatic(halThread.id), hostAcceptedPosts)
+
     // The open turnover follows the stay. The original submission keeps the clock on which its photo was taken.
     await reopenTask(db, ownerViewer, annTurnover.id, { version: closedWithoutChecklist.version })
     await moveStay(db, env, manager, ann.id, { version: ann.version, product_id: loft.id }, 'en')

@@ -1,7 +1,7 @@
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
-import { jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
+import { MAX_BODY, jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
 import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
@@ -63,7 +63,10 @@ function lines(view: TaskView, acceptance: string | null): string {
       : [`${view.sheet.heading}: ${view.sheet.title}`, view.sheet.date, view.when, view.detail]
   // A clean handed on: who could not do it, and why (#2091).
   const declined = (view.confirmation?.declined ?? []).map(decline => `${decline.name} can’t do it${decline.reason ? `: ${decline.reason}` : ''}.`)
-  return [...head, view.notes, ...declined, acceptance].filter((line): line is string => Boolean(line)).join('\n')
+  const post = (history: string[]) => [...head, view.notes, ...history, acceptance].filter((line): line is string => Boolean(line)).join('\n')
+  const body = post(declined)
+  // The job keeps the full history. Never crowd instructions or the new cleaner’s answer out of the post.
+  return declined.length && body.length > MAX_BODY ? post(['See job details for earlier declines.']) : body
 }
 
 /** How a post names the job in a sentence: "maintenance at Ocean Avenue Studio: AC not cooling", "clean at Cabin 63". */

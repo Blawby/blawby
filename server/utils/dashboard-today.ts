@@ -64,7 +64,7 @@ export function prepareDashboardToday(
       if (query[field] !== undefined && typeof query[field] !== 'string') invalid(field, tasksLabel)
     }
     const list = parseTaskListQuery(query)
-    return (membership: BatchQuery) => prepareTodayTaskDocument({ now, locale, env, event, native, membership },
+    return (membership: BatchQuery) => prepareTodayTaskDocument({ now, locale, env, event, membership },
       typeof taskId === 'string' ? { list, taskId } : { list })
   }
   if (range !== 'today' && range !== 'upcoming') {
@@ -73,7 +73,7 @@ export function prepareDashboardToday(
   }
   const base = { range, now, locale } as const
   if (document && typeof taskId === 'string') {
-    return (membership: BatchQuery) => prepareTodayTaskDocument({ now, locale, env, event, native, membership }, { taskId, range, category })
+    return (membership: BatchQuery) => prepareTodayTaskDocument({ now, locale, env, event, membership }, { taskId, range, category })
   }
   // Installed TodayWork clients still use the bearer-authenticated legacy feed.
   const legacy = !document && native ? { env, event, query: parseTaskListQuery(query, { range }) } : undefined

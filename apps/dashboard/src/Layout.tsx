@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
-import { Archive, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen } from './Glyphs'
+import React, { useRef, useState } from 'react'
+import { Image, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Archive, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen, X } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
@@ -19,7 +19,8 @@ interface Props {
   device?: DeviceSnapshot
   busy: boolean
   suggestedReplies?: DashboardHost['suggestedReplies']
-  action(value: DashboardLayoutAction): void
+  action(value: DashboardLayoutAction, keepsSearch?: boolean): void
+  search(node: DashboardLayoutNode, value: string, mode: 'edit' | 'submit' | 'close'): void
   deviceAction(value: DeviceCommand): void
 }
 const commands = {
@@ -65,12 +66,29 @@ export function Layout(props: Props) {
 
   const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} node={child} />
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
-    'aria-selected': node.selected, accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
+    ...(Platform.OS === 'web' ? {
+      'aria-selected': node.role === 'tab' ? node.selected : undefined,
+      'aria-current': node.role !== 'tab' && node.selected ? true : undefined,
+    } : { accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }) }
 
   if (node.binding === 'device_actions') return <>{current?.actions.map(action =>
     <Pressable key={action.kind} testID={node.id} role="button" disabled={busy}
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
-  if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={props.action} />
+  if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} search={props.search} />
+  if (node.kind === 'search_bar') {
+    const [heading, field, toggle] = node.children ?? []
+    if (!heading || field?.kind !== 'search' || field.action?.kind !== 'route' || !toggle) {
+      throw new Error('A search bar requires a heading, search field, and toggle')
+    }
+    return <SearchBar {...props} frame={frame} heading={heading} field={field} toggle={toggle} />
+  }
+  if (node.kind === 'scroll_row') {
+    const { width, maxWidth, flexGrow, flexShrink, ...content } = frame
+    return <ScrollView {...aria} horizontal directionalLockEnabled nestedScrollEnabled keyboardShouldPersistTaps="handled"
+      style={{ width, maxWidth, minWidth: 0, flexGrow: flexGrow ?? 0, flexShrink }} contentContainerStyle={content}>
+      {node.children?.map(renderChild)}
+    </ScrollView>
+  }
   if (node.kind === 'toggle') {
     if (node.binding !== 'suggested_replies' || !props.suggestedReplies) throw new Error('This screen needs its suggested replies preference')
     return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} />
@@ -113,7 +131,7 @@ export function Layout(props: Props) {
       {node.children?.map(child => <View key={child.id} style={{ width: cellWidth || '100%' }}>{renderChild(child)}</View>)}</View>
   }
   const children = node.kind === 'text'
-    ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+    ? <Text style={label} numberOfLines={s.max_lines}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
     : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{node.icon && !node.children?.length ? glyph() : children}</ActionDisclosure>
@@ -125,11 +143,12 @@ export function Layout(props: Props) {
     const anchor = Platform.OS === 'web' && target ? { href: target.origin === props.origin ? target.pathname + target.search : target.href } : undefined
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both.
     const nested = link && node.role === 'listitem'
+    const keepsSearch = node.selected !== undefined || node.id === 'today-full-tasks'
     const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
-      style={nested ? { flexDirection: layout[1].flexDirection } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
+      style={nested ? { flexDirection: layout[1].flexDirection } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, keepsSearch) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
-  if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+  if (node.kind === 'text') return <Text {...aria} style={[frame, label]} numberOfLines={s.max_lines}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
   return <View {...aria} style={layout}>{children}</View>
 }
 
@@ -159,24 +178,48 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
   </View>
 }
 
-/** A search field that replaces the screen's route with its query as the reader types. */
-function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'origin' | 'action'> & { style: React.ComponentProps<typeof TextInput>['style'] }) {
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')
-  const target: Extract<DashboardLayoutAction, { kind: 'route' }> = node.action
-  const key = node.input_key
-  function search(value: string, immediate = false) {
-    clearTimeout(timer.current)
-    const url = new URL(target.to, origin)
-    if (value.trim()) url.searchParams.set(key, value.trim())
-    else url.searchParams.delete(key)
-    const navigate = () => action({ ...target, to: url.pathname + url.search, replace: true })
-    if (immediate) navigate()
-    else timer.current = setTimeout(navigate, 250)
+function SearchBar({ frame, heading, field, toggle, ...props }: Props & {
+  frame: ViewStyle; heading: DashboardLayoutNode; field: DashboardLayoutNode; toggle: DashboardLayoutNode
+}) {
+  const [open, setOpen] = useState(Boolean(field.text))
+  const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const buttonStyle = props.styles[toggle.style!]
+  if (!buttonStyle) throw new Error('A search bar requires a toggle style')
+
+  function close() {
+    if (props.busy) return
+    setOpen(false)
+    props.search(field, '', 'close')
+    trigger.current?.focus()
   }
+
+  const Icon = open ? X : Search
+  return <View testID={props.node.id} style={[frame, { flexDirection: 'row', minWidth: 0 }]}
+    onAccessibilityEscape={open ? close : undefined} {...(Platform.OS === 'web' && {
+      onKeyDownCapture(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+        if (open && event.nativeEvent.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          close()
+        }
+      },
+    })}>
+    {open ? <Layout {...props} node={field} /> : <Layout {...props} node={heading} />}
+    <Pressable ref={trigger} testID={toggle.id} role="button" disabled={props.busy}
+      accessibilityLabel={open ? props.node.accessibility_label : toggle.accessibility_label}
+      aria-expanded={open} style={nativeStyle(buttonStyle, props.ink)}
+      onPress={open ? close : () => setOpen(true)}>
+      <Icon size={20} color={props.ink.text} />
+    </Pressable>
+  </View>
+}
+
+/** A search field that replaces the screen's route with its query as the reader types. */
+function SearchField({ node, style, search }: Pick<Props, 'node' | 'search'> & { style: React.ComponentProps<typeof TextInput>['style'] }) {
+  if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')
   return <TextInput testID={node.id} accessibilityLabel={node.accessibility_label} placeholder={node.accessibility_label} defaultValue={node.text}
-    autoFocus inputMode="search" enterKeyHint="search" style={style} onChangeText={value => search(value)} onSubmitEditing={event => search(event.nativeEvent.text, true)} />
+    autoFocus inputMode="search" enterKeyHint="search" style={[{ minWidth: 0 }, style]} onChangeText={value => search(node, value, 'edit')}
+    onSubmitEditing={event => search(node, event.nativeEvent.text, 'submit')} />
 }
 
 function SuggestedReplies({ node, style, label, preference }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']> }) {

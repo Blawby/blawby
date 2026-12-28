@@ -23,10 +23,10 @@ const kinds = [
 
 const countKinds = {
   clean: ['turnover'],
-  task: ['custom', 'maintenance', 'order_fulfillment'],
+  task: undefined,
   change: ['booking_change'],
   message: ['message_delivery'],
-} as const satisfies Partial<Record<TodayCategory, readonly TaskKind[]>>
+} as const satisfies Partial<Record<TodayCategory, readonly TaskKind[] | undefined>>
 
 export type TaskCountCategory = keyof typeof countKinds
 
@@ -35,7 +35,7 @@ export function isTaskCountCategory(category: unknown): category is TaskCountCat
 }
 
 type CountList = Pick<TaskListQuery, 'assignee' | 'q'> & { range: TodayRange }
-type Client = { surface: 'web' } | { surface: 'native'; webOrigin: string }
+type Client = { surface: 'compact' } | { surface: 'native'; webOrigin: string }
 
 export function taskCountDestination(slug: string, locale: string, category: TaskCountCategory, list: CountList, task_id?: string, search = false) {
   return search || list.q || list.assignee !== 'all'
@@ -64,8 +64,12 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
   const all = t('cms.all')
   const mine = t('cms.task_filter_assigned_to_me')
   const styles = agendaStyles()
-  styles.tasks_toolbar = { ...styles.filters, fill_width: true, wrap: true, justify: 'center' }
-  styles.tasks_header = { ...styles.header, justify: 'start', ...(count && { wrap: true }) }
+  styles.tasks_toolbar = { ...styles.filters, gap: 8, fill_width: true, justify: 'start' }
+  styles.tasks_header = { ...styles.header, gap: 8, justify: 'start' }
+  styles.tasks_filter = { ...styles.filter, font_size: 14, padding_x: 10 }
+  styles.tasks_filter_on = { ...styles.filter_on, font_size: 14, padding_x: 10 }
+  styles.tasks_title = { ...styles.title, fill_width: false, grow: true, text_align: 'start',
+    ...(client.surface === 'compact' && { max_lines: 1 }) }
   styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
 
   const destination = (target: TaskListQuery) =>
@@ -77,64 +81,79 @@ function taskControls({ slug, locale, list, memberId, client, count }: {
     return { kind: 'route', presentation: 'page', ...destination(target), replace: true }
   }
   const chip = (id: string, text: string, selected: boolean, action: Route): Node => ({
-    ...label(id, text, selected ? 'filter_on' : 'filter'), role: 'tab', selected, action,
+    ...label(id, text, selected ? 'tasks_filter_on' : 'tasks_filter'), role: 'tab', selected, action,
   })
-  const selectedKinds = new Set(count ? countKinds[count.category] : typeof list.kind === 'string' ? [list.kind] : list.kind)
-  const kindLabels = kinds.filter(({ values }) => values.some(value => selectedKinds.has(value))).map(({ label }) => t(label))
-  const title = [ranges[list.range], count?.category === 'task' || !kindLabels.length
-    ? t('cms_metadata.notifications.tasks') : new Intl.ListFormat(locale).format(kindLabels)].join(' · ')
+  const selectedKinds = new Set(typeof list.kind === 'string' ? [list.kind] : list.kind)
+  const title = t('cms_metadata.notifications.tasks')
   const countRoute = (scope: NonNullable<typeof count>, change: Partial<CountList> = {}): Route => ({
     kind: 'route', presentation: 'page', replace: true,
     ...taskCountDestination(slug, locale, scope.category, { ...scope.list, ...change }),
   })
-  const categories: Node = {
-    id: 'tasks-kind-filters', kind: 'row', style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.type'),
-    children: [
-      chip('tasks-kind-all', all, !selectedKinds.size, filter({ kind: undefined })),
-      ...kinds.map(({ values, label: key }) => {
-        const selected = values.some(value => selectedKinds.has(value))
-        if (count) return chip('tasks-kind-' + values[0], t(key), selected, selected && selectedKinds.size === 1 ? countRoute(count) : filter({ kind: values }))
-        const next = new Set(selectedKinds)
-        for (const value of values) {
-          if (selected) next.delete(value)
-          else next.add(value)
-        }
-        return chip('tasks-kind-' + values[0], t(key), selected, filter({ kind: [...next] }))
-      }),
-    ],
-  }
-
+  const kindChips = kinds.map(({ values, label: key }) => {
+    const selected = values.some(value => selectedKinds.has(value))
+    if (count) return chip('tasks-kind-' + values[0], t(key), selected, selected && selectedKinds.size === 1 ? countRoute(count) : filter({ kind: values }))
+    const next = new Set(selectedKinds)
+    for (const value of values) {
+      if (selected) next.delete(value)
+      else next.add(value)
+    }
+    return chip('tasks-kind-' + values[0], t(key), selected, filter({ kind: [...next] }))
+  })
   const assignedToMe = list.assignee === 'me' || list.assignee === memberId
   const assignee = assignedToMe ? 'all' : 'me'
   const returnAction: Route = { kind: 'route', presentation: 'page', replace: true,
     ...workspaceAgendaDestination(slug, locale, list.range === 'history' ? 'today' : list.range) }
+  const fullTasks: Node[] = count ? [{ ...label('today-full-tasks', title, 'tasks_filter'),
+    action: { kind: 'route', presentation: 'page', ...destination(list) } }] : []
+  const filters = [
+    ...kindChips.filter(chip => chip.selected),
+    { ...label('tasks-assigned-to-me', mine, assignedToMe ? 'tasks_filter_on' : 'tasks_filter'), selected: assignedToMe,
+      action: count ? countRoute(count, { assignee }) : filter({ assignee }) },
+    chip('tasks-kind-all', all, !count && !selectedKinds.size, filter({ kind: undefined })),
+    ...kindChips.filter(chip => !chip.selected),
+  ]
   const body: Node[] = [
-    { id: 'tasks-ranges', kind: 'row', style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.work_view'),
+    { id: 'tasks-ranges', kind: client.surface === 'compact' ? 'scroll_row' : 'row',
+      style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.work_view'),
       children: (['today', 'upcoming', 'history'] as const).map(range => chip('tasks-' + range, ranges[range], list.range === range,
         count && list.range === range ? countRoute(count) : filter({ range }))) },
-    categories,
-    { id: 'tasks-filters', kind: 'row', style: 'tasks_toolbar', role: 'tablist', accessibility_label: t('cms.assigned'),
-      children: [chip('tasks-assigned-to-me', mine, assignedToMe, count ? countRoute(count, { assignee }) : filter({ assignee }))] },
   ]
-  const search = count ? taskCountDestination(slug, locale, count.category, count.list, undefined, true)
-    : destination(client.surface === 'web' ? { ...list, after: undefined } : list)
-  if (count) body.push({ ...label('today-full-tasks', t('cms_metadata.notifications.tasks'), 'filter'),
-    action: { kind: 'route', presentation: 'page', ...destination(list) } })
-  if (client.surface === 'web') {
-    styles.tasks_search = { ...styles.filter, fill_width: true, max_width: 380, align: 'start', text_align: 'start' }
-    body.push({ id: 'tasks-search', kind: 'search', style: 'tasks_search', input_key: 'q', text: list.q ?? '',
-      accessibility_label: t('cms.search_tasks'), action: { kind: 'route', presentation: 'page', to: search.to } })
-  } else {
+  const search = count ? taskCountDestination(slug, locale, count.category, { ...count.list, q: undefined }, undefined, true)
+    : destination({ ...list, q: undefined, after: undefined })
+  const heading: Node = { ...label('tasks-title', title, 'tasks_title'), role: 'heading' }
+  const header: Node = { id: 'tasks-header', kind: 'row', style: 'tasks_header', children: [
+    { ...label('tasks-back', t('cms.back'), 'tasks_filter'), action: returnAction },
+  ] }
+  if (client.surface === 'native') {
+    // Released layout decoders support ordinary rows and external routes.
+    styles.tasks_native_filters = { ...styles.tasks_toolbar, wrap: true }
+    body.push({ id: 'tasks-kind-filters', kind: 'row', style: 'tasks_native_filters', children: [...fullTasks, ...filters] })
     if (list.q) body.push(label('tasks-search-query', platformText(locale, 'cms.search_value_1', { value_1: list.q }), 'caption'))
+    const redirect = count ? taskCountDestination(slug, locale, count.category, count.list, undefined, true) : destination(list)
+    header.children!.push(heading)
     body.push({ ...label('tasks-search-web', t('cms.task_search_on_web'), 'filter'),
-      action: { kind: 'route', presentation: 'external', to: new URL(buildPostLoginUrl({ redirect: search.to }), client.webOrigin).href } })
+      action: { kind: 'route', presentation: 'external', to: new URL(buildPostLoginUrl({ redirect: redirect.to }), client.webOrigin).href },
+    })
+  } else {
+    styles.tasks_filter_tabs = { ...styles.tasks_toolbar, fill_width: false, grow: true }
+    styles.tasks_search_bar = { ...styles.filters, gap: 8, grow: true }
+    styles.tasks_search = { ...styles.filter, grow: true, padding_x: 12, align: 'start', text_align: 'start' }
+    body.push({ id: 'tasks-controls', kind: 'row', style: 'tasks_toolbar', children: [
+      ...fullTasks,
+      { id: 'tasks-kind-filters', kind: 'scroll_row', style: 'tasks_filter_tabs', role: 'tablist',
+        accessibility_label: t('cms.type'), children: filters },
+    ] })
+    header.children!.push({
+      id: 'tasks-search-bar', kind: 'search_bar', style: 'tasks_search_bar', accessibility_label: t('cms.close_search'), children: [
+        heading,
+        { id: 'tasks-search', kind: 'search', style: 'tasks_search', input_key: 'q', text: list.q ?? '',
+          accessibility_label: t('cms.search_tasks'), action: { kind: 'route', presentation: 'page', replace: true, ...search } },
+        { id: 'tasks-search-toggle', kind: 'icon', style: 'launcher', icon: 'i-lucide-search', symbol: 'magnifyingglass',
+          accessibility_label: t('cms.search_tasks') },
+      ],
+    })
   }
-  return { title, styles, body, destination, header: {
-    id: 'tasks-header', kind: 'row', style: 'tasks_header', children: [
-      { ...label('tasks-back', t('cms.back'), 'filter'), action: returnAction },
-      { ...label('tasks-title', title, 'heading'), role: 'heading' },
-    ],
-  } satisfies Node }
+  return { title, styles, body, destination, header }
 }
 
 export function taskCountControls(slug: string, locale: string, category: TaskCountCategory, list: CountList, memberId: string, client: Client) {

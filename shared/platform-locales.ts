@@ -1,14 +1,5 @@
 import englishManifest from '../i18n/locales/en'
-import germanMessages from '../i18n/catalogs/de.json' with { type: 'json' }
-import spanishMessages from '../i18n/catalogs/es.json' with { type: 'json' }
-import frenchMessages from '../i18n/catalogs/fr.json' with { type: 'json' }
-import italianMessages from '../i18n/catalogs/it.json' with { type: 'json' }
-import koreanMessages from '../i18n/catalogs/ko.json' with { type: 'json' }
-import japaneseMessages from '../i18n/catalogs/ja.json' with { type: 'json' }
-import thaiMessages from '../i18n/catalogs/th.json' with { type: 'json' }
-import vietnameseMessages from '../i18n/catalogs/vi.json' with { type: 'json' }
-import simplifiedChineseMessages from '../i18n/catalogs/zh-Hans.json' with { type: 'json' }
-import traditionalChineseMessages from '../i18n/catalogs/zh-Hant.json' with { type: 'json' }
+import { PLATFORM_CATALOG_LOCALES, readPlatformCatalog } from '#platform-catalogs'
 import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
 import { effectScope } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -18,22 +9,6 @@ export interface PlatformLocale {
   label: string
   direction: 'ltr' | 'rtl'
   messages: Readonly<Record<string, string>>
-}
-
-// A language is supported when its complete catalog is listed here; nothing
-// else in the application enumerates languages. The label is the language's
-// own name for itself.
-const CATALOGS: Record<string, unknown> = {
-  de: germanMessages,
-  es: spanishMessages,
-  fr: frenchMessages,
-  it: italianMessages,
-  ja: japaneseMessages,
-  ko: koreanMessages,
-  th: thaiMessages,
-  vi: vietnameseMessages,
-  'zh-Hans': simplifiedChineseMessages,
-  'zh-Hant': traditionalChineseMessages,
 }
 
 function nativeLabel(locale: string): string {
@@ -57,8 +32,8 @@ function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>
 
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
   lazyLocale('en', () => Object.freeze(flattenLocaleManifest(englishManifest))),
-  ...Object.entries(CATALOGS).map(([locale, catalog]) => lazyLocale(locale, () => {
-    const validation = validateLocaleCatalog(platformLocale('en')!.messages, catalog, { complete: true })
+  ...PLATFORM_CATALOG_LOCALES.map(locale => lazyLocale(locale, () => {
+    const validation = validateLocaleCatalog(platformLocale('en')!.messages, readPlatformCatalog(locale), { complete: true })
     if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
     return Object.freeze(validation.messages)
   })),

@@ -2,6 +2,12 @@
   "name": "nuxt-app",
   "private": true,
   "type": "module",
+  "imports": {
+    "#platform-catalogs": {
+      "workerd": "./shared/platform-catalogs.workerd.ts",
+      "default": "./shared/platform-catalogs.ts"
+    }
+  },
   "workspaces": [
     "apps/dashboard",
     "apps/blawby"

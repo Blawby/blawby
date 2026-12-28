@@ -25,7 +25,6 @@ import { buildUnsubscribeUrls } from '~/server/utils/unsubscribe'
 import type { NotificationCategory, NotificationChannel } from '~/shared/notification-categories'
 import { renderNotificationEmail, type RenderedNotificationEmail } from '~/server/emails/render'
 import { toWhatsAppVars } from '~/server/notifications/whatsapp-mapping'
-import { NOTIFICATION_CATALOG } from '~/server/notifications/catalog'
 import { loadOwnerPictures, organizationLogo } from '~/server/notifications/hero'
 import {
   guestBookingCancelledMessage,
@@ -2073,6 +2072,7 @@ export interface CatalogPreviewEntry {
  * change to one.
  */
 export async function renderNotificationCatalog(origin: string): Promise<CatalogPreviewEntry[]> {
+  const { NOTIFICATION_CATALOG } = await import('~/server/notifications/catalog')
   const root = origin.trim().replace(/\/$/, '')
   return Promise.all(NOTIFICATION_CATALOG.map(async (entry) => {
     const rendered = await renderNotificationEmail(entry.message, {

@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { lodgingBookingChoices, LODGING_CONFIRMATION_MODES } from '~/shared/lodging-booking'
 import { ONBOARDING_STEP_IDS, type OnboardingFlow, type OnboardingStep, type OnboardingStepField } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformLocale } from '~/shared/platform-locales'
-import { CURRENCY_OPTIONS, currencyForCountry, isCurrencyCode } from '~/shared/currencies'
+import { currencyChoices, currencyForCountry, isCurrencyCode } from '~/shared/currencies'
 import { TIMEZONE_OPTIONS, isValidTimezone, singleTimezoneForCountry, timezoneLabel } from '~/utils/timezone'
 import { getPhoneCountry, listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
@@ -156,7 +156,7 @@ export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, optio
     neutralWebsiteExample: { name: 'Your business website', image: '/images/website/onboarding-neutral.webp' },
     businessLookup: { importLabel: 'Import from Google Maps', manualLabel: 'Enter details manually', searchPlaceholder: 'Search for your business' },
     countries: listPhoneCountries(),
-    currencies: CURRENCY_OPTIONS,
+    currencies: currencyChoices(),
     timezones,
     bookingChoices: lodging ? lodgingBookingChoices() : [],
     languages: PLATFORM_LOCALES.map(({ locale, label }) => ({ value: locale, label, icon: 'i-lucide-languages' })),

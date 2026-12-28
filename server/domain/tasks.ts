@@ -1552,7 +1552,6 @@ async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, versi
     fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This task is no longer available to claim', 'version')
   }
   const now = new Date().toISOString()
-  const entry = offered ? await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now) : []
   const [result] = await executeBatch(db, [{
     query: `UPDATE tasks AS t SET assigned_member_id = ?, ${offered ? 'accepted_member_id = ?, accepted_at = ?, claim_role = NULL, ' : ''}version = version + 1, updated_at = ?
       WHERE t.organization_id = ? AND t.id = ? AND ${audience} AND t.status = 'open' AND ${offered ? 't.accepted_member_id IS NULL AND t.claim_role IS NOT NULL' : 't.assigned_member_id IS NULL'} AND t.version = ?
@@ -1561,7 +1560,7 @@ async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, versi
   }, { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_CLAIM_UNAVAILABLE') END" },
   taskEventQuery(viewer, current, 'task.assigned', {
     before: { assigned_member_id: current.assigned_member_id }, after: { assigned_member_id: viewer.memberId },
-  }, false), ...entry], { operation: 'Claim task' }).catch((error: unknown) => {
+  }, false)], { operation: 'Claim task' }).catch((error: unknown) => {
     if (/malformed JSON/.test(error instanceof Error ? error.message : String(error))) fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This task is no longer available to claim', 'version')
     throw error
   })
@@ -1722,16 +1721,11 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
  * changes the task. A job whose conversation has not been written yet cannot be answered.
  */
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string): Promise<BatchQuery[]> {
-  // Offered cleans can be claimed by eligible cleaners outside the conversation.
-  const offered = task.claim_role !== null
-  const lookup = offered
-    ? `c.organization_id = t.organization_id AND c.kind = 'team' AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND ${jobPostMatchSql('t', 'm')}`
-    : `${jobThreadSql('t', 'c')} AND ${assigneeJobPostSql('t', 'c', 'm')} AND t.assigned_member_id = ?`
   const thread = await queryFirst<{ id: string }>(db, `SELECT c.id FROM tasks t, conversations c
     JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
-    WHERE t.organization_id = ? AND t.id = ? AND ${lookup}
+    WHERE t.organization_id = ? AND t.id = ? AND ${jobThreadSql('t', 'c')} AND ${assigneeJobPostSql('t', 'c', 'm')} AND t.assigned_member_id = ?
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
-  [viewer.principal.organizationId, task.id, ...(offered ? [] : [viewer.memberId])])
+  [viewer.principal.organizationId, task.id, viewer.memberId])
   if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
   return messageQueries({ conversationId: thread.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,

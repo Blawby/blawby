@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
@@ -38,6 +38,20 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [nativeDialogRoute, setNativeDialogRoute] = useState(route)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
+  const pendingSearch = useRef<{ url: URL; key: string; timer: ReturnType<typeof setTimeout> }>(undefined)
+  const cancelSearch = useCallback(() => {
+    const pending = pendingSearch.current
+    clearTimeout(pending?.timer)
+    pendingSearch.current = undefined
+    return pending
+  }, [])
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web') window.addEventListener('popstate', cancelSearch)
+    return () => {
+      if (Platform.OS === 'web') window.removeEventListener('popstate', cancelSearch)
+      cancelSearch()
+    }
+  }, [host, cancelSearch])
   const latest = useRef(0)
   const seededScope = useRef(initialDocument === undefined ? undefined : { host, path })
   const shownHost = useRef(host)
@@ -125,7 +139,41 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     catch (cause) { setActionError(cause instanceof Error ? cause.message : String(cause)) }
     finally { lock.current = false; setBusy(false) }
   }
-  function perform(action: DashboardLayoutAction) {
+  function search(node: DashboardLayoutNode, value: string, mode: 'edit' | 'submit' | 'close') {
+    if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')
+    cancelSearch()
+    const key = node.input_key
+    if (mode === 'close' && (!route || !new URL(route, host.apiBaseUrl).searchParams.has(key))) return
+    const url = new URL(node.action.to, host.apiBaseUrl)
+    const query = value.trim()
+    if (query) url.searchParams.set(key, query)
+    else url.searchParams.delete(key)
+    const action = { ...node.action, to: url.pathname + url.search + url.hash, replace: true }
+    const navigate = () => { void perform(action) }
+    if (mode === 'edit') pendingSearch.current = { url, key, timer: setTimeout(navigate, 250) }
+    else navigate()
+  }
+  function perform(action: DashboardLayoutAction, keepsSearch = false) {
+    if (action.kind === 'route') {
+      const pending = cancelSearch()
+      if (keepsSearch && action.document) {
+        // The URL already has the committed query even while its document is loading.
+        const agendaRoute = Platform.OS === 'web' && action.document.kind === 'agenda' && route
+          ? new URL(route, host.apiBaseUrl) : undefined
+        const source = pending?.url ?? (agendaRoute?.searchParams.get('view') === 'tasks' ? agendaRoute : undefined)
+        if (source) {
+          const key = pending?.key ?? 'q'
+          const query = source.searchParams.get(key)
+          const url = new URL(action.to, host.apiBaseUrl)
+          if (query) {
+            // A count's unfiltered destination omits the view that accepts search.
+            if (source.searchParams.get('view') === 'tasks' && !url.searchParams.has('view')) url.searchParams.set('view', 'tasks')
+            url.searchParams.set(key, query)
+          } else url.searchParams.delete(key)
+          action = { ...action, to: url.pathname + url.search + url.hash }
+        }
+      }
+    }
     return act(async () => {
       if (action.kind === 'route') {
         if (action.document?.kind === 'agenda') {
@@ -175,7 +223,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
       ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
-      busy={busy} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
+      busy={busy} suggestedReplies={host.suggestedReplies} action={perform} search={search} deviceAction={deviceAction} />
   }
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return

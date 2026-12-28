@@ -61,10 +61,17 @@ function todayViewer(result: D1Result, locale?: string) {
   return viewer
 }
 
+function tasksClient(context?: { env: CloudflareEnv; event: H3Event }) {
+  const bearer = context && /^Bearer\s/i.test(context.event.req.headers.get('authorization') ?? '')
+  return bearer
+    ? { surface: 'native' as const, webOrigin: platformOrigin(context.env) }
+    : { surface: 'compact' as const }
+}
+
 export function prepareTodayTaskDocument(
-  { membership, now, locale, env, event, native }: {
+  { membership, now, locale, env, event }: {
     membership: BatchQuery; now: Date; locale: string;
-    env: CloudflareEnv; event: H3Event; native: boolean
+    env: CloudflareEnv; event: H3Event
   },
   selection: { list: TaskListQuery } | { taskId: string; list: TaskListQuery } | { taskId: string; range: TodayRange; category?: TodayCategory },
 ) {
@@ -104,8 +111,7 @@ export function prepareTodayTaskDocument(
   return document(tasks.queries, async (rows, principal, slug) => {
     const viewer = await taskViewer(principal)
     const { sections, next_cursor } = await tasks.read(rows, viewer)
-    const client = native ? { surface: 'native' as const, webOrigin: platformOrigin(env) } : { surface: 'web' as const }
-    return tasksScreen({ slug, locale, list, viewer, sections, next_cursor, client })
+    return tasksScreen({ slug, locale, list, viewer, sections, next_cursor, client: tasksClient({ env, event }) })
   })
 }
 
@@ -543,10 +549,9 @@ async function presentToday(
     }
   }
   const feed = { ...response, website }
-  const bearer = presentation && /^Bearer\s/i.test(presentation.event.req.headers.get('authorization') ?? '')
   const taskControls = countCategory && {
     ...taskCountControls(viewer.slug, locale, countCategory, countList, viewer.member_id,
-      bearer ? { surface: 'native', webOrigin: platformOrigin(presentation.env) } : { surface: 'web' }),
+      tasksClient(presentation)),
     detail: (taskId: string) => taskCountDestination(viewer.slug, locale, countCategory, countList, taskId),
   }
   let homesFrom: string | undefined

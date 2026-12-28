@@ -399,9 +399,8 @@ export async function recordDeliveryOutcome(
   const results = await executeBatch(db, [{
     query: `UPDATE guest_thread_deliveries
       SET status = ?, provider_message_id = COALESCE(?, provider_message_id), error = ?, updated_at = ?
-      WHERE id = ? AND ${input.status === 'skipped'
-        ? "status = 'pending' AND provider_message_id IS NULL"
-        : "status NOT IN ('accepted', 'sent', 'delivered', 'read')"}`,
+      WHERE id = ? AND status NOT IN ('accepted', 'sent', 'delivered', 'read')
+        ${input.status === 'skipped' ? "AND (purpose <> 'owner_alert' OR channel <> 'email' OR (status = 'pending' AND provider_message_id IS NULL))" : ''}`,
     params: [input.status, input.providerMessageId ?? null, input.error ?? null, new Date().toISOString(), input.deliveryId],
   }, ...more, ...await scheduledDeliveryRecovery(input.deliveryId, input.status), {
     query: 'SELECT * FROM guest_thread_deliveries WHERE id = ?', params: [input.deliveryId],

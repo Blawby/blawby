@@ -794,7 +794,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       assert.equal(viewAll.to, back)
       const visible = cards(filtered)
       assert.deepEqual(visible?.map(card => card.id), [`today-item:${cardId}`])
-      return { filtered, open: visible?.[0]?.action, allCards }
+      return { filtered, header: layout.header, open: visible?.[0]?.action, allCards }
     }
     const dot = async (org: Org, bearer = token!) => {
       const { organizations } = await read('/api/account/organizations', bearer) as { organizations: Array<{ slug: string; has_today_work: boolean }> }
@@ -843,7 +843,19 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       ['Ian wants to book', 'Initial Case Review · Assigned to Sam', 'Review the request', undefined])
     assert.deepEqual((await today('law', 'today')).cards.find(item => item.id === `booking:${ian.body.booking_id}`)?.action, { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' })
     const changeList = await openFromCount('law', token!, 'today', 'change', '1 change request', `task:${proposal}`)
-    const fullTasks = changeList.filtered.find(node => node.id === 'task-range-row')?.children?.find(node => node.id === 'today-full-tasks')?.action
+    assert.equal(changeList.header.kind, 'row')
+    const controls = changeList.header.children
+    assert.deepEqual(controls?.map(node => node.id), ['tasks-title', 'today-view-all', 'task-kinds', 'today-full-tasks', 'tasks-search-toggle'])
+    assert.deepEqual(controls?.[0], { id: 'tasks-title', kind: 'text', role: 'heading', accessibility_label: 'Tasks' })
+    const strip = controls?.find(node => node.id === 'task-kinds')
+    assert.deepEqual(strip?.children?.map(node => node.id), [
+      'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-turnover', 'task-kind-maintenance',
+      'task-kind-message_delivery', 'task-kind-booking_change', 'task-kind-order_fulfillment', 'task-kind-other',
+    ])
+    assert.deepEqual(strip?.children?.[0]?.children?.map(node => node.id), ['task-filter-today', 'task-filter-upcoming', 'task-filter-history'])
+    const fullTasksLink = controls?.find(node => node.id === 'today-full-tasks')
+    assert.equal(fullTasksLink?.text, 'Tasks')
+    const fullTasks = fullTasksLink?.action
     assert.ok(fullTasks?.kind === 'route' && fullTasks.document?.kind === 'layout')
     assert.equal(fullTasks.to, '/dashboard/law/tasks?kind=booking_change')
     assert.equal(resolveDashboardRoute(fullTasks.to)?.id, 'organization-tasks')

@@ -263,8 +263,8 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
   const searchKey = 'q'
   const fullTasks = fullList ? { ...text('today-full-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'secondary'),
     input_key: searchKey, action: fullList } : undefined
-  styles.screen_title = { ...styles.action_title, grow: true, font_size: 16, line_height: 24, text_align: 'center' }
   if (released) {
+    styles.screen_title = { ...styles.action_title, grow: true, font_size: 16, line_height: 24, text_align: 'center' }
     styles.filters = { ...styles.filters, fill_width: true, wrap: true }
     styles.task_toolbar = { fill_width: true, align: 'center' }
     const header = group('column', 'tasks-toolbar', 'task_toolbar', [
@@ -277,10 +277,8 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
     ]) }
   }
 
-  styles.screen_title.max_lines = 1
   const padding = 4
-  styles.header = { ...styles.header, padding_y: padding, gap: 8,
-    ...!fullTasks && { min_height: dashboardFilterChip.min_height + 2 * padding } }
+  styles.header = { ...styles.header, padding_y: padding, gap: 8, min_height: dashboardFilterChip.min_height + 2 * padding }
   styles.filters = { ...styles.filters, gap: 8, scroll_x: false }
   styles.task_filter_strip = { ...styles.filters, scroll_x: true, grow: true }
   const strip = kindRow([ranges(filters), kinds[0]!, filter(assignee), ...kinds.slice(1)], 'task_filter_strip')
@@ -289,18 +287,15 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
     foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 }
   styles.task_link = { ...styles.action_title, min_height: size, justify: 'center', max_width: 96, max_lines: 1, shrink: true }
   const field: Node = search.field ? { id: 'tasks-search', kind: 'search', style: 'task_search', accessibility_label: search.label, text: search.field.query,
-    input_key: searchKey, action: { kind: 'route', presentation: 'page', replace: true, to: search.field.to } } : fullTasks ? titleNode : strip
+    input_key: searchKey, action: { kind: 'route', presentation: 'page', replace: true, to: search.field.to } } : strip
   const header = group('row', 'tasks-header', 'header', [
-    ...fullTasks ? [] : [{ id: titleNode.id, kind: 'text' as const, role: 'heading' as const, accessibility_label: title }],
+    { id: titleNode.id, kind: 'text', role: 'heading', accessibility_label: title },
     ...back ? [{ ...back, style: 'task_link' }] : [], field,
+    ...fullTasks ? [{ ...fullTasks, style: 'task_link' }] : [],
     { ...(search.field ? glyph('tasks-search-toggle', 'i-lucide-x', 'xmark') : glyph('tasks-search-toggle', 'i-lucide-search', 'magnifyingglass')),
       accessibility_label: search.field ? platformText(locale, 'cms.close_search') : search.label, input_key: searchKey, action: search.toggle },
   ])
-  if (fullTasks) styles.task_range_row = { fill_width: true, gap: 8, align: 'center' }
-  return { styles, header, body: group('column', 'tasks-body', 'body', [
-    ...fullTasks ? [group('row', 'task-range-row', 'task_range_row', [strip, { ...fullTasks, style: 'task_link' }])] : [],
-    ...content,
-  ]) }
+  return { styles, header, body: group('column', 'tasks-body', 'body', content) }
 }
 
 const emptyTasks = (locale: string): Node => ({ ...text('tasks-empty', platformText(locale, 'cms.no_tasks_here'), 'heading'), role: 'heading' })

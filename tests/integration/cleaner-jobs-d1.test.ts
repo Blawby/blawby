@@ -827,6 +827,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       const membership = membershipBySlugQuery(ORG, viewer.principal.userId)
       const rows = await executeBatch(db, handoverPlan.queries.map(query => withViewer(membership, query)))
       const { can: { accept, decline } } = await handoverPlan.read(rows, viewer)
+      const installed = prepareTask(eveClean.id, { view: 'json' })
+      const installedRows = await executeBatch(db, installed.queries.map(query => withViewer(membership, query)))
+      const { can } = await installed.read(installedRows, viewer)
+      assert.deepEqual([can.accept, can.decline], [accept, decline], 'Installed job actions agree with the screen on both sides of handover')
       return { ...handoverPlan.jobConversation(rows), accept, decline }
     }
     assert.deepEqual(await handoverDetail(), { outcomeConversationId: null, awaitingFirstPost: true, accept: false, decline: false })

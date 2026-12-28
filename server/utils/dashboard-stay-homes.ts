@@ -23,9 +23,10 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const result = await plan.read(rows, organization, { env, userId })
-  return { ...result, homes: result.homes.map(home => dashboardStayHome(home)) }
+  // Installed clients use manage here for adding stays. Catalog uses it for adding homes.
+  return { ...result, manage: access.manage, homes: result.homes.map(home => dashboardStayHome(home)) }
 }
 
 export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: { calendar?: boolean; locale?: string } = {}) {
@@ -55,6 +56,7 @@ function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows:
   const plan = showSetup ? prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) : null
   return { queries: [...homes.queries, ...draft && plan ? [draft.query, plan.query] : []], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
     const manage = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
+      && await roleAllows({ ...organization, permissions: { products: ['update'] } })
     const listed = homes.read(rows)
     if (!draft || !plan) return { homes: listed, manage, first_home_setup: null, resume_home_setup: null }
     return stayHomeSetup(organization, listed, manage, manage ? draft.read(rows[homes.queries.length]!) : null,

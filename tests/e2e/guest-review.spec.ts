@@ -74,6 +74,10 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
     const todayCard = `today-item:guest-review:${ids[0]}`
     const after = await today([todayCard])
     await writeFile(testInfo.outputPath('stay-host-parity-guest-review-timing.json'), JSON.stringify({ before, after }, null, 2) + '\n')
+    const filteredPath = `${todayPath}?category=follow_up`
+    const panel = page.locator('#dashboard-panel-booking-guest-review')
+    const back = panel.getByRole('link', { name: 'Back', exact: true })
+    const reviewTitle = page.getByRole('heading', { name: `Leave ${names[0]} a review`, exact: true })
     const notification = page.getByTestId('notification-offer')
     await page.addLocatorHandler(notification, () => notification.getByTestId('notification-dismiss').click())
     for (const width of [375, 1280]) {
@@ -88,7 +92,21 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
       await followUp.scrollIntoViewIfNeeded()
       await captureWholePage(page, testInfo.outputPath(`stay-host-parity-guest-review-today-${width}.png`))
       await followUp.click()
-      await expect(page.getByRole('heading', { name: `Leave ${names[0]} a review`, exact: true })).toBeVisible()
+      await expect(reviewTitle).toBeVisible()
+      await expect(back).toHaveAttribute('href', todayPath)
+      await back.click()
+      await expect(page).toHaveURL(url => url.pathname + url.search === todayPath)
+
+      await page.getByTestId('today-section:follow_up:follow_up').click()
+      await expect(page).toHaveURL(url => url.pathname + url.search === filteredPath)
+      await expect(page.getByTestId('today-schedule').getByTestId(todayCard)).toBeVisible()
+      await page.getByTestId('today-full-screen:cms.review').click()
+      await expect(reviewTitle).toBeVisible()
+      await expect(back).toHaveAttribute('href', filteredPath)
+      await back.click()
+      await expect(page).toHaveURL(url => url.pathname + url.search === filteredPath)
+      await expect(page.getByTestId('today-schedule').getByTestId(todayCard)).toBeVisible()
+
       for (const [index, id] of ids.entries()) {
         const title = index === 0 ? `Leave ${names[index]} a review` : `Review sent for ${names[index]}`
         await page.goto(bookingEditorPath(tenant.slug, id))
@@ -96,7 +114,6 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
         await expect(reviewLink).toBeVisible()
         await reviewLink.click()
         await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
-        const panel = page.locator('#dashboard-panel-booking-guest-review')
         if (index === 0) {
           await expect(panel.getByText(/days left/)).toBeVisible()
           const score = panel.getByRole('radiogroup', { name: 'Cleanliness' }).getByRole('radio', { name: '5 ★' })

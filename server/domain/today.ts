@@ -548,7 +548,7 @@ async function presentToday(
 
   let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS
   if (input.document && range === 'today' && !isDemoOrganization(viewer)) {
-    const back = `/dashboard/${encodeURIComponent(viewer.slug)}`
+    const back = workspaceTodayPath(viewer.slug, range, category)
     for (const row of supportingResults[1]!.results as GuestReviewRow[]) {
       const state = guestReviewState(row, now)
       if (state?.days_left == null || !state.expiresAt) continue

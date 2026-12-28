@@ -287,7 +287,8 @@ test('MCP post publication keeps the website link when a social destination is d
   expect(await publicPost.text()).toContain(body)
 })
 
-test('MCP site-page saves and product publication link to the guest page or the editor', async ({ request, playwright, baseURL }) => {
+test('MCP site-page saves and product publication link to the guest page or the editor', async ({ page, playwright, baseURL }) => {
+  const request = page.request
   await loginAs(request, baseURL!, 'user-e2e-ncls-owner')
   const tenant = seededTenant('legal')
   const call = async (toolName: string, args: Record<string, unknown>) => {
@@ -340,7 +341,20 @@ test('MCP site-page saves and product publication link to the guest page or the 
     expect(translatedPage.public_url).toBeNull()
     const translationEditor = new URL(translatedPage.admin_edit_url, baseURL).href
     expect(translation.result.content[0].text).toContain(`[Edit page](<${translationEditor}>)`)
-    expect((await request.get(translationEditor, { maxRedirects: 0 })).status()).toBe(200)
+    const translatedFields = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === '/api/dashboard/localization' && url.searchParams.get('resource_id') === officePage.page_id && url.searchParams.get('locale') === 'es'
+    })
+    const editor = await page.goto(translationEditor)
+    expect(editor?.status()).toBe(200)
+    expect(editor?.request().redirectedFrom()).toBeNull()
+    const editorValues = await translatedFields
+    expect(editorValues.status()).toBe(200)
+    expect(editorValues.headers()['x-d1-batch-count']).toBe('1')
+    expect(editorValues.headers()['x-d1-round-trip-count']).toBe('1')
+    await expect(page.getByTestId('localize-field-title')).toHaveValue('Información de la oficina')
+    await expect(page.getByTestId(`localize-field-content:${officePage.blocks[0]!.id}:markdown`)).toHaveValue('La oficina de Raleigh ofrece consultas.')
+    await expect(page.getByTestId(`localize-field-content:${officePage.blocks[49]!.id}:markdown`)).toHaveValue('')
     expect((await guest.get(`/es${translatedPage.path}`)).status()).toBe(404)
 
     const { product } = mcpData<{ product: { id: string; page: { id: string } } }>(await call('create_product', {

@@ -145,6 +145,10 @@ test('public discovery resolves translations through current publication owners'
         blocks: [{ id: 'home-ja-body', source_block_id: 'home-body', type: 'markdown', data: { markdown: '旬の料理をお楽しみください。', editor_mode: 'rich' } }],
       },
     })
+    const homeTranslation = { organizationId: 'tenant', resourceType: 'page', resourceId: 'home', locale: 'ja', fields: [] }
+    const { values } = await readTranslation(env, db, homeTranslation)
+    assert.equal(values.title, 'ご来店をお待ちしています')
+    assert.equal(values['content:home-body:markdown'], '旬の料理をお楽しみください。')
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: '/ja' }), null)
     const labelFreeNavigation = parseSiteNavigation({ header: [{ target: { page_id: 'home' } }] })
     assert.equal((await updateOrganizationSettingsFields(db, env, 'tenant', {
@@ -194,6 +198,12 @@ test('public discovery resolves translations through current publication owners'
       values: { title: '季節の料理をどうぞ' }, userId: 'discovery-owner', expectedUpdatedAt: publishedHome.updated_at,
     })
     assert.equal((await getPublishedTenantPage(createDb(db), 'tenant', '/', 'ja'))?.title, '季節の料理をどうぞ')
+    await writeTranslation(env, db, homeTranslation, {
+      title: '季節の料理をどうぞ', 'content:home-body:markdown': '本日のおすすめをご覧ください。',
+    }, undefined, 'discovery-owner', 'en')
+    assert.equal((await getPublishedTenantPage(createDb(db), 'tenant', '/', 'ja'))?.blocks[0]?.data.markdown, '本日のおすすめをご覧ください。')
+    await assert.rejects(readTranslation(env, db, { ...homeTranslation, locale: 'en' }),
+      (error: unknown) => error instanceof HTTPError && error.statusCode === 422 && error.data?.code === 'LOCALIZATION_VALIDATION_FAILED')
     assert.equal(await db.prepare("SELECT title FROM content_documents WHERE id = 'home'").first<string>('title'), 'home')
     assert.equal(await db.prepare("SELECT count(*) AS count FROM subscription WHERE referenceId = 'tenant'").first<number>('count'), 0)
     await disableOrganizationLanguage(createDb(db), { organizationId: 'tenant', locale: 'ja' })

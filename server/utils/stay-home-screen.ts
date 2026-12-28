@@ -59,7 +59,8 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
       // The host's own choice of homes that share availability with this one; with none to choose, the host is told why and can add one.
       return { title: t('same_unit_as'), presentation: dashboardPresentation, back_to: base, fields: [], lead: t('same_unit_explanation'), rows,
         ...(!rows.length ? canManage
-          ? { empty_title: t('same_unit_no_homes_in_timezone'), empty_illustration: '/images/empty-states/homes.webp', empty_action: { label: t('add_home'), to: `/dashboard/${encodeURIComponent(slug)}/products/new?kind=stay&setup=guided` } }
+          ? { empty_title: t('same_unit_no_homes_in_timezone'), empty_illustration: '/images/empty-states/homes.webp',
+              ...(access.manage && !access.operationalOnly ? { empty_action: { label: t('add_home'), to: `/dashboard/${encodeURIComponent(slug)}/products/new?kind=stay&setup=guided` } } : {}) }
           : { empty_title: platformText(applicationLocale(event), 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: t('settings') }) } : {}) } satisfies CatalogScreenDocument
     }
     const sharing = listing ? await listing.read(resources.rows.slice(plan.queries.length), { ...resources, locale: applicationLocale(event) }, null) : undefined

@@ -1,10 +1,10 @@
 import { HTTPError } from 'nitro'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { getTenantPageById, listTenantPages, createTenantPage, updateTenantPage } from '~/server/utils/content/pages'
+import { createTenantPage, prepareTenantPageTranslation, updateTenantPage, type TenantPageDto } from '~/server/utils/content/pages'
 import { getLocalizationForAuthoring, putLocalizationForAuthoring, readDocumentTranslation, writeDocumentTranslation, type DocumentTranslationRead } from '~/server/utils/localization'
 import { markdownData, textOpening } from '~/shared/article-blocks'
 import { platformText } from '~/shared/platform-locales'
-import type { DbClient } from '~/server/db'
+import { executeBatch, type DbClient } from '~/server/db'
 import { isRecord } from '~/server/utils/type-guards'
 import {
   alignTenantPageTranslationBlocks, createTenantPageTranslationBlocks, readContentFieldValue, tenantPageLocalizedTextFields, tenantPageTranslationSourceBlockId, writeTenantPageLocalizedText, type TenantPageBlock,
@@ -20,17 +20,24 @@ export const translationBlockKey = (blockId: string, path: readonly (string | nu
 const present = (value: unknown) => typeof value === 'string' && value.trim() !== '' || Array.isArray(value) && value.length > 0
 const notFound = (cause: unknown) => isRecord(cause) && cause.statusCode === 404
 
-async function readPages(db: DbClient, organizationId: string, locale: string | null, pageId: string) {
-  const summary = (await listTenantPages(db, organizationId, { locale })).find(page => page.page_id === pageId)
-  return summary ? await getTenantPageById(db, summary.id, { organizationId }) : null
+async function readPageTranslation(db: DbClient, target: TranslationTarget) {
+  const plan = prepareTenantPageTranslation(target.organizationId, target.resourceId, target.locale)
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read a website page and its translation' }), target.organizationId)
 }
 
-async function readPageTranslation(db: DbClient, target: TranslationTarget) {
-  const source = await readPages(db, target.organizationId, null, target.resourceId)
-  if (!source) throw new HTTPError({ statusCode: 404, message: 'The source page is unavailable.' })
-  const variant = await readPages(db, target.organizationId, target.locale, target.resourceId)
-  const blocks = variant ? alignTenantPageTranslationBlocks(source.blocks, variant.blocks) : createTenantPageTranslationBlocks(source.blocks)
-  return { source, variant, blocks }
+const pageTranslationBlocks = (source: TenantPageDto, variant: TenantPageDto | null) =>
+  variant ? alignTenantPageTranslationBlocks(source.blocks, variant.blocks) : createTenantPageTranslationBlocks(source.blocks)
+
+export function pageTranslationValues({ source, variant }: { source: TenantPageDto; variant: TenantPageDto | null }): { values: TranslationValues } {
+  const blocks = pageTranslationBlocks(source, variant)
+  const values: TranslationValues = {}
+  if (variant) { values.title = variant.title; if (variant.summary) values.summary = variant.summary }
+  for (const sourceBlock of source.blocks) {
+    const block = blocks.find(candidate => tenantPageTranslationSourceBlockId(candidate) === sourceBlock.id)
+    if (!block) throw new Error(`The translation for source block ${sourceBlock.id} is unavailable.`)
+    for (const field of tenantPageLocalizedTextFields(block)) values[translationBlockKey(sourceBlock.id, field.path)] = field.value
+  }
+  return { values }
 }
 
 /** What the source has, in the translation's words where it has them: a stored value stands, and a list has the source's items. */
@@ -64,15 +71,7 @@ const at = (values: unknown, key: string) => key.split('.').reduce<unknown>((val
 
 export async function readTranslation(env: CloudflareEnv, db: DbClient, target: TranslationTarget): Promise<{ values: TranslationValues; revision?: string }> {
   if (target.resourceType === 'page') {
-    const { source, variant, blocks } = await readPageTranslation(db, target)
-    const values: TranslationValues = {}
-    if (variant) { values.title = variant.title; if (variant.summary) values.summary = variant.summary }
-    for (const sourceBlock of source.blocks) {
-      const block = blocks.find(candidate => tenantPageTranslationSourceBlockId(candidate) === sourceBlock.id)
-      if (!block) throw new Error(`The translation for source block ${sourceBlock.id} is unavailable.`)
-      for (const field of tenantPageLocalizedTextFields(block)) values[translationBlockKey(sourceBlock.id, field.path)] = field.value
-    }
-    return { values }
+    return pageTranslationValues(await readPageTranslation(db, target))
   }
   if (target.resourceType === 'content_document') {
     const read = await readDocumentTranslation(db, target.organizationId, target.resourceId, target.locale)
@@ -106,7 +105,8 @@ function fieldValues(stored: Record<string, unknown>, fields: readonly Translati
 export async function writeTranslation(env: CloudflareEnv, db: D1Database, target: TranslationTarget, submitted: TranslationValues, revision: string | undefined, userId: string, uiLocale: string): Promise<void> {
   const text = (key: string) => { const value = submitted[key]; return typeof value === 'string' ? value : Array.isArray(value) ? value.join('\n') : '' }
   if (target.resourceType === 'page') {
-    const { source, variant, blocks: aligned } = await readPageTranslation(db, target)
+    const { source, variant } = await readPageTranslation(db, target)
+    const aligned = pageTranslationBlocks(source, variant)
     const title = text('title')
     if (!title.trim()) throw new HTTPError({ statusCode: 422, message: 'Add the translated page title before saving.' })
     const blocks = structuredClone(aligned)

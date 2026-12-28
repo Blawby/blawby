@@ -3,7 +3,7 @@ import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { listPublicLocaleRepresentations, resolvePublicDocumentSourcePath } from '~/server/utils/public-locale-representations'
 import { loadExactPublicLocalizations } from '~/server/utils/public-localization'
 import { publicLocationSql } from '~/server/utils/public-locations'
-import { pageEditorPath } from '~/server/utils/dashboard-links'
+import { pageEditorPath, pageTranslationPath } from '~/server/utils/dashboard-links'
 import type { McpToolDefinition } from './shared'
 import { contentBlockMediaInputRef, contentBlockObject, contentBlockTypeBranches, contentBlockUpdatedAtInput, coverObject, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
 import { HTTPError } from 'nitro';
@@ -294,9 +294,10 @@ function withoutPosition<T extends { position?: number }>(block: T): Omit<T, 'po
   return rest
 }
 
-/** The dashboard editor for a page: a page a Product owns opens as that Product's Page content. */
-function pageEditUrl(organizationSlug: string | undefined, page: { id: string; product_id?: string | null }): string | null {
-  return organizationSlug ? pageEditorPath(organizationSlug, { id: page.id }) : null
+/** A translated page opens its language on the source page's editor. */
+function pageEditUrl(organizationSlug: string | undefined, page: Pick<TenantPageDto, 'id' | 'page_id' | 'locale'>): string | null {
+  if (!organizationSlug) return null
+  return page.id === page.page_id ? pageEditorPath(organizationSlug, page) : pageTranslationPath(organizationSlug, page)
 }
 
 async function tenantPageLifecycleResponse(action: 'Read' | 'Created' | 'Updated', page: TenantPageDto, organization: McpExecutorContext['organization']) {

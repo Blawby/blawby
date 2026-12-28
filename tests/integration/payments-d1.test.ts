@@ -3223,7 +3223,12 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const accountCookie = await cookie('verified')
   const app = new H3()
   app.use(event => { event.context.organizationId = ORG })
-  app.get('/api/dashboard/orders', listOrdersRoute)
+  app.get('/api/dashboard/orders', async event => {
+   const response = await listOrdersRoute(event)
+   const { batchRoundTrips, singleStatementRoundTrips } = getRequestDataMetrics(event)
+   assert.deepEqual([batchRoundTrips, singleStatementRoundTrips], [1, 0])
+   return response
+  })
   app.post('/api/dashboard/orders/:order_id/fulfill', fulfillOrderRoute)
   app.post('/api/dashboard/orders/:order_id/ready', orderReadyRoute)
   app.get('/api/public/orders/:activity_id', publicOrderReceiptRoute)

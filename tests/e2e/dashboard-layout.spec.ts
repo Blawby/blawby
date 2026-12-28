@@ -145,19 +145,46 @@ test('Today renders daily cleaning assignments from the workspace document', asy
     const items = page.getByTestId('today-list').locator('[data-testid^="today-item:"]')
     const itemIds = () => items.evaluateAll(cards => cards.map(card => card.getAttribute('data-testid')!))
     const params = () => Object.fromEntries(new URL(page.url()).searchParams)
+    const countHeading = page.getByTestId('today-title')
+    const countLinks = countHeading.locator('a[data-testid^="today-count-"]')
+    const expectCountHeading = async () => {
+      await expect(countHeading).toHaveRole('heading')
+      const links = await countLinks.all()
+      const labels = await countLinks.allTextContents()
+      const sentence = `You have ${new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(labels)}`
+      await expect.poll(() => countHeading.textContent()).toBe(sentence)
+      await expect(countHeading.getByRole('link')).toHaveCount(links.length)
+      await expect(countHeading).toHaveCSS('text-decoration-line', 'none')
+      expect(await countHeading.locator('*').evaluateAll(elements => elements
+        .filter(element => getComputedStyle(element).textDecorationLine.includes('underline'))
+        .map(element => element.getAttribute('data-testid')))).toEqual(await countLinks.evaluateAll(anchors =>
+        anchors.map(anchor => anchor.getAttribute('data-testid'))))
+      for (const link of links) {
+        await expect(link).toHaveCSS('display', 'inline')
+        await expect(link).toHaveCSS('padding', '0px')
+        await expect(link).toHaveCSS('border-width', '0px')
+        await expect(link).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      }
+    }
     await page.setViewportSize(PHONE)
     const arrivalsAndDepartures = (await itemIds()).filter(id => /^today-item:(arrival|departure):/.test(id))
     expect(arrivalsAndDepartures).toContain(`today-item:departure:${stay.booking_id}`)
-    await page.getByTestId('today-count-reservation').click()
+    const reservations = countLinks.and(countHeading.getByTestId('today-count-reservation'))
+    const reservationLabel = platformText('en', 'cms_metadata.today.count_reservation_count_reservations', { count: arrivalsAndDepartures.length })
+    await expect(reservations).toHaveText(reservationLabel)
+    await expect(reservations).toHaveAccessibleName(reservationLabel)
+    await expect(reservations).toHaveAttribute('href', `${agenda}?category=reservation`)
+    await expectCountHeading()
+    await reservations.click()
     await expect.poll(params).toEqual({ category: 'reservation' })
     await expect.poll(itemIds).toEqual(arrivalsAndDepartures)
 
     await page.getByTestId('today-range-upcoming').click()
     await expect.poll(params).toEqual({ range: 'upcoming' })
-    const reservations = page.getByTestId('today-count-reservation')
-    const cleans = page.getByTestId('today-count-clean')
+    const cleans = countLinks.and(countHeading.getByTestId('today-count-clean'))
     await expect(reservations).toBeVisible()
     await expect(cleans).toBeVisible()
+    await expectCountHeading()
     const upcoming = await itemIds()
     await page.screenshot({ path: testInfo.outputPath('today-upcoming-categories-phone.png') })
     for (const [category, type, labelKey] of [
@@ -166,8 +193,11 @@ test('Today renders daily cleaning assignments from the workspace document', asy
     ] as const) {
       const expected = upcoming.filter(id => id.startsWith(`today-item:${type}:`))
       expect(expected.length).toBeGreaterThan(0)
-      const count = page.getByTestId(`today-count-${category}`)
-      await expect(count).toHaveText(platformText('en', labelKey, { count: expected.length }))
+      const count = countLinks.and(countHeading.getByTestId(`today-count-${category}`))
+      const label = platformText('en', labelKey, { count: expected.length })
+      await expect(count).toHaveText(label)
+      await expect(count).toHaveAccessibleName(label)
+      await expect(count).toHaveAttribute('href', `${agenda}?category=${category}&range=upcoming`)
       await count.focus()
       await expect(count).toBeFocused()
       await page.keyboard.press('Enter')

@@ -130,8 +130,8 @@ export function businessTodayScreen(
   const site = range === 'today' && !data.cards.length ? data.website : null
   const title: Node = !category && heading.some(part => typeof part !== 'string')
     ? { ...group('row', 'today-title', 'count_heading', heading.flatMap((part, index): Node[] => {
-      if (typeof part === 'string') return part.trim() ? [text(`today-title-part-${index}`, part, 'count_literal')] : []
-      return [{ ...text(`today-count-${part.category}`, part.label, 'filter'), accessibility_label: part.label,
+      if (typeof part === 'string') return part ? [text(`today-title-part-${index}`, part, 'count_text')] : []
+      return [{ ...text(`today-count-${part.category}`, part.label, 'count_link'), accessibility_label: part.label,
         action: { kind: 'route', presentation: 'page', ...workspaceAgendaDestination(slug, locale, range, { category: part.category }) } }]
     })), role: 'heading' }
     : { ...text('today-title', data.title, 'heading'), role: 'heading' }
@@ -223,6 +223,8 @@ export function agendaStyles(): DashboardLayout['styles'] {
   const button = dashboardButton
   const buttonStyle: DashboardLayoutStyle = { ...type(button.label_size, 600, 20), align: 'center', justify: 'center', text_align: 'center',
     min_height: button.min_height, padding_x: button.horizontal_padding, radius: button.corner_radius }
+  const heading: DashboardLayoutStyle = { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true }
+  const countText = type(20, 600, 28, 'Jost')
   const styles: DashboardLayout['styles'] = {
     header: { fill_width: true, max_width: 1200, padding_x: p.card_padding, padding_y: p.gap, gap: p.gap, align: 'center', justify: 'between' },
     filters: { gap: p.gap, align: 'center' }, filter: chip, filter_on: { ...chip, background: 'text', foreground: 'background', border_color: 'text' },
@@ -234,9 +236,10 @@ export function agendaStyles(): DashboardLayout['styles'] {
     card_lead: { fill_width: true, gap: p.gap / 2, align: 'center' },
     graphic: { fill_width: true, image_ratio: 4 / 3, image_fit: 'cover', radius: p.corner_radius },
     art: { width: 72, height: 72, image_fit: 'contain' },
-    heading: { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true },
-    count_heading: { fill_width: true, align: 'center', justify: 'center', wrap: true, gap: p.gap / 2 },
-    count_literal: type(20, 600, 28, 'Jost'),
+    heading,
+    count_heading: { ...heading, align: 'center', justify: 'center', wrap: true },
+    count_text: countText,
+    count_link: { ...countText, foreground: 'accent', min_height: chip.min_height, justify: 'center' },
     title: { ...type(22, 600, 28, 'Jost'), text_align: 'center', fill_width: true },
     body_text: type(p.body_size, 400, 21), detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
     caption: { ...type(p.body_size, 400, 21), foreground: 'secondary', text_align: 'center', fill_width: true },

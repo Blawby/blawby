@@ -133,6 +133,27 @@ export function Layout(props: Props) {
     return <View {...aria} onLayout={e => setWidth(e.nativeEvent.layout.width)} style={[frame, { flexDirection: 'row', flexWrap: 'wrap' }]}>
       {node.children?.map(child => <View key={child.id} style={{ width: cellWidth || '100%' }}>{renderChild(child)}</View>)}</View>
   }
+  // The count heading stays a row in the document so released dashboards can press each count.
+  if (Platform.OS === 'web' && node.style === 'count_heading') {
+    const renderTextPart = (part: DashboardLayoutNode) => {
+      const action = part.action
+      if (!action) return <Text key={part.id} testID={part.id}>{part.text}</Text>
+      if (action.kind !== 'route') throw new Error('A count heading link needs a route action')
+      const anchor = {
+        href: busy ? undefined : action.to,
+        tabIndex: busy ? -1 : 0,
+        onClick(event: React.MouseEvent) {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (!busy) props.action(action)
+        },
+      }
+      return <Text key={part.id} testID={part.id} {...anchor} role="link" accessibilityLabel={part.accessibility_label}
+        aria-disabled={busy} style={{ textDecorationLine: 'underline' }}>{part.text}</Text>
+    }
+    return <Text {...aria} style={[frame, label]}>{node.children!.map(renderTextPart)}</Text>
+  }
   const children = node.kind === 'text'
     ? <Text style={label} numberOfLines={s.max_lines}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
     : node.kind === 'icon' ? glyph() : node.children?.map(renderChild)

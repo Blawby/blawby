@@ -6,7 +6,7 @@ import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
-import { d1JsonStringSet, executeBatch, MERGED_SET, mergeStatements, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, executeBatch, mergeStatements, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -588,13 +588,17 @@ interface Context {
  * The card context for a query of task rows, shared by lists and detail.
  * `taskContext` reads these projections in this order.
  */
-function taskContextQueries(organizationId: string | { sql: string }, listed: { sql: string; params: unknown[] }, userId: string | { sql: string }): BatchQuery[] {
+function taskContextQueries(organizationId: string | { sql: string }, listed: { sql: string; params: unknown[] }, userId: string | { sql: string }, list?: BatchQuery) {
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
   const org = '(SELECT organization_id FROM scope)'
   const subjects = (type: string) => `(SELECT subject_id FROM listed WHERE subject_type = '${type}')`
-  const prefix = `WITH listed AS MATERIALIZED (${listed.sql}),
-    scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql}),
+  const stays = "bookings s JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'"
+  const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: { sql: 'SELECT id FROM listed_products' } })
+  const outcomePhotos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)", '', ', mp.sort_order')
+  // Keep these sets outside the result subqueries so SQLite can materialize each one once.
+  const ctes = `listed AS MATERIALIZED (${listed.sql}),
+    scope(organization_id, user_id) AS MATERIALIZED (SELECT ${organization.sql}, ${user.sql}),
     listed_bookings(id) AS MATERIALIZED (
       SELECT subject_id FROM listed WHERE subject_type = 'booking' AND kind <> 'turnover'
       UNION SELECT m.booking_id FROM scheduled_guest_messages m WHERE m.organization_id = ${org} AND m.id IN ${subjects('scheduled_guest_message')}
@@ -610,18 +614,17 @@ function taskContextQueries(organizationId: string | { sql: string }, listed: { 
       SELECT product_id FROM listed WHERE product_id IS NOT NULL
       UNION SELECT product_id FROM bookings WHERE organization_id = ${org} AND product_session_id IS NULL AND id IN (SELECT id FROM listed_stays)
       UNION SELECT product_id FROM order_lines WHERE organization_id = ${org} AND sort_order = 0 AND order_id IN ${subjects('order')}
-    )`
-  const query = (select: string): BatchQuery => ({ query: `${prefix} ${select}`, params: [...listed.params, ...organization.params, ...user.params] })
-  const stays = "bookings s JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'"
-  const pictures = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: { sql: 'SELECT id FROM listed_products' } })
-  const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
+    ), closure AS MATERIALIZED (
+      SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
       JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
       WHERE t.closed_at IS NOT NULL AND c.kind = 'team' AND ${conversationMemberSql('c', '(SELECT user_id FROM scope)')}
-        AND json_extract(m.payload_json, '$.task_outcome') = 1`
-  const outcomePhotos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)", '', ', mp.sort_order')
-  return [
-    query('SELECT slug, vertical FROM organization WHERE id = (SELECT organization_id FROM scope)'),
+        AND json_extract(m.payload_json, '$.task_outcome') = 1
+    )`
+  const query = (query: string): BatchQuery => ({ query })
+  return mergeStatements({ ctes: { query: ctes, params: [...listed.params, ...organization.params, ...user.params] } }, [
+    ...list ? [list] : [],
+    query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT m.id, m.userId, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org}
       AND (m.id IN (SELECT assigned_member_id FROM listed) OR m.userId IN (SELECT closed_by_user_id FROM listed))`),
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
@@ -636,12 +639,11 @@ function taskContextQueries(organizationId: string | { sql: string }, listed: { 
     query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name, ${checklistColumnsSql('c')}
       FROM products p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
       WHERE p.organization_id = ${org} AND p.id IN (SELECT id FROM listed_products)`),
-    { query: `${prefix} ${pictures.query}`, params: [...listed.params, ...organization.params, ...user.params, ...pictures.params!] },
-    { query: `${prefix}, closure AS (${closure})
-      SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider,
+    pictures,
+    query(`SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider,
         photos.cloudflare_image_id, photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.sort_order
       FROM closure LEFT JOIN (${outcomePhotos}) photos ON photos.owner_id = closure.message_id
-      ORDER BY closure.task_id, photos.sort_order`, params: [...listed.params, ...organization.params, ...user.params] },
+      ORDER BY closure.task_id, photos.sort_order`),
     query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
       FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
       WHERE m.organization_id = ${org} AND m.id IN ${subjects('message')}`),
@@ -656,7 +658,7 @@ function taskContextQueries(organizationId: string | { sql: string }, listed: { 
       FROM listed t JOIN messages m ON ${declineMessagesSql('t', 'm')}
       WHERE t.kind = 'turnover' ORDER BY m.occurred_at`),
     query(`SELECT t.id FROM listed t WHERE t.status = 'open' AND ${viewerCanClaimSql('t', '(SELECT user_id FROM scope)')}`),
-  ]
+  ])
 }
 
 async function taskContext(env: MediaLinkEnv, organizationId: string, rows: TaskCardRow[], results: Array<{ results: unknown[] }>): Promise<Context> {
@@ -726,7 +728,9 @@ const namedTasks = (organizationId: string, rows: TaskRow[]) => ({ sql: 'SELECT 
 /** The context of tasks already read, in one batch. */
 async function loadContext(db: DbClient, viewer: TaskViewer, rows: TaskRow[]): Promise<Context> {
   const organizationId = viewer.principal.organizationId
-  return await taskContext(viewer.principal.env, organizationId, rows, await executeBatch(db, taskContextQueries(organizationId, namedTasks(organizationId, rows), viewer.principal.userId)))
+  const context = taskContextQueries(organizationId, namedTasks(organizationId, rows), viewer.principal.userId)
+  const [result] = await executeBatch(db, [context.query])
+  return await taskContext(viewer.principal.env, organizationId, rows, context.read(result!))
 }
 
 const initialOf = (name: string) => name.trim().charAt(0).toUpperCase()
@@ -1100,13 +1104,16 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale?:
     params: [...statusParams, ...params, ...(search?.params ?? []), ...(history ? [TASK_HISTORY_PAGE_SIZE + 1] : [])],
   }
   const columns = TASK_CARD_COLUMNS.map(column => `t.${column}`).join(', ')
-  const selected = `FROM ${MERGED_SET} selected CROSS JOIN tasks t ON t.id = selected.id AND t.organization_id = ${organization}`
-  const listed = { sql: `SELECT ${columns} ${selected}`, params: [] }
-  const merged = mergeStatements(ids, [{
+  const listed = {
+    sql: `SELECT ${columns}, t.created_at FROM (${ids.query}) selected
+      CROSS JOIN tasks t ON t.id = selected.id AND t.organization_id = ${organization}`,
+    params: ids.params,
+  }
+  const merged = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }, {
     query: `SELECT ${columns}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone
-      ${selected} LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id
+      FROM listed t LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id
       ORDER BY ${order}`,
-  }, ...taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user })])
+  })
   return {
     queries: [merged.query],
     read: ([result]: D1Result[], viewer: TaskViewer) => presentTaskList(merged.read(result!), viewer, query, now, locale),
@@ -1339,6 +1346,7 @@ export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
   const booking = `CASE t.subject_type WHEN 'booking' THEN t.subject_id WHEN 'scheduled_guest_message' THEN g.booking_id END`
   const jobThreads = jobThreadSql('t', 'c')
   const assigneePost = assigneeJobPostSql('t', 'c', 'm')
+  const contextQuery = taskContextQueries({ sql: org }, listed, { sql: user })
   const queries = [{
     query: `SELECT t.*,
       (SELECT c.id FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
@@ -1364,16 +1372,16 @@ export function prepareTaskDetail(taskId: string, now: Date, locale?: string) {
       FROM (${listed.sql}) t LEFT JOIN scheduled_guest_messages g ON t.subject_type = 'scheduled_guest_message'
         AND g.organization_id = t.organization_id AND g.id = t.subject_id`,
     params: listed.params,
-  }, ...taskContextQueries({ sql: org }, listed, { sql: user })]
+  }, contextQuery.query]
   return {
     queries,
-    async read([taskRows, ...related]: D1Result[], principal: MemberAccessPrincipal) {
+    async read([taskRows, related]: D1Result[], principal: MemberAccessPrincipal) {
       const viewer = await taskViewer(principal)
       const row = taskRows!.results[0] as (TaskRow & {
         team_conversation_id: string | null; subject_conversation_id: string | null; awaiting_first_post: number; can_open_booking: number
       }) | undefined
       if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
-      const context = await taskContext(principal.env, principal.organizationId, [row], related)
+      const context = await taskContext(principal.env, principal.organizationId, [row], contextQuery.read(related!))
       const task = present(row, viewer, context, now, locale)
       const awaitingFirstPost = Boolean(row.awaiting_first_post && task.assignee && !task.claim)
       task.can.accept = task.can.accept && !awaitingFirstPost

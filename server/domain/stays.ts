@@ -4756,13 +4756,13 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     from, to, reset, fields: written.join(','), settings: { ...patch, ...(price === undefined ? {} : { price_minor: price }) },
     ...(weekdays ? { weekdays: weekdays.join(',') } : {}), ...(percent === null ? {} : { price_change_percent: percent }),
   })
-  // A night with no price of its own moves from the listing's price as read above; the batch refuses if the listing changed since.
+  // Night prices use the listing defaults, and availability edits use the unit read above.
   const listingGuard = {
-    query: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM products WHERE organization_id = ? AND id = ? AND updated_at = ?)
-      THEN json('Stay listing changed')
-      WHEN ? THEN EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ? AND product_id = ? AND unit_id IS NOT NULL)
-      END AS has_unit`,
-    params: [access.organizationId, home.product_id, home.updated_at, Number(shareUnit), access.organizationId, home.product_id],
+    query: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM products p WHERE p.organization_id = ? AND p.id = ? AND p.updated_at = ?
+      AND (? = 0 OR EXISTS (SELECT 1 FROM product_stay_configs c
+        WHERE c.organization_id = p.organization_id AND c.product_id = p.id AND c.unit_id IS ?)))
+      THEN json_extract('{}', 'STAY_NIGHT_LISTING_CHANGED') END`,
+    params: [access.organizationId, home.product_id, home.updated_at, Number(shareUnit), home.unit_id ?? null],
   }
   const datesSql = "SELECT json_extract(value, '$.date') FROM json_each(?)"
   // Opening a night another home of the unit blocked changes that home too, which needs access to every home of the unit.
@@ -4859,7 +4859,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
     }
     if (percent !== null && String(cause).includes('Night price too large')) fail(422, 'INVALID_AMOUNT', 'A night’s price would be too large', 'price_change_percent')
-    if ((await readStayHome(db, access, home.product_id)).updated_at !== home.updated_at) {
+    if (String(cause).includes('STAY_NIGHT_LISTING_CHANGED')) {
       fail(409, 'STAY_HOME_CHANGED', 'The listing changed while its nights were being edited. Reload the calendar and try again.', 'product_id')
     }
   }
@@ -4877,10 +4877,9 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
       if (last?.[1] === night) last[1] = addLocalDays(night, 1)
       else ranges.push([night, addLocalDays(night, 1)])
     }
-    // The last statement queues connected targets. Availability edits also notify siblings when the home had a unit in the write batch.
+    // The last statement queues connected targets. Availability edits also notify siblings of the validated unit.
     const queued = touchesChannel && results.at(-1)!.meta.changes > 0
-    const hasUnit = shareUnit && (results[clearingPolicy ? 1 : 0]!.results as [{ has_unit: number }])[0].has_unit === 1
-    const channelPush = queued || hasUnit
+    const channelPush = queued || (shareUnit && home.unit_id)
       ? await pushNights(db, env, access, home.product_id, ranges, 'saved', shareUnit) : null
     const result = await completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })

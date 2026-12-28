@@ -471,9 +471,15 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
     try {
       await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: alert, recipientUserIds: recipients, leavingUserIds: input.leavingUserIds, category: 'tasks' })
     } catch (error) {
-      // The alert is part of the message: one that could not be told is not kept, so the next post writes and tells it again.
-      await executeBatch(db, [{ query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id] }],
-        { operation: 'Withdraw an automatic team message whose alert failed' })
+      // Retry an unannounced post unless a later Done or Skip in this conversation already depends on it.
+      const taskId = input.memberId ? input.job?.task_id : undefined
+      await executeBatch(db, [{
+        query: `DELETE FROM messages WHERE organization_id = ? AND id = ?${taskId ? `
+          AND NOT EXISTS (SELECT 1 FROM messages outcome
+            WHERE outcome.organization_id = messages.organization_id AND outcome.conversation_id = messages.conversation_id
+              AND outcome.sequence > messages.sequence AND outcome.dedupe_key >= ? AND outcome.dedupe_key < ?)` : ''}`,
+        params: [input.organizationId, row.id, ...(taskId ? [`task-closed:${taskId}:`, `task-closed:${taskId};`] : [])],
+      }], { operation: 'Withdraw an automatic team message whose alert failed' })
       throw error
     }
     // Told and kept: a refresh that fails is reported, and the next change refreshes the open inboxes.

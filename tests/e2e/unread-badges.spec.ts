@@ -163,6 +163,8 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const offlineSocket = await offlineSocketReady
       const offlineRow = offlineReader.getByTestId(rowId)
       await expect(offlineRow).toContainText(missedMessage)
+      // The thread can render before the socket opens. Disconnect a live reader before revoking access.
+      await offlineSocket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
       const offlineSocketClosed = offlineSocket.waitForEvent('close')
       await offlineReader.context().setOffline(true)
       await offlineSocketClosed

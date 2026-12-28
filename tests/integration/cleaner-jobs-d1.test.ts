@@ -40,6 +40,8 @@ import { prepareDashboardWorkspaceAccess } from '../../server/utils/dashboard-co
 import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/home-checklists.ts'
 import { setHomeCleaning } from '../../server/domain/home-cleaning.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
+import { postJobs } from '../../server/domain/cleaner-jobs.ts'
+import { setNotificationPreference } from '../../server/domain/notification-preferences.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 
 // A cleaner's job is a team conversation: the job is posted there when it is
@@ -1014,18 +1016,58 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await updateTask(db, ownerViewer, halClean.id, { version: halClean.version, assigned_member_id: 'm-cara' })
     const handedHal = (await taskRow(`turnover:${hal.id}`))!
     assert.deepEqual([handedHal.claim_role, handedHal.accepted_member_id, (await getTask(db, ownerViewer, halClean.id)).confirmation?.label], [null, null, 'Not confirmed yet'])
+
+    // The cleaner can finish as soon as D1 commits the assignment, while its email alert is still being prepared.
+    await setNotificationPreference(db, env, winner.principal.userId, 'tasks', { email: true, whatsapp: false, push: false })
+    const winningAssignment = db.prepare(`SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.organization_id = ? AND c.kind = 'team' AND c.booking_id = ? AND m.author_kind = ?
+        AND json_extract(m.payload_json, '$.job.task_id') = ? AND json_extract(m.payload_json, '$.member_id') = ?`)
+      .bind(ORG, gus.id, PLATFORM_MESSAGE_AUTHOR_KIND, won.id, winner.memberId)
+    let interleavedPost: string | null = null
+    const racing = new Proxy(db, { get(target, property) {
+      if (property === 'batch') return async (...args: Parameters<D1Database['batch']>) => {
+        const results = await target.batch(...args)
+        if (interleavedPost === null) {
+          interleavedPost = await winningAssignment.first<string>('id')
+          if (interleavedPost !== null) {
+            assert.equal((await winningDetail()).can.complete, true)
+            const postedJob = await listedWinner()
+            assert.deepEqual([postedJob?.can.complete, postedJob?.can.skip], [true, true])
+            await closeTask(db, winner, won.id, { status: 'done', env })
+          }
+        }
+        return results
+      }
+      const value = Reflect.get(target, property)
+      return typeof value === 'function' ? value.bind(target) : value
+    } })
+    const failingEnv = { ...env }
+    delete failingEnv.EMAIL_REPLY_SECRET
+    await assert.rejects(postJobs(failingEnv, racing, ORG, [won.id], false, null), (error: unknown) => {
+      assert.ok(error instanceof AggregateError)
+      assert.equal(error.errors.length, 1)
+      const [notification] = error.errors
+      assert.ok(notification instanceof AggregateError && notification.cause instanceof Error)
+      assert.equal(notification.cause.message, 'EMAIL_REPLY_SECRET is required to sign and verify reply addresses')
+      return true
+    })
+    assert.ok(interleavedPost, 'the winning assignment committed before the alert failed')
+
+    // Replaying the queued claim keeps the same assignment post followed by the cleaner’s own Done.
+    for (const status of ['done', 'skipped'] as const) await assert.rejects(closeTask(db, cara, halClean.id, { status, env }),
+      { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
+    const assignedBeforePost = await getTask(db, cara, halClean.id)
+    assert.deepEqual([assignedBeforePost.can.complete, assignedBeforePost.can.skip], [false, false])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:34'))
-    assert.equal((await winningDetail()).can.complete, true)
-    const postedJob = await listedWinner()
-    assert.deepEqual([postedJob?.can.complete, postedJob?.can.skip], [true, true])
-    await closeTask(db, winner, won.id, { status: 'done', env })
-    assert.deepEqual((await db.prepare(`SELECT m.body, m.author_user_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    const assignedAfterPost = await getTask(db, cara, halClean.id)
+    assert.deepEqual([assignedAfterPost.can.complete, assignedAfterPost.can.skip], [true, true])
+    assert.deepEqual((await db.prepare(`SELECT post.id AS post_id, m.body, m.author_user_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
       JOIN tasks t ON t.organization_id = c.organization_id AND t.subject_id = c.booking_id
       JOIN messages post ON post.conversation_id = c.id AND post.sequence < m.sequence
         AND post.author_kind = ? AND instr(post.body, ?) > 0
       WHERE t.id = ? AND t.status = 'done' AND c.kind = 'team' AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version`)
       .bind(PLATFORM_MESSAGE_AUTHOR_KIND, winner === cara ? 'Cara accepted this clean.' : 'Dot accepted this clean.', won.id).all()).results,
-    [{ body: 'Done', author_user_id: winner.principal.userId }])
+    [{ post_id: interleavedPost, body: 'Done', author_user_id: winner.principal.userId }])
     await assert.rejects(acceptTask(db, dot, halClean.id, { version: handedHal.version }), { status: 404 })
 
     // A default-assigned clean can open to the other cleaners, including a cleaner who manages guest messages.

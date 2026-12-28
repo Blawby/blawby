@@ -153,8 +153,10 @@ function confirmedTurnover(task: TaskRow): boolean {
   return task.kind === 'turnover' && Boolean(task.accepted_member_id) && task.accepted_member_id === task.assigned_member_id
 }
 
-function acceptedByViewer(task: TaskRow, viewer: TaskViewer): boolean {
-  return confirmedTurnover(task) && task.assigned_member_id === viewer.memberId
+/** A cleaner's outcome belongs after the post assigning the turnover to them. */
+function closeRequiresAssignmentPost(task: TaskRow, viewer: TaskViewer, hostHeld: boolean): boolean {
+  return task.kind === 'turnover' && task.assigned_member_id === viewer.memberId
+    && (confirmedTurnover(task) || (!viewer.manage && task.claim_role === null && !hostHeld))
 }
 
 // ---------------------------------------------------------------------------
@@ -1220,8 +1222,8 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
   const personClosed = (row.status === 'done' || row.status === 'skipped') && row.closed_by_user_id !== null
   const confirmed = confirmedTurnover(row)
   const awaitingPost = Boolean(row.awaiting_first_post) && !available
-  const closePending = awaitingPost && acceptedByViewer(row, viewer)
   const host_held = context.hostHeld.has(row.id)
+  const closePending = awaitingPost && closeRequiresAssignmentPost(row, viewer, host_held)
   const confirmation: TaskView['confirmation'] = row.kind !== 'turnover' || row.status !== 'open' ? null : {
     state: confirmed || host_held ? 'confirmed' : offered ? 'offered' : 'not_confirmed',
     label: host_held ? ct('assigned_to_value_1', { value_1: member ? firstName(member.name) : ct('task_a_former_member') }) : confirmed ? assignee?.you ? ct('task_confirmed_by_you') : ct('task_confirmed_by_name', { name: member ? firstName(member.name) : ct('task_a_former_member') }) : offered ? ct('task_offered_to_the_home_s_cleaners') : ct('not_confirmed_yet'),
@@ -2042,7 +2044,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const itemOrder = checked ? checked.items.filter(item => itemPhotos.has(item.id)).map(item => item.id) : []
   const photos = [...itemOrder.map(id => itemPhotos.get(id)!), ...input.photos ?? []]
   const authored = note !== null || photos.length > 0 || checked !== null || skippedChecklist
-  const requiresAssignmentPost = acceptedByViewer(current, viewer)
+  const requiresAssignmentPost = closeRequiresAssignmentPost(current, viewer, context.hostHeld.has(current.id))
   // A job closes in its conversation too: "Done" is the person's own message there, and nobody is alerted.
   // The conversation that carries this job is the one its automatic post went to, and the closer must still sit in it.
   // A maintenance job's conversation is its place's, with no booking.
@@ -2075,10 +2077,12 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   try {
     await executeBatch(db, [{
       query: `UPDATE tasks SET status = ?, closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open'`,
-      params: [input.status, now, viewer.principal.userId, now, organizationId, taskId, current.version],
+        WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open'${requiresAssignmentPost ? `
+          AND (${jobConversationSql('tasks', { booking: jobBookingIdSql('tasks'), user: '?', requireCurrentPost: true })}) = ?` : ''}`,
+      params: [input.status, now, viewer.principal.userId, now, organizationId, taskId, current.version,
+        ...requiresAssignmentPost ? [viewer.principal.userId, conversationId] : []],
     },
-    // Everything after this is this request's own close: a close that lost to another one fails the batch here.
+    // If the task changed or its required assignment was withdrawn, fail before writing the close event or message.
     { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_VERSION_CONFLICT') END" },
     taskEventQuery(viewer, current, input.status === 'done' ? 'task.completed' : 'task.skipped', { after: { status: input.status } }),
     ...message?.queries ?? [],

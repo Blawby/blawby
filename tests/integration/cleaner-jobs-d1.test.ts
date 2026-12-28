@@ -503,7 +503,21 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const eveClean = (await taskRow(`turnover:${eve.id}`))!
     assert.equal(eveClean.assigned_member_id, 'm-cara', 'a new clean goes to the first cleaner')
     assert.equal((await getTask(db, ownerViewer, eveClean.id)).confirmation?.label, 'Not confirmed yet')
+    // A broken dashboard link stops alert preparation before there is an email receipt.
+    const { tasks: originalAlerts } = await getNotificationPreferences(db, cara.principal.userId)
+    await setNotificationPreference(db, env, cara.principal.userId, 'tasks', { email: true, whatsapp: false, push: false })
+    const eveAlerts = db.prepare(`SELECT d.status, json_extract(d.email_json, '$.message.to') AS recipient
+      FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
+      WHERE m.organization_id = ? AND json_extract(m.payload_json, '$.key') = ?
+        AND d.purpose = 'owner_alert' AND d.channel = 'email'`).bind(ORG, jobKey(eveClean))
+    await assert.rejects(postJobs({ ...env, NUXT_PUBLIC_PLATFORM_DOMAIN: 'ftp://proof.example' }, db, ORG, [eveClean.id], false),
+      /NUXT_PUBLIC_PLATFORM_DOMAIN must be an HTTP or HTTPS URL/)
+    assert.deepEqual((await eveAlerts.all()).results, [])
+    await postJobs(env, db, ORG, [eveClean.id], false)
+    assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:30'))
+    assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }], 'redelivery leaves one assignment alert')
+    await setNotificationPreference(db, env, cara.principal.userId, 'tasks', originalAlerts)
     await declineTask(db, cara, eveClean.id, { version: eveClean.version, reason: 'Away that week' })
     const handedOn = (await taskRow(`turnover:${eve.id}`))!
     assert.equal(handedOn.assigned_member_id, dot.memberId)

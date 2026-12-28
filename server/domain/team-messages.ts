@@ -5,7 +5,7 @@ import { announceContentReport, assertSameReport, contentReportId, contentReport
 import { assertAssignedBookingAccess, assertLocationAccess, listAllOrganizationMembers, organizationAdapter, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { notifyTeamMessage } from '~/server/utils/notifications'
+import { notifyTeamMessage, prepareTeamMessageNotification, type TeamMessageNotificationInput } from '~/server/utils/notifications'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 import { getStay, stayAccessFor } from '~/server/domain/stays'
@@ -438,17 +438,26 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
     if (!threadId) throw new Error(`Automatic team message ${input.idempotencyKey} for ${place ? 'location' : 'booking'} ${input.subject.id} has no conversation: a seat is no longer a member or the ${place ? 'location' : 'booking'} is gone`)
   }
   const messageId = crypto.randomUUID()
+  const readAlert = async (conversationId: string): Promise<TeamMessageNotificationInput> => {
+    const seated = await queryAll<{ user_id: string }>(db, `SELECT seat.user_id FROM conversation_participants seat
+      JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id WHERE seat.conversation_id = ? AND seat.role = 'member'`, [conversationId])
+    const recipients = seated.map(seat => seat.user_id).filter(userId => input.alertUserIds.includes(userId))
+    return { organizationId: input.organizationId, threadId: conversationId, messageId, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients, category: 'tasks' }
+  }
+  // Assignment seats are already in place. Handover posts change seats in their own write.
+  const assignment = input.assignmentTaskId ? await prepareTeamMessageNotification(env, db, await readAlert(threadId)) : undefined
+  const extra = messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString())
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     payload: { key: input.idempotencyKey }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
-  }, messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()))
+  }, assignment?.receipt ? {
+    organizationId: input.organizationId, env, photos: [], uploaderUserId: null, receipt: assignment.receipt, extra,
+  } : extra)
   const created = row.id === messageId
   if (created) {
-    const seated = await queryAll<{ user_id: string }>(db, `SELECT seat.user_id FROM conversation_participants seat
-      JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id WHERE seat.conversation_id = ? AND seat.role = 'member'`, [threadId])
-    const recipients = seated.map(seat => seat.user_id).filter(userId => input.alertUserIds.includes(userId))
     try {
-      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients, category: 'tasks' })
+      if (input.assignmentTaskId) await assignment?.send(assignment.receipt?.id)
+      else await notifyTeamMessage(env, db, await readAlert(threadId))
     } catch (error) {
       // The assignment is already actionable. Keep its post and receipts even if the alert failed.
       if (input.assignmentTaskId) {

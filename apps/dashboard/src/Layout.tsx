@@ -115,7 +115,8 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
   // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
   const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined
-  const chosenChip = useChosenChip(Boolean(chip && node.selected))
+  // All clears the work-type filter. Its default selection must not scroll the active date range out of view.
+  const chosenChip = useChosenChip(Boolean(chip && node.selected && node.id !== 'task-kind-all'))
   const frame = chip ? chip.box : open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
   const label = chip ? chip.label : textStyle(s, ink, at)
   const current = device && deviceStates?.[device.status]
@@ -269,6 +270,9 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }
   if (node.kind === 'text') {
+    if (node.role === 'heading' && node.text === undefined && node.accessibility_label) {
+      return <Text {...aria} accessible style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 }}>{node.accessibility_label}</Text>
+    }
     return <Text {...aria} numberOfLines={s.max_lines} style={[frame, label]}>
       {words}
     </Text>

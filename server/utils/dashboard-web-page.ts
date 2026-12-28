@@ -131,12 +131,14 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>${entryScript}</body>`)
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
-    const editorScripts = homes
-      ? [...new Set([...expo.screens.catalog!, ...expo.routes['[...path]']!])]
-        .filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src))
+    const idleScripts = homes
+      ? [...new Set([
+        ...expo.screens.catalog!, ...expo.routes['[...path]']!,
+        ...expo.screens.today!, ...expo.routes.messages!,
+      ])].filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src) && !conversationScripts.includes(src))
       : []
     html = writeDashboardStaticFrame(html, workspace, levels, document,
-      { unread: dashboardInitialUnread(payload), todayWork: answer.context?.workspaces.find(({ id }) => id === answer.context!.organization.id)?.has_today_work }, answer.paint.account, payload.app_words, url, editorScripts, expo.entry)
+      { unread: dashboardInitialUnread(payload), todayWork: answer.context?.workspaces.find(({ id }) => id === answer.context!.organization.id)?.has_today_work }, answer.paint.account, payload.app_words, url, idleScripts, expo.entry)
   } else html = dashboardNavSymbols(html)
   return new Response(html, {
     status,

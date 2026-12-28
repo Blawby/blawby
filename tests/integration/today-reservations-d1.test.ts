@@ -848,7 +848,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.equal(fullTasks.to, '/dashboard/law/tasks?kind=booking_change')
     assert.equal(resolveDashboardRoute(fullTasks.to)?.id, 'organization-tasks')
     const tasksDocument = layoutDocumentSchema.parse(await read(fullTasks.document.endpoint, token!))
-    const taskKinds = tasksDocument.screen.layout.body.children?.find(node => node.id === 'task-kinds')
+    const taskKinds = tasksDocument.screen.layout.header?.children?.find(node => node.id === 'task-kinds')
     assert.equal(taskKinds?.children?.find(node => node.id === 'task-kind-booking_change')?.selected, true)
 
     const requestList = await openFromCount('law', token!, 'today', 'request', '1 request', `booking:${ian.body.booking_id}`)

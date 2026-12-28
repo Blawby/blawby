@@ -14,7 +14,7 @@ its block IDs and concurrency token when editing.
 ## Verify the instructions
 
 Walk the current running UI before describing a workflow. Use its exact labels,
-navigation and status wording. Describe production (`origin/main`), not staging.
+navigation and status wording. Describe the Expo dashboard on `origin/staging`, which replaces the Vue dashboard at the next release.
 Name an assistant tool only when it is in
 `server/utils/mcp-catalog-snapshots/tenant.json`; on 2026-12-28 eight live articles
 named nine tools that do not exist. Check the canonical domain service for behavior

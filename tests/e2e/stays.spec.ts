@@ -1618,7 +1618,12 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   }
   await expect.poll(jobCard).toMatchObject({ id: `task:${jobId}`, to: expect.stringMatching(new RegExp(`^/dashboard/${slug}/messages/`)) })
   const tasksPath = `/dashboard/${slug}/tasks`
-  await page.goto(`${tasksPath}?range=upcoming`)
+  const upcomingPath = `/dashboard/${slug}?range=upcoming`
+  await page.goto(upcomingPath)
+  const tasksEntry = page.getByTestId('today-tasks')
+  await expect(tasksEntry).toHaveAttribute('href', `${tasksPath}?range=upcoming`)
+  await tasksEntry.click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === `${tasksPath}?range=upcoming`)
   const result = page.getByTestId(`today-item:task:${jobId}`)
   await expect(result).toContainText('Open the job')
   const body = page.getByTestId('tasks-body')
@@ -1724,6 +1729,12 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(upcoming).toHaveAttribute('aria-selected', 'true')
   await expect(cleans).toHaveAttribute('aria-selected', 'true')
   await expect(results.nth(1)).toBeVisible()
+
+  const tasksBack = page.locator('#dashboard-panel-organization-tasks').getByTestId('dashboard-navbar-back').filter({ visible: true })
+  await expect(tasksBack).toHaveAttribute('href', upcomingPath)
+  await tasksBack.click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === upcomingPath)
+  await expect(page.getByTestId('today-range-upcoming')).toHaveAttribute('aria-selected', 'true')
 
   await page.goto(((await jobCard()) as { to: string }).to)
   await expect(page.getByTestId('conversation-job-done')).toBeVisible()

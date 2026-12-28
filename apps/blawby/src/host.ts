@@ -148,6 +148,8 @@ function matchesVisit(address: string, to: string) {
   const asked = new URL(to, 'https://blawby.invalid')
   const shown = new URL(address, asked.origin)
   if (shown.pathname !== asked.pathname || shown.searchParams.get('editMode') !== asked.searchParams.get('editMode')) return false
+  // An open search with the text cleared must not restore a visit with the previous query.
+  if (asked.searchParams.get('search') === '1' && shown.searchParams.get('q') !== asked.searchParams.get('q')) return false
   // Today, Upcoming and their category views share a path but have separate visits.
   if (resolveDashboardLevels(to).at(-1)?.id === 'today') {
     if (!sameTodayView(shown.searchParams, asked.searchParams)) return false

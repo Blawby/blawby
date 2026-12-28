@@ -216,7 +216,7 @@ function taskList(event: H3Event, slug: string, organizationId: string, list: Ta
   const base = tasksPath(slug)
   // An appended card leaves its list in place and supplies its own cursor page to the task's Back.
   const detailParams = { ...listParams(origin ?? list), ...(origin ? { back: listPath(base, list) } : {}) }
-  return tasksAgendaScreen({ slug, locale, controls: taskControls(slug, locale, list),
+  return tasksAgendaScreen({ slug, locale, range: list.range === 'history' ? 'today' : list.range, controls: taskControls(slug, locale, list),
     // Upcoming's cards name their own days, so its days are one list.
     lists: list.range === 'upcoming' ? [{ id: 'upcoming', title: null, cards: sections.flatMap(section => section.tasks.map(task => taskCard(task))) }].filter(({ cards }) => cards.length)
       : sections.map(section => ({ id: section.id, title: section.id === 'done' ? t('done') : null, cards: section.tasks.map(task => taskCard(task, section.id === 'open')) })),

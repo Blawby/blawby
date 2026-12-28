@@ -296,13 +296,13 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
 const emptyTasks = (locale: string): Node => ({ ...text('tasks-empty', platformText(locale, 'cms.no_tasks_here'), 'heading'), role: 'heading' })
 
 /** The Tasks list: Today's cards under the task filters, with the closed tasks a page at a time. */
-export function tasksAgendaScreen({ slug, locale, controls, lists, more }: {
-  slug: string; locale: string; controls: TaskAgendaControls
+export function tasksAgendaScreen({ slug, locale, range, controls, lists, more }: {
+  slug: string; locale: string; range: TodayRange; controls: TaskAgendaControls
   lists: Array<{ id: string; title: string | null; cards: TodayItem[] }>
   more?: { label: string; document: NonNullable<Route['document']> }
 }): LayoutScreen {
   const last = lists.at(-1)
-  return { title: controls.title, header_dismiss: true, back_to: dashboardBackTo(slug, `/dashboard/${encodeURIComponent(slug)}`), presentation: dashboardPresentation,
+  return { title: controls.title, header_dismiss: true, back_to: dashboardBackTo(slug, workspaceTodayPath(slug, range)), presentation: dashboardPresentation,
     layout: tasksAgendaLayout(agendaStyles(), locale, controls, [
         ...lists.flatMap(list => [...list.title ? [{ ...text('tasks-section:' + list.id, list.title, 'heading'), role: 'heading' as const }] : [], agendaList('tasks-list:' + list.id, list.cards, locale)]),
         ...more && last ? [{ ...text('tasks-more', more.label, 'secondary'), action: { kind: 'append' as const, document: more.document, list_id: 'tasks-list:' + last.id, control_id: 'tasks-more' } }] : [],

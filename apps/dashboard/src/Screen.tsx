@@ -108,14 +108,32 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const origin = host.apiBaseUrl
   const routeUrl = route ? new URL(route, origin) : undefined
   const searchOpen = routeUrl?.searchParams.get('search') === '1' || Boolean(routeUrl?.searchParams.get('q'))
-  const pendingSearch = useRef<{ key: string; to: string; timer: ReturnType<typeof setTimeout>; apply(target: LayoutRoute): LayoutRoute }>(undefined)
+  const searchRoute = searchOpen && route ? routeKey(route, origin) : undefined
+  const pendingSearch = useRef<{
+    key: string
+    to: string
+    sentTo?: string
+    timer?: ReturnType<typeof setTimeout>
+    apply(target: LayoutRoute): LayoutRoute
+  }>(undefined)
   const cancelSearch = useCallback(() => {
     const pending = pendingSearch.current
     pendingSearch.current = undefined
     clearTimeout(pending?.timer)
     return pending
   }, [])
-  useLayoutEffect(() => () => { cancelSearch() }, [cancelSearch, covered, routeUrl?.pathname, searchOpen])
+  useLayoutEffect(() => {
+    // Discard the edit as soon as browser history moves, before the restored route commits.
+    if (Platform.OS === 'web' && searchOpen && !covered) window.addEventListener('popstate', cancelSearch)
+    return () => {
+      if (Platform.OS === 'web' && searchOpen && !covered) window.removeEventListener('popstate', cancelSearch)
+      cancelSearch()
+    }
+  }, [cancelSearch, covered, routeUrl?.pathname, searchOpen])
+  useLayoutEffect(() => {
+    const pending = pendingSearch.current
+    if (pending && pending.sentTo !== searchRoute) cancelSearch()
+  }, [cancelSearch, searchRoute])
   const due = useRef<string | undefined>(undefined)
   const refresh = useCallback(async () => {
     due.current = undefined
@@ -308,7 +326,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         if (pending && value.presentation === 'page') {
           if (node.kind === 'text' && (node.selected !== undefined || node.input_key === pending.key)) value = pending.apply(value)
           else if (resolveDashboardRoute(value.to)?.id === 'organization-task') {
-            // A quick tap opens the job before the search has committed. Return to the search, without a stale page cursor.
+            // A job in the previous results still carries their Back target and cursor.
             const detail = new URL(value.to, origin)
             const results = new URL(pending.to, origin)
             if (results.searchParams.has('category')) detail.searchParams.set('back', pending.to)
@@ -320,7 +338,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       void handlers.current.perform(value, node.id, item)
     },
     search: (target: LayoutRoute, key: string, query: string, immediate: boolean) => {
-      cancelSearch()
+      const previous = cancelSearch()
       const text = query.trim()
       // A URL with only a query can open the field too. Keep it open when a chip applies a cleared query.
       const open = new URL(target.to, origin).searchParams.get('search')
@@ -336,12 +354,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         ...route, to: withQuery(route.to),
         ...(route.document && { document: { ...route.document, endpoint: withQuery(route.document.endpoint) } }),
       })
+      const next = apply({ ...target, replace: true })
+      const pending: NonNullable<typeof pendingSearch.current> = { key, to: next.to, apply, sentTo: previous?.sentTo }
+      pendingSearch.current = pending
       const navigate = () => {
-        pendingSearch.current = undefined
-        void handlers.current.perform(apply({ ...target, replace: true }))
+        pending.timer = undefined
+        pending.sentTo = routeKey(next.to, origin)
+        void handlers.current.perform(next)
       }
       if (immediate) navigate()
-      else pendingSearch.current = { key, to: withQuery(target.to), apply, timer: setTimeout(navigate, 250) }
+      else pending.timer = setTimeout(navigate, 250)
     },
     deviceAction: (command: DeviceCommand) => void handlers.current.deviceAction(command),
     dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),
@@ -351,8 +373,15 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const searchButton = useRef<React.ComponentRef<typeof Pressable>>(null)
   const searchToggle = head && findLayoutNode(head, node => node.kind === 'icon' && Boolean(node.input_key) && node.action?.kind === 'route')
   const isSearchField = (node: DashboardLayoutNode) => node.kind === 'search' && node.input_key === searchToggle?.input_key
-  const searchExpanded = Boolean(screen && searchOpen && searchToggle &&
-    (findLayoutNode(screen.layout.header, isSearchField) || findLayoutNode(screen.layout.body, isSearchField)))
+  const searchField = screen && searchToggle &&
+    (findLayoutNode(screen.layout.header, isSearchField) || findLayoutNode(screen.layout.body, isSearchField))
+  const searchExpanded = Boolean(searchOpen && searchField)
+  const routeQuery = searchField?.input_key ? routeUrl?.searchParams.get(searchField.input_key) ?? '' : undefined
+  useLayoutEffect(() => {
+    // The address can commit while the previous results and their actions are still on screen.
+    const pending = pendingSearch.current
+    if (pending?.sentTo && pending.timer === undefined && pending.sentTo === searchRoute && searchField?.text === routeQuery) cancelSearch()
+  }, [cancelSearch, routeQuery, searchField?.text, searchRoute])
   const searchTrigger = useMemo(() => searchToggle && { id: searchToggle.id, ref: searchButton, expanded: searchExpanded }, [searchToggle, searchExpanded])
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !layoutInk) return null

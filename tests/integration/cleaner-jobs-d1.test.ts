@@ -648,6 +648,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const readOfferedToday = (userId: string) => readToday({ slug: ORG, userId, range: 'today', now: at(day(27), '09:00'), document: true })
     const taskCardId = `task:${gusClean.id}`
     const cleanerToday = await readOfferedToday(cara.principal.userId)
+    const cleanTitle = cleanerToday.cards.find(card => card.id === taskCardId)?.headline
+    assert.equal(cleanTitle, 'Clean up after Gus')
+    const matchingCleans = await listTasks(db, cara, { range: 'today', assignee: 'all', kind: 'turnover', q: cleanTitle }, at(day(27), '09:00'))
+    assert.deepEqual(matchingCleans.sections.flatMap(section => section.tasks.map(task => [task.id, task.title])), [[gusClean.id, cleanTitle]])
     const cardNode = cleanerToday.document?.screen.layout.body.children?.find(node => node.id === 'today-list')
       ?.children?.find(node => node.id === `today-item:${taskCardId}`)
     assert.ok(cardNode)

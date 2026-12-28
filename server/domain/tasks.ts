@@ -566,7 +566,7 @@ interface Context {
   people: Map<string, { name: string; userId: string }>
   users: Map<string, string>
   /** An offering by id; a task's offering without a name is a broken record. */
-  product: (id: string) => { name: string; kind: ProductKind; imageUrl: string | null; checklist: HomeTurnoverChecklist['items'] } | null
+  product: (id: string) => { name: string; kind: ProductKind; imageUrl: string | null; checklist: HomeTurnoverChecklist['items']; host_member_id: string | null } | null
   locations: Map<string, string>
   stay: (id: string) => StayFacts | null
   arrival: (stay: StayFacts) => StayFacts | null
@@ -636,7 +636,9 @@ function taskContextQueries(organizationId: string | { sql: string }, listed: { 
     query(`SELECT ${STAY_FACTS} FROM ${stays} WHERE s.organization_id = ${org} AND s.product_session_id IS NULL AND s.id IN (SELECT id FROM listed_stays)`),
     query(`SELECT id, json_extract(payload_json, '$.guest.name') AS guest_name, json_extract(payload_json, '$.participant.title') AS participant
       FROM conversations WHERE organization_id = ${org} AND kind = 'booking' AND booking_id IN (SELECT id FROM listed_bookings)`),
-    query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name, ${checklistColumnsSql('c')}
+    query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name, ${checklistColumnsSql('c')},
+        CASE WHEN c.product_id IS NOT NULL THEN (SELECT ${jobAssigneeSql('b.organization_id', 'b.assigned_member_id')} FROM product_booking_configs b
+          WHERE b.organization_id = p.organization_id AND b.product_id = p.id) END AS host_member_id
       FROM products p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
       WHERE p.organization_id = ${org} AND p.id IN (SELECT id FROM listed_products)`),
     pictures,
@@ -666,7 +668,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
     = results.map(result => result.results) as [
       Array<{ slug: string; vertical: string }>, Array<{ id: string; userId: string; name: string }>, Array<{ id: string; title: string }>,
       DeliveryTaskMessage[], BookedRow[], StayRow[], Array<{ id: string; guest_name: string | null; participant: string | null }>,
-      Array<{ id: string; name: string | null; kind: ProductKind } & { [K in keyof ChecklistColumns]: ChecklistColumns[K] | null }>, unknown[],
+      Array<{ id: string; name: string | null; kind: ProductKind; host_member_id: string | null } & { [K in keyof ChecklistColumns]: ChecklistColumns[K] | null }>, unknown[],
       Array<{ task_id: string; message_id: string; body: string | null } & (MessagePhotoRow | { owner_id: null })>,
       Array<{ id: string; conversation_id: string; guest_name: string | null; participant: string | null; body: string | null }>,
       Array<{ id: string; number: number; conversation_id: string | null; guest_name: string | null; delivery_method: string; items: string; first_product_id: string | null; country: string | null }>,
@@ -702,7 +704,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
       if (!product) return null
       if (!product.name?.trim()) throw new Error(`Product ${product.id} has no name for this task`)
       return { name: product.name, kind: product.kind, imageUrl: ownerPicture('product', placements.get(id) ?? [], [])?.imageUrl ?? null,
-        checklist: checklists.get(product.id) ?? [] }
+        checklist: checklists.get(product.id) ?? [], host_member_id: product.host_member_id }
     },
     locations: new Map(locations.map(location => [location.id, location.title])),
     stay,
@@ -943,7 +945,7 @@ function present(row: TaskCardRow, viewer: TaskViewer, context: Context, now: Da
   const mine = assignee?.you ?? false
   const reachable = viewer.manage || mine || PERSON_WORK.has(row.kind) || row.kind === 'booking_change'
   const awaitingPost = Boolean(row.awaiting_first_post) && !available
-  const closePending = awaitingPost && acceptedByViewer(row, viewer)
+  const closePending = awaitingPost && requiresAssigneeJobPost(row, viewer, product?.host_member_id)
   const personClosed = (row.status === 'done' || row.status === 'skipped') && row.closed_by_user_id !== null
   const confirmed = row.kind === 'turnover' && Boolean(row.accepted_member_id) && row.accepted_member_id === row.assigned_member_id
   const confirmation: TaskView['confirmation'] = row.kind !== 'turnover' || row.status !== 'open' ? null : {
@@ -1334,8 +1336,9 @@ export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, 
   return (await detail.read(rows, viewer.principal)).task
 }
 
-function acceptedByViewer(task: Pick<TaskRow, 'kind' | 'accepted_member_id' | 'assigned_member_id'>, viewer: TaskViewer): boolean {
-  return task.kind === 'turnover' && task.accepted_member_id === viewer.memberId && task.assigned_member_id === viewer.memberId
+function requiresAssigneeJobPost(task: Pick<TaskRow, 'kind' | 'accepted_member_id' | 'assigned_member_id' | 'claim_role'>, viewer: TaskViewer, hostMemberId: string | null | undefined): boolean {
+  return task.kind === 'turnover' && task.assigned_member_id === viewer.memberId
+    && (task.accepted_member_id === viewer.memberId || (!viewer.manage && task.claim_role === null && task.assigned_member_id !== hostMemberId))
 }
 
 const missingAssigneeJobPostSql = (task: string) => `NOT EXISTS (SELECT 1 FROM conversations c
@@ -1683,7 +1686,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const itemOrder = checked ? checked.items.filter(item => itemPhotos.has(item.id)).map(item => item.id) : []
   const photos = [...itemOrder.map(id => itemPhotos.get(id)!), ...input.photos ?? []]
   const authored = note !== null || photos.length > 0 || checked !== null || skippedChecklist
-  const requiresJobPost = acceptedByViewer(current, viewer)
+  const requiresJobPost = requiresAssigneeJobPost(current, viewer, current.product_id ? context.product(current.product_id)?.host_member_id : null)
   // A job closes in its conversation too: "Done" is the person's own message there, and nobody is alerted.
   // The conversation that carries this job is the one its automatic post went to, and the closer must still sit in it.
   // A maintenance job's conversation is its place's, with no booking.
@@ -1719,10 +1722,13 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
     guard: participantGuard('c', viewer.principal.userId, 'member'),
   }) : null
   try {
+    // The same conversation must still carry the assignment when the close commits.
+    const assignment = requiresJobPost ? conversation! : null
     await executeBatch(db, [{
       query: `UPDATE tasks SET status = ?, closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open'`,
-      params: [input.status, now, viewer.principal.userId, now, organizationId, taskId, current.version],
+        WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open'${assignment ? ` AND (${assignment.query}) = ?` : ''}`,
+      params: [input.status, now, viewer.principal.userId, now, organizationId, taskId, current.version,
+        ...(assignment ? [...assignment.params, thread!.id] : [])],
     },
     // Everything after this is this request's own close: a close that lost to another one fails the batch here.
     { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_VERSION_CONFLICT') END" },

@@ -2519,10 +2519,10 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
     query: nightsByHome(PUSH_FIELDS, `SELECT push.product_id, push.date, push.state, push.detail,
         CASE WHEN mapping.enabled = 1 AND push.state = 'pushed'
           THEN json_extract(push.sent_json, '$.min_stay_arrival') END AS sent_minimum
-      FROM channel_night_pushes push
-      JOIN product_channel_mappings mapping ON mapping.product_id = push.product_id
-        AND mapping.provider = push.provider AND mapping.organization_id = push.organization_id
-      WHERE push.organization_id = ${org} AND push.product_id IN (${ids}) AND push.date >= ? AND push.date < ?`),
+      FROM product_channel_mappings mapping
+      CROSS JOIN channel_night_pushes push ON push.product_id = mapping.product_id
+        AND push.provider = mapping.provider AND push.organization_id = mapping.organization_id
+      WHERE mapping.organization_id = ${org} AND mapping.product_id IN (${ids}) AND push.date >= ? AND push.date < ?`),
     params: [...organization.params!, ...products.params!, from, to],
   }] : [])]
 }

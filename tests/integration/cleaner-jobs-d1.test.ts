@@ -582,6 +582,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual((await jobRow(repairThread!.id)).slice(0, 4), ['Porch lamp', 'Cabin', 'Squeaky gate · Skipped', false])
     const again = await reopenTask(db, fixerViewer, lamp.id, { version: (await closeTask(db, fixerViewer, relit.id, { status: 'done', env })).version })
     assert.deepEqual((await jobRow(repairThread!.id)).slice(0, 4), ['Porch lamp', 'Cabin', `Due ${repairDue}\nBulbs are in the shed.`, true])
+    const matchingRepairs = await listTasks(db, fixerViewer, { range: 'today', assignee: 'all', kind: 'maintenance', q: 'bulbs' }, at(day(5), '10:12'))
+    assert.deepEqual(matchingRepairs.sections.flatMap(section => section.tasks.map(task => [task.id, task.card?.detail])),
+      [[lamp.id, 'Bulbs are in the shed.']])
     await closeTask(db, fixerViewer, again.id, { status: 'done', env })
     await reopenTask(db, fixerViewer, hinge.id, { version: passed.version })
     // Fran stops doing maintenance: her open repair goes to the owner, she is told it is no longer hers, and it leaves her view.

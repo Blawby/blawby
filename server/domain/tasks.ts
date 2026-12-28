@@ -1308,6 +1308,9 @@ export function taskStatusLabelKey(task: Pick<TaskRow, 'kind' | 'status'>) {
 /** Today's open work in the owner's order: overdue work, failed deliveries, turnovers, then everything else. */
 const TODAY_ORDER: Record<TaskKind, number> = { message_delivery: 0, turnover: 1, maintenance: 1, booking_review: 2, booking_change: 2, custom: 3, order_fulfillment: 2 }
 
+/** Notes shown on both Today and Full Tasks cards belong to the viewer's open work. */
+const taskCardNotesSql = (member: string) => `CASE WHEN t.status = 'open' AND t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${member} THEN t.notes END`
+
 function taskSearch(q: string) {
   const name = "json_extract(r.payload_json, '$.guest.name')"
   const guest = `CASE
@@ -1319,6 +1322,7 @@ function taskSearch(q: string) {
     END`
   const fields = {
     title: 't.title',
+    notes: taskCardNotesSql('m.id'),
     template_title: 'message.template_title',
     order_number: 'CAST(o.number AS TEXT)',
     place_name: "COALESCE(CASE WHEN p.kind = 'stay' THEN home.internal_name ELSE p.name END, place.title)",
@@ -1639,7 +1643,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: stri
           ORDER BY c.created_at DESC, c.id LIMIT 1) AS team_conversation_id
       FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id, t.dedupe_key,
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
-          CASE WHEN t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${viewer.member} THEN t.notes END AS notes,
+          ${taskCardNotesSql(viewer.member)} AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
           t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer, ${viewerDoesSql(viewer)} AS viewer_does,
           (SELECT u.name FROM user u WHERE u.id = t.created_by_user_id) AS creator_name, COALESCE(t.created_by_user_id = ${viewer.user}, 0) AS created_by_viewer,

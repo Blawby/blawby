@@ -423,7 +423,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   // The steps the reader came through: Back returns to them, so a step the server skipped is skipped again.
   const [visited, setVisited] = useState<string[]>([])
   // Beside its review, the first step is written where the review reads it, and the form is on its last step throughout.
-  const beside = useBreakpoints().lg && doc.steps_beside && steps ? steps[0] : undefined
+  const { md, lg } = useBreakpoints()
+  const beside = lg && doc.steps_beside && steps ? steps[0] : undefined
   const back = useContext(SurfaceBack)
   const closeLabel = useContext(CloseLabel)
   const inset = useContext(SurfaceInset)
@@ -1344,7 +1345,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     {introduction ? <View style={{ gap: 24 }}><Image testID="setup-introduction-art" source={image(introduction.image)} resizeMode="contain" style={{ width: '100%', height: 280 }} /><View>{introduction.progress ? <Text style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{introduction.progress.label}</Text> : null}<SetupStepHeading title={introduction.title} detail={introduction.detail} ink={ink} /></View></View> : stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} /> : step && (step.progress || step.detail || step.instructions?.length || step.rows?.length) ? <View style={{ gap: 10 }}>
       {step.progress || step.detail ? <Text style={{ color: ink.secondary }}>{[step.progress, step.detail].filter(Boolean).join(' · ')}</Text> : null}
       {step.instructions?.map(instruction => <Text key={instruction} style={{ color: ink.text, lineHeight: 22 }}>{instruction}</Text>)}
-      {step.rows?.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} active={false} busy={busy} press={() => {
+      {step.rows?.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} md={md} active={false} busy={busy} press={() => {
         if (row.to) go(row.to)
         else if (row.external_url) void host.openRoute({ to: row.external_url, presentation: 'external' })
       }} />)}

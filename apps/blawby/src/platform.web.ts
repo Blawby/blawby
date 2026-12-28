@@ -4,7 +4,9 @@ import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
 import { preloadScreen, widthNow } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
-import { paintedLevels, resolveDashboardLevels } from '../../../shared/dashboard-route'
+import { businessCalendarDefaultLink, businessCalendarLink } from '../../../shared/business-calendar'
+import { calendarHomesOperation } from '../../../shared/dashboard-first-paint'
+import { paintedLevels, resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
@@ -68,7 +70,15 @@ let documents = paint?.documents
 const arrival = paint ? [paint.url, ...paint.opened] : []
 // Their screens' code is run before the app first draws, as the page downloads it beside the app's own: a pane that opens on arrival then draws on
 // the render that opens it instead of waiting for its code (React holds a screen that waits for code for up to 300ms).
-for (const level of arrival.flatMap(url => resolveDashboardLevels(url))) void preloadScreen(level.screen, documents?.[level.documentPath])
+for (const level of arrival.flatMap(url => resolveDashboardLevels(url))) {
+  const value = documents?.[level.documentPath]
+  void preloadScreen(level.screen, value)
+  // A bare Calendar can resolve to All Homes. The tab names that same view explicitly.
+  if (level.screen === 'business_calendar' && level.org && paint?.url === businessCalendarLink(level.org).to && calendarHomesOperation(value)) {
+    const tab = resolveDashboardRoute(businessCalendarDefaultLink(level.org, 'all_homes').to)!
+    documents = { ...documents, [tab.documentPath]: value }
+  }
+}
 const calendarFrame = document.getElementById(dashboardFrameId)
 if (calendarFrame?.hasAttribute('data-calendar-frame')) {
   // The inline frame can fetch the editor scripts before Expo boots. Once the row can paint,

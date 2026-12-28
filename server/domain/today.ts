@@ -41,7 +41,7 @@ import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
 import { matchesSearch } from '~/shared/search'
-import { taskCountControls, taskCountPath, taskCountScope } from '~/server/utils/tasks-screen'
+import { taskCountControls, taskCountPath, taskCountScope, tasksPath } from '~/server/utils/tasks-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { catalogFilterLink } from '~/shared/catalog-routes'
@@ -192,7 +192,7 @@ async function presentToday(
     return new URL(buildPostLoginUrl({ redirect: path }), platformOrigin(input.presentation.env)).href
   }
   const taskBack = input.document ? new URLSearchParams({ back: taskCount ? taskCountPath(viewer.slug, taskCount) : workspaceTodayPath(viewer.slug, range, category) }).toString() : null
-  const taskDetail = (id: string) => taskBack === null ? null : webEditor(`/dashboard/${encodeURIComponent(viewer.slug)}/tasks/${encodeURIComponent(id)}?${taskBack}`, true)
+  const taskDetail = (id: string) => taskBack === null ? null : webEditor(`${tasksPath(viewer.slug)}/${encodeURIComponent(id)}?${taskBack}`, true)
   const today = localDatesAt(now)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
   const time = viewerClock(event, locale)
@@ -606,7 +606,9 @@ async function presentToday(
   const q = taskCount?.filters.q
   // Search the cards behind the count. Full Tasks also indexes fields this agenda does not expose.
   const shownCards = category === undefined ? cards : cards.filter(card => todaySection(card) === category &&
-    (!assigned || assigned.has(card.id)) && (!q || matchesSearch(q, [card.headline, card.line, card.when])))
+    (!assigned || assigned.has(card.id)) && (!q || matchesSearch(q, [
+      card.headline, card.line, card.when, card.to || card.claim || card.done ? card.action.detail : null,
+    ])))
   const categoryLinks: Array<{ key: string; to: string }> = []
   const fullScreen = (key: string, path: string) => categoryLinks.push({
     key, to: path,
@@ -684,6 +686,7 @@ async function presentToday(
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections,
       context.editorHomes, refreshSeconds, { released, category, categoryLinks,
+        tasksUrl: category ? undefined : webEditor(tasksPath(viewer.slug) + (range === 'upcoming' ? '?range=upcoming' : '')),
         taskControls: taskCount && taskCountControls(viewer.slug, locale, taskCount, released ? webEditor : undefined),
       },
     ),

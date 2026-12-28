@@ -438,10 +438,20 @@ test('Today shows every booking type as one card for its own business, with the 
       assert.equal(open.to, inn.cards[index]!.to)
       assert.equal(resolveDashboardRoute(open.to)?.org, 'inn')
     }
-    const androidAction = stayCard(await readDocument(upcomingPath, { authorization: `Bearer ${token}` }))?.action
+    const androidDocument = await readDocument(upcomingPath, { authorization: `Bearer ${token}` })
+    const androidAction = stayCard(androidDocument)?.action
     assert.equal(androidAction?.kind, 'route')
     assert.equal(androidAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.ok(androidAction.draft?.includes(directions))
+    const tasksEntry = (document: unknown) => todayScreenResponseSchema.parse(document).screen.layout.header.children
+      ?.find(node => node.id === 'today-views')?.children?.find(node => node.id === 'today-tasks')?.action
+    const upcomingTasks = tasksEntry(upcomingDocument)
+    const installedTasks = tasksEntry(androidDocument)
+    assert.ok(upcomingTasks?.kind === 'route' && upcomingTasks.presentation === 'page')
+    assert.equal(upcomingTasks.to, '/dashboard/inn/tasks?range=upcoming')
+    assert.ok(installedTasks?.kind === 'route' && installedTasks.presentation === 'external')
+    const handoff = new URL(installedTasks.to)
+    assert.deepEqual([handoff.pathname, handoff.searchParams.get('redirect')], ['/api/post-login', upcomingTasks.to])
 
     const reservation = catalogScreenDocumentSchema.parse(await readDocument(bookingScreenEndpoint('inn', stay.id, 'detail', { back: `/dashboard/inn/calendar/reservation/${stay.id}` })))
     assert.deepEqual([metrics().batchRoundTrips, metrics().singleStatementRoundTrips], [1, 0])

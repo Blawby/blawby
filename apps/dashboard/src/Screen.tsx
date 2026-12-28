@@ -108,7 +108,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const origin = host.apiBaseUrl
   const routeUrl = route ? new URL(route, origin) : undefined
   const searchOpen = routeUrl?.searchParams.get('search') === '1' || Boolean(routeUrl?.searchParams.get('q'))
-  const pendingSearch = useRef<{ timer: ReturnType<typeof setTimeout>; apply(target: LayoutRoute): LayoutRoute }>(undefined)
+  const pendingSearch = useRef<{ key: string; timer: ReturnType<typeof setTimeout>; apply(target: LayoutRoute): LayoutRoute }>(undefined)
   const cancelSearch = useCallback(() => {
     const pending = pendingSearch.current
     pendingSearch.current = undefined
@@ -305,7 +305,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     action: (value: DashboardLayoutAction, node: DashboardLayoutNode, item?: string) => {
       if (value.kind === 'route') {
         const pending = cancelSearch()
-        if (pending && value.presentation === 'page' && node.kind === 'text' && node.selected !== undefined) value = pending.apply(value)
+        if (pending && value.presentation === 'page' && node.kind === 'text' && (node.selected !== undefined || node.input_key === pending.key)) value = pending.apply(value)
       }
       void handlers.current.perform(value, node.id, item)
     },
@@ -330,7 +330,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         void handlers.current.perform(apply({ ...target, replace: true }))
       }
       if (immediate) navigate()
-      else pendingSearch.current = { apply, timer: setTimeout(navigate, 250) }
+      else pendingSearch.current = { key, apply, timer: setTimeout(navigate, 250) }
     },
     deviceAction: (command: DeviceCommand) => void handlers.current.deviceAction(command),
     dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),

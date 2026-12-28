@@ -432,7 +432,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     const job = jobs[0]
     const jobActions = Object.fromEntries(jobs.flatMap(({ post, task_id }) => post ? [[post.id, task_id] as const] : []))
     const jobChecklists = jobs.flatMap(({ post, has_checklist }) => post && has_checklist ? [post.id] : [])
-    const jobResponses = Object.fromEntries(jobs.flatMap(({ post, task_id, version, respond }) => post && respond ? [[post.id, { task_id, version }] as const] : []))
+    const jobResponses = Object.fromEntries(jobs.flatMap(({ post, task_id, version, respond }) => post?.turnover && respond ? [[post.id, { task_id, version }] as const] : []))
     const managesBookingGuests = context.booking_type !== null || (role === 'member' && conversation.kind === 'booking' && conversation.booking_id !== null)
     const activityPath = context.booking_type ? accountActivityPath(context.booking_type, conversation.id) : null
     const [groupCapabilities, canReadOrder] = await Promise.all([

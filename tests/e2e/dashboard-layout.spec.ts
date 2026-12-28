@@ -5062,8 +5062,10 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('restaurant')
     const permissionSheet = page.getByTestId('notification-offer')
     await page.addLocatorHandler(permissionSheet, () => permissionSheet.getByTestId('notification-dismiss').click())
+    const todayPath = `/dashboard/${tenant.slug}`
+    const tasksPath = `${todayPath}/tasks`
     await page.setViewportSize(PHONE)
-    await open(page, `/dashboard/${tenant.slug}`)
+    await open(page, todayPath)
     await page.getByRole('button', { name: 'Add task', exact: true }).click()
     const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
     await expect(task.getByLabel(/^What needs doing/)).toBeVisible()
@@ -5092,7 +5094,37 @@ test.describe('dashboard pane hierarchy', () => {
     }
     await page.setViewportSize(PHONE)
     await page.emulateMedia({ colorScheme: 'light' })
-    const filteredPath = `/dashboard/${tenant.slug}?category=task`
+    const todayViews = page.getByTestId('today-views')
+    await expect(todayViews.getByTestId('today-ranges')).toBeVisible()
+    const tasksEntry = todayViews.getByTestId('today-tasks')
+    await expect(tasksEntry).toHaveAttribute('href', tasksPath)
+    await expect(tasksEntry).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-entry-phone.png') })
+    await tasksEntry.click()
+    await expect(page).toHaveURL(url => url.pathname + url.search === tasksPath)
+    const tasksPanel = page.locator('#dashboard-panel-organization-tasks')
+    const tasksBody = tasksPanel.getByTestId('tasks-body')
+    await expect(tasksBody.getByTestId(`today-item:task:${id}`)).toBeVisible()
+    const tasksHeader = page.getByTestId('tasks-header')
+    const toggleSearch = tasksHeader.getByTestId('tasks-search-toggle')
+    const search = tasksHeader.getByTestId('tasks-search')
+    const firstTask = tasksBody.getByTestId(/^today-item:task:/).first()
+    const firstTaskPosition = () => firstTask.evaluate(card => {
+      const { left, top } = card.getBoundingClientRect()
+      return { id: card.getAttribute('data-testid'), left, top }
+    })
+    await expect(firstTask).toBeInViewport()
+    await expect(toggleSearch).toBeInViewport()
+    await expect(search).toHaveCount(0)
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    const beforeSearch = await firstTaskPosition()
+    await toggleSearch.click()
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('')
+    await expect.poll(firstTaskPosition).toEqual(beforeSearch)
+
+    await open(page, todayPath)
+    const filteredPath = `${todayPath}?category=task`
     const taskHeading = page.getByRole('heading', { name: /^You have \d+ tasks?$/ })
     const taskCount = taskHeading.getByRole('link', { name: /^\d+ tasks?$/ })
     await expect(taskCount).toHaveAttribute('href', filteredPath)
@@ -5102,11 +5134,13 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(taskCount).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(url => url.pathname + url.search === filteredPath)
-    const returnToToday = page.getByTestId('tasks-header').getByTestId('today-view-all')
+    const returnToToday = tasksHeader.getByTestId('today-view-all')
     await expect(returnToToday).toHaveText('Back')
-    await expect(returnToToday).toHaveAttribute('href', `/dashboard/${tenant.slug}`)
-    await expect(page.getByTestId('task-range-row').getByTestId('today-full-tasks')).toHaveAttribute('href', `/dashboard/${tenant.slug}/tasks`)
-    await expect(page.getByTestId('task-range-row').getByTestId('today-full-tasks')).toBeInViewport({ ratio: 1 })
+    await expect(returnToToday).toHaveAttribute('href', todayPath)
+    await expect(page.getByTestId('today-tasks')).toHaveCount(0)
+    const fullTasks = page.getByTestId('task-range-row').getByTestId('today-full-tasks')
+    await expect(fullTasks).toHaveAttribute('href', tasksPath)
+    await expect(fullTasks).toBeInViewport({ ratio: 1 })
     await expect(page.getByTestId('task-kind-all')).toHaveAttribute('aria-selected', 'false')
     await expect(page.getByTestId('task-filter-today')).toBeInViewport({ ratio: 1 })
     await expect(page.getByTestId('task-kinds').getByTestId('task-kind-maintenance')).toHaveAttribute('href', `/dashboard/${tenant.slug}/tasks?kind=maintenance`)
@@ -5126,6 +5160,26 @@ test.describe('dashboard pane hierarchy', () => {
     await back.click()
     await expect(page).toHaveURL(url => url.pathname + url.search === filteredPath)
     await expect(openTask).toBeVisible()
+
+    await toggleSearch.click()
+    await expect(search).toBeFocused()
+    const prefix = title.slice(0, -2)
+    await search.fill(prefix)
+    const searchParams = new URLSearchParams({ q: prefix, search: '1' })
+    const searchedCountPath = `${filteredPath}&${searchParams}`
+    const searchedTasksPath = `${tasksPath}?${searchParams}`
+    await expect(page).toHaveURL(url => {
+      url.searchParams.sort()
+      return url.pathname + url.search === searchedCountPath
+    })
+    await expect(fullTasks).toHaveAttribute('href', searchedTasksPath)
+    await search.fill(title)
+    await fullTasks.click()
+    await expect(page).toHaveURL(url => url.pathname === tasksPath && url.searchParams.get('q') === title && url.searchParams.get('search') === '1')
+    await expect(tasksPanel.getByTestId('tasks-search')).toHaveValue(title)
+    await expect(tasksBody.getByTestId(`today-item:task:${id}`)).toBeVisible()
+
+    await open(page, filteredPath)
     const completed = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `${taskCollectionPath(tenant.organizationId)}/${id}/complete`)
     await item.getByRole('button', { name: 'Mark as done', exact: true }).click()
     const closed = await completed

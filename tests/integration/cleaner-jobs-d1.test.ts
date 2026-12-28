@@ -751,6 +751,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const reopened = await reopenTask(db, ownerViewer, annTurnover.id, { version: (await taskRow(`turnover:${ann.id}`))!.version })
     const closedWithoutChecklist = await closeTask(db, ownerViewer, annTurnover.id, { status: 'done', env })
     assert.equal(await db.prepare('SELECT body FROM messages WHERE dedupe_key = ?').bind(`task-closed:${annTurnover.id}:${reopened.version + 1}`).first<string>('body'), 'Done without the checklist')
+    const closedDetail = resolveDashboardRoute(`/dashboard/${ORG}/tasks/${annTurnover.id}`)
+    assert.ok(closedDetail?.id === 'organization-task')
+    assert.equal((await readTaskDetail(closedDetail.documentPath)).find(row => row.id === 'conversation')?.to,
+      `/dashboard/${ORG}/messages/${annThread.id}`)
 
     // Section 8: the home's cleaners, first first. A clean goes to the first; Can't do it hands it to the next, then to the host.
     for (const [id, name] of [['cara', 'Cara Clean'], ['dot', 'Dot Dust']]) {
@@ -813,9 +817,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // The assignment changes before the queue can seat the new cleaner and post the job.
     await assert.rejects(conversationPageFor(db, env, dot.principal, eveThread.id), { status: 404 })
     const handoverPlan = prepareTask(eveClean.id)
-    const handoverMembership = membershipBySlugQuery(ORG, dot.principal.userId)
-    const handoverDetail = async () => handoverPlan.jobConversation(await executeBatch(db, handoverPlan.queries.map(query => withViewer(handoverMembership, query))))
-    assert.deepEqual(await handoverDetail(), { outcomeConversationId: null, awaitingFirstPost: true })
+    const handoverDetail = async (viewer = dot) => {
+      const membership = membershipBySlugQuery(ORG, viewer.principal.userId)
+      const rows = await executeBatch(db, handoverPlan.queries.map(query => withViewer(membership, query)))
+      const { can: { accept, decline } } = await handoverPlan.read(rows, viewer)
+      return { ...handoverPlan.jobConversation(rows), accept, decline }
+    }
+    assert.deepEqual(await handoverDetail(), { outcomeConversationId: null, awaitingFirstPost: true, accept: false, decline: false })
+    assert.equal((await handoverDetail(ownerViewer)).awaitingFirstPost, true)
     for (const answer of [acceptTask, declineTask]) {
       await assert.rejects(answer(db, dot, eveClean.id, { version: reassigned.version, reason: null }),
         { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
@@ -823,7 +832,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.equal((await taskRow(`turnover:${eve.id}`))!.version, reassigned.version)
     assert.equal(await db.prepare('SELECT id FROM messages WHERE dedupe_key = ?').bind(`task-response:${eveClean.id}:${reassigned.version + 1}`).first(), null)
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:31'))
-    assert.deepEqual(await handoverDetail(), { outcomeConversationId: eveThread.id, awaitingFirstPost: false })
+    assert.deepEqual(await handoverDetail(), { outcomeConversationId: eveThread.id, awaitingFirstPost: false, accept: true, decline: true })
+    assert.equal((await handoverDetail(ownerViewer)).awaitingFirstPost, false)
     const nextCleanerPage = await conversationPageFor(db, env, dot.principal, eveThread.id)
     assert.equal(nextCleanerPage.job_responses?.[assignmentPost.id], undefined)
     assert.deepEqual(Object.values(nextCleanerPage.job_responses ?? {}).map(response => response.task_id), [eveClean.id])
@@ -907,8 +917,26 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:32'))
     await acceptTask(db, cara, fayClean.id, { version: fayClean.version })
     assert.equal((await getTask(db, ownerViewer, fayClean.id)).confirmation?.label, 'Confirmed by Cara')
-    // Handed to someone else and back by hand, it is confirmed only once Cara accepts again.
-    for (const memberId of ['m-dot', 'm-cara']) await updateTask(db, ownerViewer, fayClean.id, { version: (await taskRow(`turnover:${fay.id}`))!.version, assigned_member_id: memberId })
+    // The owner already sits in the thread when taking the clean by hand. The old post is still there while the new assignment is queued.
+    const fayThread = (await teamThreads(owner)).find(item => item.booking_id === fay.id)
+    assert.ok(fayThread)
+    const fayPost = (await conversationPageFor(db, env, owner, fayThread.id)).entries.find(entry => entry.type === 'message' && entry.job)
+    assert.ok(fayPost?.type === 'message')
+    const ownerHandoff = await updateTask(db, ownerViewer, fayClean.id, { version: (await taskRow(`turnover:${fay.id}`))!.version, assigned_member_id: ownerViewer.memberId })
+    const ownerHandoffPage = await conversationPageFor(db, env, owner, fayThread.id)
+    const previousFayPost = ownerHandoffPage.entries.find(entry => entry.id === fayPost.id)
+    assert.ok(previousFayPost?.type === 'message' && previousFayPost.job)
+    assert.equal(ownerHandoffPage.job_actions?.[fayPost.id], fayClean.id)
+    assert.equal(ownerHandoffPage.job_responses?.[fayPost.id], undefined)
+    for (const answer of [acceptTask, declineTask]) {
+      await assert.rejects(answer(db, ownerViewer, fayClean.id, { version: ownerHandoff.version, reason: null }),
+        { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
+      const after = await conversationPageFor(db, env, owner, fayThread.id)
+      assert.equal(after.job_responses?.[fayPost.id], undefined)
+      assert.equal(await db.prepare('SELECT id FROM messages WHERE dedupe_key = ?').bind(`task-response:${fayClean.id}:${ownerHandoff.version + 1}`).first(), null)
+    }
+    // Handed back by hand, it is confirmed only once Cara accepts again.
+    await updateTask(db, ownerViewer, fayClean.id, { version: ownerHandoff.version, assigned_member_id: cara.memberId })
     assert.equal((await getTask(db, ownerViewer, fayClean.id)).confirmation?.label, 'Not confirmed yet')
     await acceptTask(db, cara, fayClean.id, { version: (await taskRow(`turnover:${fay.id}`))!.version })
     // Offered to all: the host holds it until the first cleaner to accept takes it; a race leaves exactly one holding it.

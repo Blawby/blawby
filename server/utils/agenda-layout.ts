@@ -63,7 +63,7 @@ export function businessTodayScreen(
   sections: readonly TodayHeadingSection[],
   stayEditorHomes: StayHomeWithPhotos[] | null,
   refreshSeconds: number,
-  { released, category, categoryLinks, taskControls }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; taskControls?: TaskAgendaControls },
+  { released, category, categoryLinks, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; taskControls?: TaskAgendaControls; tasksUrl?: string },
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -71,7 +71,17 @@ export function businessTodayScreen(
     styles.count_heading = { fill_width: true, align: 'center', justify: 'center', wrap: true, gap: dashboardPresentation.gap / 2 }
     styles.count_literal = { ...styles.heading, fill_width: false, font_size: 20, font_weight: 600, line_height: 28 }
   }
-  const headerChildren: Node[] = [agendaFilters(workspaceAgendaFilters(slug, locale), range, locale)]
+  const ranges = agendaFilters(workspaceAgendaFilters(slug, locale), range, locale)
+  const headerChildren: Node[] = [ranges]
+  if (tasksUrl) {
+    styles.header = { ...styles.header, gap: 8 }
+    styles.filters = { ...styles.filters, gap: 8, ...!released && { scroll_x: false } }
+    styles.today_views = { ...styles.filters, grow: true, ...(released ? { wrap: true } : { scroll_x: true }) }
+    headerChildren[0] = group('row', 'today-views', 'today_views', [ranges, {
+      ...text('today-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'filter'),
+      action: { kind: 'route', presentation: released ? 'external' : 'page', to: tasksUrl },
+    }])
+  }
   const operations: NonNullable<Node['options']> = []
   if (!taskControls && data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
     action: { kind: 'route', to: base + (range === 'today' ? '?create=task' : '?create=task&range=upcoming'),
@@ -250,7 +260,9 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
   const kindRow = (options: Node[], style = 'filters'): Node => ({
     ...group('row', 'task-kinds', style, options), accessibility_label: platformText(locale, 'cms.category'),
   })
-  const fullTasks = fullList ? { ...text('today-full-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'secondary'), action: fullList } : undefined
+  const searchKey = 'q'
+  const fullTasks = fullList ? { ...text('today-full-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'secondary'),
+    input_key: searchKey, action: fullList } : undefined
   styles.screen_title = { ...styles.action_title, grow: true, font_size: 16, line_height: 24, text_align: 'center' }
   if (released) {
     styles.filters = { ...styles.filters, fill_width: true, wrap: true }
@@ -271,7 +283,6 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
   styles.task_search = { grow: true, height: size, padding_x: 12, border_color: 'border', border_width: 1, radius: size / 2,
     foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 }
   styles.task_link = { ...styles.action_title, min_height: size, justify: 'center', max_width: 96, max_lines: 1, shrink: true }
-  const searchKey = 'q'
   const field: Node = search.field ? { id: 'tasks-search', kind: 'search', style: 'task_search', accessibility_label: search.label, text: search.field.query,
     input_key: searchKey, action: { kind: 'route', presentation: 'page', replace: true, to: search.field.to } } : titleNode
   const header = group('row', 'tasks-header', 'header', [

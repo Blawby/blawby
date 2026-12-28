@@ -1418,16 +1418,19 @@ export function prepareTask(taskId: string, { includeOutcomeConversation = true,
       CASE WHEN t.status = 'open' AND t.kind IN ('turnover', 'maintenance') AND t.assigned_member_id IS NOT NULL
         THEN CASE
           WHEN t.assigned_member_id = ${BATCH_VIEWER.member} THEN t.outcome_conversation_id IS NULL
-          WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN NOT EXISTS (
-            SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.organization_id = c.organization_id
-            WHERE c.organization_id = t.organization_id AND c.kind = 'team' AND c.booking_id IS ${jobBookingIdSql('t')}
-              AND (t.kind = 'turnover' OR c.location_id = t.location_id)
-              AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-              AND instr(json_extract(m.payload_json, '$.key'), '${JOB_POST_PREFIX}' || t.id || ':') = 1
-          )
+          WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN NOT EXISTS (${jobConversationSql('t', {
+            booking: jobBookingIdSql('t'),
+            user: '(SELECT userId FROM member WHERE organizationId = t.organization_id AND id = t.assigned_member_id)',
+            requireCurrentPost: true,
+          })})
         END END AS awaiting_first_post
       FROM (SELECT t.*, CASE WHEN t.status = 'open'
-        THEN (${jobConversationSql('t', { booking: jobBookingIdSql('t'), user: BATCH_VIEWER.user, requireCurrentPost: true })}) END AS outcome_conversation_id
+        THEN (${jobConversationSql('t', { booking: jobBookingIdSql('t'), user: BATCH_VIEWER.user, requireCurrentPost: true })})
+        WHEN t.closed_at IS NOT NULL THEN (
+          SELECT c.id FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
+          WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
+            AND ${conversationMemberSql('c', BATCH_VIEWER.user, 'team')}
+        ) END AS outcome_conversation_id
         FROM (${listed.sql}) t) t` : listed.sql,
     params: listed.params,
   }, ...context.queries]
@@ -1439,9 +1442,14 @@ export function prepareTask(taskId: string, { includeOutcomeConversation = true,
     },
     read: async ([read, ...rows]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
       const related = context.read(rows)
-      const row = read!.results[0] as TaskRow | undefined
+      const row = read!.results[0] as (TaskRow & { awaiting_first_post?: number | null }) | undefined
       if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
-      return present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now, locale)
+      const task = present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now, locale)
+      if (row.awaiting_first_post && !task.claim) {
+        task.can.accept = false
+        task.can.decline = false
+      }
+      return task
     },
   }
 }

@@ -551,6 +551,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert(finished?.type === 'message')
     assert.deepEqual([finished.author_user_id, finished.photos.length], ['fixer', 1])
     assert.deepEqual((await getTask(db, ownerViewer, ac.id)).outcome?.photos.map(photo => photo.id), finished.photos.map(photo => photo.id))
+    const repairs = await listTasks(db, ownerViewer, { range: 'history', assignee: 'all', q: 'AC not cooling' })
+    const closedRepair = repairs.sections.flatMap(section => section.tasks).find(task => task.id === ac.id)
+    assert.deepEqual(closedRepair?.outcome?.photos.map(photo => photo.id), finished.photos.map(photo => photo.id))
 
     // A repair given back to Fran after someone else had it is announced to her again.
     const { task: hinge } = await createTask(db, ownerViewer, { kind: 'maintenance', title: 'Gate hinge', location_id: 'cabin-site', assigned_member_id: 'm-fixer', idempotency_key: 'hinge' })

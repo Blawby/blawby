@@ -2,7 +2,8 @@ import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { jobThreadParticipantsKey, postAutomaticTeamMessage, reseatAutomaticThread } from '~/server/domain/team-messages'
-import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
+import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
+import { firstName } from '~/server/domain/guest-threads/presentation'
 import { notifyTaskStarting } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -30,6 +31,7 @@ const WARNING_BEFORE_ARRIVAL_MS = 2 * 3_600_000
 interface Member { id: string; userId: string; role: string }
 
 interface Roster {
+  acceptance: string | null
   /** Every seat: the cleaner and every owner and admin. */
   seats: string[]
   /** The people the job is for, as users: told by every channel they keep. */
@@ -38,26 +40,27 @@ interface Roster {
   hosts: string[]
 }
 
-function rosterFor(task: TaskRow, members: Member[]): Roster | null {
+function rosterFor(task: TaskRow, members: Array<Member & { name: string }>): Roster | null {
   const hosts = members.filter(member => isOrganizationWideRole(member.role))
   // Whoever has the job, an owner who keeps it for themselves too, hears about it in its conversation.
   const cleaner = members.find(member => member.id === task.assigned_member_id)
   if (!cleaner) return null
   return {
+    acceptance: task.accepted_member_id === cleaner.id ? acceptedCleanLine(firstName(cleaner.name)) : null,
     seats: [...new Set([cleaner, ...hosts].map(member => member.id))].sort(),
     cleaners: [cleaner.userId],
     hosts: [...new Set(hosts.map(member => member.userId))],
   }
 }
 
-function lines(view: TaskView): string {
+function lines(view: TaskView, acceptance: string | null): string {
   // A clean says itself in one sentence; a repair names its place, what is wrong and when it is due; other jobs name their kind, place and day.
   const head = view.kind === 'turnover' ? [view.detail]
     : view.kind === 'maintenance' ? [`${jobPhrase(view, 'at', '')}.`.replace(/^./, letter => letter.toUpperCase()), view.sheet.date ? `Due ${view.sheet.date}` : null, view.detail]
       : [`${view.sheet.heading}: ${view.sheet.title}`, view.sheet.date, view.when, view.detail]
   // A clean handed on: who could not do it, and why (#2091).
   const declined = (view.confirmation?.declined ?? []).map(decline => `${decline.name} can’t do it${decline.reason ? `: ${decline.reason}` : ''}.`)
-  return [...head, view.notes, ...declined].filter((line): line is string => Boolean(line)).join('\n')
+  return [...head, view.notes, ...declined, acceptance].filter((line): line is string => Boolean(line)).join('\n')
 }
 
 /** How a post names the job in a sentence: "maintenance at Ocean Avenue Studio: AC not cooling", "clean at Cabin 63". */
@@ -125,7 +128,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   if (!tasks.length) return
   const [organization, members] = await Promise.all([
     queryFirst<{ name: string }>(db, 'SELECT name FROM organization WHERE id = ?', [organizationId]),
-    queryAll<Member>(db, 'SELECT id, userId, role FROM member WHERE organizationId = ?', [organizationId]),
+    queryAll<Member & { name: string }>(db, 'SELECT m.id, m.userId, m.role, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ?', [organizationId]),
   ])
   if (!organization) throw new Error(`Organization ${organizationId} is missing`)
   const subjectIds = [...new Set(tasks.flatMap(task => task.job_booking_id && isJobTask(task) ? [task.job_booking_id] : []))]
@@ -236,7 +239,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       // keyed by that message, so retries still announce it once.
       const postedForAssignment = last && (last[0] === baseKey || last[0].startsWith(`${baseKey}:after:`))
       if (!postedForAssignment) {
-        const result = await post(task, subject, roster.seats, jobKey(task, last?.[1]), lines(view), roster.cleaners, heldIn ?? undefined, {
+        const result = await post(task, subject, roster.seats, jobKey(task, last?.[1]), lines(view, roster.acceptance), roster.cleaners, heldIn ?? undefined, {
           photoAssetIds: JSON.parse(task.report_photo_ids) as string[],
         })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })

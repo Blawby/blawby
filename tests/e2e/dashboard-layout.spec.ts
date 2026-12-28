@@ -241,14 +241,9 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(otherTasks).toBeVisible()
     await expect(otherTasks).not.toBeInViewport()
     await page.screenshot({ path: testInfo.outputPath('today-tasks-default-strip-phone.png') })
-    const box = await strip.boundingBox()
-    if (!box) throw new Error('The Tasks filter strip has no visible viewport')
     const scrollDistance = await strip.evaluate(element => element.scrollWidth - element.clientWidth)
-    const swipe = await page.context().newCDPSession(page)
-    await swipe.send('Input.synthesizeScrollGesture', {
-      x: box.x + box.width * 0.8, y: box.y + box.height / 2, gestureSourceType: 'touch',
-      xDistance: -scrollDistance,
-    }).finally(() => swipe.detach())
+    await strip.hover()
+    await page.mouse.wheel(scrollDistance, 0)
     await expect.poll(stripOffset).toBeGreaterThan(0)
     await expect(otherTasks).toBeInViewport({ ratio: 1 })
     const scrolled = await stripOffset()

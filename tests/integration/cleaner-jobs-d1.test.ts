@@ -703,6 +703,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(confirmedPost?.type === 'message' && confirmedPost.automatic && confirmedPost.job)
     assert.equal(confirmedPost.job_confirmation, 'confirmed')
     await declineTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
+    const afterDecline = await conversationPageFor(db, env, owner, currentThread)
+    assert.deepEqual(afterDecline.entries.flatMap(entry => entry.type === 'message' && entry.job
+      ? entry.body?.split('\n').filter(line => line === 'Dot accepted this clean.') ?? [] : []), ['Dot accepted this clean.'])
     const heldByHost = await getTask(db, ownerViewer, halClean.id)
     assert.deepEqual([heldByHost.assignee?.name, heldByHost.confirmation?.state, heldByHost.confirmation?.declined.map(person => person.name)],
       ['Cam Cook', 'not_confirmed', ['Cara', 'Dot']])

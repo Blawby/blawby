@@ -2088,6 +2088,8 @@ export async function reopenTask(db: DbClient, viewer: TaskViewer, taskId: strin
 
 const DECLINE_REASON_MAX = 500
 
+export const acceptedCleanLine = (name: string) => `${name} accepted this clean.`
+
 async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string> {
   const row = await queryFirst<{ name: string }>(db, 'SELECT u.name FROM user u WHERE u.id = ?', [viewer.principal.userId])
   if (!row) throw new Error(`User ${viewer.principal.userId} is missing`)
@@ -2121,7 +2123,7 @@ export async function acceptTask(db: DbClient, viewer: TaskViewer, taskId: strin
   if (current.accepted_member_id === viewer.memberId) return getTask(db, viewer, taskId)
   if (!present(current, viewer, await loadContext(db, viewer, [current]), new Date()).can.accept) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to accept', 'task_id')
   const now = new Date().toISOString()
-  const entry = await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now)
+  const entry = await jobEntryQueries(db, viewer, current, acceptedCleanLine(await memberFirstName(db, viewer)), { task_response: 'accepted' }, now)
   await executeBatch(db, [{
     query: `UPDATE tasks SET accepted_member_id = ?, accepted_at = ?, claim_role = NULL, version = version + 1, updated_at = ?
       WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open' AND assigned_member_id = ?`,

@@ -4,7 +4,7 @@ import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
-import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
+import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { notifyTaskStarting } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
@@ -34,6 +34,7 @@ const WARNING_BEFORE_ARRIVAL_MS = 2 * 3_600_000
 interface Member { id: string; userId: string; role: string; name: string }
 
 interface Roster {
+  acceptance: string | null
   /** Every seat: the cleaner and every owner and admin. */
   seats: string[]
   /** The people the job is for, as users: told by every channel they keep. */
@@ -48,20 +49,21 @@ function rosterFor(task: TaskRow, members: Member[]): Roster | null {
   const cleaner = members.find(member => member.id === task.assigned_member_id)
   if (!cleaner) return null
   return {
+    acceptance: task.accepted_member_id === cleaner.id ? acceptedCleanLine(firstName(cleaner.name)) : null,
     seats: [...new Set([cleaner, ...hosts].map(member => member.id))].sort(),
     cleaners: [cleaner.userId],
     hosts: [...new Set(hosts.map(member => member.userId))],
   }
 }
 
-function lines(view: TaskView): string {
+function lines(view: TaskView, acceptance: string | null): string {
   // A clean says itself in one sentence; a repair names its place, what is wrong and when it is due; other jobs name their kind, place and day.
   const head = view.kind === 'turnover' ? [view.detail]
     : view.kind === 'maintenance' ? [`${jobPhrase(view, 'at', '')}.`.replace(/^./, letter => letter.toUpperCase()), view.sheet.date ? `Due ${view.sheet.date}` : null, view.detail]
       : [`${view.sheet.heading}: ${view.sheet.title}`, view.sheet.date, view.when, view.detail]
   // A clean handed on: who could not do it, and why (#2091).
   const declined = (view.confirmation?.declined ?? []).map(decline => `${decline.name} can’t do it${decline.reason ? `: ${decline.reason}` : ''}.`)
-  return [...head, view.notes, ...declined].filter((line): line is string => Boolean(line)).join('\n')
+  return [...head, view.notes, ...declined, acceptance].filter((line): line is string => Boolean(line)).join('\n')
 }
 
 /** How a post names the job in a sentence: "maintenance at Ocean Avenue Studio: AC not cooling", "clean at Cabin 63". */
@@ -271,7 +273,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       // keyed by that message, so retries still announce it once.
       const postedForAssignment = last && (last[0] === baseKey || last[0].startsWith(`${baseKey}:after:`))
       if (!postedForAssignment) {
-        const result = await post(task, facts, subject, roster.seats, jobKey(task, last?.[1].id), lines(view), roster.cleaners, heldIn ?? undefined, {
+        const result = await post(task, facts, subject, roster.seats, jobKey(task, last?.[1].id), lines(view, roster.acceptance), roster.cleaners, heldIn ?? undefined, {
           photoAssetIds: JSON.parse(task.report_photo_ids) as string[], memberId: task.assigned_member_id,
         })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })

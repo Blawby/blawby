@@ -187,7 +187,7 @@ function taskControls(slug: string, locale: string, list: TaskFilters, scope?: T
   const kind = list.kind
   const selectedKinds = kind ? kind.split(',') : []
   const kindNodes: DashboardLayoutNode[] = kinds.map(({ value, label, members }) => {
-    const selected = value === 'all' ? !selectedKinds.length : members.some(kind => selectedKinds.includes(kind))
+    const selected = value === 'all' ? !scope && !selectedKinds.length : members.some(kind => selectedKinds.includes(kind))
     const next = scope ? members : selected ? selectedKinds.filter(kind => members.every(member => member !== kind)) : [...new Set([...selectedKinds, ...members])]
     return { id: `task-kind-${value}`, kind: 'text', text: label, selected, style: selected ? 'filter_on' : 'filter',
       action: scope && selected && value !== 'all' && selectedKinds.every(kind => members.some(member => member === kind)) ? scopedTarget(scope, {}) : target({ kind: value === 'all' ? undefined : next.join(',') || undefined }) }

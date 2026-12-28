@@ -144,6 +144,12 @@ function matchesVisit(address: string, to: string) {
   const asked = new URL(to, 'https://blawby.invalid')
   const shown = new URL(address, asked.origin)
   if (shown.pathname !== asked.pathname || shown.searchParams.get('editMode') !== asked.searchParams.get('editMode')) return false
+  // Today, Upcoming and their category views share a path but have separate visits.
+  if (resolveDashboardLevels(to).at(-1)?.id === 'today') {
+    if (shown.searchParams.get('category') !== asked.searchParams.get('category') ||
+      (shown.searchParams.get('range') ?? 'today') !== (asked.searchParams.get('range') ?? 'today')) return false
+    asked.searchParams.delete('range')
+  }
   // All Homes carries the grid's opening `from` as `date` when `from` becomes the night selection.
   if (asked.searchParams.has('date') && !shown.searchParams.has('date') && shown.searchParams.has('from') && resolveDashboardLevels(to).at(-1)?.screen === 'business_calendar') {
     shown.searchParams.set('date', shown.searchParams.get('from')!)

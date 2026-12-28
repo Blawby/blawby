@@ -15,7 +15,7 @@ import { mediaStillUrl, OWNER_PICTURE_SLOT } from '~/shared/media-placement-cont
 import { ownerPicture } from '~/server/notifications/hero'
 import { releasedApp } from '~/server/utils/app-version'
 import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
-import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, type TodayItem } from '~/shared/dashboard-today'
+import { guestGroup, isTodayCategory, todayCountKeys, UPCOMING_RESERVATION_DAYS, todayIcon, workspaceTodayPath, type BusinessToday, type TodayCategory, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { initial } from '~/server/domain/guest-threads/presentation'
@@ -48,29 +48,12 @@ import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
   that membership in SQL.
 */
 
-type Range = 'today' | 'upcoming'
-
-/** What a card counts as in the heading, singular and plural. */
-const NOUNS = {
-  reservation: { today: 'cms_metadata.today.count_reservation_count_reservations', upcoming: 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations' },
-  consultation: { today: 'cms_metadata.today.count_consultation_count_consultations', upcoming: 'cms_metadata.today.count_upcoming_consultation_count_upcoming_consultations' },
-  class: { today: 'cms_metadata.today.count_class_count_classes', upcoming: 'cms_metadata.today.count_upcoming_class_count_upcoming_classes' },
-  clean: { today: 'cms_metadata.today.count_home_to_clean_count_homes_to_clean', upcoming: 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean' },
-  follow_up: { today: 'cms_metadata.today.count_follow_up_count_follow_ups', upcoming: 'cms_metadata.today.count_upcoming_follow_up_count_upcoming_follow_ups' },
-  request: { today: 'cms_metadata.today.count_request_count_requests', upcoming: 'cms_metadata.today.count_upcoming_request_count_upcoming_requests' },
-  change: { today: 'cms_metadata.today.count_change_request_count_change_requests', upcoming: 'cms_metadata.today.count_upcoming_change_request_count_upcoming_change_requests' },
-  message: { today: 'cms_metadata.today.count_message_that_didn_t_send_count_messages_that_didn_t_send', upcoming: 'cms_metadata.today.count_upcoming_message_that_didn_t_send_count_upcoming_messages_that_didn_t_send' },
-  task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
-  payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
-  setup: { today: '', upcoming: '' },
-} as const
-
-type Noun = keyof typeof NOUNS
+type Noun = TodayCategory | 'setup'
 
 /** A card as it is built: what it counts as, where it sorts, the bookings it stands for and the local day it is on. */
 interface Card extends TodayItem { noun: Noun; order: [number, string]; bookings: string[]; day: string; late?: boolean }
 
-type TodayReadInput = { slug: string; range: Range; now: Date; locale?: string; staffAccessWrites?: boolean;
+type TodayReadInput = { slug: string; range: TodayRange; now: Date; locale?: string; staffAccessWrites?: boolean;
   presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean }; document?: boolean;
   /** The released iPhone app opens its stay editor from the document, with the homes it may book. */
   stayEditorHomes?: boolean;
@@ -172,6 +155,18 @@ async function presentToday(
   }
 
   const event = input.presentation?.event ?? native?.event
+  const released = event !== undefined && releasedApp(event)
+  const bearerOnly = event !== undefined && !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
+  // The frozen Android host sends no app-platform header and rebuilds Today URLs with only the range.
+  const frozenAndroid = bearerOnly && !event?.req.headers.has('x-blawby-app-platform')
+  const interactive = input.document === true && !released && !frozenAndroid
+  const categories = interactive ? event?.url.searchParams.getAll('category') ?? [] : []
+  const [category] = categories
+  if (categories.length > 1 || category !== undefined && !isTodayCategory(category)) {
+    throw new HTTPError({ statusCode: 400, message: 'Choose a valid Today category', data: { code: 'INVALID_TODAY_QUERY', field: 'category' } })
+  }
+  const taskBack = interactive ? new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range, category) }).toString() : null
+  const taskDetail = (id: string) => taskBack === null ? null : `/dashboard/${encodeURIComponent(viewer.slug)}/tasks/${encodeURIComponent(id)}?${taskBack}`
   const today = localDatesAt(now)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
   const time = viewerClock(event, locale)
@@ -184,7 +179,7 @@ async function presentToday(
     return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
   }
   // Installed Android sends only a bearer session and opens a reservation URL in its booking screen, which has no composer.
-  const legacy = native || event && (releasedApp(event) || !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? ''))
+  const legacy = native || released || bearerOnly
   const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => seated && conversationId && (legacy || !readable)
     ? guestConversationPath(viewer.slug, conversationId)
     : readable ? bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null) : null
@@ -355,7 +350,7 @@ async function presentToday(
         when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }) : allDay ? dueOn(day!, work.timezone) : at ? visitWhen(at, work.timezone) : null,
         image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks', headline: work.title,
         line: available ? work.product_name : work.created_by_viewer ? platformText(locale, 'cms_metadata.today.added_by_you') : work.creator_name ? platformText(locale, 'cms_metadata.today.added_by_name', { name: first(work.creator_name)! }) : null,
-        action: taskNextStep({ ...facts, kind: work.kind, claimable: available, closable: true, notes: work.notes }, locale), to: null, draft: null,
+        action: taskNextStep({ ...facts, kind: work.kind, claimable: available, closable: true, notes: work.notes }, locale), to: taskDetail(work.id), draft: null,
         ...(available ? { claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms_metadata.today.claim') } } : {}),
         done: available ? null : { path: `/api/organizations/${encodeURIComponent(viewer.organization_id)}/tasks/${encodeURIComponent(work.id)}/complete` } })
       continue
@@ -384,13 +379,15 @@ async function presentToday(
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
       const due = dueDay === null ? null : dueOn(dueDay, work.timezone)
       const team = work.team_conversation_id
+      const action = taskNextStep({ ...facts, kind: work.kind, notes: work.notes }, locale)
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late: dueDay !== null && dueDay < today(work.timezone),
         when: [platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), due].filter(Boolean).join(' · '),
         image_url: work.product_id ? picture('product', work.product_id) : picture('business_location', work.location_id),
         icon: work.product_kind ? todayIcon(work.product_kind) : 'i-lucide-list-checks', headline: work.title, line: work.product_name ?? work.location_title,
         // The job's conversation is where its note and photos go; the card's strip closes it.
-        action: taskNextStep({ ...facts, kind: work.kind, notes: work.notes }, locale),
-        to: team ? guestConversationPath(viewer.slug, team) : null, draft: null,
+        action: interactive && !team && !facts.assignee
+          ? { ...action, title: platformText(locale, 'cms.details'), icon: 'i-lucide-wrench' } : action,
+        to: team ? guestConversationPath(viewer.slug, team) : taskDetail(work.id), draft: null,
         done: work.assigned_to_viewer ? { path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
       continue
     }
@@ -423,7 +420,7 @@ async function presentToday(
     // the viewer's own job is its own card, which opens the job's conversation, where its Done is.
     const confirmed = work.accepted_member_id !== null && work.accepted_member_id === work.assigned_member_id
     const offered = work.claim_role !== null && !confirmed
-    const clean = (claimable: boolean) => taskNextStep({ ...facts, kind: 'turnover', claimable, offered, confirmed, host_held: work.host_held === 1, conversation: true }, locale)
+    const clean = (claimable: boolean, conversation = true) => taskNextStep({ ...facts, kind: 'turnover', claimable, offered, confirmed, host_held: work.host_held === 1, conversation }, locale)
     if (input.document && manage && shows(day, work.timezone) && range === 'today' && work.show_cleaning_assignment) {
       if (!work.product_name || !work.assignee_name || !work.assigned_member_id) throw new Error(`Turnover ${work.id} is missing its home or assignee`)
       const key = offered ? 'available' : work.assigned_member_id
@@ -445,7 +442,7 @@ async function presentToday(
     if (offered && work.can_claim) {
       add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
         image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
-        action: clean(true), to: null, draft: null,
+        action: clean(true), to: taskDetail(work.id), draft: null,
         claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
       continue
     }
@@ -460,9 +457,8 @@ async function presentToday(
       id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,
-      action: clean(false),
-      // The job's conversation is written with the job; a job read before it exists is not linked anywhere else.
-      to: team ? guestConversationPath(viewer.slug, team) : null, draft: null,
+      action: clean(false, !interactive || Boolean(team)),
+      to: team ? guestConversationPath(viewer.slug, team) : taskDetail(work.id), draft: null,
     })
   }
 
@@ -545,7 +541,7 @@ async function presentToday(
   const unlistedHomes = range === 'today' && administration
     ? listingHomes.filter(home => home.listing_status.channels.some(channel => channel.channel === 'airbnb' && channel.status === 'unlisted')) : []
   for (const home of unlistedHomes) {
-    add({ id: `listing:${home.product_id}`, noun: 'task', order: [1, home.name], bookings: [],
+    add({ id: `listing:${home.product_id}`, noun: interactive ? 'listing_issue' : 'task', order: [1, home.name], bookings: [],
       day: today(home.timezone), when: null, image_url: picture('product', home.product_id),
       icon: todayIcon('stay'), headline: home.name, line: 'Airbnb',
       action: { title: platformText(locale, 'cms.listing_status'), detail: '', icon: todayIcon('stay') }, to: `/dashboard/${encodeURIComponent(viewer.slug)}/products/${encodeURIComponent(home.product_id)}/publication`, draft: null })
@@ -576,10 +572,11 @@ async function presentToday(
       headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: '', icon: step.icon }, to: step.path, destination: step.destination, draft: null })
   }
 
-  const plan = todaySections(cards, range, locale)
+  const shownCards = category === undefined ? cards : cards.filter(card => todaySection(card) === category)
+  const plan = todaySections(shownCards, range, locale, category)
   const canUpdateOperations = await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } })
   const response: BusinessToday = {
-    title: plan.title, cards: cards.map(({ noun: _noun, order: _order, bookings: _bookings, day: _day, ...card }) => card),
+    title: plan.title, cards: shownCards.map(({ noun: _noun, order: _order, bookings: _bookings, day: _day, ...card }) => card),
     ...(!input.document && manage && staffAccessWrites ? { claim_options: {
       roles: taskClaimRoleChoices(viewer.vertical, locale),
       listings: listingResult!.results as NonNullable<BusinessToday['claim_options']>['listings'],
@@ -596,7 +593,7 @@ async function presentToday(
     memberId: viewer.member_id, role: viewer.role }, native) : null
   const sections = context.tasks && principal ? (await context.tasks(await taskViewer(principal))).sections : null
   const privateSite = viewer.status === 'inactive'
-  const mayPreview = input.document ? cards.length === 0 && cleaningAssignments.size === 0 && (privateSite || viewer.status === 'active')
+  const mayPreview = input.document ? category === undefined && cards.length === 0 && cleaningAssignments.size === 0 && (privateSite || viewer.status === 'active')
     : privateSite || viewer.status === 'active' && cards.every(card => card.noun === 'setup')
   let website: BusinessToday['website'] = null
   const presentation = input.presentation ?? native
@@ -625,7 +622,7 @@ async function presentToday(
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections,
-      context.editorHomes, refreshSeconds, event !== undefined && releasedApp(event),
+      context.editorHomes, refreshSeconds, { released, interactive, category },
     ),
     // The work read includes undated tasks and every local day through today, even when showing Upcoming.
     has_today_work: unlistedHomes.length > 0 || works.some(work => work.viewer_does && isTodaysWork(work, now)),
@@ -636,9 +633,25 @@ async function presentToday(
 }
 
 /** The order of Today's sections. The first two that name today's bookings, requests or cleans head the screen together. */
-const SECTIONS: Noun[] = ['reservation', 'consultation', 'class', 'request', 'clean', 'message', 'change', 'task', 'payment', 'follow_up', 'setup']
+const SECTIONS: Noun[] = ['reservation', 'consultation', 'class', 'request', 'clean', 'message', 'change', 'task', 'listing_issue', 'payment', 'follow_up', 'setup']
 const HEADLINE = new Set<Noun>(['reservation', 'consultation', 'class', 'request', 'clean'])
 const OVERDUE = 'overdue'
+type Section = Noun | typeof OVERDUE
+const todaySection = (card: Card): Section => card.late ? OVERDUE : card.noun
+
+function countHeading(counts: Array<{ category: TodayCategory; count: number }>, range: TodayRange, locale: string) {
+  const labels = counts.map(({ category, count }) => platformText(locale, todayCountKeys[category][range], { count }))
+  const marker = '\uFFFC'
+  const [before, after] = platformText(locale, 'cms_metadata.today.you_have_items', { items: marker }).split(marker)
+  let index = 0
+  const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })
+  const parts: TodayHeadingPart[] = list.formatToParts(labels).map(part => part.type === 'element'
+    ? { text: part.value, category: counts[index++]!.category }
+    : { text: part.value })
+  if (before) parts.unshift({ text: before })
+  if (after) parts.push({ text: after })
+  return { title: parts.map(part => part.text).join(''), parts }
+}
 
 /**
  * Sorts the cards into sections. "You have 2 reservations and 1 request" heads
@@ -648,28 +661,32 @@ const OVERDUE = 'overdue'
  * cards. Setup is not counted: a business with only setup left reads "Finish
  * setting up to take bookings".
  */
-function todaySections(cards: Card[], range: Range, locale: string) {
-  const section = (card: Card): string => card.late ? OVERDUE : card.noun
-  const count = (noun: Noun) => NOUNS[noun][range] ? cards.filter(card => !card.late && card.noun === noun).length : 0
-  const present = SECTIONS.filter(noun => cards.some(card => section(card) === noun))
-  const lead: string[] = present.filter(noun => HEADLINE.has(noun) && count(noun)).slice(0, 2)
-  const groups: string[][] = [...(lead.length ? [lead] : []), ...(cards.some(card => card.late) ? [[OVERDUE]] : []),
-    ...present.filter(noun => !lead.includes(noun)).map(noun => [noun])]
-  const place = (card: Card) => groups.findIndex(keys => keys.includes(section(card)))
+function todaySections(cards: Card[], range: TodayRange, locale: string, category?: TodayCategory) {
+  const sizes = new Map<Section, number>()
+  for (const card of cards) {
+    const key = todaySection(card)
+    sizes.set(key, (sizes.get(key) ?? 0) + 1)
+  }
+  const present = SECTIONS.filter(noun => sizes.has(noun))
+  const lead = present.filter(noun => HEADLINE.has(noun)).slice(0, 2)
+  const groups: Section[][] = []
+  if (lead.length) groups.push(lead)
+  if (sizes.has(OVERDUE)) groups.push([OVERDUE])
+  groups.push(...present.filter(noun => !lead.includes(noun)).map(noun => [noun]))
+  const place = (card: Card) => groups.findIndex(keys => keys.includes(todaySection(card)))
   cards.sort((a, b) => place(a) - place(b) || (a.late ? 0 : a.order[0] - b.order[0]) || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
-  const titled = groups.map((keys) => {
-    const parts = keys.flatMap(key => key !== OVERDUE && count(key as Noun) ? [platformText(locale, NOUNS[key as Noun][range], { count: count(key as Noun) })] : [])
+  const sections = groups.map((keys): TodayHeadingSection => {
+    const id = keys[0]!
+    const counts = keys.flatMap(key => key === OVERDUE || key === 'setup' ? [] : [{ category: key, count: sizes.get(key)! }])
     return {
-      id: keys[0]!,
-      title: keys[0] === OVERDUE ? platformText(locale, 'cms.overdue')
-        : parts.length ? platformText(locale, 'cms_metadata.today.you_have_items', { items: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(parts) }) : null,
-      count: cards.filter(card => keys.includes(section(card))).length,
+      id, count: keys.reduce((total, key) => total + sizes.get(key)!, 0),
+      ...(counts.length ? countHeading(counts, range, locale) : { title: id === OVERDUE ? platformText(locale, 'cms.overdue') : null }),
     }
   })
-  const title = titled[0]?.title ?? (cards.some(card => /^(product.create|product.readiness):/.test(card.id))
-    ? platformText(locale, 'cms_metadata.today.finish_setting_up_to_take_bookings')
-    : platformText(locale, range === 'today' ? 'cms_metadata.today.nothing_needs_you_today' : 'cms_metadata.today.nothing_needs_you_in_the_coming_days'))
-  return { title, sections: titled.map((entry, index) => ({ ...entry, title: index === 0 ? title : entry.title })) }
+  const title = sections[0]?.title ?? (category ? countHeading([{ category, count: 0 }], range, locale).title
+    : cards.some(card => /^(product.create|product.readiness):/.test(card.id)) ? platformText(locale, 'cms_metadata.today.finish_setting_up_to_take_bookings')
+      : platformText(locale, range === 'today' ? 'cms_metadata.today.nothing_needs_you_today' : 'cms_metadata.today.nothing_needs_you_in_the_coming_days'))
+  return { title, sections }
 }
 
 /** What an owner or admin reads of a booking's money, only when there is some: "$1,240 paid", "$200 of $380 paid", "free", a request's price. */

@@ -8,11 +8,13 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, execute, executeBatch, mergeStatements, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, mergeStatements, tableColumnsSql, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { tasks } from '~/server/db/schema'
+import { guestFirstNameSql, searchFieldsMatchSql } from '~/server/domain/search'
 import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBookingDetailsSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { conversationMemberSql, messageQueries, participantGuard } from '~/server/domain/conversations'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql, guestConversationSql, messageQueries, participantGuard } from '~/server/domain/conversations'
 import { firstName } from '~/server/domain/guest-threads/presentation'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePhotoPlacements, messagePhotoRowsSql, MessagePhotoRejection, uploadMessagePhotos, type MessagePhoto, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
@@ -783,11 +785,11 @@ interface Context {
 }
 
 /**
- * Everything the listed tasks' cards show, as one statement a batch runs beside the task read: `listed` is a query of task rows, so it waits on no
- * other statement's result. Each part, the products' pictures and the closing reports included, is a column of that statement; `read` returns
- * each part's rows in the order taskContext takes them.
+ * Everything the listed tasks' cards show, in one statement. A task list also reads its rows from the same selected IDs.
+ * Each part, including pictures and closing reports, is a column of that statement.
  */
-function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
+function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string },
+  list?: BatchQuery & { order: string }) {
   // D1 plans a CTE's definition again at every reference, and these sets nest, so each is named once: the tasks, then the bookings, stays and
   // products their cards name, each a column added to the one row before it, and every part reads the last row's columns.
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
@@ -800,7 +802,7 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
     { query: `stay_set AS MATERIALIZED (SELECT booking_set.*, ${ids(contextIdSets('booking_set').stays)} AS stays FROM booking_set)` },
     { query: `context AS MATERIALIZED (SELECT stay_set.*, ${ids(contextIdSets('stay_set').products)} AS products FROM stay_set)` },
   ]
-  const merged = mergeStatements(null, taskContextParts(), sets, ['context'])
+  const merged = mergeStatements(null, [...list ? [list] : [], ...taskContextParts()], sets, ['context'])
   return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
 }
 
@@ -1258,7 +1260,13 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
 // Reads.
 // ---------------------------------------------------------------------------
 
-export interface TaskListQuery { range: 'today' | 'upcoming' | 'history'; assignee: 'me' | 'all' | string; location_id?: string; status?: TaskStatus; kind?: TaskKind; after?: string }
+export interface TaskListQuery {
+  range: 'today' | 'upcoming' | 'history'; assignee: string; location_id?: string; status?: TaskStatus
+  /** A single task kind or a comma-separated list, in URL order. */
+  kind?: string
+  q?: string
+  after?: string
+}
 
 const STATUSES: readonly TaskStatus[] = ['open', 'done', 'skipped', 'cancelled']
 const TASK_HISTORY_PAGE_SIZE = 25
@@ -1280,9 +1288,12 @@ export function parseTaskListQuery(query: Record<string, unknown>, defaults: Par
   if (after) taskHistoryCursor(after)
   const status = read('status')
   if (status !== undefined && !STATUSES.includes(status as TaskStatus)) fail(400, 'INVALID_TASK_QUERY', 'status must be open, done, skipped or cancelled', 'status')
-  const kind = read('kind')
-  if (kind !== undefined && !TASK_KINDS.includes(kind as TaskKind)) fail(400, 'INVALID_TASK_QUERY', `kind must be one of ${TASK_KINDS.join(', ')}`, 'kind')
-  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind: kind as TaskKind | undefined, ...(after ? { after } : {}) }
+  const kinds = read('kind')?.split(',').map(kind => kind.trim())
+  if ((query.kind !== undefined && typeof query.kind !== 'string') || kinds?.some(kind => !(TASK_KINDS as readonly string[]).includes(kind))) {
+    fail(400, 'INVALID_TASK_QUERY', `kind must contain only ${TASK_KINDS.join(', ')}`, 'kind')
+  }
+  const q = read('q')?.trim()
+  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind: kinds?.join(','), ...(q ? { q } : {}), ...(after ? { after } : {}) }
 }
 
 /** Work a person does and closes themselves: they Skip it, and say what they found when they finish. Everything else is Dismissed. */
@@ -1292,6 +1303,38 @@ export function taskStatusLabelKey(task: Pick<TaskRow, 'kind' | 'status'>) {
 }
 /** Today's open work in the owner's order: overdue work, failed deliveries, turnovers, then everything else. */
 const TODAY_ORDER: Record<TaskKind, number> = { message_delivery: 0, turnover: 1, maintenance: 1, booking_review: 2, booking_change: 2, custom: 3, order_fulfillment: 2 }
+
+function taskSearch(q: string) {
+  const name = "json_extract(r.payload_json, '$.guest.name')"
+  const guest = `CASE
+    WHEN ${guestConversationSql('r')} AND (
+      ${conversationMemberSql('r', 'm.userId')}
+      OR (b.id IS NOT NULL AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('r')} AND ${conversationBookingDetailsSql('b', 'm.id', 'm.role')})
+    ) THEN ${name}
+    WHEN t.kind <> 'maintenance' OR (t.status = 'open' AND report.body <> '') THEN ${guestFirstNameSql(name)}
+    END`
+  const match = searchFieldsMatchSql(q, ['t.title', 'message.template_title', 'CAST(o.number AS TEXT)',
+    "COALESCE(CASE WHEN p.kind = 'stay' THEN home.internal_name ELSE p.name END, place.title)", guest,
+    `CASE WHEN ${name} IS NULL AND (t.kind IN ('booking_review', 'booking_change')
+      OR (t.kind = 'message_delivery' AND b.product_session_id IS NOT NULL)
+      OR (t.kind = 'maintenance' AND t.status = 'open' AND report.body <> ''))
+      THEN json_extract(r.payload_json, '$.participant.title') END`, 'assignee.name'])
+  if (!match) return null
+  return { ...match, joins: `
+    LEFT JOIN scheduled_guest_messages message ON t.subject_type = 'scheduled_guest_message' AND message.organization_id = t.organization_id AND message.id = t.subject_id
+    LEFT JOIN bookings b ON b.organization_id = t.organization_id AND b.id = COALESCE(${jobBookingIdSql('t')}, message.booking_id)
+    LEFT JOIN messages report ON t.subject_type = 'message' AND report.organization_id = t.organization_id AND report.id = t.subject_id
+    LEFT JOIN orders o ON t.subject_type = 'order' AND o.organization_id = t.organization_id AND o.id = t.subject_id
+    LEFT JOIN conversations r ON r.organization_id = t.organization_id AND r.id = COALESCE(report.conversation_id, o.conversation_id,
+      (SELECT booking_thread.id FROM conversations booking_thread
+        WHERE booking_thread.organization_id = t.organization_id AND booking_thread.booking_id = b.id AND booking_thread.kind = 'booking'))
+    LEFT JOIN products p ON p.organization_id = t.organization_id AND p.id = COALESCE(
+      CASE WHEN t.kind IN ('booking_review', 'booking_change', 'message_delivery') AND b.product_session_id IS NULL AND r.id IS NOT NULL THEN b.product_id END, t.product_id)
+    LEFT JOIN product_stay_configs home ON home.organization_id = p.organization_id AND home.product_id = p.id
+    LEFT JOIN business_locations place ON t.kind <> 'turnover' AND place.organization_id = t.organization_id AND place.id = t.location_id
+    LEFT JOIN member assigned ON assigned.organizationId = t.organization_id AND assigned.id = t.assigned_member_id
+    LEFT JOIN user assignee ON assignee.id = assigned.userId` }
+}
 
 /** Today and Upcoming show the work ahead. History shows persisted task closures in reverse order. */
 export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskListQuery, now = new Date()): Promise<{ sections: TaskSection[]; resolved_at: string; next_cursor?: string | null }> {
@@ -1309,7 +1352,7 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
   if (query.assignee === 'me') filters.push(`t.assigned_member_id = ${BATCH_VIEWER.member}`)
   else if (query.assignee !== 'all') { filters.push('t.assigned_member_id = ?'); params.push(query.assignee) }
   if (query.location_id) { filters.push('t.location_id = ?'); params.push(query.location_id) }
-  if (query.kind) { filters.push('t.kind = ?'); params.push(query.kind) }
+  if (query.kind) { filters.push('t.kind IN (SELECT value FROM json_each(?))'); params.push(d1JsonStringSet(query.kind.split(','))) }
   const closedSince = new Date(now.getTime() - 2 * 86_400_000).toISOString()
   const statusSql = query.status ? 't.status = ?' : history ? "t.status IN ('done', 'skipped', 'cancelled')"
     : `((t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
@@ -1321,6 +1364,9 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
       params.push(...taskHistoryCursor(query.after))
     }
   }
+  const search = query.q ? taskSearch(query.q) : null
+  if (search) { filters.push(search.sql); params.push(...search.params) }
+  const order = history ? 'closed_at DESC, id DESC' : 'COALESCE(starts_at, due_at, created_at), id'
   const listed = { sql: `WITH task_access AS MATERIALIZED (
       SELECT organization_id, member_id AS id, user_id AS userId,
         ${roleMatchesSql('role', rolesAllowing({ task: ['assign'] }))} AS can_assign,
@@ -1328,18 +1374,19 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
         ${roleMatchesSql('role', assignedOperationsRoles)} AS assigned_operations,
         role, ${roleMatchesSql('role', claimRoles)} AS can_claim, ',' || replace(role, ' ', '') || ',' AS claim_roles
       FROM viewer
-    ) SELECT t.*, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone
-    FROM task_access m CROSS JOIN tasks t ON t.organization_id = m.organization_id
-    LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id
+    ) SELECT t.id
+    FROM task_access m CROSS JOIN tasks t ON t.organization_id = m.organization_id${search?.joins ?? ''}
     WHERE t.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}'))
       AND ${taskMemberScopeSql('t', 'm.can_assign', 'm.maintenance', 'm.assigned_operations', claimAudienceSql('t', 'm', 'm.can_claim', 'm.claim_roles'), 'm.role')}
       AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}
     ${history ? 'ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`, params: [...statusParams, ...params, ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []] }
-  const queries = [
-    { query: history ? listed.sql : `${listed.sql} ORDER BY COALESCE(t.starts_at, t.due_at, t.created_at), t.id`, params: listed.params },
-  ]
-  const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user })
-  return { queries: [...queries, ...context.queries], read: ([read, ...rows]: D1Result[], viewer: TaskViewer) => presentTaskList([read!, ...context.read(rows)], viewer, query, now, locale) }
+  const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }, {
+    query: `SELECT ${tableColumnsSql(tasks, 't')}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone
+      FROM ${listedTasksOf('context')} t
+      LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id`,
+    order,
+  })
+  return { queries: context.queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(context.read(rows), viewer, query, now, locale) }
 }
 
 /** One task in the viewer's authorization and data batch, scoped as the list is. */

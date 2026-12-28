@@ -4,7 +4,7 @@ import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
-import type { BusinessToday, TodayCard, TodayGlyph, TodayItem } from '~/shared/dashboard-today'
+import { workspaceTodayPath, type BusinessToday, type TodayCard, type TodayCategory, type TodayGlyph, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { AgendaScreen, NotificationSheet } from '~/shared/today-screen'
 import type { StayHomeWithPhotos } from '~/server/domain/stays'
@@ -32,12 +32,18 @@ export function personalAgendaFilters(locale: string) {
 
 /** Both the workspace tab and the in-screen filter open the same authorized agenda. */
 export function workspaceAgendaFilters(slug: string, locale: string) {
-  const base = `/dashboard/${encodeURIComponent(slug)}`
   return (['today', 'upcoming'] as const).map(value => ({
-    value, label: platformText(locale, 'cms.' + value),
-    to: value === 'today' ? base : base + '?range=upcoming',
-    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + new URLSearchParams({ org: slug, range: value, document: 'true', locale }), refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+    value, label: platformText(locale, 'cms.' + value), ...workspaceAgendaTarget(slug, value, locale),
   }))
+}
+
+function workspaceAgendaTarget(slug: string, range: TodayRange, locale: string, category?: TodayCategory) {
+  const query = new URLSearchParams({ org: slug, range, document: 'true', locale })
+  if (category) query.set('category', category)
+  return {
+    to: workspaceTodayPath(slug, range, category),
+    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + query, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+  }
 }
 
 function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: 'today' | 'upcoming', locale: string): Node {
@@ -51,13 +57,13 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: '
 
 /** The same node tree supplies the controls, their order, artwork, type and interaction to all compact and wide renderers. */
 export function businessTodayScreen(
-  organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
+  organizationId: string, slug: string, range: TodayRange, data: BusinessToday,
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
-  sections: ReadonlyArray<{ id: string; title: string | null; count: number }>,
+  sections: readonly TodayHeadingSection[],
   stayEditorHomes: StayHomeWithPhotos[] | null,
-  refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS,
-  released = false,
+  refreshSeconds: number,
+  { released, interactive, category }: { released: boolean; interactive: boolean; category?: TodayCategory },
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -76,9 +82,18 @@ export function businessTodayScreen(
       { ...trigger, kind: 'menu', accessibility_label: platformText(locale, 'cms.add'), options: operations })
   }
   const site = range === 'today' && !data.cards.length ? data.website : null
-  const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
+  const heading = (id: string, title: string, parts?: TodayHeadingPart[]): Node => ({ ...text(id, title, 'heading'), role: 'heading',
+    ...(interactive && !category && parts ? { children: parts.map((part, index): Node => ({
+      id: `${id}:${part.category ?? index}`, kind: 'text', text: part.text,
+      ...(part.category ? { accessibility_label: part.text,
+        action: { kind: 'route', presentation: 'page', ...workspaceAgendaTarget(slug, range, locale, part.category) } } : {}),
+    })) } : {}),
+  })
+  const title = heading('today-title', data.title, sections[0]?.parts)
   const content: Node[] = []
-  const cleaning: Node[] = cleaningAssignments.length ? [group('column', 'cleaning-assignments', 'site', [
+  const viewAll: Node[] = category ? [{ ...text('today-view-all', platformText(locale, 'cms.view_all'), 'secondary'),
+    action: { kind: 'route', presentation: 'page', replace: true, ...workspaceAgendaTarget(slug, range, locale) } }] : []
+  const cleaning: Node[] = !category && cleaningAssignments.length ? [group('column', 'cleaning-assignments', 'site', [
     { ...text('cleaning-assignments-title', platformText(locale, 'cms.cleaning'), 'action_title'), role: 'heading' },
     ...cleaningAssignments.map(({ label, homes }) => group('column', `cleaning-group-${homes[0]!.id}`, 'labels', [
       text(`cleaning-assignee-${homes[0]!.id}`, label, 'action_title'),
@@ -97,7 +112,7 @@ export function businessTodayScreen(
   } else if (data.cards.length || cleaning.length) {
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
     const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale, released)
-    content.push(title)
+    content.push(title, ...viewAll)
     let offset = 0
     sections.forEach((section, index) => {
       const cards = data.cards.slice(offset, offset += section.count)
@@ -105,16 +120,17 @@ export function businessTodayScreen(
         content.push(list(range === 'today' ? 'today-schedule' : 'today-list', cards), ...cleaning)
         return
       }
-      if (section.title) content.push({ ...text('today-section:' + section.id, section.title, 'heading'), role: 'heading' })
+      if (section.title) content.push(heading('today-section:' + section.id, section.title, section.parts))
       content.push(list('today-list:' + section.id, cards))
     })
     if (!sections.length) content.push(...cleaning)
   } else {
-    content.push(agendaEmpty(title))
+    content.push(agendaEmpty(title), ...viewAll)
   }
-  const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
+  const sheet = notification && !category ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return {
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
+    ...(category ? { header_dismiss: true, back_to: dashboardBackTo(slug, workspaceTodayPath(slug, range)) } : {}),
     read_ahead: [...new Set(data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []))].slice(0, 3),
     layout: { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
     refresh_interval_seconds: refreshSeconds, sheet,

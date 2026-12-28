@@ -3,6 +3,15 @@ import { SEARCH_ROW_STRIDE, SEARCH_SOURCES } from '~/server/db/search-index'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { searchWords } from '~/shared/search'
 
+/** The first word exposed by stayGuestFirstName, using JavaScript's whitespace code points. */
+export function guestFirstNameSql(name: string): string {
+  const spaces = '9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279'
+  const trimmedName = `ltrim(${name}, char(${spaces}))`
+  return `substr(${trimmedName}, 1, (SELECT min(at) FROM (
+    SELECT instr(${trimmedName} || ' ', char(value)) AS at FROM json_each('[${spaces}]')
+  ) WHERE at > 0) - 1)`
+}
+
 type Source = typeof SEARCH_SOURCES[number]['table']
 
 /** FTS runs once per query word; canonical row lookups start from those hits. */

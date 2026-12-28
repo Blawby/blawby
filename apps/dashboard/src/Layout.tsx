@@ -193,9 +193,29 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
         {node.children?.map(child => renderChild(child, rowMenu))}
       </View>{note(failure)}</View>}
   </RowGestures>
+  const renderTextPart = (part: DashboardLayoutNode) => {
+    const style = textStyle(part.style ? styles[part.style]! : s, ink, at)
+    const action = part.action
+    if (!action) return <Text key={part.id} testID={part.id} style={style}>{part.text}</Text>
+    const link = action.kind === 'route' && action.presentation !== 'dialog' && !action.draft
+    const activate = () => props.action(action, part.id, item)
+    const anchor = Platform.OS === 'web' && link ? {
+      href: action.to,
+      onClick(event: React.MouseEvent) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        event.stopPropagation()
+        activate()
+      },
+    } : undefined
+    return <Text key={part.id} testID={part.id} {...anchor} accessibilityLabel={part.accessibility_label} accessibilityRole={link ? 'link' : 'button'}
+      style={{ ...style, textDecorationLine: 'underline' }} onPress={activate}>{part.text}</Text>
+  }
   const words = node.kind !== 'text' ? null : node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined
     : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} />
-      : <>{node.local_timestamp ? messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), node.local_timestamp.locale, node.local_timestamp.words).list(new Date(node.local_timestamp.at)) : node.text}{node.children?.map(part => <Text key={part.id} testID={part.id} style={textStyle(part.style ? styles[part.style]! : s, ink, at)}>{part.text}</Text>)}</>
+      : node.children?.some(part => part.action) ? node.children.map(renderTextPart)
+      : [node.local_timestamp ? messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), node.local_timestamp.locale, node.local_timestamp.words).list(new Date(node.local_timestamp.at)) : node.text,
+        ...(node.children?.map(renderTextPart) ?? [])]
   const children = node.kind === 'text'
     ? <Text style={label}>{words}</Text>
     : node.children?.map(child => renderChild(child))

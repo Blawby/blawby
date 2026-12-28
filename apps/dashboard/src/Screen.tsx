@@ -1,6 +1,6 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useMessage, Said } from './catalog/ink'
+import { DocumentReadAddress, useMessage, Said } from './catalog/ink'
 import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
@@ -41,6 +41,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
   const fitted = useContext(SurfaceFit)
+  const paneDocument = useContext(DocumentReadAddress)
   const { lg } = useBreakpoints()
   // The height of what floats over the content, which scrolls clear of it.
   const [floatingHeight, setFloatingHeight] = useState(0)
@@ -217,15 +218,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     finally { running.current.delete(node); setActing(new Set(running.current)) }
   }
   function perform(action: DashboardLayoutAction, node?: string, item?: string) {
-    if (action.kind === 'route' && action.presentation === 'page' && (Platform.OS === 'web' || action.document?.kind !== 'agenda')) {
+    // Released native hosts switch agenda ranges in place. The Expo shell follows the URL and retains each visit for Back.
+    const embeddedAgenda = paneDocument === undefined && Platform.OS !== 'web' && action.kind === 'route' && action.document?.kind === 'agenda' ? action.document : undefined
+    if (action.kind === 'route' && action.presentation === 'page' && !embeddedAgenda) {
       if (actionError) setActionError(null)
       return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
     }
     return act(async () => {
       if (action.kind === 'route') {
-        // The apps draw another view of this agenda (Today, Upcoming) in its own pane; an agenda at another address is another screen.
-        if (action.document?.kind === 'agenda' && Platform.OS !== 'web' && route && new URL(action.to, host.apiBaseUrl).pathname === new URL(route, host.apiBaseUrl).pathname) {
-          setPath(action.document.endpoint)
+        if (embeddedAgenda && route && new URL(action.to, host.apiBaseUrl).pathname === new URL(route, host.apiBaseUrl).pathname) {
+          setPath(embeddedAgenda.endpoint)
         } else if (action.document && action.presentation === 'dialog') {
           if (Platform.OS === 'web') await host.openRoute(action)
           else setNativeDialogRoute(action.to)

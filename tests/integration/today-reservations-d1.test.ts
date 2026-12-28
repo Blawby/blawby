@@ -409,9 +409,28 @@ test('Today shows every booking type as one card for its own business, with the 
     }
     const upcomingPath = '/api/dashboard/today?org=inn&range=upcoming&document=true'
     const stayCard = (document: unknown) => todayScreenResponseSchema.parse(document).screen.layout.body.children?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:booking:${stay.id}`)
-    const upcomingCard = stayCard(await readDocument(upcomingPath, { cookie }))
+    const upcomingDocument = await readDocument(upcomingPath, { cookie })
+    const upcomingCard = stayCard(upcomingDocument)
     assert.deepEqual(upcomingCard?.children?.map(node => node.id.split(':')[0]), ['when', 'guest-initial', 'title', 'line', 'divider', 'action'])
     assert.equal(upcomingCard?.action?.kind === 'route' && upcomingCard.action.to, inn.cards[0]!.to)
+    const upcomingHeading = todayScreenResponseSchema.parse(upcomingDocument).screen.layout.body.children?.find(node => node.id === 'today-title')
+    assert.ok(upcomingHeading?.children)
+    assert.equal(upcomingHeading?.role, 'heading')
+    assert.deepEqual(upcomingHeading.children.map(part => part.text), ['You have ', '1 upcoming reservation', ' and ', '1 upcoming home to clean'])
+    const countLinks = upcomingHeading.children.filter(part => part.action !== undefined)
+    assert.deepEqual(countLinks.map(part => part.accessibility_label), ['1 upcoming reservation', '1 upcoming home to clean'])
+    for (const [index, category, cardId] of [[0, 'reservation', `booking:${stay.id}`], [1, 'clean', `task:${turnover}`]] as const) {
+      const countLink = countLinks[index]!
+      const action = countLink.action
+      assert.ok(action?.kind === 'route' && action.document?.kind === 'agenda')
+      assert.equal(action.to, `/dashboard/inn?range=upcoming&category=${category}`)
+      const endpoint = new URL(action.document.endpoint, 'https://proof.example')
+      assert.equal(endpoint.pathname, '/api/dashboard/today')
+      assert.deepEqual(['org', 'document', 'range', 'category'].map(key => endpoint.searchParams.get(key)), ['inn', 'true', 'upcoming', category])
+      const layout = todayScreenResponseSchema.parse(await readDocument(action.document.endpoint, { cookie })).screen.layout
+      assert.equal(layout.body.children?.find(node => node.id === 'today-title')?.text, `You have ${countLink.text}`)
+      assert.deepEqual(layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children?.map(card => card.id) ?? []), [`today-item:${cardId}`])
+    }
     const androidAction = stayCard(await readDocument(upcomingPath, { authorization: `Bearer ${token}` }))?.action
     assert.equal(androidAction?.kind, 'route')
     assert.equal(androidAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)

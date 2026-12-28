@@ -214,7 +214,7 @@ function conversationList(context: RouteContext, slug: string, mailbox?: 'past')
 
 /** The business routes whose documents come from a shared link builder rather than the screen table. */
 const SPECIAL = ([
-  ['', (context, slug) => ({ screen: 'today', org: slug, documentPath: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today', org: slug }) })],
+  ['', (context, slug) => ({ screen: 'today', org: slug, documentPath: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today', org: slug, ...(context.query.category !== undefined ? { category: context.query.category } : {}) }) })],
   ['messages', (context, slug) => conversationList(context, slug)],
   ['messages/settings', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
   ['messages/settings/suggested-replies', (context, slug) => layout(messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>)), 'suggested-replies').document.endpoint, slug)],

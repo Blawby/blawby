@@ -1313,14 +1313,21 @@ function taskSearch(q: string) {
     ) THEN ${name}
     WHEN t.kind <> 'maintenance' OR (t.status = 'open' AND report.body <> '') THEN ${guestFirstNameSql(name)}
     END`
-  const match = searchFieldsMatchSql(q, ['t.title', 'message.template_title', 'CAST(o.number AS TEXT)',
-    "COALESCE(CASE WHEN p.kind = 'stay' THEN home.internal_name ELSE p.name END, place.title)", guest,
-    `CASE WHEN ${name} IS NULL AND (t.kind IN ('booking_review', 'booking_change')
+  const fields = {
+    title: 't.title',
+    template_title: 'message.template_title',
+    order_number: 'CAST(o.number AS TEXT)',
+    place_name: "COALESCE(CASE WHEN p.kind = 'stay' THEN home.internal_name ELSE p.name END, place.title)",
+    guest_name: guest,
+    participant_name: `CASE WHEN ${name} IS NULL AND (t.kind IN ('booking_review', 'booking_change')
       OR (t.kind = 'message_delivery' AND b.product_session_id IS NOT NULL)
       OR (t.kind = 'maintenance' AND t.status = 'open' AND report.body <> ''))
-      THEN json_extract(r.payload_json, '$.participant.title') END`, 'assignee.name'])
+      THEN json_extract(r.payload_json, '$.participant.title') END`,
+    assignee_name: 'assignee.name',
+  }
+  const match = searchFieldsMatchSql(q, Object.keys(fields))
   if (!match) return null
-  return { ...match, joins: `
+  return { ...match, columns: Object.entries(fields).map(([column, value]) => `${value} AS ${column}`).join(', '), joins: `
     LEFT JOIN scheduled_guest_messages message ON t.subject_type = 'scheduled_guest_message' AND message.organization_id = t.organization_id AND message.id = t.subject_id
     LEFT JOIN bookings b ON b.organization_id = t.organization_id AND b.id = COALESCE(${jobBookingIdSql('t')}, message.booking_id)
     LEFT JOIN messages report ON t.subject_type = 'message' AND report.organization_id = t.organization_id AND report.id = t.subject_id
@@ -1365,21 +1372,28 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
     }
   }
   const search = query.q ? taskSearch(query.q) : null
-  if (search) { filters.push(search.sql); params.push(...search.params) }
   const order = history ? 'closed_at DESC, id DESC' : 'COALESCE(starts_at, due_at, created_at), id'
-  const listed = { sql: `WITH task_access AS MATERIALIZED (
+  const access = `WITH task_access AS MATERIALIZED (
       SELECT organization_id, member_id AS id, user_id AS userId,
         ${roleMatchesSql('role', rolesAllowing({ task: ['assign'] }))} AS can_assign,
         ${roleMatchesSql('role', ['maintenance'])} AS maintenance,
         ${roleMatchesSql('role', assignedOperationsRoles)} AS assigned_operations,
         role, ${roleMatchesSql('role', claimRoles)} AS can_claim, ',' || replace(role, ' ', '') || ',' AS claim_roles
       FROM viewer
-    ) SELECT t.id
+    )`
+  const candidates = `SELECT t.id${search ? `, t.closed_at, ${search.columns}` : ''}
     FROM task_access m CROSS JOIN tasks t ON t.organization_id = m.organization_id${search?.joins ?? ''}
     WHERE t.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}'))
       AND ${taskMemberScopeSql('t', 'm.can_assign', 'm.maintenance', 'm.assigned_operations', claimAudienceSql('t', 'm', 'm.can_claim', 'm.claim_roles'), 'm.role')}
-      AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}
-    ${history ? 'ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`, params: [...statusParams, ...params, ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []] }
+      AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}`
+  // Stop D1 from expanding guest visibility checks into the Unicode folding expression.
+  const selection = search
+    ? `${access}, task_search AS MATERIALIZED (${candidates}) SELECT t.id FROM task_search t WHERE ${search.sql}`
+    : `${access} ${candidates}`
+  const listed = {
+    sql: `${selection}${history ? ' ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`,
+    params: [...statusParams, ...params, ...search?.params ?? [], ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []],
+  }
   const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }, {
     query: `SELECT ${tableColumnsSql(tasks, 't')}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone
       FROM ${listedTasksOf('context')} t

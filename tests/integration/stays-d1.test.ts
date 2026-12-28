@@ -1147,6 +1147,15 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert.deepEqual(reservedDays, ['arrival', 'departure'].map(stay_moment => ({
       booking_id: stay.id, title: 'Cabin', conversation_id: null, guest_first_name: null, stay_moment, to: null,
     })))
+    // An assigned member can find their clean by the guest name in their conversation. Calendar access alone cannot find it.
+    const assignedTasks = await taskViewer(cleanerPrincipal)
+    const calendarTasks = await taskViewer(memberAccessPrincipal(calendarMembership, { env }))
+    const matchingCleans = async (viewer: typeof assignedTasks, q: string) => (await listTasks(db, viewer,
+      parseTaskListQuery({ range: 'upcoming', kind: 'turnover', q }))).sections.flatMap(section => section.tasks.map(task => task.booking_id))
+    const [firstName, surname] = whole.guest_name!.split(' ')
+    assert.deepEqual(await matchingCleans(assignedTasks, firstName!.toUpperCase()), [stay.id])
+    assert.deepEqual(await matchingCleans(assignedTasks, surname!), [stay.id])
+    assert.deepEqual(await matchingCleans(calendarTasks, firstName!), [])
     // MCP returns the same projection, and each tool's output schema admits both views.
     const ajv = new Ajv({ strict: false })
     const mcp = async (membership: typeof ownerMembership, role: McpOrganizationContext['role'], toolName: string, args: Record<string, unknown>) => {

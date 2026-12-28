@@ -7,13 +7,14 @@ import { hashPassword } from 'better-auth/crypto'
 import sharp from 'sharp'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { type MemberAccessPrincipal, memberAccessPrincipal, reconcileResponsibilities } from '../../server/utils/member-access.ts'
+import { type MemberAccessPrincipal, memberAccessPrincipal, membershipBySlugQuery, reconcileResponsibilities, withViewer } from '../../server/utils/member-access.ts'
 import { cancelFailedCheckoutStay, cancelStay, createStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
-import { acceptTask, closeTask, createTask, declineTask, getTask, jobEndKeys, jobKey, listTasks, maintenanceOptions, reopenTask, taskViewer, updateTask, type TaskRow, type TaskView } from '../../server/domain/tasks.ts'
+import { acceptTask, closeTask, createTask, declineTask, getTask, jobEndKeys, jobKey, listTasks, maintenanceOptions, prepareTask, reopenTask, taskViewer, updateTask, type TaskRow, type TaskView } from '../../server/domain/tasks.ts'
+import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { appendMessage, markConversationRead, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import { messagePhotoPlacements, uploadMessagePhotos } from '../../server/domain/guest-threads/attachments.ts'
@@ -858,6 +859,33 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const gusClean = (await taskRow(`turnover:${gus.id}`))!
     assert.deepEqual([gusClean.assigned_member_id, gusClean.claim_role], ['m-cook', 'cleaner'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:33'))
+    const offerAt = at(day(27), '09:00')
+    const offerToday = await readToday({ slug: ORG, userId: cara.principal.userId, range: 'today', now: offerAt, document: true })
+    const offerId = `task:${gusClean.id}`
+    const offerCard = offerToday.document?.screen.layout.body.children?.flatMap(section => section.children ?? [])
+      .find(card => card.id === `today-item:${offerId}`)
+    const openOffer = offerCard?.children?.find(node => node.id === `open:${offerId}`)?.action
+    const claimOffer = offerCard?.children?.find(node => node.id === `today-item-claim:${offerId}`)?.action
+    assert.ok(openOffer?.kind === 'route' && claimOffer?.kind === 'submit')
+    assert.deepEqual([claimOffer.method, claimOffer.body], ['PATCH', { claim: true, version: gusClean.version }])
+    const detailRoute = resolveDashboardRoute(openOffer.to)
+    assert.ok(detailRoute?.id === 'organization-task')
+    assert.equal(detailRoute.org, ORG)
+    const detailQuery = new URL(detailRoute.documentPath, 'https://proof.example').searchParams
+    const taskId = detailQuery.get('task_id')
+    assert.ok(taskId === gusClean.id)
+
+    // Both contenders read the task through the detail GET's D1 plan before either can accept it.
+    const detailPlan = prepareTask(taskId, { now: offerAt })
+    for (const viewer of [cara, dot]) {
+      const membership = membershipBySlugQuery(ORG, viewer.principal.userId)
+      const detail = await detailPlan.read(await executeBatch(db, detailPlan.queries.map(query => withViewer(membership, query))), viewer)
+      assert.deepEqual([detail.id, detail.version, detail.confirmation?.state, detail.can.accept], [gusClean.id, gusClean.version, 'offered', true])
+    }
+    const afterOpen = await taskRow(`turnover:${gus.id}`)
+    assert.ok(afterOpen)
+    assert.deepEqual([afterOpen.assigned_member_id, afterOpen.accepted_member_id, afterOpen.accepted_at, afterOpen.claim_role, afterOpen.version],
+      [gusClean.assigned_member_id, null, null, gusClean.claim_role, gusClean.version])
     const race = await Promise.allSettled([acceptTask(db, cara, gusClean.id, { version: gusClean.version }), acceptTask(db, dot, gusClean.id, { version: gusClean.version })])
     assert.equal(race.filter(result => result.status === 'fulfilled').length, 1)
     assert.ok(race.some(result => result.status === 'rejected' && (result.reason as { data?: { code?: string } }).data?.code === 'TASK_CLAIM_UNAVAILABLE'))

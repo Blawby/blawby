@@ -41,7 +41,7 @@ import { copyHomeChecklist, readHomeChecklist, saveHomeChecklist, storePrivateHo
 import { setHomeCleaning } from '../../server/domain/home-cleaning.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { postJobs } from '../../server/domain/cleaner-jobs.ts'
-import { setNotificationPreference } from '../../server/domain/notification-preferences.ts'
+import { getNotificationPreferences, setNotificationPreference } from '../../server/domain/notification-preferences.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 
 // A cleaner's job is a team conversation: the job is posted there when it is
@@ -779,8 +779,22 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const eveClean = (await taskRow(`turnover:${eve.id}`))!
     assert.equal(eveClean.assigned_member_id, 'm-cara', 'a new clean goes to the first cleaner')
     assert.equal((await getTask(db, ownerViewer, eveClean.id)).confirmation?.label, 'Not confirmed yet')
+    // A broken dashboard link stops alert preparation before there is an email receipt.
+    const { tasks: originalAlerts } = await getNotificationPreferences(db, cara.principal.userId)
+    await setNotificationPreference(db, env, cara.principal.userId, 'tasks', { email: true, whatsapp: false, push: false })
+    const eveAlerts = db.prepare(`SELECT d.status, json_extract(d.email_json, '$.message.to') AS recipient
+      FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
+      WHERE m.organization_id = ? AND json_extract(m.payload_json, '$.key') = ?
+        AND d.purpose = 'owner_alert' AND d.channel = 'email'`).bind(ORG, jobKey(eveClean))
+    await assert.rejects(postJobs({ ...env, NUXT_PUBLIC_PLATFORM_DOMAIN: 'ftp://proof.example' }, db, ORG, [eveClean.id], false, null),
+      /NUXT_PUBLIC_PLATFORM_DOMAIN must be an HTTP or HTTPS URL/)
+    assert.deepEqual((await eveAlerts.all()).results, [])
+    await postJobs(env, db, ORG, [eveClean.id], false, null)
+    assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }])
     const upcomingAt = at(day(5), '10:30')
     await runOrganizationJobs(queue, env, db, ORG, upcomingAt)
+    assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }], 'redelivery leaves one assignment alert')
+    await setNotificationPreference(db, env, cara.principal.userId, 'tasks', originalAlerts)
     // Each end of a multi-day clean keeps its own date and time across Tasks, Today and the assignment post.
     const localDay = (instant: Date) => new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(instant)
     const shortDate = new Intl.DateTimeFormat('en', { timeZone: ZONE, month: 'short', day: 'numeric' })

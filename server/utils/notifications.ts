@@ -56,7 +56,7 @@ import { orderPlacedMessage, orderCancelledMessage,
 import type { MemberAlertMessage, NotificationMessage } from '~/server/notifications/messages'
 import { teamNotificationReference } from '~/server/utils/team-notification-link'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, dashboardOrigin, destinationUnavailable, getPlatformDomain, platformOrigin, resolveDashboardSlugs } from '~/server/utils/dashboard-notification-links'
+import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, composeOwnerThreadInboxUrl, dashboardOrigin, destinationUnavailable, getPlatformDomain, platformOrigin, resolveDashboardSlugs } from '~/server/utils/dashboard-notification-links'
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
@@ -434,6 +434,10 @@ async function isDemoNotificationOrganization(db: DbClient, organizationId: stri
   return isDemoOrganization(await queryFirst<{ subdomain: string | null }>(db, 'SELECT subdomain FROM organization WHERE id = ?', [organizationId]))
 }
 
+function emailProvider(env: NotificationEnv) {
+  return getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only'
+}
+
 async function sendEmailNotification(
   env: NotificationEnv,
   db: DbClient,
@@ -451,21 +455,23 @@ async function sendEmailNotification(
     unsubscribeUrl?: string | null
     unsubscribeOneClickUrl?: string | null
     delivery?: ThreadDeliveryContext | null
+    pendingEmailId?: string
   }
 ): Promise<void> {
   // In provider mode a reserved test address is refused by sendEmail, and the
   // refusal is this Resend delivery's recorded outcome.
-  const provider = getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only'
   const deliveryContext = opts.delivery
-  const delivery = deliveryContext
-    ? await createDeliveryReceipt(db, {
-        subject: deliveryContext.subject,
-        channel: 'email',
-        provider,
-        purpose: deliveryContext.purpose,
-        idempotencyKey: deliveryContext.idempotencyKey,
-      })
-    : null
+  let delivery = null
+  if (opts.pendingEmailId) {
+    if (opts.pendingEmailId !== deliveryContext?.idempotencyKey) throw new Error('Pending email does not match this notification')
+    delivery = await getDeliveryById(db, opts.pendingEmailId)
+    if (!delivery) throw new Error('The pending notification email was not found')
+  } else if (deliveryContext) {
+    delivery = await createDeliveryReceipt(db, {
+      subject: deliveryContext.subject, channel: 'email', provider: emailProvider(env),
+      purpose: deliveryContext.purpose, idempotencyKey: deliveryContext.idempotencyKey,
+    })
+  }
   // The dispatcher resumes the recorded receipt without resending accepted
   // mail. Replays still complete metadata, error clearing and publication.
 
@@ -662,6 +668,7 @@ function memberNotificationSends(
     message: MemberAlertMessage
     target: MemberNotificationTarget
     eventKey?: string
+    pendingEmailId?: string
   },
 ): Array<Promise<unknown>> {
   const devices = recipient.pushDevices
@@ -2053,6 +2060,12 @@ export interface TeamMessageNotificationInput {
 
 /** Team participants use the ordinary channel preferences and recorded delivery paths. */
 export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, input: TeamMessageNotificationInput): Promise<void> {
+  const notification = await prepareTeamMessageNotification(env, db, input)
+  await notification?.send(input.pendingEmailId)
+}
+
+/** Resolve the recipients before making a new assignment actionable. */
+export async function prepareTeamMessageNotification(env: NotificationEnv, db: DbClient, input: TeamMessageNotificationInput) {
   if (input.recipientUserIds.length === 0) return
   const recipientIds = new Set(input.recipientUserIds)
   const members = await queryAll<{ id: string; userId: string }>(db,
@@ -2060,7 +2073,8 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
   const organization = await queryFirst<{ name: string }>(db,
     'SELECT name FROM organization WHERE id = ?', [input.organizationId])
   if (!organization) throw new HTTPError({ statusCode: 500, message: 'The team conversation organization is missing', data: { code: 'TEAM_ORGANIZATION_MISSING', field: 'organization_id' } })
-  const replyUrl = await dashboardPathUrl(env, db, input.organizationId, `/messages/${encodeURIComponent(input.threadId)}`)
+  const slugs = await resolveDashboardSlugs(env, db, { organizationId: input.organizationId })
+  const replyUrl = composeOwnerThreadInboxUrl(env, slugs, input.threadId)
   const message = { ...messageReceived({ sender: { kind: 'person', name: input.senderName, email: null }, conversationLabel: 'Team', about: null, messagePreview: input.messagePreview, body: input.messagePreview, photos: [], history: [], record: null, organizationName: organization.name, replyUrl }),
     organizationLogoUrl: await organizationLogo(db, input.organizationId) }
   let recipients = (await resolveOwnerRecipients(env, db, {
@@ -2068,22 +2082,32 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
     memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
     messageConversationId: input.threadId,
   })).filter(recipient => recipientIds.has(recipient.userId))
-  const tasksUrl = await dashboardPathUrl(env, db, input.organizationId, '/tasks')
+  const tasksUrl = `${dashboardOrigin(env, slugs)}/tasks`
   // The caller publishes one event after all initial notification receipts are saved.
   const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: !input.pendingEmailId }
   if (input.pendingEmailId) {
     recipients = recipients.filter(({ email }) => email && threadDelivery(context, 'owner_alert', 'email', 'team_message', email).idempotencyKey === input.pendingEmailId)
       .map(recipient => ({ ...recipient, pushDevices: [], phone: null }))
   }
-  const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
-    organizationId: input.organizationId, organizationName: organization.name,
-    context, template: 'team_message', pushTemplate: 'team_message',
-    whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId },
-    ...input.leavingUserIds?.includes(recipient.userId)
-      ? { message: { ...message, primaryAction: { url: tasksUrl, label: 'Open your tasks' }, finePrint: undefined }, target: { kind: 'link' as const, url: tasksUrl } }
-      : { message, target: { kind: 'team' as const, conversation_id: input.threadId } },
-  })))
-  raiseUnrecordedOwnerAlertFailures('notifyTeamMessage', `team thread ${input.threadId}`, results.map(result => ({ result, task: 'teamMessage' })))
+  // A job has one assignee. Store its eligible email with the assignment itself.
+  const email = recipients.length === 1 ? recipients[0]?.email : null
+  return {
+    receipt: email ? {
+      id: threadDelivery(context, 'owner_alert', 'email', 'team_message', email).idempotencyKey,
+      channel: 'email', provider: emailProvider(env), purpose: 'owner_alert',
+    } as const : undefined,
+    send: async (pendingEmailId?: string) => {
+      const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
+        organizationId: input.organizationId, organizationName: organization.name, pendingEmailId,
+        context, template: 'team_message', pushTemplate: 'team_message',
+        whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId },
+        ...input.leavingUserIds?.includes(recipient.userId)
+          ? { message: { ...message, primaryAction: { url: tasksUrl, label: 'Open your tasks' }, finePrint: undefined }, target: { kind: 'link' as const, url: tasksUrl } }
+          : { message, target: { kind: 'team' as const, conversation_id: input.threadId } },
+      })))
+      raiseUnrecordedOwnerAlertFailures('notifyTeamMessage', `team thread ${input.threadId}`, results.map(result => ({ result, task: 'teamMessage' })))
+    },
+  }
 }
 
 export interface OrganizationInvitationInput {

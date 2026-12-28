@@ -1,4 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
+import type { TaskListQuery } from '~/server/domain/tasks'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import { deviceNotificationStates } from './device-notifications'
@@ -33,14 +34,29 @@ export function workspaceAgendaFilters(slug: string, locale: string) {
   }))
 }
 
-export function workspaceAgendaDestination(slug: string, locale: string, range: TodayRange, selection: { category?: TodayCategory; task_id?: string } = {}) {
+type TaskSelection = { view: 'tasks'; task_id?: string } & Partial<Omit<TaskListQuery, 'range'>>
+type AgendaSelection = { category?: TodayCategory; task_id?: string }
+
+export function workspaceAgendaDestination(slug: string, locale: string, ...[range, selection = {}]:
+  [range: TodayRange, selection?: AgendaSelection] | [range: TaskListQuery['range'], selection: TaskSelection]) {
   const pageQuery = new URLSearchParams()
-  if (selection.category) pageQuery.set('category', selection.category)
-  if (range === 'upcoming') pageQuery.set('range', range)
+  if ('view' in selection) {
+    const { view, assignee, kind, location_id, status, q, after } = selection
+    pageQuery.set('view', view)
+    pageQuery.set('range', range)
+    if (assignee && assignee !== 'all') pageQuery.set('assignee', assignee)
+    if (kind?.length) pageQuery.set('kind', typeof kind === 'string' ? kind : kind.join(','))
+    if (location_id) pageQuery.set('location_id', location_id)
+    if (status) pageQuery.set('status', status)
+    if (q) pageQuery.set('q', q)
+    if (after) pageQuery.set('after', after)
+  } else {
+    if (selection.category) pageQuery.set('category', selection.category)
+    if (range === 'upcoming') pageQuery.set('range', range)
+  }
   if (selection.task_id) pageQuery.set('task_id', selection.task_id)
   const documentQuery = new URLSearchParams({ org: slug, range, document: 'true', locale })
-  if (selection.category) documentQuery.set('category', selection.category)
-  if (selection.task_id) documentQuery.set('task_id', selection.task_id)
+  pageQuery.forEach((value, key) => documentQuery.set(key, value))
   return {
     to: `/dashboard/${encodeURIComponent(slug)}${pageQuery.size ? '?' + pageQuery : ''}`,
     document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + documentQuery, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
@@ -66,6 +82,13 @@ export function businessTodayScreen(
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
   const headerChildren: Node[] = [agendaFilters(workspaceAgendaFilters(slug, locale), category ? undefined : range, locale)]
+  if (!category) {
+    styles.header = { ...styles.header, wrap: true }
+    headerChildren.push({
+      ...text('today-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'filter'),
+      action: { kind: 'route', presentation: 'page', ...workspaceAgendaDestination(slug, locale, range, { view: 'tasks' }) },
+    })
+  }
   const operations: NonNullable<Node['options']> = []
   if (data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
     action: { kind: 'route', to: base + (range === 'today' ? '?create=task' : '?create=task&range=upcoming'),
@@ -82,7 +105,7 @@ export function businessTodayScreen(
   const title: Node = !category && heading.some(part => typeof part !== 'string')
     ? { ...group('row', 'today-title', 'count_heading', heading.flatMap((part, index): Node[] => {
       if (typeof part === 'string') return part.trim() ? [text(`today-title-part-${index}`, part, 'count_literal')] : []
-      return [{ ...text(`today-count-${part.category}`, part.label, 'filter'),
+      return [{ ...text(`today-count-${part.category}`, part.label, 'filter'), accessibility_label: part.label,
         action: { kind: 'route', presentation: 'page', ...workspaceAgendaDestination(slug, locale, range, { category: part.category }) } }]
     })), role: 'heading' }
     : { ...text('today-title', data.title, 'heading'), role: 'heading' }
@@ -146,7 +169,7 @@ function notificationSheet(platforms: NotificationSheet['platforms'], detail: st
   }
 }
 
-function agendaStyles(): DashboardLayout['styles'] {
+export function agendaStyles(): DashboardLayout['styles'] {
   const p = dashboardPresentation
   const surface: DashboardLayoutStyle = { fill_width: true, padding_x: p.card_padding, padding_y: p.card_padding,
     radius: p.corner_radius, background: 'card', foreground: 'text', border_width: p.card_border_width, border_color: 'card',
@@ -190,11 +213,11 @@ function agendaStyles(): DashboardLayout['styles'] {
   return styles
 }
 
-function agendaCard(card: TodayItem, taskDetail: Route | undefined, locale: string): DashboardLayoutNode {
+export function agendaCard(card: TodayItem, taskDetail: Route | undefined, locale: string): DashboardLayoutNode {
   const children: Node[] = []
-  const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
+  const navigate: Route | undefined = taskDetail ?? (card.to ? { ...route(card.to, card.destination?.native
     ?? (isOfferingSetupPath(card.to.split('?')[0]!) ? 'offering_onboarding' : 'dashboard_destination')),
-    ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : taskDetail
+    ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : undefined)
   let update: Extract<DashboardLayoutAction, { kind: 'submit' }> | undefined
   if ((card.claim || card.done) && !card.id.startsWith('task:')) throw new Error('Only Today task cards can mutate a task')
   const taskId = card.id.slice('task:'.length)
@@ -216,7 +239,7 @@ function agendaCard(card: TodayItem, taskDetail: Route | undefined, locale: stri
   })
   if (navigate || update) {
     children.push({ id: 'divider:' + card.id, kind: 'divider', style: 'divider' })
-    const opensTask = taskDetail && !update
+    const opensTask = taskDetail && !card.to && !update
     const labels = [text('action-title:' + card.id, opensTask ? platformText(locale, 'cms.details') : card.claim?.label ?? card.action.title, 'action_title')]
     if (!opensTask && card.action.detail) labels.push(text('action-detail:' + card.id, card.action.detail, 'action_detail'))
     const id = (card.claim ? 'today-item-claim:' : card.done ? 'today-item-done:' : 'action:') + card.id

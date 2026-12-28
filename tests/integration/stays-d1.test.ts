@@ -750,14 +750,14 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert(ownerMembership && cleanerMembership)
     const ownerPrincipal = memberAccessPrincipal(ownerMembership, { env })
     const cleanerPrincipal = memberAccessPrincipal(cleanerMembership, { env })
-    // Task search can match the guest's displayed name without revealing the rest of it.
+    // The assigned member can open this guest conversation. Calendar visibility by itself grants no task search results.
     const cleanerTasks = await taskViewer(cleanerPrincipal)
-    const matchingTurnovers = async (q: string) => (await listTasks(db, cleanerTasks, parseTaskListQuery({
-      range: 'upcoming', assignee: 'me', kind: 'maintenance,turnover', q,
+    const matchingTurnovers = async (q: string, viewer = cleanerTasks) => (await listTasks(db, viewer, parseTaskListQuery({
+      range: 'upcoming', kind: 'maintenance,turnover', q,
     }))).sections.flatMap(section => section.tasks.map(task => task.booking_id))
     const [firstName, surname] = whole.guest_name!.split(' ')
     assert.deepEqual(await matchingTurnovers(firstName!.toUpperCase()), [stay.id])
-    assert.deepEqual(await matchingTurnovers(surname!), [])
+    assert.deepEqual(await matchingTurnovers(surname!), [stay.id])
     assert.deepEqual(await matchingTurnovers('%'), [])
     const managerOutbox = await listScheduledGuestMessages(db, ownerPrincipal, { limit: 20, offset: 0 }, null)
     assert.ok(managerOutbox.messages.some(message => message.booking_id === stay.id && message.author_user_id === null))
@@ -778,6 +778,9 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     const calendar = () => listAgenda(db, { organizationId: ORG }, { ...window, principal: { env, membership: calendarMembership }, organizationSlug: 'org' })
     assert.deepEqual((await calendar()).items, [])
     await setListingAccess(db, env, ownerPrincipal, { listingId: cabin.id, memberId: calendarMembership.memberId, access: 'calendar' })
+    const calendarOnly = await taskViewer(memberAccessPrincipal(calendarMembership, { env }))
+    assert.deepEqual(await matchingTurnovers(firstName!, calendarOnly), [])
+    assert.deepEqual(await matchingTurnovers(surname!, calendarOnly), [])
     const reservedDays = (await calendar()).items.map(({ booking_id, title, conversation_id, guest_first_name, stay_moment, to }) => (
       { booking_id, title, conversation_id, guest_first_name, stay_moment, to }
     ))

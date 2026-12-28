@@ -37,9 +37,7 @@ import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } fro
 import { dashboardOrganizationFrom, getDashboardSession, dashboardLocationQuery, prepareOrganizationLocations, readDashboardMembership } from '~/server/utils/dashboard-context'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole } from '~/server/utils/member-access'
-import { prepareToday } from '~/server/domain/today'
-import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
+import { prepareDashboardToday, readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { prepareTenantPageEditor, websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
@@ -376,29 +374,32 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const env = cloudflareEnv(event)
   const db = env.DB
   if (!db) return null
+  const todayPresentation = { env, event, notificationOffers: false }
+  const prepareToday = panel === '' ? prepareDashboardToday(slug, todayPresentation, true) : null
+  const prepare = (user: string | BatchQuery) => {
+    const membership = membershipBySlugQuery(slug, user)
+    return prepareDashboardTenant(event, db, env, membership, slug, panel, prepareToday?.(membership))
+  }
   let plan: ReturnType<typeof prepareDashboardTenant> | undefined
   const read: DashboardAuthRead = {
     queries(token) {
-      plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel)
+      plan = prepare(dashboardSessionUserQuery(token))
       return plan.queries
     },
   }
   const session = await getDashboardSession(event, env, read)
   if (!session?.user.id) return null
-  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel)
+  plan ??= prepare(session.user.id)
+  todayPresentation.notificationOffers = !session.session.impersonatedBy
   const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
   return plan.present(results, session)
 }
 
-function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string, panel: string) {
+function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string, panel: string,
+  today?: ReturnType<ReturnType<typeof prepareDashboardToday>>) {
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true, applicationLocale(event))
-  const todayPresentation = { env, event, notificationOffers: false }
-  const today = panel === '' ? prepareToday({
-    slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
-    staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
-  }) : null
   const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
   const connections = /^\/integrations(?:\/|$)/.test(panel) ? prepareConnectionSummary(managedOrg) : null
   const query = getQuery(event)
@@ -520,7 +521,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const access = await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {
-      todayPresentation.notificationOffers = !session.session.impersonatedBy
       await readDashboardTodayDocument(event, slug, {
         session_id: session.session.id,
         read: () => today.read([viewerResult!, ...panelRows]),

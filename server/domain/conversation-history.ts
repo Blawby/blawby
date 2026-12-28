@@ -285,7 +285,10 @@ export async function loadConversationPage(
   const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
   const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
   const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
-  const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
+  const participantName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
+  const consultation = thread?.kind === 'booking' && context.vertical === 'service'
+  const unnamedClient = consultation && !participantName.trim()
+  const guestName = unnamedClient ? platformText(locale, 'cms_metadata.stay.client') : participantName
   const sessionGuests = context.session_guests === null ? [] : JSON.parse(context.session_guests) as { booking_id: string; user_id: string | null; name: string | null }[]
   const sessionGuestName = (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => {
     if (conversation.kind !== 'session' || message.author_kind !== 'guest') return null
@@ -299,7 +302,7 @@ export async function loadConversationPage(
     ] : []
   // A submitted checklist's reference photos are linked for this reader as the page is read.
   const references = await submittedReferencePhotos(db, env, conversation.organization_id, history.entries.map(entry => parseMessagePayload(entry).checklist))
-  const createsTasks = role === 'member' && membership && (conversation.kind === 'contact' || conversation.kind === 'booking')
+  const createsTasks = role === 'member' && membership && !consultation && (conversation.kind === 'contact' || conversation.kind === 'booking')
     && await roleAllows({ ...membership, permissions: { task: ['create'] } })
   const result = {
     entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now, locale)
@@ -352,6 +355,6 @@ export async function loadConversationPage(
     ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
     ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
     // A guest's message can become a maintenance job for whoever creates tasks.
-    ...(createsTasks ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(guestName) } } : {}),
+    ...(createsTasks ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(participantName) } } : {}),
   }
 }

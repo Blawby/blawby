@@ -186,10 +186,53 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     expect(before).toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries', status: 'open' } })
 
     await page.setViewportSize(PHONE)
+    const taskPage = `${pagePath}/tasks/${task.id}`
+    await open(page, taskPage)
+    await expect(page).toHaveURL(new URL(taskPage, baseURL).href)
+    await expect(page.getByTestId('task-title')).toHaveText('Review outstanding inquiries')
+    await page.screenshot({ path: testInfo.outputPath('standalone-task-destination.png') })
+
     await open(page, pagePath)
+    await page.getByTestId('today-tasks').click()
+    const otherTasks = page.getByTestId('tasks-kind-booking_review')
+    await otherTasks.click()
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+
+    const openTask = page.getByTestId(`open:task:${task.id}`)
+    const search = page.getByTestId('tasks-search')
+    const tasksPath = `${pagePath}?view=tasks&range=today&kind=booking_review%2Ccustom`
+    await expect(openTask).toHaveAttribute('href', `${tasksPath}&task_id=${task.id}`)
+    await search.fill('unlisted task search')
+    await expect(page.getByTestId('tasks-empty-text')).toBeVisible()
+    await expect(openTask).toHaveCount(0)
+
+    await search.fill('out')
+    await expect(openTask).toHaveAttribute('href', `${tasksPath}&q=out&task_id=${task.id}`)
+    await expect(openTask).toBeVisible()
+    await expect(search).toBeFocused()
+    await page.keyboard.type('standing')
+    const searchPath = `${tasksPath}&q=outstanding`
+    const detailPath = `${searchPath}&task_id=${task.id}`
+    await expect(search).toHaveValue('outstanding')
+    await expect(openTask).toHaveAttribute('href', detailPath)
+    await expect(search).toBeFocused()
+    await openTask.click()
+    await expect(page).toHaveURL(new URL(detailPath, baseURL).href)
+    await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
+    await page.getByTestId('task-back').click()
+    await expect(page).toHaveURL(new URL(searchPath, baseURL).href)
+    await expect(search).toHaveValue('outstanding')
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+    await expect(openTask).toBeVisible()
+    const tasksBody = page.getByTestId('tasks-body')
+    await tasksBody.screenshot({ path: testInfo.outputPath('tasks-search-phone.png'),
+      mask: [tasksBody.locator(`[data-testid^="today-item:task:"]:not([data-testid="today-item:task:${task.id}"])`)] })
+
+    await page.getByTestId('tasks-back').click()
+    await expect(page).toHaveURL(new URL(pagePath, baseURL).href)
     await page.getByTestId('today-count-task').click()
     await expect(page).toHaveURL(new URL(`${pagePath}?category=task`, baseURL).href)
-    const openTask = page.getByTestId(`open:task:${task.id}`)
     const markDone = page.getByTestId(`today-item-done:task:${task.id}`)
     await expect(markDone).toBeVisible()
     await openTask.click()
@@ -203,12 +246,6 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     const after = await page.request.get(`${tasks}/${task.id}`)
     expect(after.status()).toBe(200)
     await expect(after.json()).resolves.toEqual(before)
-
-    const taskPage = `${pagePath}/tasks/${task.id}`
-    await open(page, taskPage)
-    await expect(page).toHaveURL(new URL(taskPage, baseURL).href)
-    await expect(page.getByTestId('task-title')).toHaveText('Review outstanding inquiries')
-    await page.screenshot({ path: testInfo.outputPath('standalone-task-destination.png') })
   } finally {
     release()
     const done = await page.request.post(`${tasks}/${task.id}/complete`, { data: {} })

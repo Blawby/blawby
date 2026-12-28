@@ -1,13 +1,14 @@
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { H3Event } from 'h3'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import sharp from 'sharp'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { type MemberAccessPrincipal, memberAccessPrincipal, reconcileResponsibilities } from '../../server/utils/member-access.ts'
+import { type MemberAccessPrincipal, memberAccessPrincipal, membershipBySlugQuery, reconcileResponsibilities } from '../../server/utils/member-access.ts'
 import { cancelStay, createStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
@@ -17,6 +18,7 @@ import { listConversations } from '../../server/domain/guest-threads/repository.
 import { appendMessage, markConversationRead, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import { messagePhotoPlacements, uploadMessagePhotos } from '../../server/domain/guest-threads/attachments.ts'
 import { prepareToday } from '../../server/domain/today.ts'
+import { prepareDashboardToday } from '../../server/utils/dashboard-today.ts'
 import { captureEvents } from './support/events.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
@@ -530,11 +532,69 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const gusClean = (await taskRow(`turnover:${gus.id}`))!
     assert.deepEqual([gusClean.assigned_member_id, gusClean.claim_role], ['m-cook', 'cleaner'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:33'))
+
+    // Opening the offered job from Today is a read for an eligible cleaner; Accept is a separate control.
+    const beforeOpen = await taskRow(`turnover:${gus.id}`)
+    assert.ok(beforeOpen)
+    assert.deepEqual([beforeOpen.status, beforeOpen.accepted_member_id], ['open', null])
+    const readOfferedToday = (userId: string) => readToday({ slug: ORG, userId, range: 'today', now: at(day(27), '09:00'), document: true })
+    const taskCardId = `task:${gusClean.id}`
+    const cleanerToday = await readOfferedToday(cara.principal.userId)
+    const cardNode = cleanerToday.document?.screen.layout.body.children?.find(node => node.id === 'today-list')
+      ?.children?.find(node => node.id === `today-item:${taskCardId}`)
+    assert.ok(cardNode)
+    assert.equal(cardNode.action, undefined)
+    const openJob = cardNode.children?.find(node => node.id === `open:${taskCardId}`)?.action
+    assert.ok(openJob?.kind === 'route' && openJob.document?.kind === 'agenda')
+    assert.equal(openJob.to, `/dashboard/${ORG}?task_id=${gusClean.id}`)
+    const claimAction = cardNode.children?.find(node => node.id === `today-item-claim:${taskCardId}`)?.action
+    assert.deepEqual(claimAction, { kind: 'submit', method: 'PATCH', endpoint: `/api/organizations/${ORG}/tasks/${gusClean.id}`,
+      body: { claim: true, version: beforeOpen.version }, expect: { task: { id: gusClean.id, version: beforeOpen.version + 1, assignee: { you: true } } } })
+
+    const endpoint = new URL(openJob.document.endpoint, 'https://proof.example')
+    assert.equal(endpoint.pathname, '/api/dashboard/today')
+    assert.deepEqual(Object.fromEntries(endpoint.searchParams), { org: ORG, range: 'today', document: 'true', locale: 'en', task_id: gusClean.id })
+    const readOpenedJob = async (userId: string) => {
+      const event = new H3Event(new Request(endpoint))
+      const plan = prepareDashboardToday(ORG, { env, event }, true)(membershipBySlugQuery(ORG, userId))
+      return (await plan.read(await executeBatch(db, plan.queries))).document?.screen
+    }
+    const cleanerDetail = await readOpenedJob(cara.principal.userId)
+    assert.ok(cleanerDetail)
+    const cleanerActions = cleanerDetail.layout.body.children
+    assert.deepEqual(cleanerActions?.find(node => node.id === 'task-claim')?.action, claimAction)
+    assert.equal(cleanerActions?.some(node => ['task-accept', 'task-done', 'task-booking', 'task-subject-conversation'].includes(node.id)), false)
+    const back = cleanerDetail.layout.header.children?.find(node => node.id === 'task-back')?.action
+    assert.ok(back?.kind === 'route')
+    assert.equal(back.to, `/dashboard/${ORG}`)
+
+    for (const userId of [owner.userId, 'admin']) {
+      const today = await readOfferedToday(userId)
+      const summary = today.document?.screen.layout.body.children?.find(node => node.id === 'cleaning-assignments')
+      assert.ok(summary?.children?.some(group => group.children?.some(node => node.id === `cleaning-home-${gusClean.id}`)), userId)
+      assert.equal(today.cards.some(card => card.id === taskCardId), false, userId)
+      const detail = await readOpenedJob(userId)
+      assert.ok(detail, userId)
+      assert.equal(detail.title, cleanerDetail.title, userId)
+      const actions = detail.layout.body.children
+      assert.equal(actions?.some(node => node.id === 'task-claim' || node.id === 'task-accept'), false, userId)
+      const booking = actions?.find(node => node.id === 'task-booking')?.action
+      assert.ok(booking?.kind === 'route', userId)
+      assert.equal(booking.to, `/dashboard/${ORG}/bookings/${gus.id}`, userId)
+    }
+    // The repairer's membership was removed above. Both reads must stop at the workspace boundary.
+    await assert.rejects(readOfferedToday(fixer.userId), { status: 404, data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
+    await assert.rejects(readOpenedJob(fixer.userId), { status: 404, data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
+    assert.deepEqual(await taskRow(`turnover:${gus.id}`), beforeOpen, 'opening the job preserves the stored task')
+
     const race = await Promise.allSettled([acceptTask(db, cara, gusClean.id, { version: gusClean.version }), acceptTask(db, dot, gusClean.id, { version: gusClean.version })])
     assert.equal(race.filter(result => result.status === 'fulfilled').length, 1)
     assert.ok(race.some(result => result.status === 'rejected' && (result.reason as { data?: { code?: string } }).data?.code === 'TASK_CLAIM_UNAVAILABLE'))
     const won = (await taskRow(`turnover:${gus.id}`))!
     assert.ok(['m-cara', 'm-dot'].includes(won.assigned_member_id!) && won.accepted_member_id === won.assigned_member_id && won.claim_role === null)
+    const otherCleaner = won.assigned_member_id === cara.memberId ? dot : cara
+    assert.equal((await readOfferedToday(otherCleaner.principal.userId)).cards.some(card => card.id === taskCardId), false)
+    await assert.rejects(readOpenedJob(otherCleaner.principal.userId), { status: 404, data: { code: 'TASK_NOT_FOUND' } })
     // An offered clean handed to Ann by hand is hers, not offered: no one else can take it.
     const hal = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'hal', check_in_date: day(28), check_out_date: day(29), adults: 1, guest_name: 'Hal', guest_email: 'hal@example.test', total_minor: 15_000 })
     const halClean = (await taskRow(`turnover:${hal.id}`))!

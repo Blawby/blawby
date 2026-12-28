@@ -2,11 +2,10 @@ import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { prepareTaskDetail, prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -27,6 +26,11 @@ import { notificationCategoryLabels } from '~/shared/notification-categories'
 import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
 import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
 import { turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
+import { businessTodayScreen, workspaceAgendaDestination } from '~/server/utils/agenda-layout'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
+import { taskDetailScreen } from '~/server/utils/task-detail-layout'
+import { tasksScreen } from '~/server/utils/tasks-screen'
+import type { AgendaScreen } from '~/shared/today-screen'
 
 /*
   Today and Upcoming for the person looking: the bookings they host in the
@@ -41,17 +45,57 @@ import { turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checkl
 interface Card extends TodayItem { noun: TodayCategory | 'setup'; order: [number, string]; bookings: string[]; day: string }
 
 type TodayReadInput = { slug: string; range: TodayRange; now: Date; locale?: string; staffAccessWrites?: boolean;
+  category?: TodayCategory;
   presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean }; document?: boolean;
   native?: { env: CloudflareEnv; event: H3Event; query: TaskListQuery } }
 
-export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
-  const { range, now, locale = 'en', staffAccessWrites = true } = input
-  // The web page's preloaded batch and the document endpoint read the same URL filter.
-  const category = input.document && input.presentation ? getQuery(input.presentation.event).category : undefined
-  if (category !== undefined && (typeof category !== 'string' || !Object.hasOwn(TODAY_CATEGORY_LABELS, category))) {
-    throw new HTTPError({ statusCode: 400, message: platformText(locale, 'cms.could_not_load_value_1', { value_1: platformText(locale, 'cms.' + range) }),
-      data: { code: 'INVALID_TODAY_QUERY', field: 'category' } })
+function todayViewer(result: D1Result, locale?: string) {
+  const viewer = result.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
+    organization_wide: number; status: string; onboarding_status: string; subdomain: string | null; public_url: string | null } | undefined
+  if (!viewer) throw new HTTPError({ statusCode: 404, message: locale ? platformText(locale, 'cms.organization_not_found') : 'Organization not found',
+    data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
+  return viewer
+}
+
+export function prepareTodayTaskDocument(
+  { membership, now, locale, env, event, native }: {
+    membership: BatchQuery; now: Date; locale: string;
+    env: CloudflareEnv; event: H3Event; native: boolean
+  },
+  selection: { taskId?: string; list: TaskListQuery } | { taskId: string; range: TodayRange; category?: TodayCategory },
+) {
+  const document = (queries: BatchQuery[], render: (
+    rows: D1Result[], principal: ReturnType<typeof joinedMemberPrincipal>, slug: string,
+  ) => Promise<AgendaScreen>) => ({
+    queries: [membership, ...queries.map(query => withViewer(membership, query))],
+    async read([viewerResult, ...rows]: D1Result[]) {
+      const viewer = todayViewer(viewerResult!, locale)
+      const principal = joinedMemberPrincipal({ userId: viewer.user_id, organizationId: viewer.organization_id,
+        memberId: viewer.member_id, role: viewer.role }, { env, event })
+      return { document: { screen: await render(rows, principal, viewer.slug) } }
+    },
+  })
+  if (!('list' in selection) || selection.taskId !== undefined) {
+    const detail = prepareTaskDetail(selection.taskId, now, locale)
+    return document(detail.queries, async (rows, principal, slug) => {
+      const agenda = 'list' in selection
+        ? workspaceAgendaDestination(slug, locale, selection.list.range, { ...selection.list, view: 'tasks' })
+        : workspaceAgendaDestination(slug, locale, selection.range, { category: selection.category })
+      return taskDetailScreen(await detail.read(rows, principal), { agenda, slug, locale })
+    })
   }
+  const list = selection.list
+  const tasks = prepareTaskList(list, now)
+  return document(tasks.queries, async (rows, principal, slug) => {
+    const viewer = await taskViewer(principal)
+    const { sections, next_cursor } = await tasks.read(rows, viewer)
+    const client = native ? { surface: 'native' as const, webOrigin: platformOrigin(env) } : { surface: 'web' as const }
+    return tasksScreen({ slug, locale, list, viewer, sections, next_cursor, client })
+  })
+}
+
+export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
+  const { range, now, locale = 'en', category, staffAccessWrites = true } = input
   const utcDay = now.toISOString().slice(0, 10)
   const from = utcDay, to = range === 'today' ? utcDay : addLocalDays(utcDay, UPCOMING_RESERVATION_DAYS + 1)
   const wideFrom = `${addLocalDays(from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
@@ -90,7 +134,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   ]
   const count = queries.length
   queries.push(...[...(tasks?.queries ?? []), ...homes.queries].map(query => withViewer(membership, query)))
-  return { queries, read: (results: D1Result[]) => presentToday(results.slice(0, count), input, category as TodayCategory | undefined, {
+  return { queries, read: (results: D1Result[]) => presentToday(results.slice(0, count), input, {
     tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
     homes: homes.read(results.slice(count + (tasks?.queries.length ?? 0))),
   }) }
@@ -99,14 +143,11 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
-  category: TodayCategory | undefined,
   context: { tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     homes: import('~/server/domain/stays').StayHome[] },
 ) {
-  const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
-  const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
-    organization_wide: number; status: string; onboarding_status: string; subdomain: string | null; public_url: string | null } | undefined
-  if (!viewer) throw new HTTPError({ statusCode: 404, message: 'Organization not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
+  const { range, now, native, category, staffAccessWrites = true, locale = 'en' } = input
+  const viewer = todayViewer(viewerResult!)
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['read'] } })
   const manage = viewer.organization_wide === 1
   const administration = viewer.role.split(',').some(value => workspaceManagementRoles.some(role => role === value.trim()))
@@ -464,7 +505,7 @@ async function presentToday(
   }
   const feed = { ...response, website }
   const document = input.document ? {
-    screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
+    screen: businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale,
       { category, heading, cleaningAssignments: category ? [] : [...cleaningAssignments.values()] },
     ),

@@ -57,16 +57,18 @@ export function searchIndexMatch(table: Source, alias: string, hit: string): str
 }
 
 /** A text without an FTS index, folded as the index folds one. */
-export const foldedTextSql = (text: string) => `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
+export const foldedTextSql = (text: string) => {
+  const character = 'substr(input.text, position + 1, 1)'
+  return `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
       characters(position, folded) AS (
         SELECT 0, ''
         UNION ALL
-        SELECT position + 1, COALESCE(
-          json_extract((SELECT characters FROM search_character_folds), '$."' || unicode(substr(input.text, position + 1, 1)) || '"'),
-          substr(input.text, position + 1, 1))
+        SELECT position + 1, CASE WHEN unicode(${character}) < 128 THEN lower(${character})
+          ELSE COALESCE(json_extract((SELECT characters FROM search_character_folds), '$."' || unicode(${character}) || '"'), ${character}) END
         FROM characters CROSS JOIN input WHERE position < length(input.text)
       ) SELECT CASE WHEN length(CAST(text AS BLOB)) = length(text) THEN lower(text)
         ELSE (SELECT group_concat(folded, '' ORDER BY position) FROM characters) END FROM input)`
+}
 
 /** Match a small scoped projection, including fields without an FTS index (such as a home address). */
 export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {

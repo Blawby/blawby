@@ -862,7 +862,7 @@ function taskContextParts(): BatchQuery[] {
   const productIds = 'SELECT value FROM json_each(context.products)'
   // Only the photo a card shows, as Today's: the cover, or the first of the gallery.
   const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product',
-    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.value')} FROM json_each(context.products) shown` } })
+    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.value')} AS id FROM json_each(context.products) shown`, driveFromIds: true } })
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM ${listed} t
       CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       CROSS JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id

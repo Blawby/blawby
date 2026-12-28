@@ -1,4 +1,4 @@
-import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, type ConversationPage } from '../../shared/messages-contract.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
@@ -30,6 +30,7 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
 import readTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/read.post.ts'
 import privateMediaRoute from '../../server/api/media/[asset_id].get.ts'
+import conversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
@@ -325,6 +326,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(token)
     const app = new H3()
     app.get('/api/media/:asset_id', privateMediaRoute)
+    app.get('/api/messages/:conversation_id', conversationRoute)
     const taskRoute = '/api/organizations/:organization_id/tasks/:task_id'
     app.post(`${taskRoute}/read`, readTaskRoute)
     app.post(`${taskRoute}/complete`, completeTaskRoute)
@@ -791,9 +793,42 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual((await eveAlerts.all()).results, [])
     await postJobs(env, db, ORG, [eveClean.id], false, null)
     assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }])
+
+    // Provider mode refuses the opted-in cleaner's reserved address before contacting Resend.
+    const fayWake = queue.pending.find(({ body }) => body.type === 'stay.changed' && body.booking_id === fay.id)
+    assert.ok(fayWake)
+    await queue.deliver({ ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'sender@proof.example', RESEND_API_KEY: undefined }, fayWake)
+    const fayAssignment = db.prepare(`SELECT m.id AS message_id, c.id AS thread_id, d.id AS receipt_id, d.status, d.error,
+        d.provider_message_id, json_extract(d.email_json, '$.message.to') AS recipient
+      FROM conversations c JOIN messages m ON m.conversation_id = c.id
+      LEFT JOIN guest_thread_deliveries d ON d.message_id = m.id AND d.purpose = 'owner_alert' AND d.channel = 'email'
+      WHERE c.organization_id = ? AND c.kind = 'team' AND c.booking_id = ? AND m.author_kind = ?
+        AND json_extract(m.payload_json, '$.key') LIKE 'job:%'`).bind(ORG, fay.id, PLATFORM_MESSAGE_AUTHOR_KIND)
+    const { results: failedAssignment } = await fayAssignment.all<{ message_id: string; thread_id: string; receipt_id: string | null }>()
+    const [failedPost] = failedAssignment
+    assert.ok(failedPost?.receipt_id)
+    assert.deepEqual(failedAssignment, [{
+      message_id: failedPost.message_id, thread_id: failedPost.thread_id, receipt_id: failedPost.receipt_id,
+      status: 'failed', error: 'RESERVED_TEST_EMAIL_DOMAIN: the recipient is on a reserved test domain that cannot receive mail',
+      provider_message_id: null, recipient: 'cara@example.test',
+    }])
     const upcomingAt = at(day(5), '10:30')
     await runOrganizationJobs(queue, env, db, ORG, upcomingAt)
     assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }], 'redelivery leaves one assignment alert')
+    assert.deepEqual((await fayAssignment.all()).results, failedAssignment, 'healthy redelivery preserves one assignment and its terminal receipt')
+    assert.ok(ownerToken)
+    const history = await app.request(Object.assign(new Request(`https://proof.example/api/messages/${encodeURIComponent(failedPost.thread_id)}?view=thread`, {
+      headers: { authorization: `Bearer ${ownerToken}`, 'accept-language': 'en' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(history.status, 200, await history.clone().text())
+    const { conversation, entries } = await history.json() as ConversationPage
+    assert.deepEqual([conversation.kind, conversation.booking_id], ['team', fay.id])
+    assert.deepEqual(entries.flatMap(entry => entry.type === 'message' && entry.job ? [{
+      id: entry.id, deliveries: entry.deliveries.map(({ id, channel, status, error }) => ({ id, channel, status, error })),
+    }] : []), [{ id: failedPost.message_id, deliveries: [{
+      id: failedPost.receipt_id, channel: 'email', status: 'failed',
+      error: 'The email notification failed. Ask your teammate to check their email address.',
+    }] }])
     await setNotificationPreference(db, env, cara.principal.userId, 'tasks', originalAlerts)
     // Each end of a multi-day clean keeps its own date and time across Tasks, Today and the assignment post.
     const localDay = (instant: Date) => new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(instant)

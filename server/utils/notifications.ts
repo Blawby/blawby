@@ -485,9 +485,9 @@ async function sendEmailNotification(
   let result: EmailSendResult
   if (delivery) {
     const outcome = await deliverReceiptEmail(db, { env, delivery, threadId: deliveryContext!.conversationId, email }).catch(async (error: unknown) => {
-      // The dispatcher writes a failure onto the delivery before raising it, where the thread shows it.
+      // Publish the recorded failure to an open conversation just like a returned refusal.
       const recorded = await getDeliveryById(db, delivery.id)
-      if (recorded?.error) throw new RecordedDeliveryFailure(`Email delivery failed: ${recorded.error}`, { cause: error })
+      if (recorded?.status === 'failed' && recorded.error) return recorded
       throw error
     })
     if (isDeliverySent(outcome)) {

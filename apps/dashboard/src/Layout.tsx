@@ -1,6 +1,6 @@
 import { layoutGridSteps } from '../../../shared/dashboard-grid'
 import React, { createContext, memo, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
 import { InsertionText, Toggle } from './FormControls'
@@ -285,12 +285,10 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     keyedTab = tabs[next]!.id
     props.action(tabs[next]!.action!, tabs[next]!, item)
   } } : undefined
-  // A row of nothing but chips is one line that scrolls sideways, never a second line.
-  const chips = node.kind === 'row' && node.children?.length && node.children.every(child => child.kind === 'text' && child.action && child.selected !== undefined)
-  if (chips) return <ChipRow {...aria} {...keys} gap={frame.gap as number | undefined} style={{ width: frame.width, maxWidth: frame.maxWidth }}>{children}</ChipRow>
-  // On the web the scrollbar stays, so a mouse without a sideways wheel can still reach what overflows; a touch screen swipes.
-  if (s.scroll_x) return <ScrollView {...aria} {...keys} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
-    contentContainerStyle={[frame, { flexDirection: 'row', width: undefined }]}>{children}</ScrollView>
+  // A leading tablist and the chips beside it can share a single scroll view.
+  const chips = node.kind === 'row' && node.children?.length && (s.scroll_x ?? node.children.every(child => child.kind === 'text' && child.action && child.selected !== undefined))
+  if (chips) return <ChipRow {...aria} {...keys} gap={s.gap}
+    style={{ width: frame.width, maxWidth: frame.maxWidth, ...(s.grow && { flex: 1, minWidth: 0 }) }}>{children}</ChipRow>
   // A failed change stays under its item's content; a row's content keeps its row above it.
   if (failure) return <View {...aria} {...keys} style={[frame, { flexDirection: 'column' }]}>
     {node.kind === 'row' ? <View style={{ flexDirection: 'row', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap }}>{children}</View> : children}{note(failure)}</View>

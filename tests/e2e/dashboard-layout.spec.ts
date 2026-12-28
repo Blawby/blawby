@@ -5106,6 +5106,7 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(returnToToday).toHaveText('Back')
     await expect(returnToToday).toHaveAttribute('href', `/dashboard/${tenant.slug}`)
     await expect(page.getByTestId('task-range-row').getByTestId('today-full-tasks')).toHaveAttribute('href', `/dashboard/${tenant.slug}/tasks`)
+    await expect(page.getByTestId('task-range-row').getByTestId('today-full-tasks')).toBeInViewport({ ratio: 1 })
     await expect(page.getByTestId('task-kinds').getByTestId('task-kind-maintenance')).toHaveAttribute('href', `/dashboard/${tenant.slug}/tasks?kind=maintenance`)
     await expect(page.getByTestId('today-schedule').getByTestId(`today-item:task:${id}`)).toBeVisible()
     const detailPath = `/dashboard/${tenant.slug}/tasks/${id}?${new URLSearchParams({ back: filteredPath })}`

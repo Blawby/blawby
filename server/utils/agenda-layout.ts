@@ -243,18 +243,17 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
   const filter = ({ value, label, selected, action }: TaskAgendaFilter): Node => ({
     ...text('task-filter-' + value, label, selected ? 'filter_on' : 'filter'), selected, action,
   })
-  const ranges = (options: TaskAgendaFilter[], style = 'filters'): Node => ({
-    ...group('row', 'task-filters', style, options.map(option => ({ ...filter(option), role: 'tab' }))),
+  const ranges = (options: TaskAgendaFilter[]): Node => ({
+    ...group('row', 'task-filters', 'filters', options.map(option => ({ ...filter(option), role: 'tab' }))),
     role: 'tablist', accessibility_label: platformText(locale, 'cms.view'),
   })
-  const kindRow = (options: Node[]): Node => ({
-    ...group('row', 'task-kinds', 'filters', options), accessibility_label: platformText(locale, 'cms.category'),
+  const kindRow = (options: Node[], style = 'filters'): Node => ({
+    ...group('row', 'task-kinds', style, options), accessibility_label: platformText(locale, 'cms.category'),
   })
   const fullTasks = fullList ? { ...text('today-full-tasks', platformText(locale, 'cms_metadata.notifications.tasks'), 'secondary'), action: fullList } : undefined
   styles.screen_title = { ...styles.action_title, grow: true, font_size: 16, line_height: 24, text_align: 'center' }
-  styles.filters = { ...styles.filters, fill_width: true }
   if (released) {
-    styles.filters.wrap = true
+    styles.filters = { ...styles.filters, fill_width: true, wrap: true }
     styles.task_toolbar = { fill_width: true, align: 'center' }
     const header = group('column', 'tasks-toolbar', 'task_toolbar', [
       group('row', 'tasks-header', 'header', [titleNode, {
@@ -280,14 +279,13 @@ function tasksAgendaLayout(styles: DashboardLayout['styles'], locale: string, { 
     { ...(search.field ? glyph('tasks-search-toggle', 'i-lucide-x', 'xmark') : glyph('tasks-search-toggle', 'i-lucide-search', 'magnifyingglass')),
       accessibility_label: search.field ? platformText(locale, 'cms.close_search') : search.label, input_key: searchKey, action: search.toggle },
   ])
-  if (fullTasks) {
-    styles.task_ranges = { ...styles.filters, fill_width: false }
-    styles.task_range_row = { fill_width: true, gap: 8, align: 'center', justify: 'between' }
-  }
-  const rangeRow = ranges(filters, fullTasks ? 'task_ranges' : 'filters')
+  styles.filters = { ...styles.filters, gap: 8, scroll_x: false }
+  styles.task_filter_strip = { ...styles.filters, scroll_x: true, ...(fullTasks ? { grow: true } : { fill_width: true }) }
+  const strip = kindRow([ranges(filters), kinds[0]!, filter(assignee), ...kinds.slice(1)], 'task_filter_strip')
+  if (fullTasks) styles.task_range_row = { fill_width: true, gap: 8, align: 'center' }
   return { styles, header, body: group('column', 'tasks-body', 'body', [
-    fullTasks ? group('row', 'task-range-row', 'task_range_row', [rangeRow, { ...fullTasks, style: 'task_link' }]) : rangeRow,
-    kindRow([kinds[0]!, filter(assignee), ...kinds.slice(1)]), ...content,
+    fullTasks ? group('row', 'task-range-row', 'task_range_row', [strip, { ...fullTasks, style: 'task_link' }]) : strip,
+    ...content,
   ]) }
 }
 

@@ -393,6 +393,8 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     return () => clearTimeout(timer)
   }, [host, routeSearch, searchQuery, searchWriteError?.to, webRoute])
   const [layout, setLayout] = useState({ width: 0, height: 0 })
+  // A measurement can supersede a shrink before React commits it.
+  const measuredLayout = useRef(layout)
   // The opening browser grid uses the displayed frame's width. The live pane's initial width can
   // still include the browser's scrollbar gutter. Resizes use the live pane's onLayout as usual.
   const frame = useRef<React.ComponentRef<typeof View>>(null)
@@ -402,7 +404,11 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     if (!box?.offsetHeight) return
     const opening = globalThis.document.getElementById(dashboardFrameId)
     const width = opening?.hasAttribute('data-calendar-frame') ? opening.clientWidth : box.offsetWidth
-    if (width) setLayout({ width, height: box.offsetHeight })
+    if (width) {
+      const openingLayout = { width, height: box.offsetHeight }
+      measuredLayout.current = openingLayout
+      setLayout(openingLayout)
+    }
   }, [])
   const fontScale = useWindowDimensions().fontScale
   const { wide, cellWidth, homeWidth, bodyWidth, rowHeight, dayHeaderHeight } = allHomesGeometry(layout.width, fontScale, p)
@@ -568,9 +574,10 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
       }
       const previous = liveColumn.current
       liveColumn.current = next
-      if (Math.floor(previous) !== index || Math.ceil(previous + viewportColumns) !== Math.ceil(next + viewportColumns)) setColumn(next)
+      // A pending shrink can change which fractional offsets bring a new date into view.
+      if (measuredLayout.current.width !== layout.width || Math.floor(previous) !== index || Math.ceil(previous + viewportColumns) !== Math.ceil(next + viewportColumns)) setColumn(next)
     },
-  }), [cellWidth, dayCount, offset, jump, trackDays, viewportColumns])
+  }), [cellWidth, dayCount, layout.width, offset, jump, trackDays, viewportColumns])
   function settle(event: NativeSyntheticEvent<NativeScrollEvent>) {
     setScrolling(false)
     if (alignedCellWidth.current !== cellWidth) return
@@ -982,12 +989,22 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
       onSearch={searchTogether ? setSubmittedSearch : undefined}
       fill={bookingOnly} inventoryLoading={gridLoading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
       open={booking => { if (booking.to) void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
-    <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
-      if (box.width !== layout.width || box.height !== layout.height) {
+    <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: { width, height } } }) => {
+      const previous = measuredLayout.current
+      if (width === previous.width && height === previous.height) return
+      const next = { width, height }
+      measuredLayout.current = next
+      const resize = () => {
         setScrolling(false)
         setHeld(undefined)
         setColumn(liveColumn.current)
-        setLayout({ width: box.width, height: box.height })
+        setLayout(next)
+      }
+      // Let the pane beside the grid draw ahead of the work to remove columns.
+      if (Platform.OS === 'web' && hasGridFrame && width > 0 && width < layout.width && height === layout.height) {
+        startTransition(resize)
+      } else {
+        resize()
       }
     }}>
       {hasGridFrame && <Animated.ScrollView ref={setScroll} testID="all-homes-date-scroll" horizontal directionalLockEnabled nestedScrollEnabled

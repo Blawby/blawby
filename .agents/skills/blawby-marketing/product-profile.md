@@ -1,6 +1,8 @@
 # Blawby product profile
 
-Facts, voice and approved copy for Blawby marketing. Prices are never copied
+Facts, voice and approved copy for Blawby marketing. Facts describe production
+(`origin/main`), last checked against its code on 2026-12-28; staging is ahead
+and is not what customers use. Prices are never copied
 here: read them from [blawby.com/pricing](https://blawby.com/pricing) when you
 write.
 
@@ -28,7 +30,8 @@ Blawby is the business AI agent. The customer works in ChatGPT, Claude, or anoth
 ## What Blawby does
 
 Blawby runs the website, bookings, payments and messaging for restaurants,
-experience operators, law firms and lodging hosts. Owners manage it from the
+experience operators, law firms and lodging hosts, and the website, blog and
+contact form for agencies, studios, consultants and creators. Owners manage it from the
 dashboard or from Claude, ChatGPT, and compatible AI apps, with the same
 permissions either way.
 
@@ -37,8 +40,16 @@ permissions either way.
 - Law firms take consultation requests, booked against each attorney's working
   hours and Google Calendar busy times.
 - Lodging hosts manage listings, nightly availability and prices, stays and guest
-  conversations. Airbnb connects through Channex (requires Business plan). Vrbo connects by calendar
-  link only: occupied dates, not prices, guest details or messages.
+  conversations. Airbnb connects through Channex (requires Business plan). Vrbo is
+  not available in production: its Channex connection is switched off
+  (`CHANNEX_VRBO_ENABLED`) and no calendar-link import exists. Do not claim Vrbo
+  until that flag is on.
+- Agencies, studios, consultants and creators get pages, a blog, case studies,
+  video and a contact form, with no bookings.
+- Connections, from `shared/integrations.ts`: Google Calendar and Airbnb
+  (Business); Google Maps import, Facebook, Instagram, Discord and YouTube
+  (Growth or Business); Google Analytics, Search Console, Google Ads and Meta Ads
+  on any plan to read, with creating or changing ad campaigns on Business.
 - The iOS app is a free companion for hosts and teams.
 
 Claims to avoid unless checked against the product first: identical file

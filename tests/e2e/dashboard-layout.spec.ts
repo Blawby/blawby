@@ -5235,10 +5235,20 @@ test.describe('dashboard pane hierarchy', () => {
       await back.click()
       await expect(search).toHaveValue(title)
       await search.clear()
-      await openTask.click()
-      await expect(page).toHaveURL(url => url.pathname === tasksPath + '/' + id && url.searchParams.get('back') === filteredPath + '&search=1')
-      await back.click()
-      await expect(page).toHaveURL(url => url.pathname + url.search === filteredPath + '&search=1')
+      const emptySearchPath = `${filteredPath}&search=1`
+      const emptySearchDetail = `${tasksPath}/${id}?${new URLSearchParams({ back: emptySearchPath })}`
+      const taskDocument = new URL(resolveDashboardRoute(emptySearchDetail)!.documentPath, page.url()).href
+      // Back must already point to the filtered Today list before the task document arrives.
+      const held = Promise.withResolvers<undefined>()
+      await page.route(taskDocument, async route => { await held.promise; await route.continue() }, { times: 1 })
+      try {
+        const [request] = await Promise.all([page.waitForRequest(taskDocument), openTask.click()])
+        expect(request.method()).toBe('GET')
+        await expect(page).toHaveURL(url => url.pathname === tasksPath + '/' + id && url.searchParams.get('back') === emptySearchPath)
+        await expect(back).toHaveAttribute('href', emptySearchPath)
+        await back.click()
+      } finally { held.resolve(undefined) }
+      await expect(page).toHaveURL(url => url.pathname + url.search === emptySearchPath)
       await expect(search).toHaveValue('')
       await search.fill(prefix)
       await expect(fullTasks).toHaveAttribute('href', searchedTasksPath)

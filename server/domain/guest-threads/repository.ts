@@ -25,8 +25,6 @@ import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagem
 import { BATCH_VIEWER, conversationBookingDetailsSql, ownConversationBookingSql } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
 
-const REPLY_CHANNEL_SQL = "COALESCE((SELECT CASE ct.provider WHEN 'channex' THEN 'airbnb' ELSE ct.provider END FROM channel_threads ct WHERE ct.conversation_id = gt.id AND ct.organization_id = gt.organization_id), CASE WHEN EXISTS (SELECT 1 FROM bookings st WHERE st.id = gt.booking_id AND st.organization_id = gt.organization_id AND st.owner = 'channel') THEN 'airbnb' ELSE 'email' END)"
-
 /**
  * A business response is visible on the web or evidenced by the guest's real
  * delivery, or is the host's own message on Airbnb. Blawby's replies sent
@@ -65,9 +63,9 @@ const RECORD_UNIT_SQL = "CASE WHEN ps.id IS NOT NULL THEN 'slot' WHEN op.id IS N
 /** Business inbox labels use the home's private identity; buyer labels keep the location's public title. */
 function threadLocationTitleSql(buyerAudience = false): string {
   if (buyerAudience) return 'bl.title'
-  return `CASE WHEN (${RECORD_UNIT_SQL}) = 'nights' OR EXISTS (SELECT 1 FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id AND channel.product_id IS NOT NULL)
-    THEN (SELECT home.internal_name FROM product_stay_configs home WHERE home.organization_id = gt.organization_id AND home.product_id = COALESCE(op.product_id,
-      (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))) ELSE bl.title END`
+  return `CASE WHEN (${RECORD_UNIT_SQL}) = 'nights' OR channel.product_id IS NOT NULL
+    THEN (SELECT home.internal_name FROM product_stay_configs home WHERE home.organization_id = gt.organization_id
+      AND home.product_id = COALESCE(op.product_id, channel.product_id)) ELSE bl.title END`
 }
 
 /**
@@ -431,8 +429,11 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       UNION ALL
       SELECT ${candidate}, 1 FROM ${selected.from}
       WHERE gt.rowid NOT IN (SELECT thread_rowid FROM page) AND ${selected.where}
-    )` : ''}, listed AS (
-    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${selected ? 'page.off_page, ' : ''}${REPLY_CHANNEL_SQL} AS reply_channel, ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${SUPPORT_CONVERSATION_SQL('gt')} AS support_case,
+    )` : ''}
+    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${selected ? 'page.off_page, ' : ''}
+      COALESCE(CASE channel.provider WHEN 'channex' THEN 'airbnb' ELSE channel.provider END,
+        CASE WHEN op.owner = 'channel' THEN 'airbnb' ELSE 'email' END) AS reply_channel,
+      ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${SUPPORT_CONVERSATION_SQL('gt')} AS support_case,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title,
       -- A job's times are its home's: a clean's conversation names no location.
       COALESCE(job_task.timezone, bl.timezone, o.timezone) AS time_zone,
@@ -466,37 +467,35 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
         WHERE mp.id = ${productCoverPlacementIdSql('gt.organization_id', `COALESCE(json_extract(told_job.payload_json, '$.job.product_id'), op.product_id, ps.product_id, job_task.product_id,
-          (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))`)}) AS record_image_url,
+          channel.product_id)`)}) AS record_image_url,
       latest.id AS latest_message_id,
-      ${unread.sql} AS unread
+      ${unread.sql} AS unread,
+      latest.author_kind AS latest_author_kind, latest.author_user_id AS latest_author_user_id,
+      -- A host message typed on Airbnb names its sender in the provider's meta.
+      -- A session's guest is named as they booked; one who replied by email may have no account.
+      COALESCE(CASE WHEN gt.kind = 'session' AND latest.author_kind = 'guest' THEN (${SESSION_AUTHOR_NAME_SQL('gt', 'latest')}) END,
+        u.name, CASE WHEN latest.event_name = '${MIRRORED_EVENT}' AND json_type(latest.payload_json, '$.meta.name') = 'text'
+        THEN NULLIF(trim(json_extract(latest.payload_json, '$.meta.name')), '') END) AS latest_actor_name,
+      latest.event_name AS latest_event_name, latest.body AS latest_body,
+      CASE WHEN gt.kind = 'team' OR latest.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) OR latest.event_name = '${MIRRORED_EVENT}'
+        THEN latest.payload_json END AS latest_payload_json,
+      CASE WHEN gt.kind = 'team' THEN latest.dedupe_key END AS latest_dedupe_key,
+      json_extract(latest.payload_json, '$.provider_inserted_at') AS latest_provider_inserted_at, latest.occurred_at AS latest_occurred_at,
+      (SELECT COUNT(*) FROM media_placements mp WHERE mp.owner_type = 'message' AND mp.owner_id = latest.id AND mp.slot = 'attachments' AND mp.status = 'active') AS latest_photos,
+      CASE WHEN gt.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', person.user_id, 'name', person.name))
+        FROM (SELECT p.user_id, pu.name FROM conversation_participants p
+          JOIN member m ON m.organizationId = p.organization_id AND m.userId = p.user_id
+          JOIN user pu ON pu.id = p.user_id
+          WHERE p.role = 'member' AND p.conversation_id = gt.id ORDER BY p.created_at, p.user_id) person) END AS team_people
     FROM ${selected ? 'retained AS page' : 'page'} CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
     LEFT JOIN messages latest ON latest.id = (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1)${jobTaskSql()}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
+    LEFT JOIN channel_threads channel ON channel.conversation_id = gt.id AND channel.organization_id = gt.organization_id
     ${opts.includeReservation && !opts.buyerAudience ? 'LEFT JOIN member booking_member ON booking_member.organizationId = gt.organization_id AND booking_member.userId = page.viewer_user_id' : ''}
     LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(json_extract(told_job.payload_json, '$.job.product_id'), op.product_id, ps.product_id, job_task.product_id)
-    )
-    SELECT listed.*, e.author_kind AS latest_author_kind, e.author_user_id AS latest_author_user_id,
-      -- A host message typed on Airbnb names its sender in the provider's meta.
-      -- A session's guest is named as they booked; one who replied by email may have no account.
-      COALESCE(CASE WHEN listed.kind = 'session' AND e.author_kind = 'guest' THEN (${SESSION_AUTHOR_NAME_SQL('listed', 'e')}) END,
-        u.name, CASE WHEN e.event_name = '${MIRRORED_EVENT}' AND json_type(e.payload_json, '$.meta.name') = 'text'
-        THEN NULLIF(trim(json_extract(e.payload_json, '$.meta.name')), '') END) AS latest_actor_name,
-      e.event_name AS latest_event_name, e.body AS latest_body,
-      CASE WHEN listed.kind = 'team' OR e.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) OR e.event_name = '${MIRRORED_EVENT}'
-        THEN e.payload_json END AS latest_payload_json,
-      CASE WHEN listed.kind = 'team' THEN e.dedupe_key END AS latest_dedupe_key,
-      json_extract(e.payload_json, '$.provider_inserted_at') AS latest_provider_inserted_at, e.occurred_at AS latest_occurred_at,
-      (SELECT COUNT(*) FROM media_placements mp WHERE mp.owner_type = 'message' AND mp.owner_id = e.id AND mp.slot = 'attachments' AND mp.status = 'active') AS latest_photos,
-      CASE WHEN listed.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', person.user_id, 'name', person.name))
-        FROM (SELECT p.user_id, pu.name FROM conversation_participants p
-          JOIN member m ON m.organizationId = p.organization_id AND m.userId = p.user_id
-          JOIN user pu ON pu.id = p.user_id
-          WHERE p.role = 'member' AND p.conversation_id = listed.id ORDER BY p.created_at, p.user_id) person) END AS team_people
-    FROM listed
-    LEFT JOIN messages e ON e.id = listed.latest_message_id
-    LEFT JOIN user u ON u.id = e.author_user_id
-    ORDER BY listed.last_message_at DESC, listed.id
+    LEFT JOIN user u ON u.id = latest.author_user_id
+    ORDER BY ${LIST_ORDER}
   `, params: [...viewerParams, ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0,
     ...selected ? [...viewerParams, ...selected.params] : [], ...unread.params] })
   return filter ? withCte('opening_filter', filter, statement, true) : statement

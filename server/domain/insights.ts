@@ -816,7 +816,7 @@ function reviewCategoryQuery(organization: InsightsScope): BatchQuery {
   }
 }
 
-function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 'issues' | 'categories', category: ReviewCategory | null): BatchQuery {
+function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 'issues', category: ReviewCategory | null): BatchQuery {
   const { organization, reviewScope, kind, locationId, range } = context
   const listing = listingScope(context, 'r.organization_id', 'r.product_id')
   const written = 'COALESCE(r.original_review_date, r.created_at)'
@@ -829,12 +829,11 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
         FROM review_category_ratings score WHERE score.review_id = r.id) AS categories
       ${category === null ? '' : ', c.rating AS category_rating'}`,
     issues: `r.id, r.author_name, r.rating, r.content, r.product_id, COALESCE(p.name, bl.title) AS subject, b.starts_at, b.ends_at, b.timezone, b.product_session_id IS NULL AS stay, ${pictures?.query} AS pictures`,
-    categories: 'c.category, c.rating',
   }
   const list = projection === 'reviews' || projection === 'issues'
   return {
     query: `SELECT ${fields[projection]}, ${written} AS written_at FROM reviews r
-      ${category !== null || projection === 'categories' ? 'JOIN review_category_ratings c ON c.review_id = r.id' : ''}
+      ${category !== null ? 'JOIN review_category_ratings c ON c.review_id = r.id' : ''}
       ${list || kind !== 'all' ? 'LEFT JOIN products p ON p.organization_id = r.organization_id AND p.id = r.product_id' : ''}
       ${list ? `LEFT JOIN business_locations bl ON bl.organization_id = r.organization_id AND bl.id = r.location_id
         LEFT JOIN bookings b ON b.organization_id = r.organization_id AND b.id = r.booking_id` : ''}
@@ -878,33 +877,33 @@ function categoryAverages(scores: ReadonlyArray<{ category: unknown; rating: num
 }
 
 function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
-  if (context.definition.section !== 'quality') return PAGE_READS[context.definition.id as Exclude<InsightsStoredPageId, `quality/${string}`>](context)
+  if (context.definition.section !== 'quality') return PAGE_READS[context.definition.id as Exclude<InsightsStoredPageId, `quality/${string}`>](context, overview)
   const category = 'category' in context.definition ? context.definition.category : null
   return {
-    queries: [qualityQuery(context, 'ratings', category), qualityQuery(context, overview ? 'issues' : 'reviews', category),
-      ...(overview ? [qualityQuery(context, 'categories', null)] : [])],
-    read([rows, details, categoryRows]: Row[][]): PageRead {
+    queries: [qualityQuery(context, 'ratings', category), qualityQuery(context, overview ? 'issues' : 'reviews', category)],
+    read([rows, details]: Row[][]): PageRead {
       const { reader } = context
       const { locale } = reader
-      const day = days(context)
+      const day = overview ? undefined : days(context)
+      const period = day ?? new Set(context.dates)
       const ratings = rows!.map(row => ({ date: reviewDay(row, reader.timezone), rating: num(row.rating), product_id: text(row.product_id) }))
-      const rated = ratings.filter(review => day.has(review.date))
+      const rated = ratings.filter(review => period.has(review.date))
       const value = meanRating(rated)
       const five = rated.filter(review => review.rating === 5).length
       const at = (review: { date: string }) => review.date
       const fiveStar = (group: typeof rated) => percent(group.filter(review => review.rating === 5).length, group.length)
-      const homes = new Map((context.business.homes ?? []).map(home => [home.id, home.name]))
+      const homes = overview ? undefined : new Map((context.business.homes ?? []).map(home => [home.id, home.name]))
       const categoryName = category === null ? undefined : category === 'location' || category === 'value'
         ? reviewCategoryLabel(category, locale) : platformText(locale, `cms.insights_review_category_${category}`)
       const rating: Metric = {
         key: category ?? 'overall_rating', label: category === null ? platformText(locale, 'cms.overall_rating') : pageTitle(context.definition.id, [], context.kind, locale),
         format: category === null ? 'rating' : 'category_rating',
-        value, daily: day.each(rated, at, meanRating),
+        value, daily: day?.each(rated, at, meanRating),
       }
       const exact = new Intl.NumberFormat(locale)
       const reviews = (context.comparing ? [] : details!).flatMap(row => {
         const date = reviewDay(row, reader.timezone)
-        if (!day.has(date)) return []
+        if (!period.has(date)) return []
         const scores = overview ? [] : JSON.parse(String(row.categories)) as Array<{ category: ReviewCategory; rating: number }>
         const review = {
           id: String(row.id), author: text(row.author_name)?.trim() ? firstName(String(row.author_name)) : platformText(locale, unnamedReviewerKey(context.business.vertical)),
@@ -919,21 +918,19 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
         return [{ review, scores }]
       })
       return {
-        categoryAverages: category !== null ? undefined : categoryAverages(overview
-          ? categoryRows!.filter(row => day.has(reviewDay(row, reader.timezone))).map(row => ({ category: row.category, rating: num(row.rating) }))
-          : reviews.flatMap(item => item.scores), locale),
+        categoryAverages: overview || category !== null ? undefined : categoryAverages(reviews.flatMap(item => item.scores), locale),
         ratingCounts: { five, below: rated.length - five },
         metrics: [
           { key: 'five_star', label: categoryName ? platformText(locale, 'cms.insights_5_star_category_ratings', { category: categoryName })
             : platformText(locale, 'cms.insights_5_star_ratings'),
             format: 'percent', value: percent(five, rated.length),
-            daily: day.each(rated, at, fiveStar) },
+            daily: day?.each(rated, at, fiveStar) },
           rating,
           category === null
-            ? { key: 'reviews', label: platformText(locale, 'site_pages.reviews'), format: 'count', value: rated.length, ...day.sum(rated, at, () => 1) }
+            ? { key: 'reviews', label: platformText(locale, 'site_pages.reviews'), format: 'count', value: rated.length, ...day?.sum(rated, at, () => 1) }
             : { key: 'ratings', label: platformText(locale, 'cms.ratings'), format: 'count', value: rated.length || null },
         ],
-        list: { kind: 'reviews', reviews: reviews.map(item => item.review), homes: homes.size ? {
+        list: { kind: 'reviews', reviews: reviews.map(item => item.review), homes: homes?.size ? {
           heading: platformText(locale, 'cms.home'), columns: [{ label: platformText(locale, 'cms.insights_5_star_ratings'), format: 'percent' }], offerings: true,
           rows: byOffering(rated.flatMap(review => review.product_id && homes.has(review.product_id)
             ? [{ ...review, product_id: review.product_id, product_name: homes.get(review.product_id)! }] : []), group => [fiveStar(group)], filteredHomes(context)),
@@ -943,8 +940,8 @@ function pageReadPlan(context: PageContext, overview = false): PageReadPlan {
   }
 }
 
-const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (context: PageContext) => PageReadPlan> = {
-  'rates/occupancy-rate': (context) => {
+const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (context: PageContext, overview: boolean) => PageReadPlan> = {
+  'rates/occupancy-rate': (context, overview) => {
     const { locationId } = context
     const { previousStartDate, previousEndDate, startDate, endDate } = context.range
     const separated = context.compare === 'last_year' && previousEndDate < startDate
@@ -991,17 +988,17 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           .map(date => ({ product_id: String(row.id), product_name: String(row.name), date, key: `${row.id} ${date}` })))
         const open = nights.filter(night => !blocked.has(night.key))
         const unbooked = open.filter(night => !booked.has(night.key)).length
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const rate = (group: typeof nights) => percent(group.filter(night => booked.has(night.key)).length, group.filter(night => !blocked.has(night.key)).length)
         return {
           metrics: [
-            { key: 'occupancy', label: platformText(context.reader.locale, 'cms.insights_occupancy_rate'), format: 'percent', value: rate(nights), daily: day.each(nights, night => night.date, rate) },
-            { key: 'nights_booked', label: platformText(context.reader.locale, 'cms.insights_nights_booked'), format: 'nights', value: open.filter(night => booked.has(night.key)).length, ...day.sum(nights, night => night.date, night => booked.has(night.key) ? 1 : 0) },
-            { key: 'nights_blocked', label: platformText(context.reader.locale, 'cms.insights_nights_blocked'), format: 'nights', value: nights.length - open.length, ...day.sum(nights, night => night.date, night => blocked.has(night.key) ? 1 : 0) },
+            { key: 'occupancy', label: platformText(context.reader.locale, 'cms.insights_occupancy_rate'), format: 'percent', value: rate(nights), daily: day?.each(nights, night => night.date, rate) },
+            { key: 'nights_booked', label: platformText(context.reader.locale, 'cms.insights_nights_booked'), format: 'nights', value: open.filter(night => booked.has(night.key)).length, ...day?.sum(nights, night => night.date, night => booked.has(night.key) ? 1 : 0) },
+            { key: 'nights_blocked', label: platformText(context.reader.locale, 'cms.insights_nights_blocked'), format: 'nights', value: nights.length - open.length, ...day?.sum(nights, night => night.date, night => blocked.has(night.key) ? 1 : 0) },
             { key: 'nights_unbooked', label: platformText(context.reader.locale, 'cms.insights_unbooked_nights'), format: 'nights', value: unbooked,
-              ...day.sum(nights, night => night.date, night => booked.has(night.key) || blocked.has(night.key) ? 0 : 1) },
+              ...day?.sum(nights, night => night.date, night => booked.has(night.key) || blocked.has(night.key) ? 0 : 1) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.home'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_occupancy'), format: 'percent' }, { label: platformText(context.reader.locale, 'cms.insights_nights_booked'), format: 'nights' }],
             offerings: true, rows: byOffering(nights, group => [rate(group), group.filter(night => booked.has(night.key)).length])
           },
@@ -1010,23 +1007,23 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'rates/bookings': (context) => {
+  'rates/bookings': (context, overview) => {
     const queries: BatchQuery[] = [bookingsQuery(context, 'starts')]
     return {
       queries,
       read(results: Row[][]): PageRead {
         const [rows] = results
         const bookings = rows!.map(bookingRow).filter(inRange(context))
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const confirmed = (group: BookingRow[]) => group.filter(row => row.status === 'confirmed').length
         const title = pageTitle('rates/bookings', context.business.booked.filter(booked => booked !== 'stay'), context.kind, context.reader.locale)
         return {
           metrics: [
-            { key: 'confirmed', label: title, format: 'count', value: confirmed(bookings), ...day.aggregate(bookings, startDay, confirmed) },
-            { key: 'requested', label: platformText(context.reader.locale, 'cms.insights_requested'), format: 'count', value: bookings.length, ...day.sum(bookings, startDay, () => 1) },
-            { key: 'confirmed_share', label: platformText(context.reader.locale, 'cms.insights_confirmed_share'), format: 'percent', value: percent(confirmed(bookings), bookings.length), daily: day.each(bookings, startDay, group => percent(confirmed(group), group.length)) },
+            { key: 'confirmed', label: title, format: 'count', value: confirmed(bookings), ...day?.aggregate(bookings, startDay, confirmed) },
+            { key: 'requested', label: platformText(context.reader.locale, 'cms.insights_requested'), format: 'count', value: bookings.length, ...day?.sum(bookings, startDay, () => 1) },
+            { key: 'confirmed_share', label: platformText(context.reader.locale, 'cms.insights_confirmed_share'), format: 'percent', value: percent(confirmed(bookings), bookings.length), daily: day?.each(bookings, startDay, group => percent(confirmed(group), group.length)) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: platformText(context.reader.locale, 'cms.confirmed'), format: 'count' }, { label: platformText(context.reader.locale, 'cms.insights_requested'), format: 'count' }],
             offerings: true, rows: byOffering(bookings, group => [confirmed(group), group.length])
           },
@@ -1035,22 +1032,22 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'rates/cancellation-rate': (context) => {
+  'rates/cancellation-rate': (context, overview) => {
     const queries: BatchQuery[] = [bookingsQuery(context, 'starts')]
     return {
       queries,
       read(results: Row[][]): PageRead {
         const [rows] = results
         const bookings = rows!.map(bookingRow).filter(inRange(context))
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const cancelled = (group: BookingRow[]) => group.filter(row => row.status === 'cancelled').length
         return {
           metrics: [
-            { key: 'cancellation_rate', label: platformText(context.reader.locale, 'cms.insights_cancellation_rate'), format: 'percent', value: percent(cancelled(bookings), bookings.length), daily: day.each(bookings, startDay, group => percent(cancelled(group), group.length)) },
-            { key: 'cancelled', label: platformText(context.reader.locale, 'cms.cancelled'), format: 'count', value: cancelled(bookings), ...day.aggregate(bookings, startDay, cancelled) },
-            { key: 'bookings', label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count', value: bookings.length, ...day.sum(bookings, startDay, () => 1) },
+            { key: 'cancellation_rate', label: platformText(context.reader.locale, 'cms.insights_cancellation_rate'), format: 'percent', value: percent(cancelled(bookings), bookings.length), daily: day?.each(bookings, startDay, group => percent(cancelled(group), group.length)) },
+            { key: 'cancelled', label: platformText(context.reader.locale, 'cms.cancelled'), format: 'count', value: cancelled(bookings), ...day?.aggregate(bookings, startDay, cancelled) },
+            { key: 'bookings', label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count', value: bookings.length, ...day?.sum(bookings, startDay, () => 1) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: platformText(context.reader.locale, 'cms.insights_cancellation_rate'), format: 'percent' }, { label: platformText(context.reader.locale, 'cms.cancelled'), format: 'count' }],
             offerings: true, rows: byOffering(bookings, group => [percent(cancelled(group), group.length), cancelled(group)])
           },
@@ -1059,22 +1056,22 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'rates/length-of-stay': (context) => {
+  'rates/length-of-stay': (context, overview) => {
     const queries: BatchQuery[] = [bookingsQuery(context, 'starts', "AND b.status = 'confirmed'")]
     return {
       queries,
       read(results: Row[][]): PageRead {
         const [rows] = results
         const stays = rows!.map(bookingRow).filter(inRange(context))
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const mean = (group: BookingRow[]) => average(group.reduce((sum, row) => sum + nightsOf(row), 0), group.length)
         const longest = (group: BookingRow[]) => group.length ? Math.max(...group.map(nightsOf)) : null
         return {
           metrics: [
-            { key: 'average_nights', label: platformText(context.reader.locale, 'cms.insights_length_of_stay'), format: 'nights', value: mean(stays), daily: day.each(stays, startDay, mean) },
-            { key: 'longest', label: platformText(context.reader.locale, 'cms.insights_longest_stay'), format: 'nights', value: longest(stays), daily: day.each(stays, startDay, longest) },
+            { key: 'average_nights', label: platformText(context.reader.locale, 'cms.insights_length_of_stay'), format: 'nights', value: mean(stays), daily: day?.each(stays, startDay, mean) },
+            { key: 'longest', label: platformText(context.reader.locale, 'cms.insights_longest_stay'), format: 'nights', value: longest(stays), daily: day?.each(stays, startDay, longest) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.home'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_length_of_stay'), format: 'nights' }, { label: platformText(context.reader.locale, 'vertical.lodging.page_kicker'), format: 'count' }],
             offerings: true, rows: byOffering(stays, group => [mean(group), group.length])
           },
@@ -1083,22 +1080,22 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'rates/party-size': (context) => {
+  'rates/party-size': (context, overview) => {
     const queries: BatchQuery[] = [bookingsQuery(context, 'starts', "AND b.status = 'confirmed'")]
     return {
       queries,
       read(results: Row[][]): PageRead {
         const [rows] = results
         const bookings = rows!.map(bookingRow).filter(inRange(context))
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const mean = (group: BookingRow[]) => average(group.reduce((sum, row) => sum + row.party_size, 0), group.length)
         const largest = (group: BookingRow[]) => group.length ? Math.max(...group.map(row => row.party_size)) : null
         return {
           metrics: [
-            { key: 'average_party', label: platformText(context.reader.locale, 'site.experience_detail.party_size'), format: 'people', value: mean(bookings), daily: day.each(bookings, startDay, mean) },
-            { key: 'largest_party', label: platformText(context.reader.locale, 'cms.insights_largest_party'), format: 'people', value: largest(bookings), daily: day.each(bookings, startDay, largest) },
+            { key: 'average_party', label: platformText(context.reader.locale, 'site.experience_detail.party_size'), format: 'people', value: mean(bookings), daily: day?.each(bookings, startDay, mean) },
+            { key: 'largest_party', label: platformText(context.reader.locale, 'cms.insights_largest_party'), format: 'people', value: largest(bookings), daily: day?.each(bookings, startDay, largest) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: platformText(context.reader.locale, 'site.experience_detail.party_size'), format: 'people' }, { label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count' }],
             offerings: true, rows: byOffering(bookings, group => [mean(group), group.length])
           },
@@ -1107,7 +1104,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'rates/nightly-rate': (context) => {
+  'rates/nightly-rate': (context, overview) => {
     const scoped = Boolean(context.listings?.length)
     const bookings = bookingsQuery(context, 'starts', "AND b.status = 'confirmed'", scoped)
     const home = listingScope(context, 'b.organization_id', "COALESCE(segment.value ->> '$.product_id', b.product_id)")
@@ -1128,16 +1125,16 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
           const share = shares[num(result.segment_index)]!
           return { ...row, product_id: share.product_id, product_name: share.name, total_minor: share.amount, nights: share.nights }
         }).filter(inRange(context))
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const income = (group: BookingRow[]) => group.reduce((sum, row) => sum + row.total_minor!, 0)
         const nightly = (group: BookingRow[]) => average(income(group), group.reduce((sum, row) => sum + nightsOf(row), 0), 0)
         return {
           currency: insightsCurrency(stays.map(row => row.currency!), context),
           metrics: [
-            { key: 'nightly_rate', label: platformText(context.reader.locale, 'cms.insights_nightly_rate'), format: 'money', value: nightly(stays), daily: day.each(stays, startDay, nightly) },
-            { key: 'income', label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money', value: income(stays), ...day.aggregate(stays, startDay, income) },
+            { key: 'nightly_rate', label: platformText(context.reader.locale, 'cms.insights_nightly_rate'), format: 'money', value: nightly(stays), daily: day?.each(stays, startDay, nightly) },
+            { key: 'income', label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money', value: income(stays), ...day?.aggregate(stays, startDay, income) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.home'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_nightly_rate'), format: 'money' }, { label: platformText(context.reader.locale, 'cms.booking_value'), format: 'money' }],
             offerings: true, rows: byOffering(scoped ? stays : atEachHome(stays), group => [nightly(group), income(group)])
           },
@@ -1146,7 +1143,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'rates/average-value': (context) => {
+  'rates/average-value': (context, overview) => {
     const prepared = bookingsWithIncome(context);
     return {
       queries: prepared.queries, read(results: Row[][]): PageRead {
@@ -1157,14 +1154,14 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         const received = (row: typeof bookings[number]) => (row.online_amount ?? 0) + (row.offline_amount ?? 0)
         const income = (group: typeof bookings) => group.reduce((sum, row) => sum + received(row), 0)
         const value = (group: typeof bookings) => average(income(group), group.filter(row => received(row) > 0).length, 0)
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         return {
           currency: insightsCurrency(bookings.flatMap(row => row.currencies), context),
           metrics: [
-            { key: 'average_value', label: averageLabel, format: 'money', value: value(bookings), daily: day.each(bookings, startDay, value) },
-            { key: 'income', label: incomeLabel, format: 'money', value: income(bookings), ...day.aggregate(bookings, startDay, income) },
+            { key: 'average_value', label: averageLabel, format: 'money', value: value(bookings), daily: day?.each(bookings, startDay, value) },
+            { key: 'income', label: incomeLabel, format: 'money', value: income(bookings), ...day?.aggregate(bookings, startDay, income) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: averageLabel, format: 'money' }, { label: incomeLabel, format: 'money' }],
             offerings: true, rows: byOffering(bookings, group => [value(group), income(group)])
           },
@@ -1290,7 +1287,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'conversion/booking-conversion': (context) => {
+  'conversion/booking-conversion': (context, overview) => {
     const kinds = pageKinds(context.definition, context.kind)
     const listing = listingScope(context, 'p.organization_id', 'p.id')
     const queries: BatchQuery[] = [
@@ -1302,39 +1299,39 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         params: [...context.organization.params, context.range.previousStartDate, context.range.endDate, JSON.stringify(kinds), ...listing.params]
       },
       bookingsQuery(context, 'received', 'AND b.website_source IS NOT NULL'),
-      // The clicks counted on their own write (server/utils/organization-conversions.ts), beside the business's vertical.
-      {
+      // Clicks are detail metrics. The overview's booking conversion rate uses views and bookings.
+      ...(!overview ? [{
         query: `SELECT o.vertical, s.date, s.key, CAST(s.payload_json ->> '$.page_views' AS INTEGER) AS clicks FROM organization o
           LEFT JOIN analytics_summaries s ON s.organization_id = o.id AND s.kind = 'dimension_day' AND s.date BETWEEN ? AND ? AND s.key IN (SELECT value FROM json_each(?))
           WHERE o.id = ${context.organization.sql}`,
         params: [context.range.previousStartDate, context.range.endDate, JSON.stringify([...new Set(INSIGHTS_CLICKS.flatMap(click => click.events.map(clickKey)))]), ...context.organization.params]
-      },
+      }] : []),
     ]
     return {
       queries,
       read(results: Row[][]): PageRead {
         const [views, rows, clicked] = results
-        const vertical = String(clicked![0]!.vertical)
-        // Clicks are not about one kind of booking: they are counted under All.
-        const clicks = context.kind === 'all' && !context.listings?.length ? INSIGHTS_CLICKS.filter(click => !click.verticals || (click.verticals as readonly string[]).includes(vertical)) : []
         const viewed = views!.filter(row => context.dates.includes(String(row.date))).map(row => ({ date: String(row.date), product_id: String(row.product_id), product_name: String(row.product_name), views: num(row.views), bookings: 0 }))
         const made = rows!.map(bookingRow).filter(row => context.dates.includes(receivedDay(context)(row))).map(row => ({ date: receivedDay(context)(row), product_id: row.product_id, product_name: row.product_name, views: 0, bookings: 1 }))
         const all = [...viewed, ...made]
         const sum = (group: typeof all, field: 'views' | 'bookings') => group.reduce((total, row) => total + row[field], 0)
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const wording = insightsWording(context.business.booked, context.kind, context.reader.locale)
+        // Clicks are counted on the detail page under All.
+        const clickMetrics = day && context.kind === 'all' && !context.listings?.length
+          ? INSIGHTS_CLICKS.filter(click => !click.verticals || (click.verticals as readonly string[]).includes(String(clicked![0]!.vertical))).map((click): Metric => {
+            const keys = click.events.map(clickKey)
+            const trend = day.sum(clicked!.filter(row => keys.includes(String(row.key))), row => String(row.date), row => num(row.clicks))
+            return { key: click.key, label: platformText(context.reader.locale, click.label_key), format: 'count', value: trend.daily.reduce((total, count) => total + count, 0), ...trend }
+          }) : []
         return {
           metrics: [
-            { key: 'conversion', label: pageTitle('conversion/booking-conversion', context.business.booked, context.kind, context.reader.locale), format: 'percent', value: percent(sum(all, 'bookings'), sum(all, 'views')), daily: day.each(all, row => row.date, group => percent(sum(group, 'bookings'), sum(group, 'views'))) },
-            { key: 'views', label: wording.page_views, format: 'count', value: sum(all, 'views'), ...day.sum(viewed, row => row.date, row => row.views) },
-            { key: 'bookings', label: pageTitle('rates/bookings', context.business.booked, context.kind, context.reader.locale), format: 'count', value: sum(all, 'bookings'), ...day.sum(made, row => row.date, row => row.bookings) },
-            ...clicks.map((click): Metric => {
-              const keys = click.events.map(clickKey)
-              const trend = day.sum(clicked!.filter(row => keys.includes(String(row.key))), row => String(row.date), row => num(row.clicks))
-              return { key: click.key, label: platformText(context.reader.locale, click.label_key), format: 'count', value: trend.daily.reduce((total, count) => total + count, 0), ...trend }
-            }),
+            { key: 'conversion', label: pageTitle('conversion/booking-conversion', context.business.booked, context.kind, context.reader.locale), format: 'percent', value: percent(sum(all, 'bookings'), sum(all, 'views')), daily: day?.each(all, row => row.date, group => percent(sum(group, 'bookings'), sum(group, 'views'))) },
+            { key: 'views', label: wording.page_views, format: 'count', value: sum(all, 'views'), ...day?.sum(viewed, row => row.date, row => row.views) },
+            { key: 'bookings', label: pageTitle('rates/bookings', context.business.booked, context.kind, context.reader.locale), format: 'count', value: sum(all, 'bookings'), ...day?.sum(made, row => row.date, row => row.bookings) },
+            ...clickMetrics,
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: pageTitle('conversion/booking-conversion', context.business.booked, context.kind, context.reader.locale), format: 'percent' }, { label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count' }, { label: pageTitle('rates/bookings', context.business.booked, context.kind, context.reader.locale), format: 'count' }],
             offerings: true, rows: byOffering(all, group => [percent(sum(group, 'bookings'), sum(group, 'views')), sum(group, 'views'), sum(group, 'bookings')])
           },
@@ -1343,7 +1340,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'conversion/lead-time': (context) => {
+  'conversion/lead-time': (context, overview) => {
     const queries: BatchQuery[] = [bookingsQuery(context, 'received', 'AND b.website_source IS NOT NULL')]
     return {
       queries,
@@ -1354,14 +1351,14 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         const lead = (row: BookingRow) => dayDiff(localDateAt(new Date(row.created_at), row.timezone), startDay(row))
         const mean = (group: BookingRow[]) => average(group.reduce((sum, row) => sum + lead(row), 0), group.length)
         const soon = (group: BookingRow[]) => percent(group.filter(row => lead(row) < 3).length, group.length)
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         return {
           subtitle: platformText(context.reader.locale, 'cms.insights_website_bookings'),
           metrics: [
-            { key: 'average_lead', label: platformText(context.reader.locale, 'cms.insights_lead_time'), format: 'days', value: mean(bookings), daily: day.each(bookings, receivedDay(context), mean) },
-            { key: 'within_3_days', label: platformText(context.reader.locale, 'cms.insights_booked_within_3_days'), format: 'percent', value: soon(bookings), daily: day.each(bookings, receivedDay(context), soon) },
+            { key: 'average_lead', label: platformText(context.reader.locale, 'cms.insights_lead_time'), format: 'days', value: mean(bookings), daily: day?.each(bookings, receivedDay(context), mean) },
+            { key: 'within_3_days', label: platformText(context.reader.locale, 'cms.insights_booked_within_3_days'), format: 'percent', value: soon(bookings), daily: day?.each(bookings, receivedDay(context), soon) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: platformText(context.reader.locale, 'cms.insights_lead_time'), format: 'days' }, { label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count' }],
             offerings: true, rows: byOffering(bookings, group => [mean(group), group.length])
           },
@@ -1370,7 +1367,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'conversion/returning': (context) => {
+  'conversion/returning': (context, overview) => {
     const queries: BatchQuery[] = [bookingsQuery(context, 'received', 'AND b.website_source IS NOT NULL')]
     return {
       queries,
@@ -1378,15 +1375,15 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
         const [rows] = results
         const bookings = rows!.map(bookingRow).filter(row => context.dates.includes(receivedDay(context)(row)))
         const returning = (group: BookingRow[]) => group.filter(row => row.returning === 1).length
-        const day = days(context)
+        const day = overview ? undefined : days(context)
         const wording = insightsWording(context.business.booked, context.kind, context.reader.locale)
         return {
           subtitle: platformText(context.reader.locale, 'cms.insights_website_bookings'),
           metrics: [
-            { key: 'returning_share', label: wording.returning, format: 'percent', value: percent(returning(bookings), bookings.length), daily: day.each(bookings, receivedDay(context), group => percent(returning(group), group.length)) },
-            { key: 'returning', label: wording.returning_bookings, format: 'count', value: returning(bookings), ...day.aggregate(bookings, receivedDay(context), returning) },
+            { key: 'returning_share', label: wording.returning, format: 'percent', value: percent(returning(bookings), bookings.length), daily: day?.each(bookings, receivedDay(context), group => percent(returning(group), group.length)) },
+            { key: 'returning', label: wording.returning_bookings, format: 'count', value: returning(bookings), ...day?.aggregate(bookings, receivedDay(context), returning) },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: offeringsWord(context.business.booked, context.kind, context.reader.locale), columns: [{ label: wording.returning, format: 'percent' }, { label: platformText(context.reader.locale, 'vertical.experience.page_kicker'), format: 'count' }],
             offerings: true, rows: byOffering(bookings, group => [percent(returning(group), group.length), group.length])
           },
@@ -1395,7 +1392,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     }
   },
 
-  'conversion/page-views': (context) => {
+  'conversion/page-views': (context, overview) => {
     const { range } = context
     const listing = listingScope(context, 's.organization_id', "(s.key ->> '$[1]')")
     const queries: BatchQuery[] = [
@@ -1415,6 +1412,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
     return {
       queries,
       read([current]: Row[][]): PageRead {
+        // The overview's page-view and agency contact totals come from these series.
         const day = days(context)
         const trend = day.sum(current!.filter(row => row.date), row => String(row.date), row => num(row.views))
         const agency = context.business.vertical === 'agency'
@@ -1430,7 +1428,7 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
             ...(agency ? [{ key: 'contact_submissions', label: contactLabel, format: 'count' as const, value: contacts.daily.reduce((sum, value) => sum + value, 0), ...contacts }] : []),
             { key: 'change', label: platformText(context.reader.locale, 'cms.insights_change'), format: 'percent', value: context.compare !== 'none' && before ? Math.round((total - before) / before * 1000) / 10 : null },
           ],
-          list: {
+          list: overview ? null : {
             kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_day'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_page_views'), format: 'count' }, ...(agency ? [{ label: contactLabel, format: 'count' as const }] : [])],
             rows: context.dates.map(date => ({ key: date, label: formatCalendarDate(date, context.reader.locale), values: [viewed(date), ...(agency ? [contacted.filter(day => day === date).length] : [])] })).reverse()
           },

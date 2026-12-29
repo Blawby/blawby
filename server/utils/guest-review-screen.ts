@@ -9,7 +9,7 @@ import type { MemberPane } from '~/server/utils/dashboard-context'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { guestTodayBack } from '~/shared/dashboard-route'
+import { workspaceTodayBack } from '~/shared/dashboard-route'
 import { isDemoOrganization } from '~/shared/demo'
 import { platformText } from '~/shared/platform-locales'
 import { bookingDay } from '~/server/domain/requests'
@@ -41,7 +41,7 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     const t = (key: string) => platformText(locale, `cms.${key}`)
     const workspace = `/dashboard/${encodeURIComponent(slug)}`
     const requested = at ? new URL(at, 'https://dashboard.local').searchParams.get('back') : getQuery(event).back
-    const back = guestTodayBack(slug, typeof requested === 'string' ? requested : undefined)
+    const back = workspaceTodayBack(slug, typeof requested === 'string' ? requested : undefined)
       ?? (typeof requested === 'string' && requested.startsWith(`${workspace}/`) && !requested.includes('..')
         ? requested : bookingEditorPath(slug, bookingId))
     const dates = formatCalendarRange(bookingDay(state.starts_at, state.timezone), bookingDay(state.ends_at, state.timezone), locale)

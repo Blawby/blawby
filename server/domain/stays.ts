@@ -663,11 +663,11 @@ async function stayHomesWhere(db: DbClient, organizationId: string, productId: s
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read homes and their media' }))
 }
 
-function prepareStayHomeSelection(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, coverPhotoOnly = false) {
+function prepareStayHomeSelection(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, coverPhotoOnly = false, slots?: string[]) {
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   const homes = stayHomeQueries(organization, productId, scope)
   const ids = { query: `SELECT product_id FROM (${homes[0].query})`, params: homes[0].params }
-  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: coverPhotoOnly
+  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: slots, owners: coverPhotoOnly
     ? stayCoverPlacementIds(organization, ids) : { sql: ids.query, params: ids.params } })
   return { ids, queries: [...homes, photos], read: (rows: D1Result[]) => homesWithPhotosFrom(rows, stayHomeDetailsFrom) }
 }
@@ -675,11 +675,11 @@ function prepareStayHomeSelection(organizationId: string | { sql: string }, prod
 function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }): { queries: BatchQuery[]; read(rows: D1Result[]): StayHome[] }
 function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, includeDetails: false): { queries: BatchQuery[]; read(rows: D1Result[]): StayHomeWithPhotos[] }
 function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, includeDetails = true) {
-  const { ids, queries: [listed, , photos] } = prepareStayHomeSelection(organizationId, productId, scope)
+  const { ids, queries: [listed, , photos] } = prepareStayHomeSelection(organizationId, productId, scope, false, includeDetails ? undefined : ['image', 'gallery'])
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   // The homes are chosen once for the small reads of them; the homes and their photos, nearly all the bytes, are rows of their own, since D1 caps a row at 2 MB.
   const shown = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
-  const [, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] })
+  const [, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'full', !includeDetails)
   const mediaDetails = includeDetails ? {
     rooms: prepareStayPhotoRooms(organizationId, shown),
     accessibility: prepareStayHomeAccessibility(organizationId, shown),
@@ -714,7 +714,10 @@ export function prepareStayHomesDocument(productId: string | BatchQuery | null, 
 }
 
 export function prepareStayEditorHomes() {
-  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, null, viewerHomes(), false)
+  // Add stay uses operations:update, as does organization_wide. Every role that
+  // uses the listing observations on Today also has that permission.
+  const organization = `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END`
+  return prepareStayHomesRead({ sql: organization }, null, viewerHomes(), false)
 }
 
 const homeListedAtSql = `EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = ?)`
@@ -849,7 +852,7 @@ function stayHomeQueries(
   product: string | BatchQuery | null,
   scope: { sql: string; params: unknown[] },
   projection: 'full' | 'calendar' | 'night-editor' | 'card' | 'name' = 'full',
-  paged = false,
+  driveFromIds = false,
   priceAt?: string,
   viewer = BATCH_VIEWER,
   includeRemovedWithStays: boolean | 'booked' = false,
@@ -857,7 +860,7 @@ function stayHomeQueries(
   const target = typeof product === 'string' ? { query: '?', params: [product] } : product
   const full = projection === 'full'
   const card = projection === 'card'
-  const selected = paged && target
+  const selected = driveFromIds && target
   const listingColumns = projection === 'name' || projection === 'night-editor' || scope.sql === PUBLIC_STAY_SQL ? ''
     : `${PUBLIC_STAY_SQL} AS website, ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels, `
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,

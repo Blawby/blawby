@@ -368,9 +368,9 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
   const opener = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
-  // A guest form opened from Today dismisses there while keeping the reservation as its parent pane.
-  const over = entry.component === 'booking' && entry.leaf === 'guest' && slug !== null
-    ? guestTodayBack(slug, context.query.back) ?? opener : opener
+  // Guest forms and task details opened from Today return there while keeping their parent pane.
+  const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task')
+    ? workspaceTodayBack(slug, context.query.back) ?? opener : opener
   return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under }, ...over !== undefined && { over } }
 }
 
@@ -585,8 +585,8 @@ export function dashboardRedirect(url: string): string | undefined {
 export const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*)?$/.test(path) && path.split('?')[0]!.split('/').slice(2)
   .every(segment => !['', '.', '..'].includes(segment.replace(/%2e/gi, '.')))
 
-/** Keep the same Today filters for Save, Back and Close on the guest form. */
-export function guestTodayBack(slug: string, path: string | null | undefined) {
+/** Keep the query on a return to the same workspace's Today. */
+export function workspaceTodayBack(slug: string, path: string | null | undefined) {
   const today = `/dashboard/${encodeURIComponent(slug)}`
   return path && (path === today || path.startsWith(`${today}?`)) && isDashboardPath(path) ? path : undefined
 }

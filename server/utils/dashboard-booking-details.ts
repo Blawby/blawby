@@ -543,22 +543,26 @@ export function prepareStaffBookingChangeSessions(source: BatchQuery, bookingId:
  * `bookingChangeSessionsFrom` computes the displayed window in each place's timezone. `parts` ride in the same statement and read back first.
  */
 export function bookingChangeSlotRead(organization: BatchQuery, bookingId: string, span: { from: BatchQuery; to: BatchQuery }, parts: BatchQuery[] = []) {
-  const org = organization.query, orgParams = organization.params ?? []
+  const scope = { query: `SELECT ${organization.query} AS organization_id, ${span.from.query} AS from_instant, ${span.to.query} AS to_instant`,
+    params: [...organization.params ?? [], ...span.from.params ?? [], ...span.to.params ?? []] }
+  const org = 'change_scope.organization_id'
   const booked = `SELECT product_id FROM bookings WHERE organization_id=${org} AND id=?`
   const products = {
+    context: 'change_scope',
     query: `SELECT product_id AS id FROM bookings WHERE organization_id=${org} AND id=? UNION SELECT p.id FROM products p
       JOIN product_locations pl ON pl.organization_id=p.organization_id AND pl.product_id=p.id
       JOIN product_booking_configs c ON c.organization_id=p.organization_id AND c.product_id=p.id
       WHERE p.organization_id=${org} AND p.kind='table' AND p.active=1 AND pl.active=1
         AND (SELECT kind FROM products WHERE organization_id=${org} AND id=(${booked}))='table'`,
-    params: [...orgParams, bookingId, ...orgParams, ...orgParams, ...orgParams, bookingId],
+    params: [bookingId, bookingId],
   }
-  const slots = slotReadQueries({ organization: { query: org, params: orgParams }, products: { query: `SELECT id FROM ${MERGED_SET}`, params: [] },
-    fromInstant: span.from, toInstant: span.to, scope: 'bookable', now: new Date().toISOString() })
-  const bounds = { query: `SELECT ${span.from.query} AS from_instant, ${span.to.query} AS to_instant`, params: [...span.from.params ?? [], ...span.to.params ?? []] }
+  const slots = slotReadQueries({ organization: { query: 'merged_set.organization_id', params: [] }, products: { query: `SELECT id FROM ${MERGED_SET}`, params: [] },
+    fromInstant: { query: 'merged_set.from_instant', params: [] }, toInstant: { query: 'merged_set.to_instant', params: [] },
+    scope: 'bookable', now: new Date().toISOString() })
+  const bounds = { query: 'SELECT merged_set.from_instant, merged_set.to_instant' }
   const merged = mergeStatements(products, [bounds, ...parts, ...slots])
   return {
-    query: merged.query,
+    query: withCte('change_scope', scope, merged.query, true),
     read(result: D1Result): { parts: D1Result[]; slots: BookingChangeSlots } {
       const [read, ...rest] = merged.read(result)
       const span = read!.results[0] as { from_instant: string; to_instant: string }

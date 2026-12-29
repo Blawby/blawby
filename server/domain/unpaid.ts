@@ -36,11 +36,13 @@ const COUNTED_PAYMENT_SQL = "(captured_amount > 0 OR json_extract(price_snapshot
 const onlinePaymentsSql = `json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
       'requested', json(CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END),
       'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))`
+export const onlineLedgerPaymentsSql = `json_group_array(json_object('period_start', period_start, 'requested', json(requested), 'captured_minor', captured_amount, 'refunded_minor', refunded_amount))`
+const offlineLedgerFieldsSql = "'period_start', period_start, 'amount_minor', amount_minor"
 
-const offlineMoneyColumns = (alias: string, when: string) => `
-    CASE WHEN ${when} THEN (SELECT json_group_array(json_object('id', id, 'booking_id', booking_id, 'amount_minor', amount_minor, 'currency', currency,
-      'method', method, 'paid_on', paid_on, 'reference', reference, 'note', note, 'period_start', period_start, 'created_at', created_at, 'created_by', created_by))
-      FROM (SELECT * FROM offline_payments WHERE organization_id = ${alias}.organization_id AND booking_id = ${alias}.id AND purpose = 'payment' ORDER BY paid_on, created_at)
+const offlineMoneyColumns = (alias: string, when: string, ledgerOnly = false) => `
+    CASE WHEN ${when} THEN (SELECT json_group_array(json_object(${ledgerOnly ? offlineLedgerFieldsSql : `'id', id, 'booking_id', booking_id, 'amount_minor', amount_minor, 'currency', currency,
+      'method', method, 'paid_on', paid_on, 'reference', reference, 'note', note, 'period_start', period_start, 'created_at', created_at, 'created_by', created_by`}))
+      FROM (SELECT ${ledgerOnly ? 'period_start, amount_minor' : '*'} FROM offline_payments WHERE organization_id = ${alias}.organization_id AND booking_id = ${alias}.id AND purpose = 'payment' ORDER BY paid_on, created_at)
     ) END AS offline_payments_json,
     json_extract(${alias}.rent_settings_json, '$.rent_due_day') AS rent_due_day,
     json_extract(${alias}.rent_settings_json, '$.rent_schedule') AS rent_schedule_json`
@@ -59,7 +61,7 @@ export const stayMoneyColumns = (alias: string, when = '1') => `${offlineMoneyCo
 
 /** Totals by installment for the calendar's overdue indicator, refunds apart from receipts as stayMoney reads them. Receipt details belong to the reservation. */
 export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
-  'offline_payments_json', (SELECT json_group_array(json_object('period_start', period_start, 'amount_minor', amount_minor)) FROM (
+  'offline_payments_json', (SELECT json_group_array(json_object(${offlineLedgerFieldsSql})) FROM (
     SELECT period_start, SUM(amount_minor) AS amount_minor FROM offline_payments
     WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start, amount_minor < 0)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
@@ -404,9 +406,10 @@ export const MONEY_REQUEST_MESSAGE = 'money-request:'
  * read of many bookings: payments has no index by booking, so a subquery per
  * booking reads them all each time.
  */
-const bookingPaymentsSql = (organization: string, bookings?: string) => `(SELECT subject_id, MAX(installments_json) AS installments_json, ${onlinePaymentsSql} FILTER (WHERE ${COUNTED_PAYMENT_SQL}) AS online_payments_json,
-        MAX(CASE WHEN requested THEN amount END) AS money_request_open_minor, MAX(CASE WHEN requested THEN json_extract(price_snapshot_json, '$.request.key') END) AS money_request_key
-      FROM (SELECT *, captured_amount = 0 AND ${MONEY_REQUEST_SQL} AS requested,
+const bookingPaymentsSql = (organization: string, bookings: string | undefined, ledgerOnly: boolean) => `(SELECT subject_id, MAX(installments_json) AS installments_json, ${ledgerOnly ? onlineLedgerPaymentsSql : onlinePaymentsSql} FILTER (WHERE ${COUNTED_PAYMENT_SQL}) AS online_payments_json,
+        MAX(CASE WHEN request_open THEN amount END) AS money_request_open_minor, MAX(CASE WHEN request_open THEN json_extract(price_snapshot_json, '$.request.key') END) AS money_request_key
+      FROM (SELECT *, captured_amount = 0 AND ${MONEY_REQUEST_SQL} AS request_open,
+          ${ledgerOnly ? `json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END AS requested,` : ''}
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1 THEN json_extract(price_snapshot_json, '$.installments') END AS installments_json
         FROM payments WHERE organization_id = ${organization} AND subject_type = 'booking' ${bookings ? `AND subject_id IN (${bookings})` : ''} ORDER BY subject_id, created_at, id)
       GROUP BY subject_id)`
@@ -443,14 +446,14 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         ${conversationBookingDetailsSql('b', BATCH_VIEWER.member, BATCH_VIEWER.role)} AS viewer_can_read_booking,` : ''}
         NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
-        pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1')}
+        pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
       FROM bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-      LEFT JOIN ${bookingPaymentsSql(organization.sql, bookings?.sql)} pay ON pay.subject_id = b.id
+      LEFT JOIN ${bookingPaymentsSql(organization.sql, bookings?.sql, today)} pay ON pay.subject_id = b.id
       -- The message that requested the money, unless its delivery failed.
       LEFT JOIN messages m ON m.dedupe_key = 'guest-thread-operation:' || r.id || ':${MONEY_REQUEST_MESSAGE}' || COALESCE(pay.money_request_key, json_extract(b.rent_settings_json, '$.autopay.requested_key'))
         AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read'))

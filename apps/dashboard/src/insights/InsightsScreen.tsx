@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
@@ -128,25 +128,43 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const scrolled = useRef<React.ComponentRef<typeof View>>(null)
-  /** Scrolls one of the page's own views to the middle of the screen, or to its top when it is taller than the screen. */
-  const reveal = useCallback((target: React.ComponentRef<typeof View>) => {
-    const into = scrolled.current, scroll = scroller.current
-    if (!into || !scroll) return
-    scroll.measureInWindow((_x, _top, _width, space) => target.measureLayout(into, (_left, y, _w, height) =>
-      scroll.scrollTo({ y: Math.max(0, y - (space - Math.min(height, space)) / 2), animated: false })))
-  }, [])
+  const query = useMemo(() => route ? new URL(route, url).searchParams : new URLSearchParams(), [route, url])
+  const focused = query.get('review')
+  const focusedRow = useRef<React.ComponentRef<typeof View>>(null)
+  const viewportHeight = useRef(0)
+  const contentHeight = useRef(0)
+  // Keep the offset fixed for this review so layout changes and refreshes leave manual scrolling alone.
+  const [reveal, setReveal] = useState<{ path: string; review: string; offset: { x: number; y: number } }>()
+  if (reveal && (reveal.path !== path || reveal.review !== focused)) setReveal(undefined)
+  const revealFocusedReview = () => {
+    const target = focusedRow.current
+    const content = scroller.current?.getInnerViewRef()
+    if (reveal || !focused || !target || !content || !viewportHeight.current || !contentHeight.current) return
+    target.measureLayout(content, (_left, y, _width, height) => {
+      if (target !== focusedRow.current || height <= 0 || y + height > contentHeight.current) return
+      const offset = { x: 0, y: Math.max(0, y - Math.max(0, viewportHeight.current - height) / 2) }
+      setReveal(previous => previous?.path === path && previous.review === focused ? previous : { path, review: focused, offset })
+    })
+  }
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'android' && reveal) scroller.current?.scrollTo({ ...reveal.offset, animated: false })
+  }, [reveal])
   if (!slug) throw new Error('Insights needs the organization in its document path')
   if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
-  return <ScrollView ref={scroller} refreshControl={pullControl(pulled, () => { setPulled(true); retry(); setNumbersAttempt(count => count + 1) }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}><View ref={scrolled}>
+  // Android can run a scroll command ahead of Fabric's content layout. Commit the offset as a scroll-view prop once both layouts are known.
+  return <ScrollView ref={scroller} contentOffset={Platform.OS === 'android' ? reveal?.offset : undefined}
+    onLayout={({ nativeEvent: { layout } }) => { viewportHeight.current = layout.height; revealFocusedReview() }}
+    onContentSizeChange={(_width, height) => { contentHeight.current = height; revealFocusedReview() }}
+    refreshControl={pullControl(pulled, () => { setPulled(true); retry(); setNumbersAttempt(count => count + 1) }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? issues ? <RecentIssues data={shown.overview} open={open} pageLink={pageLink} colors={colors} /> : <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
         open={open} pageLink={pageLink} colors={colors} issuesTo={`${base}/recent-issues${overviewDays ? `?${new URLSearchParams({ days: overviewDays })}` : ''}`} />
         : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { loading: read.failure === undefined, failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
-          url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} reveal={reveal} />}
-  </View></ScrollView>
+          url={url} base={base} query={query} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)}
+          focused={focused} focusedRow={focusedRow} onFocusedLayout={revealFocusedReview} />}
+  </ScrollView>
 }
 
 type Colors = (typeof dashboardPresentation)['light']
@@ -360,30 +378,20 @@ const Stars = ({ rating, label, color }: { rating: number; label: string; color:
   <Text accessibilityRole="image" accessibilityLabel={label} style={{ color }}>{'★'.repeat(rating)}</Text>
 
 /** `numbers` is a Marketing page's provider read while it is outstanding, or why it failed. */
-function PageView({ data, numbers, url, base, route, open, pageLink, colors, back, reveal }: { data: InsightsPage; numbers?: { loading: boolean; failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void>; reveal(target: React.ComponentRef<typeof View>): void } & Navigation) {
+function PageView({ data, numbers, url, base, query, open, pageLink, colors, back, focused, focusedRow, onFocusedLayout }: { data: InsightsPage; numbers?: { loading: boolean; failure?: string; retry(): void }; url: URL; base: string; query: URLSearchParams; colors: Colors; back(): Promise<void>; focused: string | null; focusedRow: React.Ref<React.ComponentRef<typeof View>>; onFocusedLayout(): void } & Navigation) {
   const wide = useWindowDimensions().width >= 768
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
   const [offeringOpen, setOfferingOpen] = useState(false)
   const [listingPicker, setListingPicker] = useState<{ choice: NonNullable<InsightsPage['filters']['listings']>[number]; selected: string[] }>()
-  const query = useMemo(() => route ? new URL(route, url).searchParams : new URLSearchParams(), [route, url])
   const chartable = data.metrics.filter(metric => metric.chartable)
   const metric = query.get('metric')
   const selected = chartable.find(candidate => candidate.key === metric) ?? chartable[0]
-  const focused = query.get('review')
   const [allReviews, setAllReviews] = useState(false)
   // The review the address names is among those shown, however far down the list it is.
   const { reviews, read_more: readMore } = data.list?.kind === 'reviews' ? data.list : { reviews: [], read_more: '' }
   const shown = allReviews || reviews.findIndex(review => review.id === focused) >= REVIEWS_SHOWN ? reviews : reviews.slice(0, REVIEWS_SHOWN)
   const current = url.pathname.split('/').slice(-2).join('/')
-  const focusedRow = useRef<React.ComponentRef<typeof View>>(null)
-  // Once per address: a refresh leaves the reader where they are.
-  const revealed = useRef<string>(undefined)
-  useEffect(() => {
-    if (!focused || focused === revealed.current || !focusedRow.current) return
-    revealed.current = focused
-    reveal(focusedRow.current)
-  }, [focused, data, reveal])
   const pagePath = url.pathname.replace('/api/dashboard/insights', base)
   /** The chosen number is in the address, in place of the one shown before: Back leaves the page. */
   const metricLink = (key: string) => {
@@ -505,7 +513,8 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
           <Text accessibilityRole="header" style={[styles.listTitle, { color: colors.text }]}>{data.list.heading}</Text>
           <View style={styles.reviews}>
             {shown.map(review => <ReviewCard key={review.id} review={review} title={data.title} readMore={readMore} privateFeedback={data.labels.private_feedback}
-              marked={focused === review.id} target={focused === review.id ? focusedRow : undefined} colors={colors} />)}
+              marked={focused === review.id} target={focused === review.id ? focusedRow : undefined}
+              onLayout={focused === review.id ? onFocusedLayout : undefined} colors={colors} />)}
           </View>
           {shown.length < data.list.reviews.length ? <Pressable accessibilityRole="button" onPress={() => setAllReviews(true)} style={[styles.showAll, { backgroundColor: colors.muted }]}>
             <Text style={{ color: colors.text, ...strongText }}>{data.list.show_all}</Text>
@@ -520,7 +529,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
 
 type PageReview = Extract<NonNullable<InsightsPage['list']>, { kind: 'reviews' }>['reviews'][number]
 /** One guest's review: who, when and where, the page's score, and their words; the rest opens under Read more. */
-function ReviewCard({ review, title, readMore, privateFeedback, marked, target, colors }: { review: PageReview; title: string; readMore: string; privateFeedback: string; marked: boolean; target?: React.Ref<React.ComponentRef<typeof View>>; colors: Colors }) {
+function ReviewCard({ review, title, readMore, privateFeedback, marked, target, onLayout, colors }: { review: PageReview; title: string; readMore: string; privateFeedback: string; marked: boolean; target?: React.Ref<React.ComponentRef<typeof View>>; onLayout?: () => void; colors: Colors }) {
   const two = useWindowDimensions().width >= 1024
   const image = useImage()
   const [opened, setOpened] = useState(false)
@@ -529,7 +538,8 @@ function ReviewCard({ review, title, readMore, privateFeedback, marked, target, 
   const scored = review.category_rating !== undefined
   const more = clipped || Boolean(review.categories || review.private_feedback)
   const star = <Text style={{ color: colors.accent }}>★</Text>
-  return <View ref={target} testID={`insights-review-${review.id}`}
+  // The focused card gets a layout event even when expanding it leaves its size unchanged.
+  return <View key={marked ? 'focused' : undefined} ref={target} onLayout={onLayout} testID={`insights-review-${review.id}`}
     style={[styles.reviewCard, { width: two ? '48.5%' : '100%', borderColor: colors.border }, marked && { backgroundColor: colors.muted }]}>
     <View style={styles.reviewer}>
       <Avatar image={review.image_url ? image(review.image_url).uri : null} label={review.author} size={44} ink={marked ? { ...colors, muted: colors.background } : colors} />

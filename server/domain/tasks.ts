@@ -1668,25 +1668,15 @@ export function prepareTodayWork(members: BatchQuery, now: Date) {
   }
 }
 
-export type PaymentWorkRow = WorkTime & {
-  booking_id: string | null; dedupe_key: string; guest_image_url: string | null
-  guest_conversation_id: string | null; viewer_seated: number; viewer_can_read_booking: number
-}
+export type PaymentWorkRow = WorkTime & { booking_id: string | null; dedupe_key: string }
 
-export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, includeCardDetails: boolean): BatchQuery {
-  const cardColumns = includeCardDetails ? `, t.id, t.organization_id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id` : ''
-  const open = `SELECT t.timezone, ${WORK_AT_SQL} AS work_at${cardColumns}
+export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, includeBookingTasks: boolean): BatchQuery {
+  const bookingColumns = includeBookingTasks ? `, t.id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id` : ''
+  const open = `SELECT t.timezone, ${WORK_AT_SQL} AS work_at${bookingColumns}
     FROM tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)}`
   return {
-    query: includeCardDetails ? `SELECT x.timezone, x.work_at, x.booking_id, x.dedupe_key,
-        (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url,
-        r.id AS guest_conversation_id, ${conversationMemberSql('r', viewer.user)} AS viewer_seated,
-        CASE WHEN b.id IS NOT NULL THEN ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)} ELSE 0 END AS viewer_can_read_booking
-      FROM (${open}) x
-      LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
-      LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-      WHERE COALESCE(x.work_at, '') <= ?
-      ORDER BY COALESCE(x.starts_at, x.due_at, x.work_at), x.id`
+    query: includeBookingTasks ? `SELECT timezone, work_at, booking_id, dedupe_key FROM (${open})
+      WHERE COALESCE(work_at, '') <= ? ORDER BY COALESCE(starts_at, due_at, work_at), id`
       // Upcoming only needs the earliest payment time per zone and time format, like prepareTodayWork.
       : `SELECT timezone, MIN(work_at) AS work_at FROM (${open}) WHERE COALESCE(work_at, '') <= ? GROUP BY timezone, length(work_at)`,
     params: [wideTo],

@@ -154,9 +154,12 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
         && url.searchParams.get('org') === slug && !url.searchParams.has('conversation_id')
       await calendar.click()
       await expect(listRow).toHaveCount(0)
-      // Open the plain Inbox before removal. The thread above has its own list document.
-      await messages.click()
-      await expect(page).toHaveURL(`/dashboard/${slug}/messages`)
+      // The Messages link visits the plain Inbox before desktop auto-opens the thread.
+      await Promise.all([
+        page.waitForURL(`/dashboard/${slug}/messages`, { waitUntil: 'commit' }),
+        messages.click(),
+      ])
+      await expect(page).toHaveURL(threadPath)
       await expect(listRow).toContainText(missedMessage)
       await calendar.click()
       await expect(listRow).toHaveCount(0)

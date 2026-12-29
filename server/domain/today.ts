@@ -20,7 +20,7 @@ import { guestGroup, isTodayCategory, todayCountKeys, UPCOMING_RESERVATION_DAYS,
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { initial } from '~/server/domain/guest-threads/presentation'
-import { bookingDues, ledgerStay, moneyRequested, PAYMENT_TASK_KIND, moneyRequest, stayMoney, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import { bookingDues, ledgerStay, moneyRequested, PAYMENT_TASK_KIND, moneyRequest, stayMoney, unpaidQuery, type TodayUnpaidRow } from '~/server/domain/unpaid'
 import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
 import { localDatesAt, viewerClock } from '~/server/utils/request-scope'
@@ -96,7 +96,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     includeStayTurnover: isToday ? 'both' : 'before' })
   const paymentQueries = isToday ? [
     unpaidQuery(management, {
-      sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
+      sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }, 'today'),
     checkoutSellerQuery({ query: management.sql, params: [] }),
   ] : []
   const pictures = [
@@ -537,9 +537,8 @@ async function presentToday(
   // The payments action is available to businesses whose kind can take payments.
   const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
   const paymentStep = paymentsNextStep(setup, locale, viewer.slug, 'today')
-  const owing = new Map((payments.size ? unpaidResult!.results as UnpaidRow[] : []).map(row => [row.id, row]))
+  const owing = new Map((payments.size ? unpaidResult!.results as TodayUnpaidRow[] : []).map(row => [row.id, row]))
   for (const [bookingId, tasks] of payments) {
-    const work = tasks[0]!
     const row = owing.get(bookingId)
     const fallen = tasks.filter(task => isTodaysWork(task, now))
     const dues = row ? bookingDues(row, row, now) : []
@@ -560,7 +559,7 @@ async function presentToday(
     const shown = (minor: number) => formatMinorAmount(minor, row.currency as CurrencyCode, locale, minor % (10 ** currencyFractionDigits(row.currency!)) === 0 ? 0 : undefined)
     const amount = shown(total)
     const place = [row.product_name, row.unit === 'nights' ? null : row.location_id === null ? platformText(locale, 'cms.online') : row.location_title].filter(Boolean).join(' · ')
-    const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
+    const opens = Boolean(row.conversation_id && row.viewer_seated)
     const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
     // A stay the business entered is paid through Stripe on request: the card opens the request, or what it waits for, then says it was sent.
     const { ask, refusal } = moneyRequest(row, takesPayments, paymentsEnv!, now, dues)
@@ -579,10 +578,10 @@ async function presentToday(
             : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
-      image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, work.guest_image_url), icon: 'i-lucide-credit-card', headline,
+      image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, row.guest_image_url), icon: 'i-lucide-credit-card', headline,
       line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, due.findLast(entry => entry.reason === 'rent')!.period_end!, locale) : amount].filter(Boolean).join(' · '),
       action: { ...opens && guest ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : opened, ...(rentPeriod ? { detail: toCollect(amount) } : {}) },
-      to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated, work.viewer_can_read_booking), draft: null, ...collect })
+      to: recordPath(bookingId, row.conversation_id, row.viewer_seated, row.viewer_can_read_booking), draft: null, ...collect })
   }
 
   let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS

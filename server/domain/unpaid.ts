@@ -1,7 +1,7 @@
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql } from '~/server/domain/conversations'
-import { assertRoleAllows } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, conversationBookingDetailsSql } from '~/server/utils/member-access'
 import { depositReceivedSql } from '~/server/domain/deposits'
 import { bookingDay, GUEST_ACCOUNT_READABLE_SQL } from '~/server/domain/requests'
 import { guestEmailRefusal, type EmailDeliveryEnv } from '~/server/utils/email-delivery'
@@ -419,22 +419,28 @@ export type UnpaidRow = DueBooking & StayMoneyRow & {
   rent_settings_json: string | null; money_request_sent_at: string | null; money_request_note: string | null; money_request_open_minor: number | null
 }
 
+export type TodayUnpaidRow = UnpaidRow & { viewer_seated: number; viewer_can_read_booking: number }
+
 /**
  * The bookings that may owe, as one statement for the caller's batch: every
  * standing booking the business took itself with a deposit asked for, or a
  * stay with a total. `organization` is SQL naming the organization (NULL reads
  * nothing); `bookings` reads a set of booking ids instead, whether or not they
- * have anything to pay.
+ * have anything to pay. Today supplies its management scope and uses the
+ * batch viewer for its card's conversation and booking access.
  */
-export function unpaidQuery(organization: { sql: string; params?: unknown[] }, bookings?: { sql: string; params?: unknown[] }, viewer?: { user: string }): BatchQuery {
-  const readableConversation = viewer
+export function unpaidQuery(organization: { sql: string; params?: unknown[] }, bookings?: { sql: string; params?: unknown[] }, viewer?: { user: string } | 'today'): BatchQuery {
+  const readableConversation = viewer && viewer !== 'today'
     ? `CASE WHEN ${conversationMemberSql('r', viewer.user, 'booking')} AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('r')} THEN r.id END` : 'r.id'
+  const today = viewer === 'today'
   return {
     query: `SELECT b.id, b.status, b.owner, b.channel, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
-        json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = b.user_id) AS guest_image_url, ${readableConversation} AS conversation_id, b.rent_settings_json,
+        json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = ${today ? 'r.user_id' : 'b.user_id'}) AS guest_image_url, ${readableConversation} AS conversation_id, b.rent_settings_json,
+        ${today ? `${conversationMemberSql('r', BATCH_VIEWER.user)} AS viewer_seated,
+        ${conversationBookingDetailsSql('b', BATCH_VIEWER.member, BATCH_VIEWER.role)} AS viewer_can_read_booking,` : ''}
         NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
         pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1')}

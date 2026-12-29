@@ -89,7 +89,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   // The task-count controls replace Add stay, including its installed editor payload.
   const editorHomes = input.document && input.stayEditorHomes && !taskCount ? prepareStayEditorHomes() : null
   const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery(isToday) : null
-  const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en') : null
+  const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en', { wideFrom, wideTo }) : null
   const calendar = category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request'
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null
   const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: isToday ? 'timed-summary' : 'summary', includeStaySegments: isToday,

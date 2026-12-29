@@ -1393,7 +1393,7 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
 }
 
 /** The IDs selected by Tasks, including its search and member scope. */
-export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string) {
+export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string, agenda?: { wideFrom: string; wideTo: string }) {
   const history = query.range === 'history'
   const filters: string[] = []
   const params: unknown[] = []
@@ -1402,9 +1402,15 @@ export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string
   if (query.location_id) { filters.push('t.location_id = ?'); params.push(query.location_id) }
   if (query.kind) { filters.push('t.kind IN (SELECT value FROM json_each(?))'); params.push(d1JsonStringSet(query.kind.split(','))) }
   const closedSince = new Date(now.getTime() - 2 * 86_400_000).toISOString()
-  const statusSql = query.status ? 't.status = ?' : history ? "t.status IN ('done', 'skipped', 'cancelled')"
-    : `((t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
-  const statusParams = query.status ? [query.status] : history ? [] : [now.toISOString(), query.range, closedSince]
+  const open = `t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}`
+  const statusSql = agenda ? open : query.status ? 't.status = ?' : history ? "t.status IN ('done', 'skipped', 'cancelled')"
+    : `((${open}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
+  const statusParams = agenda ? [now.toISOString()] : query.status ? [query.status] : history ? [] : [now.toISOString(), query.range, closedSince]
+  if (agenda) {
+    // Today includes overdue and undated work. Upcoming has a lower bound as well.
+    if (query.range === 'upcoming') { filters.push(`${WORK_AT_SQL} BETWEEN ? AND ?`); params.push(agenda.wideFrom, agenda.wideTo) }
+    else { filters.push(`COALESCE(${WORK_AT_SQL}, '') <= ?`); params.push(agenda.wideTo) }
+  }
   if (history) {
     filters.push('t.closed_at IS NOT NULL')
     if (query.after) {

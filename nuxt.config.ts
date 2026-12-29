@@ -13,6 +13,7 @@ import { dashboardFrameIcons } from './shared/dashboard-web-nav'
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from './shared/zaraz-consent-mode'
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
+import { platformLocale } from './shared/platform-locales'
 // One source for the entry -> public path map; patch.cjs rewrites the built
 // manifest from the same file, so a surface cannot be registered in one place
 // and missed in the other.
@@ -29,6 +30,7 @@ import {
 let claimedPageRoutes: ClaimedRoute[] = []
 const claimedRoutesModulePath = resolve(import.meta.dirname, '.nuxt-generated/claimed-public-routes.mjs')
 const mcpReferencePath = resolve(import.meta.dirname, '.nuxt-generated/mcp-tool-reference.txt')
+const englishCatalogData = resolve(import.meta.dirname, '.nuxt-generated/i18n/catalogs/en.json')
 
 // nuxt/icon's serverBundle bundles a named collection in full — no usage-based
 // tree-shaking. Lucide supplies general UI glyphs; the small local collections
@@ -219,9 +221,16 @@ export default defineNuxtConfig({
         },
       },
     },
-    // The server render reads server/ modules that Nitro bundles anyway: left as imports, Nitro resolves both to one copy.
+    // Nitro bundles server modules and the locale provider for the server render.
     $server: {
-      build: { rollupOptions: { external: [new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'server'))}/`)] } },
+      build: {
+        rollupOptions: {
+          external: [
+            new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'server'))}/`),
+            new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'shared/platform-locales.ts'))}$`),
+          ],
+        },
+      },
     },
     server: {
       watch: {
@@ -314,6 +323,9 @@ export default defineNuxtConfig({
       )
       mkdirSync(dirname(claimedRoutesModulePath), { recursive: true })
       writeFileSync(claimedRoutesModulePath, `export const CLAIMED_PUBLIC_ROUTES = ${JSON.stringify(claimed)}\n`)
+      // The build has already flattened and validated the source catalog when registering localized routes.
+      mkdirSync(dirname(englishCatalogData), { recursive: true })
+      writeFileSync(englishCatalogData, JSON.stringify(platformLocale('en')!.messages))
     },
     async 'nitro:build:before'(nitro) {
       if (nitro.options.dev) return

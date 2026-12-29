@@ -14,6 +14,8 @@ import { mcpRequest, publishOwnHostProfile } from './helpers/mcp'
 import { addLocalDays } from '../../utils/timezone'
 import { seededTenant } from './seed/manifest'
 
+const payloadTag = new RegExp(`(<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">)([^<]*)(</script>)`)
+
 async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
   await button.evaluate((element, target) => {
     Reflect.deleteProperty(window, 'calendarArrival')
@@ -484,7 +486,6 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         await page.route(path, async route => {
           const response = await route.fetch()
           const source = await response.text()
-          const payloadTag = /(<script type="application\/json" id="dashboard-payload">)([^<]*)(<\/script>)/
           if (!payloadTag.test(source)) throw new Error('The calendar navigation omitted its inline document')
           const body = source.replace(payloadTag, (_tag, open: string, json: string, close: string) => {
             const payload = JSON.parse(json) as DashboardPage
@@ -553,6 +554,14 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
     const nights = resolveDashboardLevels(`/dashboard/${tenant.slug}/calendar/nights?` + new URLSearchParams({
       view: 'homes', product_ids: JSON.stringify([home.home.product_id]), from: night.date, to: addLocalDays(night.date, 1),
     })).at(-1)!.documentPath
+    const selectedHomeIds = operation.scope.all_homes_window.homes.slice(0, 10).map(row => row.home.product_id)
+    expect(selectedHomeIds).toHaveLength(10)
+    const selectionStart = addLocalDays(operation.scope.all_homes.viewport.anchor, 30)
+    const selectedDates = Array.from({ length: 7 }, (_, day) => addLocalDays(selectionStart, day))
+    const selectionEnd = addLocalDays(selectionStart, selectedDates.length)
+    const selectedNightsPage = `/dashboard/${tenant.slug}/calendar/nights?` + new URLSearchParams({
+      view: 'homes', date: selectionStart, product_ids: JSON.stringify(selectedHomeIds), from: selectionStart, to: selectionEnd,
+    })
     const { from, to, pagination } = operation.scope.all_homes_window
     if (!pagination?.next_cursor) throw new Error('Next page fixture missing')
     const nextHomes = new URL(operation.scope.all_homes.viewport.endpoint, baseURL)
@@ -563,11 +572,30 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       ['Reservation', '/api/dashboard/catalog?' + new URLSearchParams({ org: tenant.slug, document: 'true', view: 'booking', booking: id, leaf: 'detail' })],
       ['Selected nights', nights],
       ['All Homes next page', nextHomes.href],
+      ['Selected nights desktop page (10 homes × 7 nights)', selectedNightsPage],
     ]) {
-      const response = await request.get(path!)
-      expect(response.status(), await response.text()).toBe(200)
+      const direct = path === selectedNightsPage
+      const response = await request.get(path!, direct ? { headers: { accept: 'text/html', 'sec-ch-ua-mobile': '?0' }, maxRedirects: 0 } : undefined)
+      expect(response.status(), response.status() === 200 ? undefined : await response.text()).toBe(200)
       expect(response.headers()['x-d1-batch-count']).toBe('1')
       if (document === 'Reservation') expect(catalogScreenDocumentSchema.parse(await response.json()).rows.some(row => row.id === 'readiness')).toBe(true)
+      if (direct) {
+        expect(response.headers()['x-d1-round-trip-count']).toBe('1')
+        const embedded = payloadTag.exec(await response.text())?.[2]
+        if (!embedded) throw new Error('The Selected nights page omitted its inline documents')
+        const { paint } = JSON.parse(embedded) as DashboardPage
+        const [grid, summary] = resolveDashboardLevels(selectedNightsPage).slice(-2)
+        const opening = calendarHomesOperation(paint?.documents[grid!.documentPath])?.scope?.all_homes_window
+        expect(opening?.homes.filter(row => selectedHomeIds.includes(row.home.product_id)).map(row => ({
+          id: row.home.product_id,
+          dates: row.nights.filter(item => item.date >= selectionStart && item.date < selectionEnd).map(item => item.date),
+        }))).toEqual(selectedHomeIds.map(id => ({ id, dates: selectedDates })))
+        const selected = catalogScreenDocumentSchema.parse(paint?.documents[summary!.documentPath])
+        expect(selected.rows.map(row => row.id)).toEqual(expect.arrayContaining(['availability', 'night-price']))
+        expect(Object.fromEntries(new URL(selected.title_to!, baseURL).searchParams)).toMatchObject({
+          product_ids: JSON.stringify(selectedHomeIds), from: selectionStart, to: selectionEnd,
+        })
+      }
       const wall = Number(response.headers()['x-total-duration-ms'])
       const d1 = Number(response.headers()['x-d1-duration-ms'])
       expect(Number.isFinite(wall)).toBe(true)

@@ -33,6 +33,10 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     })
     expect(workspace.status(), await workspace.text()).toBe(200)
     organizationId = (await workspace.json() as { id: string }).id
+    const provisioned = await owner.post('/api/organizations', {
+      headers, data: { organization_id: organizationId, name: slug, subdomain: slug, vertical: 'restaurant', source_locale: 'en' },
+    })
+    expect(provisioned.status(), await provisioned.text()).toBe(200)
     const invitationId = await sendOrganizationInvitation(owner, origin, organizationId, fixture.email, 'member')
     const member = await acceptOrganizationInvitation(reader, origin, invitationId)
     const workspaceParams = { organization_id: organizationId }

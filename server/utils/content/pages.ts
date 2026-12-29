@@ -265,10 +265,10 @@ export interface TenantPageScope {
 
 export function pageRepresentationQuery(
   target: string | BatchQuery | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
-  organization?: string | { sql: string }, editor = false,
+  organization?: string | { sql: string }, authoring?: 'editor' | 'write',
 ): BatchQuery {
   const scope = typeof organization === 'string' ? '?' : organization?.sql
-  const publication = editor ? `,
+  const publication = authoring === 'editor' ? `,
     CASE WHEN ${publicTenantPageSql('p')} AND EXISTS (SELECT 1 FROM organization_locales l
       WHERE l.organization_id = v.organization_id AND l.locale = v.locale
         AND (v.row_role = 'root' OR l.status = 'published'))
@@ -282,6 +282,7 @@ export function pageRepresentationQuery(
   return {
     query: `SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path, p.path AS source_path,
       v.title, v.summary, p.product_id, v.kind, v.row_role, v.root_id, v.created_at,
+      ${authoring ? '(SELECT theme_id FROM organization WHERE id = p.organization_id) AS theme_id,' : ''}
       json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at, ${COVER_SELECT}${publication}
       FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id)
         AND p.row_role = 'root' AND p.kind = 'page' AND p.organization_id = v.organization_id
@@ -484,7 +485,7 @@ function tenantPageBlocksFromRows([blocks, media]: Awaited<ReturnType<typeof exe
 }
 
 export function prepareTenantPageEditorSnapshot(variantId: string, organization?: string | { sql: string }, editor = false) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor), editor ? 'editor' : 'page')
+  return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor ? 'editor' : 'write'), editor ? 'editor' : 'page')
 }
 
 /** The page editor's source and requested representation, including unpublished authoring material. */
@@ -538,7 +539,7 @@ function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | '
     ],
     // Public readers append their own statements to this batch, so only the editor's own FAQ read is read here.
     read([result, blockRows, mediaRows, faqRows, localizationRows]: D1Result[]) {
-      const row = result!.results[0] as (PageRepresentationRow & ContentDocumentRow & { public_path?: string | null; source_path: string | null }) | undefined
+      const row = result!.results[0] as (PageRepresentationRow & ContentDocumentRow & { public_path?: string | null; source_path: string | null; theme_id: string | null }) | undefined
       if (!row) return null
       const blocks = tenantPageBlocksFromRows([blockRows!, mediaRows!])
       if (mode === 'editor' && row.id !== row.page_id) {
@@ -621,7 +622,7 @@ export async function createTenantPagesBatch(
   },
 ) {
   const locale = await resolveLocale(db, input.organizationId)
-  const { site } = await loadOrganizationSite(db, input.organizationId)
+  const { site, isPlatform } = await loadOrganizationSite(db, input.organizationId)
   const localeRow = await queryFirst<{ is_source: number } | null>(db, `
     SELECT is_source FROM organization_locales WHERE organization_id = ? AND locale = ? LIMIT 1
   `, [input.organizationId, locale])
@@ -663,7 +664,7 @@ export async function createTenantPagesBatch(
     }
     const effectiveData: TenantPageEditorInput = { ...data, locale, path, page_type: pageType }
     const metadata = metadataForInput(effectiveData, locale, path)
-    const blocks = normalizeTenantPageBlocks(effectiveData.blocks)
+    const blocks = normalizeTenantPageBlocks(effectiveData.blocks, { platform: isPlatform, path, recipe: metadata.recipe })
     await assertTenantPageSupport(input.env, db, input.organizationId, effectiveData, blocks)
 
     const pageId = effectiveData.id ?? crypto.randomUUID()
@@ -704,6 +705,7 @@ export interface OnboardingTenantPageInput {
 
 interface OnboardingPageRepresentationRow extends PageRepresentationRow {
   created_at: string
+  theme_id: string | null
 }
 
 export async function applyOnboardingTenantPages(
@@ -729,9 +731,10 @@ export async function applyOnboardingTenantPages(
     SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale,
            p.path, v.title, v.summary, json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe,
            p.sort_order, v.updated_at,
-           v.created_at
+           v.created_at, o.theme_id
       FROM content_documents v
       JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id) AND p.row_role = 'root' AND p.kind = 'page'
+      JOIN organization o ON o.id = v.organization_id
      WHERE v.row_role IN ('root','representation') AND v.kind = 'page'  AND v.organization_id = ? AND v.locale = ?
        AND p.path IN (SELECT value FROM json_each(?))
   `, [ input.organizationId, locale, d1JsonStringSet(paths)])
@@ -758,7 +761,7 @@ export async function applyOnboardingTenantPages(
       recipe: row.recipe,
     }
     const metadata = metadataForInput(effectiveData, locale, page.path)
-    const blocks = normalizeTenantPageBlocks(page.blocks)
+    const blocks = normalizeTenantPageBlocks(page.blocks, { platform: isPlatformSite({ themeId: row.theme_id }), path: page.path, recipe: metadata.recipe })
     await assertTenantPageSupport(input.env, db, input.organizationId, effectiveData, blocks)
 
     const document = {
@@ -882,7 +885,7 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
   }
   const existingSystemPage = existingPage?.page_type === 'system'
   if (effectiveData.page_type === 'system' && !input.trustedSystemPage && !existingSystemPage) badRequest('System pages are managed by the site')
-  const { site } = await loadOrganizationSite(db, input.organizationId)
+  const { site, isPlatform } = await loadOrganizationSite(db, input.organizationId)
   // A translation is addressed by its source page's path in its own locale.
   if (existingPage && input.data.path !== undefined && normalizeTenantPagePath(input.data.path) !== existingPage.path) {
     badRequest('A translation uses its source page\'s path; change the path on the source page')
@@ -895,7 +898,7 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
     excludeVariantId: input.pathOwnerDeletedInSameBatch,
   })
   const metadata = metadataForInput(effectiveData, locale, path)
-  const blocks = normalizeTenantPageBlocks(effectiveData.blocks)
+  const blocks = normalizeTenantPageBlocks(effectiveData.blocks, { platform: isPlatform, path, recipe: metadata.recipe })
   await assertTenantPageSupport(input.env, db, input.organizationId, effectiveData, blocks, { checkCustomPageEntitlement: !existingPage })
   const pageId = existingPage?.id ?? effectiveData.id ?? crypto.randomUUID()
   const variantId = existingPage ? effectiveData.id ?? crypto.randomUUID() : pageId
@@ -1093,7 +1096,8 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   // resolved above against the source-locale rule, not content the caller omits.
   const effectiveInput = { ...input.data, path, summary: input.data.summary === undefined ? row.summary : input.data.summary, page_type: pageType, recipe: identity.recipe }
   const metadata = metadataForInput(effectiveInput, row.locale, path)
-  const blocks = normalizeTenantPageBlocks(preserveOmittedBlockMedia(input.data.blocks, currentBlocks))
+  const blocks = normalizeTenantPageBlocks(preserveOmittedBlockMedia(input.data.blocks, currentBlocks),
+    { platform: isPlatformSite({ themeId: row.theme_id }), path, recipe: metadata.recipe })
   await assertTenantPageSupport(input.env, db, row.organization_id, effectiveInput, blocks, { checkCustomPageEntitlement: row.page_type !== 'custom' && pageType === 'custom' })
   const bindingQueries: BatchQuery[] = []
   if (input.data.product_id !== undefined && input.data.product_id !== row.product_id) {

@@ -1,7 +1,7 @@
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
-import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
+import { blockFields, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { pageEditorPath, pageTranslationPath } from '~/server/utils/dashboard-links'
 import { translationBlockKey } from '~/server/utils/dashboard-localization'
@@ -15,7 +15,7 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { isPlatformSite } from '~/utils/site-routing'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
-import { createTenantPageBlock, isTenantPageBlockAllowed, tenantPageBlockRegistry, tenantPageLocalizedTextFields, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
+import { blockMediaSlots, createTenantPageBlock, isTenantPageBlockAllowed, tenantPageBlockRegistry, tenantPageLocalizedTextFields, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
 import { reorderTenantPageRecords, tenantPageBlockLabel, tenantPageRecordNouns, tenantPageRecordTitle, type TenantPageBlockCollection } from '~/server/utils/tenant-page-block-sections'
 import { createTenantPageEditorData } from '~/server/utils/tenant-page-editor'
 import { markdownToPlainText } from '~/utils/markdown'
@@ -290,7 +290,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const type = creating ? requested : saved!.type
   const page = editor.page!
   const blocks = savedBlocks(page)
-  const platform = isPlatformSite({ themeId: editor.organization.theme_id })
+  const fieldContext = { platform: isPlatformSite({ themeId: editor.organization.theme_id }), path: page.path, recipe: page.recipe }
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(page.id)}`
   const api = `/api/editor/organizations/${encodeURIComponent(editor.organization.id)}/pages/${encodeURIComponent(page.id)}`
   const fresh = creating ? createTenantPageBlock(type as TenantPageBlockType, createTenantPageEditorData(type as TenantPageBlockType), blocks.length) as PageBlock : null
@@ -303,11 +303,11 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   if (insert && (!creating || !after || before || blocks[anchorIndex]?.type !== 'markdown')) throw new HTTPError({ statusCode: 404, message: 'Text section not found' })
   const prefix = `blocks.${index}`
   const definition = registry[block.type as TenantPageBlockType]
-  const own = blockMediaSlots(locale, block.type, platform)
-  const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
+  const { fixed } = blockMediaSlots(block.type as TenantPageBlockType, fieldContext)
+  const sent = [...blocks.slice(0, index), requestBlock(block, slot => fixed.includes(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
-  const fields = blockFields(locale, block, prefix, upload(editor.organization.id, locale), platform, { today: localDateAt(new Date(), editor.organization.timezone), references: editor.references, recordScreens: true, grouped: true,
+  const fields = blockFields(locale, block, prefix, upload(editor.organization.id, locale), fieldContext, { today: localDateAt(new Date(), editor.organization.timezone), references: editor.references, recordScreens: true, grouped: true,
     sectionChoices: creating ? undefined : type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id, insert: '1' })}` })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of

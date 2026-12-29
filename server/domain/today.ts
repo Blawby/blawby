@@ -6,10 +6,10 @@ import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-a
 import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
-import { bookedRecordsInRange, bookingReadWindow, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
-import { bookingDay } from '~/server/domain/requests'
+import { bookingDay, bookingReadWindow } from '~/server/domain/requests'
 import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, OWNER_PICTURE_SLOT, resolveOwnerPicture } from '~/shared/media-placement-contract'
 import { releasedApp } from '~/server/utils/app-version'
@@ -94,6 +94,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null
   const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: isToday ? 'timed-summary' : 'summary', includeStaySegments: isToday,
     includeStayTurnover: isToday ? 'both' : 'before' })
+  // Upcoming has no payment cards. Its payment statement slot supplies the Today dot for all work.
+  const todayWork = isToday ? null : prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
   const paymentQueries = isToday ? [
     unpaidQuery(management, {
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }, 'today'),
@@ -122,8 +124,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       query: `SELECT booked.*, (${calendar.query.query}) AS calendar_json FROM (${booked.query}) booked`,
       params: [...calendar.query.params ?? [], ...booked.params ?? []],
     } : booked),
-    withViewer(membership, openWorkQuery(BATCH_VIEWER, wideTo, now.toISOString())),
-    withViewer(membership, paymentWorkQuery(BATCH_VIEWER, wideTo, isToday)),
+    withViewer(membership, openWorkQuery(BATCH_VIEWER, isToday ? { wideTo } : { wideFrom, wideTo }, now.toISOString())),
+    withViewer(membership, todayWork ? todayWork.query : paymentWorkQuery(BATCH_VIEWER, wideTo)),
     withViewer(membership, {
       query: `${pictures.map(placements => `SELECT owner_type, owner_id, slot, sort_order, presentation_json, id, kind, public_url, thumbnail_url, status
         FROM (${placements.query})`).join(' UNION ALL ')} ORDER BY owner_type DESC, owner_id, slot, sort_order`,
@@ -154,6 +156,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     const stayEditorHomes = editorHomes ? editorHomes.read(homeRows) : null
     return presentToday(results.slice(0, count), input, {
       payments: results.slice(count, paymentsEnd),
+      readTodayWork: todayWork?.read,
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(paymentsEnd, tasksEnd), viewer) : null,
       taskCount,
       matchedTaskCards: taskMatches ? new Set((results[taskMatchIndex]!.results as Array<{ id: string }>).map(({ id }) => `task:${id}`)) : null,
@@ -169,7 +172,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 async function presentToday(
   [viewerResult, recordResult, workResult, paymentWorkResult, pictureResult, welcomeResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
-  context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+  context: { payments: D1Result[]; readTodayWork?: ReturnType<typeof prepareTodayWork>['read'];
+    tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     taskCount: ReturnType<typeof taskCountScope>; matchedTaskCards: Set<string> | null;
     homes: StayHome[] | null; editorHomes: StayHomeCore[] | null; hasHomes: boolean;
     listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }>;
@@ -724,9 +728,10 @@ async function presentToday(
         taskControls: taskCount && taskCountControls(viewer.slug, locale, taskCount, released ? webEditor : undefined),
       },
     ),
-    // The work read includes undated tasks and every local day through today, even when showing Upcoming.
-    has_today_work: unlistedHomes.length > 0 || works.some(work => work.viewer_does && isTodaysWork(work, now)) ||
-      (paymentWorkResult!.results as Pick<PaymentWorkRow, 'timezone' | 'work_at'>[]).some(work => isTodaysWork(work, now)),
+    has_today_work: unlistedHomes.length > 0 || (context.readTodayWork
+      ? context.readTodayWork(paymentWorkResult!).has(viewer.organization_id)
+      : works.some(work => work.viewer_does && isTodaysWork(work, now)) ||
+        (paymentWorkResult!.results as PaymentWorkRow[]).some(work => isTodaysWork(work, now))),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

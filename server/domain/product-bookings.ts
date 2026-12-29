@@ -28,7 +28,7 @@ import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { buildOwnerThreadInboxUrl } from '~/server/utils/dashboard-notification-links'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { ensureInteractionUser, getAuthSession, type CloudflareEnv } from '~/server/utils/auth'
-import { bookingDay, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, stayRequestPayBySql, stayRequestRespondBySql, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
+import { bookingDay, bookingReadWindow, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, stayRequestPayBySql, stayRequestRespondBySql, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads/opening'
 import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
@@ -821,11 +821,6 @@ export interface BookedRecordInRange {
   /** The conversation of the session it is booked into, when the viewer answers it. */
   session_conversation_id?: string | null
   viewer_can_read_details: number
-}
-
-/** A stay without a check-in or checkout time stores the day alone, which sorts before midnight on that day. */
-export function bookingReadWindow(from: string, to: string) {
-  return { wideFrom: addLocalDays(from, -1), wideTo: `${addLocalDays(to, 1)}T23:59:59.999Z` }
 }
 
 /**

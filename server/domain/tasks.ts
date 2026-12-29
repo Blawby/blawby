@@ -24,7 +24,7 @@ import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQu
 import { viewerClock } from '~/server/utils/request-scope'
 import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
+import { BOOKING_RECORDS_SQL, bookingDay, bookingReadWindow, type BookedRecord } from '~/server/domain/requests'
 import { guestGroup, type TodayItem } from '~/shared/dashboard-today'
 import { checkedSubmission, checklistColumnsSql, checklistOf, lapsedTurnoverSql, resolveTaskChecklist, submissionBody, WITHOUT_CHECKLIST, type ChecklistColumns } from '~/server/domain/turnover-checklists'
 import type { ChecklistSubmission, HomeTurnoverChecklist, TaskChecklist } from '~/shared/turnover-checklist'
@@ -1659,15 +1659,19 @@ export function isTodaysWork(work: WorkTime, now: Date): boolean {
  * row `worker`.
  */
 export function prepareTodayWork(members: BatchQuery, now: Date) {
+  const instant = now.toISOString()
+  const day = instant.slice(0, 10)
+  const { wideTo } = bookingReadWindow(day, day)
   const viewer = { organization: 'worker.organizationId', user: 'worker.userId', member: 'worker.id', role: 'worker.role', organizationWide: roleMatchesSql('worker.role', workspaceOperationsRoles) }
   return {
     // The earliest of each kind of time a business's work has: none, a bare day, an instant.
     query: { query: `SELECT organization_id, timezone, MIN(work_at) AS work_at FROM (
         SELECT worker.organizationId AS organization_id, t.timezone, ${WORK_AT_SQL} AS work_at
         FROM member worker JOIN tasks t ON ${openTaskSql(viewer)}
+          AND COALESCE(${WORK_AT_SQL}, '') <= ?
           AND ((${nonPaymentWorkScopeSql(viewer)}) OR (${paymentWorkScopeSql(viewer)})) AND ${viewerDoesSql(viewer)}
         WHERE ${members.query})
-      GROUP BY organization_id, timezone, length(work_at)`, params: [now.toISOString(), now.toISOString(), ...members.params ?? []] } satisfies BatchQuery,
+      GROUP BY organization_id, timezone, length(work_at)`, params: [wideTo, instant, instant, ...members.params ?? []] } satisfies BatchQuery,
     /** The ids of those businesses. */
     read: (result: D1Result) => new Set((result.results as Array<WorkTime & { organization_id: string }>)
       .filter(work => isTodaysWork(work, now)).map(work => work.organization_id)),
@@ -1676,20 +1680,17 @@ export function prepareTodayWork(members: BatchQuery, now: Date) {
 
 export type PaymentWorkRow = WorkTime & { booking_id: string | null; dedupe_key: string }
 
-export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, includeBookingTasks: boolean): BatchQuery {
-  const bookingColumns = includeBookingTasks ? `, t.id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id` : ''
-  const open = `SELECT t.timezone, ${WORK_AT_SQL} AS work_at${bookingColumns}
-    FROM tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)}`
+export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string): BatchQuery {
   return {
-    query: includeBookingTasks ? `SELECT timezone, work_at, booking_id, dedupe_key FROM (${open})
-      WHERE COALESCE(work_at, '') <= ? ORDER BY COALESCE(starts_at, due_at, work_at), id`
-      // Upcoming only needs the earliest payment time per zone and time format, like prepareTodayWork.
-      : `SELECT timezone, MIN(work_at) AS work_at FROM (${open}) WHERE COALESCE(work_at, '') <= ? GROUP BY timezone, length(work_at)`,
+    query: `SELECT timezone, work_at, booking_id, dedupe_key FROM (
+      SELECT t.timezone, ${WORK_AT_SQL} AS work_at, t.id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id
+      FROM tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)})
+      WHERE COALESCE(work_at, '') <= ? ORDER BY COALESCE(starts_at, due_at, work_at), id`,
     params: [wideTo],
   }
 }
 
-export function openWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, now: string): BatchQuery {
+export function openWorkQuery(viewer: typeof BATCH_VIEWER, { wideFrom, wideTo }: { wideFrom?: string; wideTo: string }, now: string): BatchQuery {
   const guestCard = `x.kind IN ('message_delivery', 'booking_change')`
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
@@ -1727,9 +1728,9 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, now: 
       LEFT JOIN business_locations l ON l.organization_id = x.organization_id
         AND l.id = COALESCE(b.location_id, CASE WHEN x.kind IN ('maintenance', 'order_fulfillment') THEN x.location_id END, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-     WHERE COALESCE(x.work_at, '') <= ?
+     WHERE ${wideFrom === undefined ? "COALESCE(x.work_at, '') <= ?" : 'x.work_at BETWEEN ? AND ?'}
      ORDER BY COALESCE(x.starts_at, x.due_at, x.work_at), x.id`,
-    params: [now, now, wideTo],
+    params: wideFrom === undefined ? [now, now, wideTo] : [now, now, wideFrom, wideTo],
   }
 }
 

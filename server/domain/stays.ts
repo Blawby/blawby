@@ -2444,6 +2444,9 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const claimsRead = (query: string, homes = '') => `WITH ${homes}claims AS MATERIALIZED (${query}) SELECT n.product_id, n.booking_id, n.source_product_id, n.source_internal_name AS source_name, ${claimAccess} AS source_readable, group_concat(n.date) AS dates,
       n.created_at, n.source_product_id = (SELECT booked_product_id FROM bookings WHERE id = n.booking_id) AS at_booked_home
     FROM claims n GROUP BY n.created_at, n.booking_id, n.product_id, n.source_product_id ORDER BY ${claimsOrder}`
+  // Only a cancellation override needs a check for inventory to determine the source of a night.
+  const savedFields = `SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay,
+    n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, CASE WHEN n.cancellation_policy IS NOT NULL THEN ${nightHasInventory('n')} END AS has_inventory`
   const siblingBlocks = (homes: string) => `SELECT target.product_id, n.date, 1 AS closed, NULL AS min_stay_arrival, NULL AS max_stay,
       0 AS closed_to_arrival, 0 AS closed_to_departure, NULL AS cancellation_policy, n.source, 1 AS has_inventory,
       NULL AS price_minor, source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable
@@ -2466,7 +2469,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       params: [...products.params!, ...organization.params!, from, to],
     }
     return [{
-      query: nightsByHome(NIGHT_FIELDS, `SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory, NULL AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable
+      query: nightsByHome(NIGHT_FIELDS, `${savedFields}, NULL AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable
         FROM ${page} CROSS JOIN product_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
         WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL)
         UNION ALL ${siblingBlocks(`${page} CROSS JOIN product_stay_configs target ON target.product_id = page_home.product_id`)} AND n.date >= ? AND n.date < ?`),
@@ -2490,15 +2493,15 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   // gap goes where one its minimum keeps closed is explained. A stay that ended before today still needs its preparation days.
   const gapNights = to <= past ? '0' : explainMinimumGaps ? `${GAP_REACH}` : `COALESCE(json_extract(cfg.calendar_rules, '$.gap_nights'), 0)`
   const reach = preparation ? `max(${gapNights}, ${preparationDaysSql})` : gapNights
-  const nightHomes = `night_homes AS MATERIALIZED (
-      SELECT cfg.product_id, max(${preparationDateSql('-', reach)}, ?) AS first, ${preparationDateSql('+', reach)} AS last, ${stayNightVariantSql(org, 'cfg.product_id')} AS variant_id
+  const nightHomes = (prices: boolean) => `night_homes AS MATERIALIZED (
+      SELECT cfg.product_id, max(${preparationDateSql('-', reach)}, ?) AS first, ${preparationDateSql('+', reach)} AS last${prices ? `, ${stayNightVariantSql('cfg.organization_id', 'cfg.product_id')} AS variant_id` : ''}
       FROM product_booking_configs cfg WHERE cfg.organization_id = ${org} AND cfg.product_id IN (${ids})
     )`
-  const nightHomesParams = [from, preparation ? '0000-01-01' : from < past ? from : past, to, ...organization.params!, ...organization.params!, ...products.params!]
+  const nightHomesParams = [from, preparation ? '0000-01-01' : from < past ? from : past, to, ...organization.params!, ...products.params!]
   // Outside the window a night is read only for what bounds a gap: its closure and its minimum. Only the window's nights need a price.
   const overrides = {
-    query: nightsByHome(NIGHT_FIELDS, `WITH ${nightHomes}
-      SELECT n.product_id, n.date, ${stayNightClosedSql('n', true)} AS closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, ${nightHasInventory('n')} AS has_inventory,
+    query: nightsByHome(NIGHT_FIELDS, `WITH ${nightHomes(true)}
+      ${savedFields},
         CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable
       FROM night_homes home CROSS JOIN product_nights n ON n.product_id = home.product_id AND n.date >= home.first AND n.date < home.last
       WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL)
@@ -2510,7 +2513,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
     query: claimsRead(`SELECT n.organization_id, n.product_id, n.date, n.booking_id, n.source_product_id, n.source_internal_name, n.booking_product_id, n.created_at
       FROM night_homes home CROSS JOIN occupied_stay_nights n ON n.product_id = home.product_id AND n.date >= home.first AND n.date < home.last
         AND n.starts_at >= date(home.first, '-${MAX_STAY_NIGHTS + 2} days') AND n.starts_at < date(home.last, '+2 days') AND n.ends_at > date(home.first, '-2 days')
-      WHERE n.organization_id = ${org}`, `${nightHomes}, `),
+      WHERE n.organization_id = ${org}`, `${nightHomes(false)}, `),
     params: [...nightHomesParams, ...organization.params!],
   }, ...(channel ? [{
     query: nightsByHome(PUSH_FIELDS, `SELECT push.product_id, push.date, push.state, push.detail,

@@ -314,6 +314,15 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(persisted.booking).toMatchObject({ status: 'confirmed', assigned_member_id: actor.id })
 
+    const moveOptions = await memberContext.request.get(`/api/dashboard/bookings/${bookingId}/move-options`, {
+      params: { org: SLUG, from: day, to: new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10) },
+    })
+    expect(await body(moveOptions, 200)).toMatchObject({ options: expect.arrayContaining([
+      expect.objectContaining({ product_session_id: session.id, starts_at: session.starts_at, ends_at: session.ends_at }),
+    ]) })
+    expect(moveOptions.headers()['x-d1-batch-count']).toBe('1')
+    expect(moveOptions.headers()['x-d1-round-trip-count']).toBe('1')
+
     await page.reload()
     const privateNote = 'Share the consultation checklist with the attorney'
     const privateNoteLink = ownerDetail.getByRole('link', { name: /Private note/ })

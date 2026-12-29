@@ -1,11 +1,10 @@
-import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse, cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 import { withViewer } from '~/server/utils/member-access'
 import { executeBatch, type BatchQuery } from '~/server/db'
-import { prepareUnreadMailboxes, readGuestInbox } from '~/server/domain/guest-threads/repository'
+import { prepareUnreadMailboxes } from '~/server/domain/guest-threads/repository'
 import { finalizeRequestMetrics } from '~/server/utils/request-metrics'
 
 export default defineHandler(async event => {
@@ -26,16 +25,12 @@ export default defineHandler(async event => {
     const rows = document.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read all authorized unread mailboxes' })
     return jsonResponse(finalizeRequestMetrics(event, 'unread-mailboxes', plan.read(rows)), { headers: { 'cache-control': 'private, no-store' } })
   }
-  const { guestThreadListPage, loadOrganizationConversations, parseGuestThreadListQuery } = await import('~/server/utils/dashboard-guest-threads')
+  const { loadConversationList, parseGuestThreadListQuery } = await import('~/server/utils/dashboard-guest-threads')
   const query = parseGuestThreadListQuery(filters)
-  if (organizationId !== undefined) {
-    if (typeof organizationId !== 'string' || !organizationId.trim()) throw new HTTPError({ statusCode: 400, message: 'Invalid workspace', data: { code: 'INVALID_ORGANIZATION', field: 'organization_id' } })
-    const payload = await loadOrganizationConversations(event, organizationId, query)
-    return jsonResponse(finalizeRequestMetrics(event, 'messages-list', payload))
+  if (organizationId !== undefined && (typeof organizationId !== 'string' || !organizationId.trim())) {
+    throw new HTTPError({ statusCode: 400, message: 'Invalid workspace', data: { code: 'INVALID_ORGANIZATION', field: 'organization_id' } })
   }
-  if (query.locationId) throw new HTTPError({ statusCode: 400, message: 'A location filter requires a workspace', data: { code: 'INVALID_GUEST_THREAD_FILTER', field: 'location_id' } })
-  const { messageSession } = await import('~/server/utils/conversation-request')
-  const { db, user } = await messageSession(event)
-  const inbox = await readGuestInbox(db, { ...query, limit: (query.limit ?? 100) + 1, userId: user.id, locale: applicationLocale(event) })
-  return jsonResponse(finalizeRequestMetrics(event, 'messages-list', guestThreadListPage(inbox, query)))
+  if (organizationId === undefined && query.locationId) throw new HTTPError({ statusCode: 400, message: 'A location filter requires a workspace', data: { code: 'INVALID_GUEST_THREAD_FILTER', field: 'location_id' } })
+  const payload = await loadConversationList(event, organizationId ?? null, query)
+  return jsonResponse(finalizeRequestMetrics(event, 'messages-list', payload))
 })

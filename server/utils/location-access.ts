@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro';
 
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { getAuthSession, type CloudflareEnv } from '~/server/utils/auth'
+import { getAuthSession, type CloudflareEnv, type DashboardAuthRead } from '~/server/utils/auth'
 import { queryFirst, type DbClient } from '~/server/db'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { assertLocationAccess, assertOrganizationWideAccess, assertProductAccess, memberAccessPrincipal, resolveMembership, resolveOrganizationMembership, type ResolvedMembership } from '~/server/utils/member-access'
@@ -104,12 +104,12 @@ export async function requireLocationAccess(event: H3Event, organizationId: stri
   return { env, db, session, organization, location }
 }
 
-export async function organizationSession(event: H3Event) {
+export async function organizationSession(event: H3Event, document?: DashboardAuthRead) {
   const env = cloudflareEnv(event)
   const db = env.DB
   if (!db) throw new HTTPError({ statusCode: 500, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } })
 
-  const session = await getAuthSession(event, env)
+  const session = await getAuthSession(event, env, { document })
   if (!session?.user?.id) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
 
   return { env, db, session }

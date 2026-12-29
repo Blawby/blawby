@@ -2,7 +2,7 @@ import { releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import type { DbClient } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
-import { readWorkspaceInbox } from '~/server/domain/guest-threads/repository'
+import { prepareInboxRead, prepareWorkspaceInboxRead } from '~/server/domain/guest-threads/repository'
 import type {
   GuestThreadSubmissionType,
   InboxListPage,
@@ -10,10 +10,11 @@ import type {
   InboxFilterKind,
 } from '~/server/domain/guest-threads/types'
 import type { GuestThreadMailbox } from '~/server/domain/guest-threads/mailbox'
-import { organizationSession, requireOrganizationPrincipal } from '~/server/utils/location-access'
+import { requireOrganizationPrincipal } from '~/server/utils/location-access'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
 import { assertConversationAccess, type ConversationRow } from '~/server/domain/conversations'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import { messageBatch } from '~/server/utils/conversation-request'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
 
 export interface DashboardGuestThreadListQuery {
@@ -98,35 +99,19 @@ export function guestThreadListPage(inbox: { threads: InboxRow[]; has_unread: bo
   return { threads, pagination, has_unread: inbox.has_unread }
 }
 
-/** The list response the installed apps read. */
-export async function memberInbox(db: DbClient, organizationId: string, userId: string, query: DashboardGuestThreadListQuery, locale = 'en', native = false): Promise<InboxListPage> {
-  const options = {
-    locale,
-    releasedApp: native,
-    installedApp: true,
-    conversationIds: query.conversationIds,
-    includeSortKey: query.includeSortKey,
-    limit: (query.limit ?? 100) + 1,
-    offset: query.offset ?? 0,
-    locationId: query.locationId ?? null,
-    userId,
-    type: query.type ?? null,
-    kind: query.kind ?? null,
-    q: query.q ?? null,
-    mailbox: query.mailbox ?? null,
-    unreadOnly: query.unreadOnly ?? false,
-  }
-  return guestThreadListPage(await readWorkspaceInbox(db, organizationId, options), query)
+/** The installed apps' list, read in the session batch when Better Auth needs its row. */
+export async function loadConversationList(event: H3Event, organizationId: string | null, query: DashboardGuestThreadListQuery): Promise<InboxListPage> {
+  const read = await messageBatch(event, 'Read Messages list', viewer => {
+    const options = { ...query, limit: (query.limit ?? 100) + 1, locale: applicationLocale(event) }
+    const user = { sql: viewer }
+    // Installed apps have no Jobs filter. Their Team includes both kinds of staff conversations.
+    const plan = organizationId === null ? prepareInboxRead(null, options, user) : prepareWorkspaceInboxRead(organizationId, {
+      ...options, installedApp: true, releasedApp: releasedApp(event), kind: query.kind === 'team' ? 'staff' : query.kind,
+    }, user)
+    return { queries: plan.queries, read: (_db, _env, rows, userId) => plan.read(rows, userId) }
+  }, organizationId !== null)
+  return guestThreadListPage(await read(), query)
 }
-
-/** Every conversation the member sees through their current workspace membership and conversation seats. */
-export async function loadOrganizationConversations(event: H3Event, organizationId: string, query: DashboardGuestThreadListQuery) {
-  const { db, session } = await organizationSession(event)
-  // The installed iPhone and Android apps read this list and have no Jobs filter, so their Team holds the job conversations too. The web reads the inbox screen.
-  const kind = query.kind === 'team' ? 'staff' : query.kind
-  return memberInbox(db, organizationId, session.user.id, { ...query, kind }, applicationLocale(event), releasedApp(event))
-}
-
 
 /** One conversation the member may read, by the one access statement. */
 export async function memberConversation(event: H3Event, organizationId: string, conversationId: string, guestOnly = false): Promise<{ db: DbClient; env: CloudflareEnv; principal: MemberAccessPrincipal; conversation: ConversationRow }> {

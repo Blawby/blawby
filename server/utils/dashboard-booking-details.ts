@@ -3,12 +3,9 @@ import { MEMBER_NAME_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/sh
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { bookingDay, timedBookingActions } from '~/server/domain/requests'
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT } from '~/server/domain/conversations'
-import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
-import { readDashboardMemberResources, type MemberResources } from '~/server/utils/dashboard-context'
-import { assertAssignedBookingAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
@@ -227,10 +224,6 @@ function bookingRowQuery(
 async function loadBookingRow(db: DbClient, ...input: Parameters<typeof bookingRowQuery>) {
   const { query, params } = bookingRowQuery(...input)
   return queryFirst<BookingRow>(db, query, params)
-}
-
-async function assertBookingAccess(context: Pick<MemberResources, 'env' | 'db' | 'userId' | 'organization'>, row: BookingRow, action: 'read' | 'update' = 'read') {
-  await assertAssignedBookingAccess(context.db, { ...memberAccessPrincipal(context.organization, { env: context.env }), bookingId: row.booking_id, action })
 }
 
 function localDateOf(row: Pick<BookingRow, 'starts_at' | 'timezone'>): string {
@@ -506,31 +499,42 @@ function reviewInvitationState(request: ReviewInvitationRow | undefined, now: st
   return { state: 'sent', at: request.first_sent_at }
 }
 
-/**
- * The scheduled sessions a booking can move to on one local day, for whoever
- * may change that booking: its booked provider reads them without product
- * access. They are its own offering's, or for a table, the business's tables
- * at the location named (its own when none is). The booking's current session
- * is among them when it is that day.
- */
-export async function listDashboardBookingChangeSessions(event: H3Event, input: { bookingId: string; from?: unknown; to?: unknown; locationId?: unknown }) {
-  if (input.locationId !== undefined && (typeof input.locationId !== 'string' || !input.locationId)) throw new HTTPError({ statusCode: 400, message: 'location_id must name a location' })
-  const context = await readDashboardMemberResources(event)
-  const row = await loadBookingRow(context.db, { organizationId: context.organization.id }, 'booking', input.bookingId, 'booking')
-  if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-  await assertBookingAccess(context, row, 'update')
-  if (input.locationId !== undefined && input.locationId !== row.location_id && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
-  const from = input.from ?? localDateOf(row)
-  const to = input.to ?? (isValidCalendarDate(from) ? addLocalDays(from, 7) : null)
-  if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from) {
-    throw new HTTPError({ statusCode: 422, message: 'Choose calendar dates with to after from' })
+/** Native move options read the update access row, the timed booking and its candidate slots together. */
+export function prepareStaffBookingChangeSessions(source: BatchQuery, bookingId: string, input: { from: unknown; to: unknown; locationId: unknown }, access: BatchQuery) {
+  const fromDay = isValidCalendarDate(input.from) ? input.from : null
+  const end = input.to ?? (fromDay && addLocalDays(fromDay, 7))
+  const toDay = isValidCalendarDate(end) ? end : null
+  const { locationId } = input
+  const invalidLocation = locationId !== undefined && (typeof locationId !== 'string' || !locationId)
+  // With no from date the booking's local day can be one day either side of its UTC day.
+  // Include those days plus the midnight padding for the requested location, then use its exact window below.
+  const bound = (day: string | null, padding: number, daysFromBooking: number): BatchQuery => day
+    ? { query: '?', params: [`${addLocalDays(day, padding)}T00:00:00.000Z`] }
+    : { query: `(SELECT strftime('%Y-%m-%dT00:00:00.000Z', starts_at, ?) FROM move_booking)`, params: [`${daysFromBooking} days`] }
+  const invalidDates = (input.from != null && !fromDay) || (end != null && !toDay) || (fromDay && toDay && toDay <= fromDay)
+  const plan = bookingChangeSlotRead({ query: invalidLocation || invalidDates ? 'NULL' : '(SELECT organization_id FROM move_booking)', params: [] }, bookingId,
+    { from: bound(fromDay, -1, -2), to: bound(toDay, 1, 9) },
+    [access, { query: 'SELECT product_id, product_kind, location_id, location_title, product_session_id, party_size, starts_at, timezone FROM move_booking' }])
+  return {
+    query: withCte('move_booking', staffBookingRowQuery(source, true), plan.query, true),
+    read(result: D1Result) {
+      const { parts: [access, booked], slots } = plan.read(result)
+      return { access: access!, options }
+
+      function options() {
+        if (invalidLocation) throw new HTTPError({ statusCode: 400, message: 'location_id must name a location' })
+        const row = booked!.results[0] as Pick<BookingRow, 'product_id' | 'product_kind' | 'location_id' | 'location_title' | 'product_session_id' | 'party_size' | 'starts_at' | 'timezone'> | undefined
+        if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+        if (locationId !== undefined && locationId !== row.location_id && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
+        const from = input.from ?? localDateOf(row)
+        const to = input.to ?? (isValidCalendarDate(from) ? addLocalDays(from, 7) : null)
+        if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from) {
+          throw new HTTPError({ statusCode: 422, message: 'Choose calendar dates with to after from' })
+        }
+        return bookingChangeSessionsFrom(slots, row, { from, to, locationId })
+      }
+    },
   }
-  // Local midnight anywhere falls within a day of UTC midnight; the read keeps each place's own window.
-  const instant = (day: string, days: number) => `${addLocalDays(day, days)}T00:00:00.000Z`
-  const slots = bookingChangeSlotRead({ query: '?', params: [row.organization_id] }, row.booking_id,
-    { from: { query: '?', params: [instant(from, -1)] }, to: { query: '?', params: [instant(to, 1)] } })
-  const [result] = await executeBatch(context.db, [slots.query], { operation: 'Read the times a booking can move to' })
-  return bookingChangeSessionsFrom(slots.read(result!).slots, row, { from, to, ...input.locationId === undefined ? {} : { locationId: input.locationId as string } })
 }
 
 /**

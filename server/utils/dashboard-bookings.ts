@@ -15,7 +15,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
-import { getRouterParam } from 'nitro/h3'
+import { getQuery, getRouterParam } from 'nitro/h3'
 import { bound, executeBatch, mergeStatements, withCte, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
@@ -30,7 +30,7 @@ import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/do
 import { calendarStays, canReleaseStayNights, stayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
-import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
+import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingChangeSessions, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { dashboardStayHomeContext, isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
 import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -141,6 +141,23 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
 
 const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manages', 'can_read_payments', 'conversation_id', 'conversation_location_id', 'status',
   'respond_by', 'product_id', 'location_id', 'product_kind', 'can_open_conversation', 'assigned', 'granted', 'cleaning', 'operates']
+
+export async function dashboardBookingMoveOptions(event: H3Event) {
+  const bookingId = getRouterParam(event, 'booking_id')
+  if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
+  const { from, to, location_id: locationId } = getQuery(event)
+  const timed = { query: `SELECT booking_id, organization_id FROM booking_access
+    WHERE unit = 'slot' AND (manages OR assigned OR operates)` }
+  const plan = prepareStaffBookingChangeSessions(timed, bookingId, { from, to, locationId },
+    { query: `SELECT ${BOOKING_ACCESS_COLUMNS.join(', ')} FROM booking_access` })
+  const context = await readDashboardMemberResources(event, undefined,
+    [withCte('booking_access', bookingAccessQuery(bookingId), plan.query, true)])
+  const { access, options } = plan.read(context.rows[0]!)
+  const { booking } = await bookingAccessFrom(event, context.env, context.organization, access, 'update')
+  if (booking.unit === 'nights') throw new HTTPError({ statusCode: 404, message: 'A stay has no sessions to change to', data: { code: 'BOOKING_CHANGE_OPTIONS_NOT_FOUND', field: 'booking_id' } })
+  return options()
+}
+
 /** What the reservation's own reads take from the access row. */
 const BOOKING_SOURCE_COLUMNS = ['booking_id', 'organization_id', 'conversation_id', 'product_id', 'location_id', 'product_kind', 'can_read_payments'] as const
 
@@ -237,12 +254,11 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery, now: s
 }
 
 export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug: string; bookingId: string }) {
-  const { env, db, session, membership, organizationFrom } = await dashboardMemberQuery(event, record?.orgSlug)
   const bookingId = record?.bookingId ?? getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
   const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString(), false, true)
-  const [member, ...rows] = await executeBatch(db, [membership, ...plan.queries.map(query => withViewer(membership, query))], { operation: 'Read the staff reservation' })
-  return dashboardBookingDetailsFrom(event, { env, db, session, organization: organizationFrom(member?.results[0]) }, bookingId, plan, plan.read(rows), 'api')
+  const resources = await readDashboardMemberResources(event, { slug: record?.orgSlug }, plan.queries)
+  return dashboardBookingDetailsFrom(event, resources, bookingId, plan, plan.read(resources.rows), 'api')
 }
 
 /** The staff reservation from its plan's rows (`plan.read`) under the viewer's membership, whether this request's batch read them or the dashboard page's. */

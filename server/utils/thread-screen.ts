@@ -1,10 +1,10 @@
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
-import { loadConversationPage, prepareConversationPage } from '~/server/domain/conversation-history'
+import { prepareConversationPage } from '~/server/domain/conversation-history'
 import type { BatchQuery } from '~/server/db'
 import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
-import { messageSession } from '~/server/utils/conversation-request'
+import { messageBatch } from '~/server/utils/conversation-request'
 import { applicationLocale } from '~/server/utils/localization'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -20,9 +20,16 @@ const THREAD_WINDOW = { before: null, limit: 40 } as const
 export async function readThreadScreen(event: H3Event, conversationId: string, query: URLSearchParams): Promise<CatalogScreenDocument> {
   const org = query.get('org')
   if (org !== null) return readMemberPane(event, threadScreenPane(event, org, conversationId, query))
-  const { db, env, user } = await messageSession(event)
-  const locale = applicationLocale(event)
-  return threadDocument(locale, query, await loadConversationPage(db, env, { conversationId, userId: user.id, locale }, THREAD_WINDOW), user.id)
+  const read = await messageBatch(event, 'Read conversation', viewer => {
+    const locale = applicationLocale(event)
+    const plan = prepareConversationPage({ conversationId, userId: { query: viewer }, locale }, THREAD_WINDOW)
+    return { queries: plan.queries, async read(db, env, rows, userId) {
+      const page = await plan.read(db, env, rows, userId)
+      if (!('conversation' in page)) throw new Error('A conversation screen reads its first page')
+      return threadDocument(locale, query, page, userId)
+    } }
+  })
+  return read()
 }
 
 /**

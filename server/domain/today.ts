@@ -107,18 +107,19 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       params: [...calendar.query.params ?? [], ...booked.params ?? []],
     } : booked),
     withViewer(membership, openWorkQuery(BATCH_VIEWER, to, now.toISOString())),
+    // Upcoming uses the booking's product and the task's product. Today can also show a home from a stay segment.
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
         UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
-        UNION SELECT p.id FROM products p WHERE p.organization_id = ${org} AND EXISTS (
+        ${isToday ? `UNION SELECT p.id FROM products p WHERE p.organization_id = ${org} AND EXISTS (
           SELECT 1 FROM stay_nights n WHERE n.product_id = p.id AND n.date >= ? AND n.date <= ? AND n.organization_id = p.organization_id
-        )) shown`, params: [wideTo, wideFrom, addLocalDays(from, -1), to] } })),
+        )` : ''}) shown`, params: [wideTo, wideFrom, ...(isToday ? [addLocalDays(from, -1), to] : [])] } })),
     withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
         UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
           WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
-    withViewer(membership, bookingWelcomesQuery(managed, { now })),
+    withViewer(membership, bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })),
     // Both ranges show arrivals, but only Today shows departures with their following clean.
     withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before${isToday ? `,
       CASE WHEN COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS after` : ''}
@@ -177,7 +178,6 @@ async function presentToday(
   // What was booked shows its cover, or its first gallery photo.
   const picture = (ownerType: 'product' | 'business_location', id: string | null) => id === null ? null
     : ownerType === 'product' ? mediaStillUrl(products.get(id)?.[0]) : ownerPicture(ownerType, locations.get(id) ?? [], [])?.imageUrl ?? null
-  // The welcome of a booking on the list: the rows reach two weeks past what Today shows.
   const welcomeRows = new Map((welcomeResult!.results as Array<{ request_id: string }>).map(row => [row.request_id, row]))
   const welcomeOf = (conversationId: string) => {
     const row = welcomeRows.get(conversationId)

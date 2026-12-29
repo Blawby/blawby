@@ -1,8 +1,7 @@
 import { HTTPError } from 'nitro';
 import { deleteImage } from './cloudflare-images'
 import { deleteFromR2 } from './cloudflare-r2'
-import { executeBatch, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
-import * as schema from '~/server/db/schema'
+import { executeBatch, queryAll, queryFirst, selectedColumnNames, type BatchQuery, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { organizationEventQuery } from '~/server/utils/organization-events'
@@ -317,7 +316,10 @@ export function stayAccessibilityEvidenceWriteError(error: unknown): unknown {
   return error
 }
 
-export function toResolvedMediaAsset(row: MediaAsset): ResolvedMediaAsset {
+type ResolvableMediaAsset = Pick<MediaAsset,
+  'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url' | 'mime_type' | 'width' | 'height' | 'duration' | 'alt_text' | 'provider'>
+
+export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAsset {
   if (!row.public_url) {
     throw new HTTPError({ statusCode: 400, statusMessage: `Media asset ${row.id} does not have a public URL` })
   }
@@ -346,7 +348,13 @@ export function toResolvedMediaAsset(row: MediaAsset): ResolvedMediaAsset {
   return { ...base, kind: 'file', thumbnail_url: null }
 }
 
-type MediaPlacementRow = MediaAsset & {
+// Raw placement readers also use organization_id for grouping and category for the public gallery.
+const PLACED_ASSET_COLUMNS = [
+  'id', 'organization_id', 'kind', 'provider', 'source', 'public_url', 'thumbnail_url', 'mime_type', 'file_name',
+  'width', 'height', 'duration', 'alt_text', 'generation_key', 'category', 'status', 'updated_at',
+] as const satisfies readonly (keyof MediaAsset)[]
+
+type MediaPlacementRow = Pick<MediaAsset, (typeof PLACED_ASSET_COLUMNS)[number]> & {
   placement_id: string
   owner_type: MediaPlacementOwnerType
   owner_id: string
@@ -389,7 +397,7 @@ export function mediaPlacementsQuery(input: {
   return {
     query: `
     SELECT mp.id AS placement_id, mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.presentation_json,
-           ${tableColumnsSql(schema.media_assets, 'ma')}
+           ${PLACED_ASSET_COLUMNS.map(column => `ma.${column}`).join(', ')}
       FROM ${fromIds ? `(${fromIds.placementIds}) placements CROSS JOIN media_placements mp ON mp.id = placements.id` : 'media_placements mp'}
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
      -- Placements are read by owner (or by id), so the business's other placements are not walked.
@@ -411,9 +419,8 @@ export function mediaPlacementsQuery(input: {
 /** `mediaPlacementsQuery`'s rows as one JSON column, for a statement that already reads their owner. */
 export function mediaPlacementsJsonSql(input: Parameters<typeof mediaPlacementsQuery>[0]): BatchQuery {
   const placements = mediaPlacementsQuery(input)
-  const columns = ['placed.placement_id', 'placed.owner_type', 'placed.owner_id', 'placed.slot', 'placed.sort_order', 'placed.presentation_json',
-    ...tableColumnsSql(schema.media_assets, 'placed').split(', ')]
-  return { query: `(SELECT json_group_array(json_object(${columns.map(column => `'${column.slice(7)}', ${column}`).join(', ')})) FROM (${placements.query}) placed)`,
+  const columns = selectedColumnNames(placements.query)
+  return { query: `(SELECT json_group_array(json_object(${columns.map(column => `'${column}', placed.${column}`).join(', ')})) FROM (${placements.query}) placed)`,
     params: placements.params }
 }
 

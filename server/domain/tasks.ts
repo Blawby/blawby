@@ -1665,19 +1665,21 @@ export function prepareTodayWork(members: BatchQuery, now: Date) {
 
 export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: string): BatchQuery {
   const wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
+  const guestCard = `x.kind IN ('message_delivery', 'booking_change', '${PAYMENT_TASK_KIND}')`
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
         CASE WHEN b.id IS NULL THEN NULL WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS booking_unit, b.party_size,
         json_extract(r.payload_json, '$.guest.name') AS guest_name,
-        CASE WHEN x.kind IN ('message_delivery', 'booking_change', '${PAYMENT_TASK_KIND}') THEN (SELECT u.image FROM user u WHERE u.id = r.user_id) END AS guest_image_url,
+        CASE WHEN ${guestCard} THEN (SELECT u.image FROM user u WHERE u.id = r.user_id) END AS guest_image_url,
         p.kind AS product_kind, COALESCE(sc.internal_name, p.name) AS product_name, l.title AS location_title,
         r.id AS guest_conversation_id, sc.offer_cleans_on_decline OR sc.offer_cleans_to_all AS show_cleaning_assignment,
-        ${conversationMemberSql('r', viewer.user)} AS viewer_seated,
-        (b.id IS NOT NULL AND ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)}) AS viewer_can_read_booking,
-        (SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.user_id = ${viewer.user} AND seat.role = 'member'
+        CASE WHEN ${guestCard} THEN ${conversationMemberSql('r', viewer.user)} ELSE 0 END AS viewer_seated,
+        CASE WHEN ${guestCard} AND b.id IS NOT NULL THEN ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)} ELSE 0 END AS viewer_can_read_booking,
+        CASE WHEN x.kind IN ('maintenance', 'turnover') THEN (
+          SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.user_id = ${viewer.user} AND seat.role = 'member'
           WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
             AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
-          ORDER BY c.created_at DESC, c.id LIMIT 1) AS team_conversation_id
+          ORDER BY c.created_at DESC, c.id LIMIT 1) END AS team_conversation_id
       FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id, t.dedupe_key,
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           ${taskCardNotesSql(viewer.member)} AS notes,

@@ -4282,6 +4282,7 @@ export default {
     "next_day": "Next day",
     "choose_a_location_above_to_manage_availability": "Choose a location above to manage availability.",
     "closed": "Closed",
+    "closed_tasks": "Closed",
     "edit_hours": "Edit hours",
     "open_date": "Open date",
     "block_date": "Block date",

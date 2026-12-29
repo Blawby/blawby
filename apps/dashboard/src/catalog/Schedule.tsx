@@ -163,14 +163,16 @@ function Photo({ control, record, host, ink, doc, save, put, begin }: Part) {
 }
 
 function Profile({ control, context, record, host, ink, save, put, begin }: Part) {
-  // The name the profile card shows: the public name once saved, the account's name until then.
   const shownName = record?.public_name ?? control.account_name ?? ''
   const [name, setName] = useState(shownName)
   const [bio, setBio] = useState(record?.public_bio ?? '')
   const [photo, setPhoto] = useState(record?.public_photo_url ?? null)
-  const [published, setPublished] = useState(Boolean(record?.public_approved))
+  const wasPublished = Boolean(record?.public_approved)
+  const [published, setPublished] = useState(wasPublished)
   const changePhoto = (value: string | null) => { begin(); setPhoto(value) }
-  const changed = name !== shownName || bio !== (record?.public_bio ?? '') || photo !== (record?.public_photo_url ?? null) || published !== Boolean(record?.public_approved)
+  const nameChanged = name !== shownName
+  const publishing = context.can_manage && published && !wasPublished
+  const changed = nameChanged || bio !== (record?.public_bio ?? '') || photo !== (record?.public_photo_url ?? null) || published !== wasPublished
   return <View style={{ gap: 20 }}>
     {photo ? <Image accessibilityLabel={label(control, 'photo')} source={{ uri: photo }} style={{ width: 120, height: 120, borderRadius: 60, alignSelf: 'center' }} /> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -185,9 +187,12 @@ function Profile({ control, context, record, host, ink, save, put, begin }: Part
       <Text style={{ color: ink.secondary }}>{bio.length} / 2000</Text>
     </View>
     {context.can_manage ? <ToggleRow label={label(control, 'published')} value={published} setValue={value => { begin(); setPublished(value) }} last ink={ink} /> : null}
-    {/* The account's name shown in the field is not stored: the profile keeps following the account until the member changes the name. */}
-    {save(control.save_label, () => void put({ ...name !== shownName ? { public_name: name.trim() || null } : {}, public_bio: bio || null, public_photo_url: photo,
-      ...(context.can_manage ? { public_approved: published } : {}) }), changed)}
+    {save(control.save_label, () => void put({
+      ...(nameChanged || (publishing && record?.public_name == null) ? { public_name: name.trim() || null } : {}),
+      public_bio: bio || null,
+      public_photo_url: photo,
+      ...(context.can_manage ? { public_approved: published } : {}),
+    }), changed)}
   </View>
 }
 
@@ -250,46 +255,52 @@ function TimeOff({ control, record, ink, put, begin, busy, setFailure, discard }
 
 function GoogleCalendar({ control, context, record, host, ink, route, close, write, busy, setFailure }: Base & { write(path: string, method: 'POST', body: Record<string, unknown>): Promise<boolean>; busy: boolean; setFailure(value?: { cause: unknown }): void }) {
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
-  const callbackAccount = query.get('account_id') ?? undefined
-  const [enabled, setEnabled] = useState(Boolean(record?.calendar_ids.length) || Boolean(callbackAccount && !record?.calendar_account_id))
+  const callbackAccount = query.has('error') ? undefined : query.get('account_id') ?? undefined
   const linked = record?.calendar_account_id ?? undefined
+  const differentAccount = Boolean(linked && callbackAccount && linked !== callbackAccount)
+  const savedEnabled = Boolean(record?.calendar_ids.length)
+  const [selectedEnabled, setEnabled] = useState<boolean>()
+  const enabled = selectedEnabled ?? (savedEnabled || Boolean(callbackAccount && !linked))
   const entitled = context.calendar_sync
   const [linking, setLinking] = useState(false)
   const path = control.calendar_path!
   const connect = async () => {
     if (!record?.timezone) { setFailure({ cause: new Said(label(control, 'timezone_required')) }); return }
     setLinking(true)
-    try { await host.account!.connectCalendar(linked) } catch (cause) { setFailure({ cause }); setLinking(false) }
+    setFailure(undefined)
+    try {
+      await host.account!.connectCalendar({ integration: 'personal-calendar', authorizationPath: control.authorization_path!, accountId: linked })
+    } catch (cause) { setFailure({ cause }) } finally { setLinking(false) }
   }
   const clear = () => host.openRoute({ to: (route ?? '').split('?')[0]! + (query.get('calendar_return') ? `?calendar_return=${encodeURIComponent(query.get('calendar_return')!)}` : ''), presentation: 'page', replace: true })
   const commit = async () => {
-    if (callbackAccount && linked) {
-      if (callbackAccount !== linked) { setFailure({ cause: new Said(label(control, 'different_account')) }); return }
-      if (enabled === Boolean(record?.calendar_ids.length)) { await clear(); return }
+    if (callbackAccount && linked && enabled === savedEnabled) { await clear(); return }
+    if (await write(path, 'POST', { enabled, account_id: linked ?? callbackAccount })) {
+      setEnabled(undefined)
+      if (callbackAccount) await clear()
     }
-    if (await write(path, 'POST', { enabled: enabled || Boolean(callbackAccount), account_id: callbackAccount ?? linked }) && callbackAccount) await clear()
   }
   return <View style={{ gap: 16 }}>
-    {!entitled && !record?.calendar_ids.length ? <View style={{ gap: 8, padding: 16, borderRadius: 12, backgroundColor: ink.card }}>
+    {differentAccount ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{label(control, 'different_account')}</Text> : null}
+    {!entitled && !savedEnabled ? <View style={{ gap: 8, padding: 16, borderRadius: 12, backgroundColor: ink.card }}>
       <Text style={{ color: ink.secondary }}>{control.billing_to ? label(control, 'locked') : label(control, 'locked_detail')}</Text>
       {control.billing_to ? <Pressable accessibilityRole="button" onPress={() => void host.openRoute({ to: control.billing_to!, presentation: 'page' })}>
         <Text style={{ color: ink.accent, textDecorationLine: 'underline' }}>{label(control, 'billing')}</Text></Pressable> : null}
-    </View> : linked ? <>
+    </View> : linked || callbackAccount ? <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Text style={{ flex: 1, color: ink.text, fontWeight: '500' }}>{label(control, 'provider')}</Text>
-        <Text style={{ color: ink.accent }}>{label(control, 'linked')}</Text>
+        {linked && !differentAccount ? <Text style={{ color: ink.accent }}>{label(control, 'linked')}</Text> : null}
       </View>
-      <ToggleRow label={label(control, 'enabled')} hint={label(control, 'enabled_detail')} disabled={!entitled && !enabled} value={enabled} setValue={setEnabled} last ink={ink} />
-      <Pressable accessibilityRole="button" disabled={busy || linking} onPress={() => void connect()} style={{ alignSelf: 'flex-start', padding: 12, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
-        <Text style={{ color: ink.text }}>{label(control, 'reconnect')}</Text></Pressable>
-      {(entitled || Boolean(record?.calendar_ids.length)) && <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={enabled === Boolean(record?.calendar_ids.length) && !callbackAccount}
+      {!differentAccount ? <ToggleRow label={label(control, 'enabled')} hint={label(control, 'enabled_detail')} disabled={busy || linking || (!entitled && !enabled)} value={enabled} setValue={setEnabled} last ink={ink} /> : null}
+      {linked ? <Pressable accessibilityRole="button" disabled={busy || linking} onPress={() => void connect()} style={{ alignSelf: 'flex-start', padding: 12, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
+        <Text style={{ color: ink.text }}>{label(control, 'reconnect')}</Text></Pressable> : null}
+      {!differentAccount ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={linking || (enabled === savedEnabled && !(linked && callbackAccount))}
         busy={busy} label={control.save_label} onPress={() => void commit().catch((cause: unknown) => setFailure({ cause }))} />}>
-        <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={close} /></SaveBar>}
+        <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={close} /></SaveBar> : null}
     </> : <>
       {!record?.timezone ? <Text style={{ color: ink.secondary }}>{label(control, 'timezone_required')}</Text> : null}
       <Pressable accessibilityRole="button" disabled={!record?.timezone || busy || linking} onPress={() => void connect()} style={{ padding: 14, borderRadius: 8, backgroundColor: !record?.timezone ? ink.disabled_fill : ink.text }}>
         {busy || linking ? <ActivityIndicator /> : <Text style={{ color: !record?.timezone ? ink.disabled : ink.background, textAlign: 'center' }}>{label(control, 'connect')}</Text>}</Pressable>
     </>}
-    {callbackAccount ? <Pressable accessibilityRole="button" onPress={() => void commit().catch((cause: unknown) => setFailure({ cause }))}><Text style={{ color: ink.secondary }}>{label(control, 'retry')}</Text></Pressable> : null}
   </View>
 }

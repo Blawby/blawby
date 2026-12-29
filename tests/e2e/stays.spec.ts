@@ -1826,7 +1826,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
   test.setTimeout(120_000)
-  const { request, headers, slug, organizationId, productId, ownerMemberId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug, organizationId, productId, call, ownerMemberId, ownerName } = await createStayHome(page, baseURL!)
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')!
   const invitation = await request.post('/api/auth/organization/invite-member', { headers, data: { organizationId, email: invitee.email, role: 'cleaner' } })
   await expectStatus(invitation, 200)
@@ -1858,6 +1858,19 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.screenshot({ path: info.outputPath('account-setup-empty-profile-375.png'), fullPage: true })
   await page.getByRole('link', { name: 'Introduce yourself', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/team/${ownerMemberId}/profile/edit$`))
+  const readOwnerProfile = () => call('get_member_public_profile', { member_id: ownerMemberId })
+  expect(await readOwnerProfile()).toEqual({ data: { profile: null }, error: null })
+  const profileEditor = page.getByRole('dialog')
+  await expect(profileEditor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(ownerName)
+  const publish = profileEditor.getByRole('switch', { name: 'Publish profile', exact: true })
+  await expect(publish).not.toBeChecked()
+  await publish.click()
+  const schedulePath = `/api/organizations/${organizationId}/members/${ownerMemberId}/scheduling`
+  const published = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === schedulePath)
+  await profileEditor.getByTestId('catalog-save').click()
+  await expectStatus(await published, 200)
+  expect(await readOwnerProfile()).toMatchObject({ data: { profile: { member_id: ownerMemberId, public_name: ownerName, public_approved: 1 } }, error: null })
+
   const memberPath = `/dashboard/${slug}/team/${memberId}`
   const homePath = `/dashboard/${slug}/products/${productId}/team`
   await page.goto(memberPath)

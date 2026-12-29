@@ -897,6 +897,7 @@
   "cms.close_value_1": "{value_1} 닫기",
   "cms.close_without_the_checklist": "체크리스트 없이 닫기",
   "cms.closed": "휴무",
+  "cms.closed_tasks": "종료",
   "cms.closed_from": "휴무 시작일",
   "cms.closed_to_new_value_1": "신규 {value_1} 예약 중단",
   "cms.closes_after_midnight_the_following_day": "자정을 지나 다음 날에 종료됩니다.",

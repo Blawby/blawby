@@ -348,10 +348,9 @@ export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAs
   return { ...base, kind: 'file', thumbnail_url: null }
 }
 
-// Raw placement readers also use organization_id for grouping and category for the public gallery.
 const PLACED_ASSET_COLUMNS = [
-  'id', 'organization_id', 'kind', 'provider', 'source', 'public_url', 'thumbnail_url', 'mime_type', 'file_name',
-  'width', 'height', 'duration', 'alt_text', 'generation_key', 'category', 'status', 'updated_at',
+  'id', 'kind', 'provider', 'source', 'public_url', 'thumbnail_url', 'mime_type', 'file_name',
+  'width', 'height', 'duration', 'alt_text', 'generation_key', 'status', 'updated_at',
 ] as const satisfies readonly (keyof MediaAsset)[]
 
 type MediaPlacementRow = Pick<MediaAsset, (typeof PLACED_ASSET_COLUMNS)[number]> & {
@@ -387,6 +386,8 @@ export function mediaPlacementsQuery(input: {
   slot?: string | string[]
   includePendingSocialCard?: boolean
   includeOrganizationFallback?: boolean
+  /** Raw placement readers use organization_id for grouping and category for the public gallery. */
+  includeRawAssetColumns?: boolean
 }): BatchQuery {
   const fromIds = 'placementIds' in input.owners && input.owners.driveFromIds ? input.owners : null
   const owners = Array.isArray(input.owners) ? { sql: 'mp.owner_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet([...new Set(input.owners)].filter(Boolean))] }
@@ -397,7 +398,7 @@ export function mediaPlacementsQuery(input: {
   return {
     query: `
     SELECT mp.id AS placement_id, mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.presentation_json,
-           ${PLACED_ASSET_COLUMNS.map(column => `ma.${column}`).join(', ')}
+           ${PLACED_ASSET_COLUMNS.map(column => `ma.${column}`).join(', ')}${input.includeRawAssetColumns === false ? '' : ', ma.organization_id, ma.category'}
       FROM ${fromIds ? `(${fromIds.placementIds}) placements CROSS JOIN media_placements mp ON mp.id = placements.id` : 'media_placements mp'}
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
      -- Placements are read by owner (or by id), so the business's other placements are not walked.

@@ -212,8 +212,11 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     for (const [label, terms] of [[tx('booking.change_before'), record.pending_change.before], [tx('booking.change_proposed'), record.pending_change.after]] as const) {
       add({ id: `pending-${label}`, group: 'changes', label, lines: [terms.when_label, terms.location_title, `${terms.party_size} ${terms.party_size === 1 ? copy.guestLabel : copy.guestsLabelPlural}`, terms.assigned_member_name ?? tx('booking.change_unassigned')] })
     }
-    for (const decision of ['accept', 'decline'] as const) add({ id: `pending-${decision}`, group: 'changes', label: t(decision), icon: decision === 'accept' ? 'i-lucide-check' : 'i-lucide-x',
-      action: request(`/api/public/booking-changes/${encodeURIComponent(record.conversation_id)}/${encodeURIComponent(record.pending_change.message_id)}`, { decision }, t(decision)) })
+    for (const decision of ['accept', 'decline'] as const) {
+      const label = tx(`booking.change_${decision}`)
+      add({ id: `pending-${decision}`, group: 'changes', label, icon: decision === 'accept' ? 'i-lucide-check' : 'i-lucide-x',
+        action: request(`/api/public/booking-changes/${encodeURIComponent(record.conversation_id)}/${encodeURIComponent(record.pending_change.message_id)}`, { decision }, label) })
+    }
     add({ id: 'pending-waiting', group: 'changes', label: t('your_booking_stays_unchanged_until_you_accept') })
   }
   const time = record.booking_time ? `${formatTime(record.booking_time, locale)}${record.booking_end_time ? ` – ${formatTime(record.booking_end_time, locale)}` : ''}` : null

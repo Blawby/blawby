@@ -936,6 +936,7 @@
   "cms.close_value_1": "ปิด {value_1}",
   "cms.close_without_the_checklist": "ปิดโดยไม่ใช้รายการตรวจสอบ",
   "cms.closed": "ปิด",
+  "cms.closed_tasks": "ปิดแล้ว",
   "cms.closed_from": "ปิดตั้งแต่",
   "cms.closed_to_new_value_1": "ปิดรับ{value_1}ใหม่",
   "cms.closes_after_midnight_the_following_day": "ปิดหลังเที่ยงคืนของวันถัดไป",

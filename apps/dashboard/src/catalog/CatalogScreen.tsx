@@ -273,7 +273,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   // Picking is a mode of the screen in its URL: leaving it takes that screen's place in history.
   const leaveMode = (key: 'select' | 'search') => { search.delete(key); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
-  const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
+  const oauth = !search.has('error') ? ''
+    : doc?.organization_calendar ? doc.organization_calendar.labels.failure
+    : doc?.schedule_control?.kind === 'google_calendar' ? doc.schedule_control.labels.failure
+    : doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration')
+      ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
     await host.request(action.path, 'DELETE')

@@ -171,7 +171,7 @@ function taskControls(slug: string, locale: string, list: TaskFilters, scope?: T
     const to = withQuery(base, next)
     return browser ? external(browser(to)) : { kind: 'route', presentation: 'page', replace: !scope, to, document: taskListPage(slug, next) } as const
   }
-  const ranges = { today: t('today'), upcoming: t('upcoming'), history: t('closed') }
+  const ranges = { today: t('today'), upcoming: t('upcoming'), history: t('closed_tasks') }
   const rangeFilters = (['today', 'upcoming', 'history'] as const).map(range =>
     ({ value: range, label: ranges[range], selected: list.range === range,
       action: scope?.range === range ? scopedTarget(scope, {}) : target({ range: range === 'today' ? undefined : range }) }))

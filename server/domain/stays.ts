@@ -667,7 +667,7 @@ function prepareStayHomeSelection(organizationId: string | { sql: string }, prod
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   const homes = stayHomeQueries(organization, productId, scope)
   const ids = { query: `SELECT product_id FROM (${homes[0].query})`, params: homes[0].params }
-  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: slots, owners: coverPhotoOnly
+  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: slots, includeRawAssetColumns: false, owners: coverPhotoOnly
     ? stayCoverPlacementIds(organization, ids) : { sql: ids.query, params: ids.params } })
   return { ids, queries: [...homes, photos], read: (rows: D1Result[]) => homesWithPhotosFrom(rows, stayHomeDetailsFrom) }
 }
@@ -860,8 +860,9 @@ function stayHomeQueries(
   const target = typeof product === 'string' ? { query: '?', params: [product] } : product
   const full = projection === 'full'
   const card = projection === 'card'
+  const publicBooking = scope.sql === PUBLIC_STAY_SQL
   const selected = driveFromIds && target
-  const listingColumns = projection === 'name' || projection === 'night-editor' || scope.sql === PUBLIC_STAY_SQL ? ''
+  const listingColumns = projection === 'name' || projection === 'night-editor' || publicBooking ? ''
     : `${PUBLIC_STAY_SQL} AS website, ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels, `
   const cardStatus = `, COALESCE((SELECT pp.published FROM product_publications pp WHERE pp.organization_id = c.organization_id AND pp.product_id = c.product_id), 0) AS published,
     ${liveHomeSql('p')} AS live, m.enabled AS channel_enabled, m.import_stage AS channel_stage`
@@ -874,7 +875,7 @@ function stayHomeQueries(
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
            c.property_type_group, c.property_type, c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
            c.check_in_method, c.check_in_instructions, c.wifi_network, c.wifi_password,
-           p.tax_code, b.advance_notice_minutes, b.party_size_min, b.party_size_max, b.minimum_guest_age, b.accessibility_contact_required,
+           ${publicBooking ? 'p.tax_code, b.advance_notice_minutes, b.party_size_min, b.party_size_max, b.minimum_guest_age, b.accessibility_contact_required,' : ''}
            c.directions, c.house_manual, c.checkout_instructions, json_array_length(c.turnover_checklist) AS turnover_checklist_items, assigned_member.id AS assigned_member_id, assigned_user.name AS assigned_member_name, b.questions,
            EXISTS(SELECT 1 FROM member_scheduling ms WHERE ms.organization_id = c.organization_id
              AND ms.member_id = b.assigned_member_id AND ${PUBLISHED_PROFILE_SQL}) AS host_profile_published

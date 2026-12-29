@@ -164,6 +164,7 @@ export function accountAvailabilityScreen(
   }
   if (section === 'google-calendar') return control(t('google_calendar_sync'), 'google_calendar', {
     provider: t('google_calendar'), linked: t('connected'), reconnect: t('reconnect_google_calendar'), connect: t('connect_google_calendar'),
+    failure: t('google_calendar_could_not_be_updated'),
     enabled: t('check_my_calendar_for_conflicts'),
     enabled_detail: t('clients_can_t_book_you_when_google_calendar_shows_you_busy_only'),
     timezone_required: t('choose_your_timezone_in_hours_before_connecting_google_calendar'),

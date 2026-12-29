@@ -11,27 +11,35 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 /** The business's Google Calendar sync: connect through Better Auth, finish on return, disconnect, retry. */
 export function OrganizationCalendar({ data, host, ink, route, saved, confirm }: { data: NonNullable<CatalogScreenDocument['organization_calendar']>; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
   confirm: Confirm }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  const finishing = useRef(false)
-  const account = new URLSearchParams((route ?? '').split('?')[1] ?? '').get('account_id')
-  const path = (route ?? '').split('?')[0]!
-  const post = async (suffix: string, body?: Record<string, unknown>) => {
+  const handled = useRef<string | null>(null)
+  const [path, search] = (route ?? '').split('?')
+  const query = new URLSearchParams(search)
+  const account = query.has('error') ? null : query.get('account_id')
+  const post = async (suffix: 'connect' | 'disconnect' | 'sync', body?: Record<string, unknown>) => {
     const result = await host.request(`${data.api_path}/${suffix}`, 'POST', body)
     if (!isRecord(result) || result.success !== true) throw new Said(data.labels.failure)
   }
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
     setFailure('')
-    try { await work(); await saved() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
+    try { await work() } catch (cause) { setFailure(say(cause, 'write', data.labels.failure)) } finally { setBusy(false) }
   }
+  const finish = (accountId: string) => run(async () => {
+    await post('connect', { account_id: accountId })
+    query.delete('account_id')
+    await host.openRoute({ to: path! + (query.size ? '?' + query : ''), presentation: 'page', replace: true })
+    await saved()
+  })
   // Returning from Google: the account Better Auth just linked is the one to connect.
   useEffect(() => {
-    if (!account || finishing.current) return
-    finishing.current = true
-    void run(async () => { await post('connect', { account_id: account }); await host.openRoute({ to: path, presentation: 'page', replace: true }) })
-  }, [account, data])
+    if (!account) { handled.current = null; return }
+    if (busy || handled.current === account) return
+    handled.current = account
+    void finish(account)
+  }, [account, busy])
   const calendar = data.calendar
   const connected = Boolean(calendar && calendar.status !== 'disabled')
   const labels = data.labels
@@ -39,9 +47,9 @@ export function OrganizationCalendar({ data, host, ink, route, saved, confirm }:
     style={{ padding: 12, borderRadius: 8, alignItems: 'center', alignSelf: primary ? 'stretch' : 'flex-start', backgroundColor: primary ? ink.text : ink.card }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const disconnect = async () => {
     if (!await confirm({ title: labels.disconnect, description: labels.disconnect_confirmation, confirmLabel: labels.disconnect, cancelLabel: labels.cancel })) return
-    await run(() => post('disconnect'))
+    await run(async () => { await post('disconnect'); await saved() })
   }
-  const connect = () => run(() => host.account!.connectIntegration('google', data.scopes, { access_type: 'offline', prompt: 'consent select_account' }, path))
+  const connect = () => run(() => host.account!.connectCalendar({ integration: 'google-calendar', authorizationPath: data.authorization_path, scopes: data.scopes }))
   const through = data.connected_through
   return <View style={{ gap: 16 }}>
     {!data.entitled && !connected ? labels.locked ? <Text style={{ color: ink.secondary }}>{labels.locked}</Text> : null : connected ? <>
@@ -61,7 +69,8 @@ export function OrganizationCalendar({ data, host, ink, route, saved, confirm }:
     </> : <>{button(labels.connect, () => void connect(), true)}
       {labels.permission ? <Text style={{ color: ink.secondary }}>{labels.permission}</Text> : null}</>}
     {data.cleanup_pending ? <Text style={{ color: ink.secondary }}>{labels.disconnecting}</Text> : null}
-    {calendar?.status === 'error' || data.cleanup_pending || failure ? button(labels.retry, () => void run(() => post('sync'))) : null}
+    {account && failure ? button(labels.retry, () => void finish(account))
+      : calendar?.status === 'error' || data.cleanup_pending ? button(labels.retry, () => void run(async () => { await post('sync'); await saved() })) : null}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

@@ -897,6 +897,7 @@
   "cms.close_value_1": "{value_1} schließen",
   "cms.close_without_the_checklist": "Ohne Checkliste abschließen",
   "cms.closed": "Geschlossen",
+  "cms.closed_tasks": "Abgeschlossen",
   "cms.closed_from": "Geschlossen ab",
   "cms.closed_to_new_value_1": "Für neue {value_1} geschlossen",
   "cms.closes_after_midnight_the_following_day": "Schließt nach Mitternacht am folgenden Tag.",

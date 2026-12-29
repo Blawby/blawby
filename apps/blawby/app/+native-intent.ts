@@ -45,10 +45,16 @@ export function nativeInvitationRoute(id: string) {
 function linkedDashboardPath(url: string) {
   const match = url.match(dashboardLink)
   if (!match || (match[1] && match[1].toLowerCase() !== apiOrigin)) return
-  const path = '/' + match[2]
+  let path = '/' + match[2]
   const pathname = path.split('?', 1)[0]!.replace(/\/$/, '')
   if (pathname === '/dashboard') return null
   if (!isDashboardPath(pathname) || pathname.includes('\\')) return
+  // Better Auth consumes the cookie on the original Linking event. It never belongs in router history.
+  const query = new URLSearchParams(path.split('?')[1])
+  if (query.has('cookie')) {
+    query.delete('cookie')
+    path = pathname + (query.size ? '?' + query : '')
+  }
   const destination = dashboardRedirect(path) ?? path
   if (isDashboardAppPath(pathname) || resolveDashboardRoute(destination)) return selectedNightsEntryAddress(destination)
 }

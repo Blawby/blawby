@@ -111,7 +111,9 @@ export interface DashboardHost {
     /** A provider's sign-in page in the device's authentication session, resolved with the URL it returned to `redirect`; undefined when the person dismissed it. A host without it sends the person to the web page. */
     authorize?(url: string, redirect: string): Promise<string | undefined>
     /** Better Auth's account photo, offered as a member's public photo. */
-    image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void>
+    image(): string | null
+    connectCalendar(calendar: { integration: 'personal-calendar'; authorizationPath: string; accountId?: string }
+      | { integration: 'google-calendar'; authorizationPath: string; scopes: readonly string[] }): Promise<void>
     /** Make another workspace the one the reader works in, then open `to`. */
     switchWorkspace(organizationId: string | null, to: string): Promise<void>
     /** Better Auth makes `organizationId` the active organization, then the post-login route opens it. */

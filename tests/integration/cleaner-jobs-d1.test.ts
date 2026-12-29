@@ -592,7 +592,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // Fran's Today has the card: it opens the job's conversation and closes in one tap.
     const fixerToday = await readToday({ slug: ORG, userId: 'fixer', range: 'today', now: at(day(5), '09:00'), document: true })
     const card = fixerToday.cards.find(item => item.id === `task:${ac.id}`)
-    assert.deepEqual([card?.when, card?.headline, card?.line, card?.to, card?.done?.path], ['Maintenance · Due today', 'AC not cooling', 'Cabin', `/dashboard/${ORG}/messages/${repairThread!.id}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
+    const repairBack = `/dashboard/${ORG}`
+    assert.deepEqual([card?.when, card?.headline, card?.line, card?.to, card?.done?.path],
+      ['Maintenance · Due today', 'AC not cooling', 'Cabin', `${conversationTo}?${new URLSearchParams({ back: repairBack })}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
     const sections = fixerToday.document?.screen.layout.body.children
     assert.equal(sections?.find(node => node.id === 'today-title')?.text, 'You have 1 task')
     const cards = sections?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
@@ -601,7 +603,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const completeRepair = cards?.[0]?.children?.find(node => node.id === `today-item-done:task:${ac.id}`)?.action
     assert.ok(openRepair?.kind === 'route' && completeRepair?.kind === 'submit')
     assert.equal(openRepair.to, card?.to)
-    assert.equal(resolveDashboardRoute(openRepair.to)?.id, CONVERSATION_LEVEL_ID)
+    const repairRoute = resolveDashboardRoute(openRepair.to)
+    assert.ok(repairRoute?.id === CONVERSATION_LEVEL_ID)
+    assert.deepEqual([repairRoute.org, repairRoute.over], [ORG, repairBack])
     assert.deepEqual([completeRepair.method, completeRepair.endpoint], ['POST', card?.done?.path])
 
     // Fran finishes with a note and a photo: her own message in the job's conversation, read back as the task's outcome.
@@ -1076,6 +1080,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const claimOffer = offerCard?.children?.find(node => node.id === `today-item-claim:${offerId}`)?.action
     assert.ok(openOffer?.kind === 'route' && claimOffer?.kind === 'submit')
     assert.deepEqual([claimOffer.method, claimOffer.body], ['PATCH', { claim: true, version: gusClean.version }])
+    const offerPath = `/dashboard/${ORG}/tasks/${encodeURIComponent(gusClean.id)}`
+    assert.equal(openOffer.to, `${offerPath}?${new URLSearchParams({ back: `/dashboard/${ORG}` })}`)
     const detailRoute = resolveDashboardRoute(openOffer.to)
     assert.ok(detailRoute?.id === 'organization-task')
     assert.equal(detailRoute.org, ORG)
@@ -1093,7 +1099,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     scopedUrl.search = new URLSearchParams({ org: ORG, document: 'true', category: 'clean', q: headline }).toString()
     const scopedCleans = await readToday({ slug: ORG, userId: cara.principal.userId, range: 'today', now: offerAt, document: true,
       presentation: { env, event: new H3Event(new Request(scopedUrl)) } })
-    assert.deepEqual(scopedCleans.cards.map(card => [card.id, card.headline]), [[offerId, headline]])
+    const searchedBack = `/dashboard/${ORG}?category=clean&q=Clean+up+after+Gus`
+    assert.deepEqual(scopedCleans.cards.map(card => [card.id, card.headline, card.to]),
+      [[offerId, headline, `${offerPath}?${new URLSearchParams({ back: searchedBack })}`]])
     const viewAll = scopedCleans.document?.screen.layout.header.children?.find(node => node.id === 'tasks-heading')
       ?.children?.find(node => node.id === 'today-full-tasks')?.action
     assert.ok(viewAll?.kind === 'route' && viewAll.document?.kind === 'layout')

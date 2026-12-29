@@ -14,7 +14,7 @@ import { recordBookingCancelled } from '~/server/domain/booking-analytics'
 import { executeBatch, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
-import { isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { noticeDuration, outsideNotice } from '~/shared/availability-settings'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { formAnswerSnapshotsSchema } from '~/shared/form-questions'
@@ -166,6 +166,11 @@ export const GUEST_ACCOUNT_READABLE_SQL = `(COALESCE("isAnonymous", 0) = 0 OR EX
 /** The local day a stored booking end falls on, in the booking's timezone. */
 export function bookingDay(value: string, timezone: string): string {
   return isBookingDay(value) ? value : localDateAt(new Date(value), timezone)
+}
+
+/** Include every local day in the range, whether stored as a bare date or an instant. */
+export function bookingReadWindow(from: string, to: string) {
+  return { wideFrom: addLocalDays(from, -1), wideTo: `${addLocalDays(to, 1)}T23:59:59.999Z` }
 }
 
 /**

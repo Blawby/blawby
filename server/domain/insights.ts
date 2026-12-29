@@ -820,7 +820,8 @@ function qualityQuery(context: PageContext, projection: 'ratings' | 'reviews' | 
   const { organization, reviewScope, kind, locationId, range } = context
   const listing = listingScope(context, 'r.organization_id', 'r.product_id')
   const written = 'COALESCE(r.original_review_date, r.created_at)'
-  const pictures = projection === 'issues' ? mediaPlacementsJsonSql({ organizationId: { sql: 'r.organization_id' }, ownerType: 'product', owners: { placementIds: `SELECT ${productCoverPlacementIdSql('r.organization_id', 'r.product_id')}` } }) : null
+  const pictures = projection === 'issues' ? mediaPlacementsJsonSql({ organizationId: { sql: 'r.organization_id' }, ownerType: 'product',
+    owners: { placementIds: `SELECT ${productCoverPlacementIdSql('r.organization_id', 'r.product_id')} AS id`, driveFromIds: true } }) : null
   const fields = {
     ratings: `r.product_id, ${category === null ? 'r.rating' : 'c.rating'}`,
     reviews: `r.id, r.author_name, r.rating, r.title, r.content, r.private_feedback, COALESCE(p.name, bl.title) AS subject,

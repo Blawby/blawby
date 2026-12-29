@@ -24,7 +24,7 @@ import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQu
 import { viewerClock } from '~/server/utils/request-scope'
 import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { BOOKING_RECORDS_SQL, bookingDay, type BookedRecord } from '~/server/domain/requests'
+import { BOOKING_RECORDS_SQL, bookingDay, bookingReadWindow, type BookedRecord } from '~/server/domain/requests'
 import { guestGroup, type TodayItem } from '~/shared/dashboard-today'
 import { checkedSubmission, checklistColumnsSql, checklistOf, lapsedTurnoverSql, resolveTaskChecklist, submissionBody, WITHOUT_CHECKLIST, type ChecklistColumns } from '~/server/domain/turnover-checklists'
 import type { ChecklistSubmission, HomeTurnoverChecklist, TaskChecklist } from '~/shared/turnover-checklist'
@@ -1393,7 +1393,7 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
 }
 
 /** The IDs selected by Tasks, including its search and member scope. */
-export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string) {
+export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string, agenda?: { wideFrom: string; wideTo: string }) {
   const history = query.range === 'history'
   const filters: string[] = []
   const params: unknown[] = []
@@ -1402,9 +1402,15 @@ export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string
   if (query.location_id) { filters.push('t.location_id = ?'); params.push(query.location_id) }
   if (query.kind) { filters.push('t.kind IN (SELECT value FROM json_each(?))'); params.push(d1JsonStringSet(query.kind.split(','))) }
   const closedSince = new Date(now.getTime() - 2 * 86_400_000).toISOString()
-  const statusSql = query.status ? 't.status = ?' : history ? "t.status IN ('done', 'skipped', 'cancelled')"
-    : `((t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
-  const statusParams = query.status ? [query.status] : history ? [] : [now.toISOString(), query.range, closedSince]
+  const open = `t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}`
+  const statusSql = agenda ? open : query.status ? 't.status = ?' : history ? "t.status IN ('done', 'skipped', 'cancelled')"
+    : `((${open}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
+  const statusParams = agenda ? [now.toISOString()] : query.status ? [query.status] : history ? [] : [now.toISOString(), query.range, closedSince]
+  if (agenda) {
+    // Today includes overdue and undated work. Upcoming has a lower bound as well.
+    if (query.range === 'upcoming') { filters.push(`${WORK_AT_SQL} BETWEEN ? AND ?`); params.push(agenda.wideFrom, agenda.wideTo) }
+    else { filters.push(`COALESCE(${WORK_AT_SQL}, '') <= ?`); params.push(agenda.wideTo) }
+  }
   if (history) {
     filters.push('t.closed_at IS NOT NULL')
     if (query.after) {
@@ -1553,7 +1559,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
 
 /** An open task as Today reads it: what it is about, who has it, and the conversation it is done in. */
 export interface OpenWorkRow {
-  id: string; kind: TaskKind | typeof PAYMENT_TASK_KIND; version: number; subject_type: TaskRow['subject_type']; subject_id: string | null; dedupe_key: string
+  id: string; kind: TaskKind; version: number; subject_type: TaskRow['subject_type']
   product_id: string | null; location_id: string | null; title: string | null; timezone: string; starts_at: string | null; due_at: string | null
   claim_role: string | null; notes: string | null; assigned_member_id: string | null; accepted_member_id: string | null; assignee_name: string | null; assigned_to_viewer: number
   can_claim: number
@@ -1608,13 +1614,17 @@ export const owedTaskSql = (c: string, visible: string) => `CASE WHEN ${c}.kind 
 /** The clock `owedTaskSql` reads, ahead of `statement`. */
 export const withClock = (now: Date, statement: BatchQuery): BatchQuery => withCte('clock', { query: 'SELECT ? AS now', params: [now.toISOString()] }, statement)
 
-/** The open tasks a viewer reads as work, for `now` bound twice. What a booking still has to pay is read only by the people who manage the business, as its payments are. */
-const openWorkSql = (viewer: typeof BATCH_VIEWER) => `t.organization_id = ${viewer.organization} AND t.status = 'open'
+const openTaskSql = (viewer: typeof BATCH_VIEWER) => `t.organization_id = ${viewer.organization} AND t.status = 'open'`
+
+/** What a booking still has to pay is read only by the people who manage the business, as its payments are. */
+const paymentWorkScopeSql = (viewer: typeof BATCH_VIEWER) => `t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}`
+
+/** The other kinds a viewer reads as work, for `now` bound twice. */
+const nonPaymentWorkScopeSql = (viewer: typeof BATCH_VIEWER) => `t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment')
           -- A turnover whose next guests have arrived is no longer open work (Not marked done).
           AND NOT ${lapsedTurnoverSql('t', '?')}
           AND ${answerableReviewSql('t', '?')}
-          AND ((t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment') AND ${taskScopeSql('t', () => viewer)})
-            OR (t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}))`
+          AND ${taskScopeSql('t', () => viewer)}`
 
 /** Whether open work is the viewer's to do, so Today gives it a card of its own: theirs, theirs to take, or nobody's for a manager. Another person's job is not. */
 const viewerDoesSql = (viewer: typeof BATCH_VIEWER) => `CASE t.kind
@@ -1645,27 +1655,43 @@ export function isTodaysWork(work: WorkTime, now: Date): boolean {
 /**
  * The businesses where a person has a task due today or earlier: the dot on the Today tab. It counts tasks, which close when they are done, and
  * not a guest arriving, leaving or to be reviewed, which is information and would keep it on every day. Today's task cards list them by the same
- * scope (`openWorkSql`), the same rule of whose it is (`viewerDoesSql`) and the same day (`isTodaysWork`). `members` is SQL over the member
+ * scopes, the same rule of whose it is (`viewerDoesSql`) and the same day (`isTodaysWork`). `members` is SQL over the member
  * row `worker`.
  */
 export function prepareTodayWork(members: BatchQuery, now: Date) {
+  const instant = now.toISOString()
+  const day = instant.slice(0, 10)
+  const { wideTo } = bookingReadWindow(day, day)
   const viewer = { organization: 'worker.organizationId', user: 'worker.userId', member: 'worker.id', role: 'worker.role', organizationWide: roleMatchesSql('worker.role', workspaceOperationsRoles) }
   return {
     // The earliest of each kind of time a business's work has: none, a bare day, an instant.
     query: { query: `SELECT organization_id, timezone, MIN(work_at) AS work_at FROM (
         SELECT worker.organizationId AS organization_id, t.timezone, ${WORK_AT_SQL} AS work_at
-        FROM member worker JOIN tasks t ON ${openWorkSql(viewer)} AND ${viewerDoesSql(viewer)}
+        FROM member worker JOIN tasks t ON ${openTaskSql(viewer)}
+          AND COALESCE(${WORK_AT_SQL}, '') <= ?
+          AND ((${nonPaymentWorkScopeSql(viewer)}) OR (${paymentWorkScopeSql(viewer)})) AND ${viewerDoesSql(viewer)}
         WHERE ${members.query})
-      GROUP BY organization_id, timezone, length(work_at)`, params: [now.toISOString(), now.toISOString(), ...members.params ?? []] } satisfies BatchQuery,
+      GROUP BY organization_id, timezone, length(work_at)`, params: [wideTo, instant, instant, ...members.params ?? []] } satisfies BatchQuery,
     /** The ids of those businesses. */
     read: (result: D1Result) => new Set((result.results as Array<WorkTime & { organization_id: string }>)
       .filter(work => isTodaysWork(work, now)).map(work => work.organization_id)),
   }
 }
 
-export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: string): BatchQuery {
-  const wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
-  const guestCard = `x.kind IN ('message_delivery', 'booking_change', '${PAYMENT_TASK_KIND}')`
+export type PaymentWorkRow = WorkTime & { booking_id: string | null; dedupe_key: string }
+
+export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string): BatchQuery {
+  return {
+    query: `SELECT timezone, work_at, booking_id, dedupe_key FROM (
+      SELECT t.timezone, ${WORK_AT_SQL} AS work_at, t.id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id
+      FROM tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)})
+      WHERE COALESCE(work_at, '') <= ? ORDER BY COALESCE(starts_at, due_at, work_at), id`,
+    params: [wideTo],
+  }
+}
+
+export function openWorkQuery(viewer: typeof BATCH_VIEWER, { wideFrom, wideTo }: { wideFrom?: string; wideTo: string }, now: string): BatchQuery {
+  const guestCard = `x.kind IN ('message_delivery', 'booking_change')`
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
         CASE WHEN b.id IS NULL THEN NULL WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS booking_unit, b.party_size,
@@ -1680,7 +1706,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: stri
           WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
             AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
           ORDER BY c.created_at DESC, c.id LIMIT 1) END AS team_conversation_id
-      FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id, t.dedupe_key,
+      FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           ${taskCardNotesSql(viewer.member)} AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
@@ -1694,7 +1720,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: stri
         FROM tasks t
         LEFT JOIN scheduled_guest_messages g ON t.kind = 'message_delivery' AND g.organization_id = t.organization_id AND g.id = t.subject_id
         LEFT JOIN orders o ON t.kind = 'order_fulfillment' AND o.organization_id = t.organization_id AND o.id = t.subject_id
-        WHERE ${openWorkSql(viewer)}) x
+        WHERE ${openTaskSql(viewer)} AND ${nonPaymentWorkScopeSql(viewer)}) x
       LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
       -- A clean is of the home it was made for: a guest who changed homes leaves one behind.
       LEFT JOIN products p ON p.organization_id = x.organization_id AND p.id = COALESCE(CASE WHEN x.kind = 'turnover' THEN x.product_id END, b.product_id, x.product_id)
@@ -1702,9 +1728,9 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: stri
       LEFT JOIN business_locations l ON l.organization_id = x.organization_id
         AND l.id = COALESCE(b.location_id, CASE WHEN x.kind IN ('maintenance', 'order_fulfillment') THEN x.location_id END, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-     WHERE COALESCE(x.work_at, '') <= ?
+     WHERE ${wideFrom === undefined ? "COALESCE(x.work_at, '') <= ?" : 'x.work_at BETWEEN ? AND ?'}
      ORDER BY COALESCE(x.starts_at, x.due_at, x.work_at), x.id`,
-    params: [now, now, wideTo],
+    params: wideFrom === undefined ? [now, now, wideTo] : [now, now, wideFrom, wideTo],
   }
 }
 

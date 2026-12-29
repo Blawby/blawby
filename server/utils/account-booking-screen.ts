@@ -79,6 +79,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const tx: Text = (key, values) => platformText(locale, key, values)
+  const isStay = owned.unit === 'nights'
   const base = `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`
   const messages = owned.conversation_id ? `/dashboard/account/messages/${encodeURIComponent(owned.conversation_id)}` : null
   const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -91,16 +92,16 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: 'agreement', group: 'agreement', label: agreement.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text', value: agreementStatusLine(agreement, locale), external_url: agreement.signed_url ?? agreement.url })
     if (agreement.can_sign) add({ id: 'sign', group: 'agreement', label: t('sign'), icon: 'i-lucide-pen-line', to: `${base}/agreement/sign` })
   }
-  const labels: Record<string, string> = { changes: '', when: '', shortcuts: '', actions: '', checking_out: t('checkout_instructions'), details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t('contact_your_host') }
+  const labels: Record<string, string> = { changes: '', when: '', shortcuts: '', actions: '', checking_out: t('checkout_instructions'), details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t(isStay ? 'contact_your_host' : 'contact') }
   const finish = (gallery: string[], itinerary: CatalogItinerary | null, party: { count: number; label: string } | null, phone: string | null): CatalogScreenDocument => {
     if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
-    if (messages) add({ id: 'message', group: 'support', label: tx('stay.message_host'), icon: 'i-lucide-message-circle', to: messages })
-    if (phone) add({ id: 'call', group: 'support', label: t('call_value_1', { value_1: tx('vertical.host_noun') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
+    if (messages) add({ id: 'message', group: 'support', label: isStay ? tx('stay.message_host') : t('message'), icon: 'i-lucide-message-circle', to: messages })
+    if (phone) add({ id: 'call', group: 'support', label: isStay ? t('call_value_1', { value_1: tx('vertical.host_noun') }) : t('call'), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
     const hostName = rows.find(row => row.id === 'host')?.label
-    labels.host = hostName ? t('hosted_by_value_1', { value_1: hostName }) : ''
-    // The title says who hosts, as the host section's heading does, and shows who is coming: the guest's picture, then how many more.
+    const hostSummary = hostName && (isStay ? t('hosted_by_value_1', { value_1: hostName }) : hostName)
+    if (isStay && hostSummary) labels.host = hostSummary
     const summary = rows.find(row => row.id === 'summary')
-    if (summary && labels.host) summary.summary = [labels.host, summary.summary].filter(Boolean).join('\n')
+    if (summary && hostSummary) summary.summary = [hostSummary, summary.summary].filter(Boolean).join('\n')
     const guest = rows.find(row => row.id === 'guest')
     if (summary && guest) Object.assign(summary, { avatars: [{ label: guest.label, image: guest.image ?? null }], ...(party && party.count > 1 ? { avatars_more: { label: `+${party.count - 1}`, spoken: party.label } } : {}) })
     // Shortcuts under the dates to each section the reservation has, as Vue's: each scrolls to its section.
@@ -116,7 +117,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       back_to: ACCOUNT_ACTIVITY_PATH }
   }
 
-  if (owned.unit === 'nights') {
+  if (isStay) {
     const { stay, home, cancellation, payment_processing: processing } = guestStay!
     if (!isCurrencyCode(stay.currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(stay.currency) }))
     const currency = stay.currency
@@ -212,8 +213,11 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     for (const [label, terms] of [[tx('booking.change_before'), record.pending_change.before], [tx('booking.change_proposed'), record.pending_change.after]] as const) {
       add({ id: `pending-${label}`, group: 'changes', label, lines: [terms.when_label, terms.location_title, `${terms.party_size} ${terms.party_size === 1 ? copy.guestLabel : copy.guestsLabelPlural}`, terms.assigned_member_name ?? tx('booking.change_unassigned')] })
     }
-    for (const decision of ['accept', 'decline'] as const) add({ id: `pending-${decision}`, group: 'changes', label: t(decision), icon: decision === 'accept' ? 'i-lucide-check' : 'i-lucide-x',
-      action: request(`/api/public/booking-changes/${encodeURIComponent(record.conversation_id)}/${encodeURIComponent(record.pending_change.message_id)}`, { decision }, t(decision)) })
+    for (const decision of ['accept', 'decline'] as const) {
+      const label = tx(`booking.change_${decision}`)
+      add({ id: `pending-${decision}`, group: 'changes', label, icon: decision === 'accept' ? 'i-lucide-check' : 'i-lucide-x',
+        action: request(`/api/public/booking-changes/${encodeURIComponent(record.conversation_id)}/${encodeURIComponent(record.pending_change.message_id)}`, { decision }, label) })
+    }
     add({ id: 'pending-waiting', group: 'changes', label: t('your_booking_stays_unchanged_until_you_accept') })
   }
   const time = record.booking_time ? `${formatTime(record.booking_time, locale)}${record.booking_end_time ? ` – ${formatTime(record.booking_end_time, locale)}` : ''}` : null
@@ -246,7 +250,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   if (record.location_title && record.product_kind !== 'table') add({ id: 'location', group: 'getting_there', label: record.location_title })
   if (record.location_address) add({ id: 'address', group: 'getting_there', label: record.location_address, icon: 'i-lucide-copy', copy_value: record.location_address, value: t('copy_address') })
   if (record.location_maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: record.location_maps_url })
-  if (record.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: record.host.bio })
+  if (record.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_value_1', { value_1: record.host.name }), value: record.host.bio })
   const methods = stayPaymentMethodLabels(locale)
   const balance = record.balance
   if (balance && isCurrencyCode(balance.currency)) {

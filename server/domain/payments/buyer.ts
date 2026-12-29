@@ -88,10 +88,11 @@ function resolvePaymentActivity(rows:Awaited<ReturnType<typeof buyerActivityRows
 function buyerVisitPictures(visits: BatchQuery) {
  const media=mediaPlacementsQuery({
   organizationId:{sql:'mp.organization_id'},ownerType:{sql:'mp.owner_type'},
-  owners:{placementIds:`SELECT picture.id FROM media_placements picture JOIN activity_picture_owners owner
-   ON picture.organization_id=owner.organization_id AND (
-    (picture.owner_type='product' AND picture.owner_id=owner.product_id)
-    OR (picture.owner_type='organization' AND picture.owner_id=owner.organization_id AND picture.slot='social_share'))`},
+  owners:{placementIds:`SELECT picture.id FROM activity_picture_owners owner CROSS JOIN media_placements picture
+   ON picture.organization_id=owner.organization_id AND picture.owner_type='product' AND picture.owner_id=owner.product_id
+   UNION ALL
+   SELECT picture.id FROM activity_picture_owners owner CROSS JOIN media_placements picture
+   ON picture.organization_id=owner.organization_id AND picture.owner_type='organization' AND picture.owner_id=owner.organization_id AND picture.slot='social_share'`},
  })
  return {
   query:`WITH activity_picture_owners AS MATERIALIZED (

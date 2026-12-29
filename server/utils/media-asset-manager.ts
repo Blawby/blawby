@@ -319,7 +319,9 @@ export function stayAccessibilityEvidenceWriteError(error: unknown): unknown {
 type ResolvableMediaAsset = Pick<MediaAsset,
   'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url' | 'mime_type' | 'width' | 'height' | 'duration' | 'alt_text' | 'provider'>
 
-export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAsset {
+type PictureAsset = Pick<ResolvableMediaAsset, 'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url'>
+
+function validateMediaFile(row: PictureAsset): asserts row is PictureAsset & { public_url: string } {
   if (!row.public_url) {
     throw new HTTPError({ statusCode: 400, statusMessage: `Media asset ${row.id} does not have a public URL` })
   }
@@ -329,7 +331,10 @@ export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAs
   if (row.kind === 'video' && !row.thumbnail_url?.trim()) {
     throw new HTTPError({ statusCode: 500, statusMessage: `Active video asset ${row.id} does not have a thumbnail` })
   }
+}
 
+export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAsset {
+  validateMediaFile(row)
   const base = {
     asset_id: row.id,
     public_url: row.public_url,
@@ -348,10 +353,9 @@ export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAs
   return { ...base, kind: 'file', thumbnail_url: null }
 }
 
-// Raw placement readers also use organization_id for grouping and category for the public gallery.
 const PLACED_ASSET_COLUMNS = [
-  'id', 'organization_id', 'kind', 'provider', 'source', 'public_url', 'thumbnail_url', 'mime_type', 'file_name',
-  'width', 'height', 'duration', 'alt_text', 'generation_key', 'category', 'status', 'updated_at',
+  'id', 'kind', 'provider', 'source', 'public_url', 'thumbnail_url', 'mime_type', 'file_name',
+  'width', 'height', 'duration', 'alt_text', 'generation_key', 'status', 'updated_at',
 ] as const satisfies readonly (keyof MediaAsset)[]
 
 type MediaPlacementRow = Pick<MediaAsset, (typeof PLACED_ASSET_COLUMNS)[number]> & {
@@ -387,6 +391,8 @@ export function mediaPlacementsQuery(input: {
   slot?: string | string[]
   includePendingSocialCard?: boolean
   includeOrganizationFallback?: boolean
+  /** Raw placement readers use organization_id for grouping and category for the public gallery. */
+  includeRawAssetColumns?: boolean
 }): BatchQuery {
   const fromIds = 'placementIds' in input.owners && input.owners.driveFromIds ? input.owners : null
   const owners = Array.isArray(input.owners) ? { sql: 'mp.owner_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet([...new Set(input.owners)].filter(Boolean))] }
@@ -397,7 +403,7 @@ export function mediaPlacementsQuery(input: {
   return {
     query: `
     SELECT mp.id AS placement_id, mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.presentation_json,
-           ${PLACED_ASSET_COLUMNS.map(column => `ma.${column}`).join(', ')}
+           ${PLACED_ASSET_COLUMNS.map(column => `ma.${column}`).join(', ')}${input.includeRawAssetColumns === false ? '' : ', ma.organization_id, ma.category'}
       FROM ${fromIds ? `(${fromIds.placementIds}) placements CROSS JOIN media_placements mp ON mp.id = placements.id` : 'media_placements mp'}
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
      -- Placements are read by owner (or by id), so the business's other placements are not walked.
@@ -424,6 +430,20 @@ export function mediaPlacementsJsonSql(input: Parameters<typeof mediaPlacementsQ
     params: placements.params }
 }
 
+function placementPresentation(json: string | null) {
+  return json ? parseLogoPresentation(JSON.parse(json)) : null
+}
+
+/** Card pictures need only the ordered files and their slots. */
+export function mediaPlacementPictures(rows: unknown[]) {
+  type Picture = PictureAsset & Pick<MediaPlacementRow, 'owner_id' | 'slot' | 'presentation_json'>
+  return Map.groupBy(rows as Picture[], row => {
+    validateMediaFile(row)
+    placementPresentation(row.presentation_json)
+    return row.owner_id
+  })
+}
+
 /** `mediaPlacementsQuery`'s rows by owner, every named owner present. */
 export function groupMediaPlacements(rows: unknown[], ownerIds: string[] = []): Map<string, StoredMediaPlacementItem[]> {
   const result = new Map(ownerIds.map(id => [id, [] as StoredMediaPlacementItem[]]))
@@ -440,7 +460,7 @@ export function groupMediaPlacements(rows: unknown[], ownerIds: string[] = []): 
       owner_id: row.owner_id,
       slot: row.slot,
       sort_order: row.sort_order,
-      presentation: row.presentation_json ? parseLogoPresentation(JSON.parse(row.presentation_json)) : null,
+      presentation: placementPresentation(row.presentation_json),
     })
     result.set(row.owner_id, list)
   }

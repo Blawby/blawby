@@ -390,6 +390,8 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
     const query = new URLSearchParams(context.query as Record<string, string>)
+    // The conversation owns its return to Today. Its reservation uses the same document as Show reservation.
+    if (entry.meta?.thirdPane) query.delete('back')
     // Today opens these two itself and is where they return.
     const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(context.path.replace(/\/[^/]+$/, ''), query, entry.query)
     const documentPath = params.booking_type === 'payment'
@@ -442,7 +444,8 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     const { under: parent, ...flags } = found.entry.flags
     const under = typeof parent === 'function' ? parent(here.query) : parent
     const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
-    return route && { route, flags: { ...flags, id }, ...under !== undefined && { under } }
+    const over = id === CONVERSATION_LEVEL_ID && segments.length === 2 ? workspaceTodayBack(slug, here.query.back) : undefined
+    return route && { route, flags: { ...flags, id }, ...under !== undefined && { under }, ...over !== undefined && { over } }
   }
   return table(found.entry.screen, context, slug, found.params)
 }

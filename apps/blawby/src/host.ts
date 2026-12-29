@@ -1,4 +1,5 @@
 import { Linking, Platform as System } from 'react-native'
+import { uuid } from 'expo'
 import { Blob as ExpoBlob } from 'expo-blob'
 import type { Href, NavigationState } from 'expo-router'
 import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
@@ -301,11 +302,56 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
   // A provider returns to the screen it was opened from, without the outcome of an earlier return.
   const callback = () => {
     const { path, query } = context.here.current
-    const returned = Object.entries(query).filter(([key]) => !['account_id', 'error', 'error_description'].includes(key))
+    const returned = Object.entries(query).filter(([key]) => !['account_id', 'error', 'error_description', 'cookie'].includes(key))
     return path + (returned.length ? '?' + new URLSearchParams(returned) : '')
   }
   const link = (provider: string, scopes: readonly string[], additionalParams: Record<string, string> | undefined, returnPath: string, loginHint?: string) =>
     authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams, loginHint }, { throw: true })
+  // iOS delivers the callback to the auth session. The Expo auth plugin consumes it without returning the link result.
+  const linkIOSCalendar = async (integration: 'google-calendar' | 'personal-calendar', authorizationPath: string, accountId?: string) => {
+    const returnPath = callback()
+    const session = () => authClient.$store.atoms.session.get().data?.session.id
+    const sessionId = session()
+    const checkContext = () => {
+      if (!sessionId || session() !== sessionId || callback() !== returnPath) throw new Error('The calendar connection screen or session changed')
+    }
+    checkContext()
+    const attempt = uuid.v4()
+    const endpoint = new URL(authorizationPath, apiBaseUrl)
+    if (endpoint.origin !== new URL(apiBaseUrl).origin || endpoint.pathname !== '/api/dashboard/connection-authorization' || !endpoint.searchParams.get('org')) {
+      throw new Error('The calendar connection workspace is unavailable')
+    }
+    const result = await api(authorizationPath, 'POST', {
+      integration, attempt, ...(accountId === undefined ? {} : { account_id: accountId }),
+    }) as { authorization_url: string }
+    const authorization = new URL(result.authorization_url)
+    if (authorization.origin !== endpoint.origin || authorization.pathname !== endpoint.pathname
+      || authorization.searchParams.get('integration') !== integration || authorization.searchParams.get('attempt') !== attempt) {
+      throw new Error('Invalid calendar authorization address')
+    }
+    const authorize = platform.authorize
+    if (!authorize) throw new Error('The iOS authorization browser is unavailable')
+    checkContext()
+    const redirect = `krabiclaw://connections/${integration}`
+    const returned = await authorize(authorization.href, redirect)
+    if (returned === undefined) return
+    checkContext()
+    const outcome = new URL(returned)
+    const [returnedAttempt, extraAttempt] = outcome.searchParams.getAll('attempt')
+    if (`${outcome.protocol}//${outcome.host}${outcome.pathname}` !== redirect || returnedAttempt !== attempt || extraAttempt !== undefined) {
+      throw new Error('Invalid calendar authorization return')
+    }
+    const destination = new URL(returnPath, apiBaseUrl)
+    const error = outcome.searchParams.get('error')
+    if (error) {
+      destination.searchParams.set('error', error)
+    } else {
+      const [linkedAccount, extraAccount] = outcome.searchParams.getAll('account_id')
+      if (!linkedAccount || extraAccount !== undefined) throw new Error('The calendar authorization did not return one linked account')
+      destination.searchParams.set('account_id', linkedAccount)
+    }
+    open(destination.pathname + destination.search, true)
+  }
   return {
     apiBaseUrl,
     organizationId: context.organizationId,
@@ -415,8 +461,10 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       revokeSession: async (token) => { await authClient.revokeSession({ token }, { throw: true }) },
       linkProvider: async (provider, returnPath) => { await link(provider, [], undefined, returnPath) },
       connectIntegration: async (provider, scopes, params, returnPath) => { await link(provider, scopes, params, returnPath) },
-      connectCalendar: async (linkedAccountId) => {
-        const { MEMBER_BUSY_SCOPES } = await import('../../../shared/member-scheduling')
+      connectCalendar: async (calendar) => {
+        const linkedAccountId = calendar.integration === 'personal-calendar' ? calendar.accountId : undefined
+        if (System.OS === 'ios') return linkIOSCalendar(calendar.integration, calendar.authorizationPath, linkedAccountId)
+        const scopes = calendar.integration === 'google-calendar' ? calendar.scopes : (await import('../../../shared/member-scheduling')).MEMBER_BUSY_SCOPES
         let loginHint: string | undefined
         if (linkedAccountId) {
           const { data, error } = await authClient.listAccounts()
@@ -424,7 +472,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
           loginHint = data?.find(account => account.id === linkedAccountId && account.providerId === 'google')?.accountId
           if (!loginHint) throw new Error('The selected account is no longer linked. Connect that account again in Account settings.')
         }
-        await link('google', MEMBER_BUSY_SCOPES, { access_type: 'offline', prompt: 'consent select_account' }, callback(), loginHint)
+        await link('google', scopes, { access_type: 'offline', prompt: 'consent select_account' }, callback(), loginHint)
       },
       // With a business named, Better Auth makes it the impersonated session's active organization, which it refuses unless the person belongs to
       // it; refused, the impersonation is stopped rather than left open on some other business.

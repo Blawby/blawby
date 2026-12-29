@@ -3,7 +3,7 @@ import { openedFrom } from '~/shared/dashboard-route'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { unusedLocationSql, type LocationRecord } from '~/server/utils/location-management'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { timeRequestPhase } from '~/server/utils/request-metrics'
+import { isTracingTranscript, timeRequestPhase } from '~/server/utils/request-metrics'
 import { HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3';
 
@@ -245,8 +245,11 @@ export function readDashboardMembership(event: H3Event, slug: string, read: () =
 
 /** The reader's session, read once per request; `authoritative`, from the session row rather than Better Auth's cookie cache. */
 export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloudflareEnv>, document?: DashboardAuthRead, authoritative = false) {
-  return oncePerRequest(event, 'dashboard-session', () => timeRequestPhase(event, 'auth_session', () =>
-    getAuthSession(event, env, { document, authoritative })))
+  return oncePerRequest(event, 'dashboard-session', () => {
+    const read = () => getAuthSession(event, env, { document, authoritative })
+    // Transcript tracing times the session separately from auth initialization in getAuthSession.
+    return isTracingTranscript(event) ? read() : timeRequestPhase(event, 'auth_session', read)
+  })
 }
 
 /** The reader's Better Auth session, as get-session gives it to the browser. */

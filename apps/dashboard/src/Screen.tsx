@@ -4,7 +4,7 @@ import { DocumentReadAddress, useMessage, Said } from './catalog/ink'
 import { type Pressable, type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
-import { resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
+import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
 import type { TodayScreenResponse } from '../../../shared/today-screen'
 import type { DashboardLayoutAction, DashboardLayoutNode, LayoutDocument } from '../../../shared/dashboard-layout'
 import { appendLayoutPage, findLayoutNode, matchesExpectedFields, nextLayoutPage } from './layout-actions'
@@ -325,13 +325,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         const pending = cancelSearch()
         if (pending && value.presentation === 'page') {
           if (node.kind === 'text' && (node.selected !== undefined || node.input_key === pending.key)) value = pending.apply(value)
-          else if (resolveDashboardRoute(value.to)?.id === 'organization-task') {
-            // A job in the previous results still carries their Back target and cursor.
-            const detail = new URL(value.to, origin)
-            const results = new URL(pending.to, origin)
-            if (results.searchParams.has('category')) detail.searchParams.set('back', pending.to)
-            else detail.search = results.search
-            value = { ...value, to: detail.pathname + detail.search }
+          else {
+            const destination = resolveDashboardRoute(value.to)
+            if (destination?.id === 'organization-task' || (destination?.id === CONVERSATION_LEVEL_ID && destination.over !== undefined)) {
+              // A task or linked job in the previous results carries that search's Back target.
+              const detail = new URL(value.to, origin)
+              const results = new URL(pending.to, origin)
+              if (results.searchParams.has('category')) detail.searchParams.set('back', pending.to)
+              else detail.search = results.search
+              value = { ...value, to: detail.pathname + detail.search }
+            }
           }
         }
       }

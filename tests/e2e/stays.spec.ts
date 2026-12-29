@@ -1687,8 +1687,9 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   expect((await result.boundingBox())!.y).toBe(beforeSearchY + openStripY - beforeStripY)
   await page.screenshot({ path: info.outputPath('today-tasks-empty-search-375.png') })
   await search.fill(query)
-  const filteredTasks = (url: URL) => url.pathname === tasksPath && url.searchParams.get('range') === 'upcoming'
-    && url.searchParams.get('kind') === 'turnover' && url.searchParams.get('q') === query && url.searchParams.get('search') === '1'
+  const searchParams = new URLSearchParams({ q: query, search: '1' })
+  const taskSearch = `range=upcoming&kind=turnover&${searchParams}`
+  const filteredTasks = (url: URL) => url.pathname + url.search === `${tasksPath}?${taskSearch}`
   await expect(page).toHaveURL(filteredTasks)
   await expect(results).toHaveCount(1)
   await expect(result.getByTestId(`title:task:${jobId}`)).toHaveText(title)
@@ -1696,7 +1697,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
 
   // Nobody accepts their own home's clean: its page has Mark as done.
   await result.click()
-  await expect(page).toHaveURL(url => url.pathname === `${tasksPath}/${jobId}`)
+  await expect(page).toHaveURL(url => url.pathname + url.search === `${tasksPath}/${jobId}?${taskSearch}`)
   const own = page.locator('#dashboard-panel-organization-task')
   await expect(own.getByText('Mark as done', { exact: true })).toBeVisible()
   await expect(own).not.toContainText(/Accept|Can’t do it|Not confirmed yet/)
@@ -1736,7 +1737,39 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(page).toHaveURL(url => url.pathname + url.search === upcomingPath)
   await expect(page.getByTestId('today-range-upcoming')).toHaveAttribute('aria-selected', 'true')
 
-  await page.goto(((await jobCard()) as { to: string }).to)
+  const cleanCountPath = `${upcomingPath}&category=clean`
+  await page.locator(`a[href="${cleanCountPath}"]`).click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === cleanCountPath)
+  await openSearch.click()
+  await search.fill(query)
+  const searchedCountPath = `${cleanCountPath}&${searchParams}`
+  await expect(page).toHaveURL(url => url.pathname + url.search === searchedCountPath)
+  await expect(header.getByRole('link', { name: 'View all', exact: true })).toHaveAttribute('href', `${tasksPath}?${taskSearch}`)
+  await expect(results).toHaveCount(1)
+
+  const { to: conversationPath } = (await jobCard()) as { to: string }
+  await result.click()
+  await expect(page).toHaveURL(url => url.pathname === conversationPath)
+  const conversationId = conversationPath.split('/').at(-1)
+  const thread = await request.get(`/api/messages/${conversationId}/screen`, { params: { org: slug } })
+  await expectStatus(thread, 200)
+  const { page: jobPage } = (await thread.json() as CatalogScreenDocument).thread!
+  expect(jobPage.conversation.kind).toBe('team')
+  expect(Object.values(jobPage.job_actions!)).toContain(jobId)
+  const conversation = page.locator('#dashboard-panel-organization-messages-thread')
+  await expect(conversation.getByTestId('conversation-job-done')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('today-linked-job-375.png') })
+  await conversation.getByRole('link', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === searchedCountPath)
+  await expect(search).toHaveValue(query)
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(cleans).toHaveAttribute('aria-selected', 'true')
+  await expect(results).toHaveCount(1)
+  await expect(result).toBeVisible()
+  await page.screenshot({ path: info.outputPath('today-clean-search-return-375.png') })
+
+  await page.goto(conversationPath)
+  await expect(page).toHaveURL(url => url.pathname + url.search === conversationPath)
   await expect(page.getByTestId('conversation-job-done')).toBeVisible()
   await captureWholePage(page, info.outputPath('today-job-conversation-375.png'))
   await page.getByTestId('conversation-job-done').click()
@@ -1793,7 +1826,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
 
 test('a host changes a cleaner assignment from the member and reads it from the home', async ({ page, baseURL, playwright }, info) => {
   test.setTimeout(120_000)
-  const { request, headers, slug, organizationId, productId, ownerMemberId } = await createStayHome(page, baseURL!)
+  const { request, headers, slug, organizationId, productId, call, ownerMemberId, ownerName } = await createStayHome(page, baseURL!)
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')!
   const invitation = await request.post('/api/auth/organization/invite-member', { headers, data: { organizationId, email: invitee.email, role: 'cleaner' } })
   await expectStatus(invitation, 200)
@@ -1825,6 +1858,20 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   await page.screenshot({ path: info.outputPath('account-setup-empty-profile-375.png'), fullPage: true })
   await page.getByRole('link', { name: 'Introduce yourself', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/team/${ownerMemberId}/profile/edit$`))
+  const readOwnerProfile = () => call('get_member_public_profile', { member_id: ownerMemberId })
+  expect(await readOwnerProfile()).toEqual({ data: { profile: null }, error: null })
+  const profileEditor = page.getByRole('dialog')
+  await expect(profileEditor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(ownerName)
+  const publish = profileEditor.getByRole('switch', { name: 'Publish profile', exact: true })
+  await expect(publish).not.toBeChecked()
+  await publish.click()
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('account-setup-publish-profile-375.png') })
+  const schedulePath = `/api/organizations/${organizationId}/members/${ownerMemberId}/scheduling`
+  const published = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === schedulePath)
+  await profileEditor.getByTestId('catalog-save').click()
+  await expectStatus(await published, 200)
+  expect(await readOwnerProfile()).toMatchObject({ data: { profile: { member_id: ownerMemberId, public_name: ownerName, public_approved: 1 } }, error: null })
+
   const memberPath = `/dashboard/${slug}/team/${memberId}`
   const homePath = `/dashboard/${slug}/products/${productId}/team`
   await page.goto(memberPath)

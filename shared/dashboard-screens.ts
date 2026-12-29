@@ -211,7 +211,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('menu', 'account-menu', { index: true, column: 'leaf', meta: { tab: 'menu' } }),
   account('menu/organizations', 'account-organizations', ORGANIZATIONS),
   account('activity', 'account-activity', { index: true, blank: true, meta: { tab: 'menu', back: 'menu' } }),
-  account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] } }),
+  account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] }, meta: { back: 'activity' } }),
   account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),
   account('activity/cancelled', 'account-activity-cancelled', { index: true, meta: { dashboardFrame: true } }),
   account('activity/upcoming', 'account-activity-upcoming', { index: true, meta: { dashboardFrame: true } }),

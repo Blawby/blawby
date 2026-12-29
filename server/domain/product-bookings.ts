@@ -17,7 +17,8 @@ import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/bookin
 import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
-import { stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
+import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
+import { onlineLedgerPaymentsSql, stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import type { Price } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -27,7 +28,7 @@ import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { buildOwnerThreadInboxUrl } from '~/server/utils/dashboard-notification-links'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { ensureInteractionUser, getAuthSession, type CloudflareEnv } from '~/server/utils/auth'
-import { bookingDay, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, stayRequestPayBySql, stayRequestRespondBySql, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
+import { bookingDay, bookingReadWindow, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, stayRequestPayBySql, stayRequestRespondBySql, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads/opening'
 import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
@@ -759,11 +760,13 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   return { body: { success: true, status: 'checkout', replayed: Boolean(retrying), ...checkout }, status: retrying ? 200 : 201 }
 }
 
-/** One booked record as `bookedRecordsInRange` reads it, with what was paid and whether the viewer has a seat in its guest conversation. */
+/** A full booked record from `bookedRecordsInRange`, with what was paid and whether the viewer has a seat in its guest conversation. */
 export interface BookedRecordInRange {
   id: string
   /** A stay moved partway through: its runs of nights per home (staySegmentsSql); null for every other booking. */
   segments_json?: string | null
+  turnover_before?: string | null
+  turnover_after?: string | null
   version: number
   organization_id: string
   organization_name: string
@@ -831,11 +834,14 @@ export interface BookedRecordInRange {
  * their account shows them. Today, the Agenda, the host Calendar and the
  * bookings list read it.
  */
-export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string; to: string; search?: undefined } | { search: BookingSearch; from?: undefined; to?: undefined }) & {
+export function bookedRecordsInRange(viewer: ViewerTerms, range: (
+  { from: string; to: string; search?: undefined; includeStayTurnover?: 'before' | 'both' }
+  | { search: BookingSearch; from?: undefined; to?: undefined; includeStayTurnover?: never }
+) & {
   pending?: boolean; cancelled?: boolean; guest?: boolean;
   includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includeOverbooking?: boolean;
-  /** Include payment amounts and the rent ledger. Only the full read also includes deposit dues inputs. */
-  includePayments?: boolean | 'summary';
+  /** Include amounts paid and the ledger. Workspace summaries omit agenda and calendar metadata. The timed summary reads money only for non-pending timed bookings. Only the full read includes deposit dues inputs. */
+  includePayments?: boolean | 'summary' | 'timed-summary';
   includeStaySegments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
   calendarHomes?: BatchQuery & { includeTimed?: boolean; paged?: boolean };
@@ -873,8 +879,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     // Drive from the page's homes. The product/window index can seek both ends of the start range.
     // A stay can depart on the first morning, and its stored dates are instants in its own timezone.
     const earliest = `${addLocalDays(range.from, -MAX_STAY_NIGHTS - 2)}T00:00:00.000Z`
-    const first = `${addLocalDays(range.from, -1)}T00:00:00.000Z`
-    const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
+    const { wideFrom, wideTo } = bookingReadWindow(range.from, range.to)
     const tracksMoney = 'b.total_minor IS NOT NULL'
     // The page's stays, each once: the bookings on its homes, and those moved off one partway through. Their columns, and whether the
     // viewer reads each one's details, are worked out once below; a column list copied into each arm was planned once per arm.
@@ -917,10 +922,9 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         -- The page's bookings pick their own rows in the join below; naming grid_bookings here materialized it a second time.
         FROM payments WHERE organization_id = CASE WHEN ${management} THEN ${viewer.organization} END AND subject_type = 'booking'
       ), grid_payments AS (
-        SELECT subject_id, MAX(installments) AS installments_json, json_group_array(json_object(
-          'period_start', period_start, 'requested', json(requested), 'captured_minor', captured_minor, 'refunded_minor', refunded_minor)) AS online_payments_json
+        SELECT subject_id, MAX(installments) AS installments_json, ${onlineLedgerPaymentsSql} AS online_payments_json
         FROM (
-          SELECT subject_id, period_start, requested, SUM(captured_amount) AS captured_minor, SUM(refunded_amount) AS refunded_minor,
+          SELECT subject_id, period_start, requested, SUM(captured_amount) AS captured_amount, SUM(refunded_amount) AS refunded_amount,
             MAX(installments) AS installments FROM grid_receipts GROUP BY subject_id, period_start, requested
         ) GROUP BY subject_id
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
@@ -930,19 +934,33 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
-      params: [...homes.params ?? [], earliest, last, first, ...homes.params ?? [], addLocalDays(range.from, -1), range.to],
+      params: [...homes.params ?? [], earliest, wideTo, wideFrom, ...homes.params ?? [], wideFrom, range.to],
     }
   }
-  const paid = management ? `CASE WHEN ${management} THEN
+  const workspaceSummary = range.includePayments === 'summary' || range.includePayments === 'timed-summary'
+  const readsMoney = management && range.includePayments === 'timed-summary'
+    ? `${management} AND b.product_session_id IS NOT NULL AND b.status <> 'pending'` : management
+  const paid = readsMoney ? `CASE WHEN ${readsMoney} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
       + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
     ELSE 0 END` : '0'
   const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
     CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''
-  const ledger = management ? `, ${stayMoneyColumns('b', management)}` : ''
-  const when = range.search ? bookingSearchSql(range.search.q, { sql: viewer.organization }) : (() => {
-    const wideFrom = `${addLocalDays(range.from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
-    return { sql: `((b.starts_at <= ? AND b.ends_at >= ?)${range.pending ? " OR (b.status = 'pending' AND b.ends_at >= ?)" : ''})`, params: [wideTo, wideFrom, ...(range.pending ? [wideFrom] : [])] }
+  const ledger = readsMoney ? `, ${stayMoneyColumns('b', readsMoney)}` : ''
+  const { turnover, ...when } = range.search ? { ...bookingSearchSql(range.search.q, { sql: viewer.organization }), turnover: null } : (() => {
+    const { wideFrom, wideTo } = bookingReadWindow(range.from, range.to)
+    const confirmedStay = "b.product_session_id IS NULL AND b.status = 'confirmed'"
+    const after = range.includeStayTurnover === 'both'
+    return {
+      sql: `((b.starts_at <= ? AND b.ends_at >= ?)${range.pending ? " OR (b.status = 'pending' AND b.ends_at >= ?)" : ''})`,
+      params: [wideTo, wideFrom, ...(range.pending ? [wideFrom] : [])],
+      // The booking window already limits confirmed stays. Only look up turnovers near the relevant end of the stay.
+      turnover: range.includeStayTurnover ? {
+        sql: `, CASE WHEN ${confirmedStay} AND b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS turnover_before${after ? `,
+        CASE WHEN ${confirmedStay} AND COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS turnover_after` : ''}`,
+        params: after ? [wideFrom, wideTo] : [wideFrom],
+      } : null,
+    }
   })()
   // Whether the viewer reads a record's details is decided once per record, below, and read by name: each copy of it was planned again.
   const whose = range.guest
@@ -981,29 +999,30 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     }
   }
   return {
-    query: `SELECT b.id, b.organization_id, org.name AS organization_name, org.vertical, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
+    query: `SELECT b.id, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
-        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${calendarGuestName} AS guest_name,
+        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, ${calendarGuestName} AS guest_name,
         ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
-        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}${range.includeStaySegments === false ? '' : `CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, `}b.version, b.total_minor, b.monthly_rate_minor,
+        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}${range.includeStaySegments === false ? '' : `CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, `}b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
         ${paid} AS paid_minor${dues}${ledger},
+        ${workspaceSummary ? '' : `b.organization_id, org.name AS organization_name, org.vertical, b.adults, b.children, b.party_size_is_minimum, b.version,
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
-          WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, r.id AS conversation_id,
+          WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
         ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
         ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
-          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}
+          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}${turnover?.sql ?? ''}
       ${records}
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
-      LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+      ${workspaceSummary ? '' : 'LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id'}
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
      ${range.guest ? '' : `WHERE (k.viewer_known OR ${calendar} OR ${cleaning})
        ${cleaningMatch ? `AND CASE WHEN k.viewer_known THEN 1 ELSE ${cleaningMatch.sql} END` : ''}`}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...recordParams, ...cleaningMatch?.params ?? [], ...(range.search ? [range.search.limit, range.search.offset] : [])],
+    params: [...turnover?.params ?? [], ...recordParams, ...cleaningMatch?.params ?? [], ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
 }
 

@@ -13,13 +13,12 @@ import { EARNINGS_LEAVES, earningsScreenPane } from '~/server/utils/earnings-scr
 import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { shippingScreenPane, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { locationsScreenPane } from '~/server/utils/locations-screen'
-import { contentScreenPane } from '~/server/utils/content-screens'
+import type { websiteCatalogPane } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, paymentsScreenPane, type PaymentsLeaf } from '~/server/utils/payments-screen'
 import { airbnbScreenPane, googleMapsScreenPane, integrationProvider, integrationScreenPane, managedAdsStep, vrboScreenPane } from '~/server/utils/integration-screen'
 import { teamConversationPane } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
-import { websiteScreenPane } from '~/server/utils/website-screen'
 import { bookingLeafPane, bookingNewPane, stayNewPane } from '~/server/utils/booking-leaf-screen'
 import { tasksScreenPane } from '~/server/utils/tasks-screen'
 import { purchaseScreenPane } from '~/server/utils/purchase-screen'
@@ -147,12 +146,10 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 }
 
 /** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
-export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>, readMode: 'page' | 'standalone' = 'page', timedBookingDetail = false): MemberPane<CatalogScreenDocument> | undefined {
+export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>, website: typeof websiteCatalogPane | undefined, readMode: 'page' | 'standalone', timedBookingDetail = false): MemberPane<CatalogScreenDocument> | undefined {
   // A pane's screen reads its values as the document names them, on first paint as when the browser reads it.
   event = documentEvent(event, query)
-  const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
-    : query.view === 'content' && typeof query.leaf === 'string' ? contentScreenPane(event, slug, query.leaf, query)
-    : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' || query.leaf === 'manage' ? bookingDetailPane(event, slug, query.booking, timedBookingDetail, query.leaf === 'detail' ? 'record' : 'manage') : bookingLeafPane(event, slug, query.booking, query.leaf, readMode)
+  const pane = website?.(event, slug, query) ?? (query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' || query.leaf === 'manage' ? bookingDetailPane(event, slug, query.booking, timedBookingDetail, query.leaf === 'detail' ? 'record' : 'manage') : bookingLeafPane(event, slug, query.booking, query.leaf, readMode)
     : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
@@ -167,7 +164,6 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'earnings' && EARNINGS_LEAVES.some(leaf => leaf === query.leaf) ? earningsScreenPane(event, slug, query.leaf as EarningsLeaf)
     : query.view === 'shipping' && SHIPPING_LEAVES.some(leaf => leaf === query.leaf) ? shippingScreenPane(event, slug, query.leaf as ShippingLeaf)
     : query.view === 'tasks' ? tasksScreenPane(event, slug, query)
-    : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
     : query.view === 'integration' && query.provider === 'airbnb' ? airbnbScreenPane(event, slug)
     : query.view === 'integration' && query.provider === 'vrbo' ? vrboScreenPane(event, slug)
     : query.view === 'integration' && query.provider === 'google-maps' ? googleMapsScreenPane(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true')
@@ -177,7 +173,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'webhooks' ? webhooksScreenPane(event, slug)
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.category === 'string' ? query.category : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf, readMode === 'page')
-    : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
+    : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined)
   if (!pane || readMode === 'standalone') return pane
   const done = finished(event, pane)
   // Connections opens its first row, Google Calendar sync: first in the registry, behind no feature, so every business's list starts with it.
@@ -202,7 +198,8 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   // A document that is a pane reads as the page's batch reads it: its statements under the viewer's membership, in one round trip.
-  const pane = catalogDocumentPane(event, slug, query, 'standalone')
+  const website = query.view === 'website' || query.view === 'content' ? (await import('~/server/utils/content-screens')).websiteCatalogPane : undefined
+  const pane = catalogDocumentPane(event, slug, query, website, 'standalone')
   if (pane) return { document: await readMemberPane(event, pane) }
   if (query.view === 'website') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
   if (query.view === 'booking') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })

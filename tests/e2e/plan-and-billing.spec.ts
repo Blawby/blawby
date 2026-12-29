@@ -51,7 +51,7 @@ test.describe('Plan and billing', () => {
     await loginAs(page.request, baseURL!)
   })
 
-  test('a cold Google Calendar connection renders one panel at desktop and drawer widths', async ({ page }) => {
+  test('a cold Google Calendar connection renders one panel at desktop and drawer widths', async ({ page }, info) => {
     const tenant = seededTenant('restaurant')
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 1200 })
@@ -63,6 +63,7 @@ test.describe('Plan and billing', () => {
       const panel = page.locator('#dashboard-panel-google-calendar')
       await expect(panel).toHaveCount(1)
       await expect(panel.getByRole('heading', { name: 'Google Calendar sync', exact: true })).toBeVisible()
+      await page.screenshot({ animations: 'disabled', path: info.outputPath(`calendar-google-sync-${width}.png`) })
     }
   })
 

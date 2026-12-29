@@ -1,7 +1,6 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
-import { businessCalendarPane } from '~/server/utils/business-calendar'
 import { readDashboardMemberResources, readMemberPane } from '~/server/utils/dashboard-context'
 import { stayNightsPane } from '~/server/utils/stay-nights-screen'
 import { resolveDashboardRoute } from '~/shared/dashboard-route'
@@ -26,6 +25,7 @@ export default defineHandler(async event => {
   summaryQuery.delete('include_calendar')
   const summaryPath = `${event.url.pathname}?${summaryQuery}`
   const summary = stayNightsPane(event, org, query)
+  const { businessCalendarPane } = await import('~/server/utils/business-calendar')
   const calendarPane = businessCalendarPane(event, calendar, org, gridQuery.get('pagination') === 'grid')
   const resources = await readDashboardMemberResources(event, { slug: org }, [...summary.statements, ...calendarPane.statements])
   const documents: Record<string, unknown> = {}

@@ -8,6 +8,7 @@ import { sendEmail } from '../../server/utils/email-delivery.ts'
 import { applyResendEmailEvent, compareDeliveryStatus, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from '../../server/domain/guest-threads/deliveries.ts'
 import { renderNotificationEmail } from '../../server/emails/render.ts'
 import { domainUpdateMessage } from '../../server/notifications/events.ts'
+import { buildDashboardUrl } from '../../server/utils/dashboard-links.ts'
 import { guestContactReceivedMessage, guestThreadReplyMessage } from '../../server/notifications/guest-events.ts'
 import { receiveGuestEmail, receiveMemberEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { buildReplyToken, InboundEmailRejection, parseReplyToAddress } from '../../server/utils/reply-address.ts'
@@ -341,9 +342,10 @@ test('demo delivery records a selected email and a skipped push independently', 
     const outcomes = await db.prepare("SELECT provider, status, provider_message_id FROM guest_thread_deliveries WHERE channel = 'push'").all()
     assert.deepEqual(outcomes.results, [{ provider: 'web_push', status: 'skipped', provider_message_id: null }])
 
-    const dashboardUrl = 'https://proof.example/dashboard/demo-org/website/domains'
+    const dashboardUrl = buildDashboardUrl({ env: PROVIDER_ENV, organizationId: invitation.organizationId, organizationSlug: invitation.organizationSlug }, 'organization.domains')
     const message = domainUpdateMessage({ domain: 'demo.proof.example', hostnames: ['demo.proof.example'], status: 'active',
       error: null, records: [], apexNote: null, dashboardUrl })
+    assert.equal(message.primaryAction?.url, 'https://proof.example/dashboard/demo-org/website/preferences/domains')
     const env = { ...PROVIDER_ENV, DB: db, BETTER_AUTH_SECRET: 'demo-alert-proof-secret-long-enough-for-auth',
       BETTER_AUTH_URL: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_demo_alert_no_stripe_requests' } as unknown as CloudflareEnv
     await notifyOwner(env, db, {

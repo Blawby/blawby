@@ -2,7 +2,6 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
 import { dashboardOrgQueryParam, readMemberPane } from '~/server/utils/dashboard-context'
-import { readDashboardToday } from '~/server/utils/dashboard-today'
 import { tasksListPane } from '~/server/utils/tasks-screen'
 
 /** Today and Upcoming, or with `view=tasks` the task list, drawn with the same cards. */
@@ -14,6 +13,7 @@ export default defineHandler(async event => {
     if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required. Use /dashboard/{orgSlug} routes.', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
     return jsonResponse(await readMemberPane(event, tasksListPane(event, slug, query)), { headers })
   }
+  const { readDashboardToday } = await import('~/server/utils/dashboard-today')
   const { document, ...legacy } = await readDashboardToday(event)
   if (query.document === 'true' && !document) throw new Error('The Today document could not be composed')
   return jsonResponse(document ?? legacy, { headers })

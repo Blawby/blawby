@@ -24,6 +24,17 @@ const locales = Object.fromEntries([
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON
 const associationHost = /^https:\/\/((?:staging\.)?blawby\.com)\/?$/.exec(process.env.EXPO_PUBLIC_API_BASE_URL ?? '')?.[1]
 
+const appUse = 'NSPrivacyCollectedDataTypePurposeAppFunctionality'
+const analytics = 'NSPrivacyCollectedDataTypePurposeAnalytics'
+function linkedData(type: string, ...purposes: string[]) {
+  return {
+    NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+    NSPrivacyCollectedDataTypeLinked: true,
+    NSPrivacyCollectedDataTypeTracking: false,
+    NSPrivacyCollectedDataTypePurposes: purposes,
+  }
+}
+
 export default (): ExpoConfig => withEarlierAppScenes({
   name: 'Blawby',
   slug: 'blawby',
@@ -39,6 +50,27 @@ export default (): ExpoConfig => withEarlierAppScenes({
     usesAppleSignIn: true,
     associatedDomains: associationHost ? [`applinks:${associationHost}`] : undefined,
     infoPlist: { CFBundleAllowMixedLocalizations: true, ITSAppUsesNonExemptEncryption: false },
+    privacyManifests: {
+      NSPrivacyTracking: false,
+      NSPrivacyCollectedDataTypes: [
+        linkedData('Name', appUse),
+        linkedData('EmailAddress', appUse),
+        linkedData('PhoneNumber', appUse),
+        linkedData('PhysicalAddress', appUse),
+        linkedData('PreciseLocation', appUse),
+        linkedData('CoarseLocation', appUse),
+        linkedData('PhotosorVideos', appUse),
+        linkedData('EmailsOrTextMessages', appUse),
+        linkedData('UserID', appUse, analytics),
+        linkedData('DeviceID', appUse),
+        linkedData('PurchaseHistory', appUse, analytics),
+        linkedData('ProductInteraction', analytics),
+        linkedData('OtherFinancialInfo', appUse),
+        linkedData('OtherUserContent', appUse),
+        linkedData('OtherDataTypes', appUse),
+        linkedData('OtherDiagnosticData', appUse),
+      ],
+    },
   },
   android: {
     package: 'com.blawby.app',

@@ -3278,7 +3278,10 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.equal(moveCards?.length, 1)
     const moveCard = moveCards![0]!
     const headline = 'Ana’s group of 2 moves from Cabin to Lake'
-    assert.deepEqual(moveCard.children?.filter(node => node.kind === 'text').map(node => [node.id, node.text]), [
+    assert.equal(moveCard.children?.length, 1)
+    const lead = moveCard.children![0]!
+    assert.equal(lead.style, 'card_lead')
+    assert.deepEqual(lead.children?.filter(node => node.kind === 'text').map(node => [node.id, node.text]), [
       [`when:${moveId}`, '10:00 AM'], [`title:${moveId}`, headline],
     ])
     const homeText = []
@@ -3291,7 +3294,7 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(homeText, [headline])
     assert.equal(moveCard.accessibility_label, headline)
     assert.equal(moveCard.action?.kind, 'route')
-    assert.equal(moveCard.action.to, `/dashboard/org/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside`)
+    assert.equal(moveCard.action.to, `/dashboard/org/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside&back=%2Fdashboard%2Forg`)
     // Today's clean is of the cabin the guest left, not the lake they are at.
     const left = await db.prepare('SELECT id FROM tasks WHERE dedupe_key = ?').bind(`turnover:${stay.id}:${cabin.id}:2027-03-02`).first('id')
     assert.equal(today.find(card => card.id === `task:${left}`)?.line, 'Cabin')

@@ -1,5 +1,5 @@
 import { accountReservationPath, conversationDestination } from '~/shared/messages-contract'
-import { dashboardStayHome } from '~/shared/bookings'
+import { dashboardStayHomeContext } from '~/shared/bookings'
 import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
@@ -7,7 +7,7 @@ import { deviceNotificationStates } from './device-notifications'
 import { workspaceTodayPath, type BusinessToday, type TodayCard, type TodayCategory, type TodayGlyph, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { AgendaScreen, NotificationSheet } from '~/shared/today-screen'
-import type { StayHomeWithPhotos } from '~/server/domain/stays'
+import type { StayHomeCore } from '~/server/domain/stays'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
@@ -62,7 +62,7 @@ export function businessTodayScreen(
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
   sections: readonly TodayHeadingSection[],
-  stayEditorHomes: StayHomeWithPhotos[] | null,
+  stayEditorHomes: StayHomeCore[] | null,
   refreshSeconds: number,
   { released, category, categoryLinks, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; taskControls?: TaskAgendaControls; tasksUrl?: string },
 ): AgendaScreen {
@@ -90,7 +90,7 @@ export function businessTodayScreen(
       presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range) } })
   if (!taskControls && data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
     action: { ...route(base + '/bookings/stay/new', 'create_stay'),
-      ...(stayEditorHomes ? { context: { homes: stayEditorHomes.map(home => dashboardStayHome(home)) } } : {}) } })
+      ...(stayEditorHomes ? { context: { homes: stayEditorHomes.map(dashboardStayHomeContext) } } : {}) } })
   if (operations.length) {
     const only = operations.length === 1 ? operations[0] : undefined
     const trigger = group('row', only?.action.kind === 'route' && only.action.presentation === 'dialog' ? 'today-add-task' : 'today-add', 'launcher', [glyph('today-add-icon', 'i-lucide-plus', 'plus')])
@@ -208,6 +208,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     body: { fill_width: true, max_width: 1200, align: 'center', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
     grid: { fill_width: true, gap: p.gap, min_column_width: 300, max_column_width: 380, single_column_below: 768, justify: 'center', align: 'start' },
     card: { ...surface, gap: p.gap / 2, align: 'center' },
+    route_card: { ...surface, align: 'stretch' },
     card_lead: { fill_width: true, gap: p.gap / 2, align: 'center' },
     // A card's picture is a small square: the home's photo, or its artwork where it has none.
     thumbnail: { width: 72, height: 72, image_fit: 'cover', radius: p.corner_radius },
@@ -362,8 +363,12 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
         : glyph('action-icon:' + card.id, card.action.icon, ACTION_SYMBOLS[card.action.icon])])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
-  return { ...group('column', 'today-item:' + card.id, 'card', children), role: 'listitem',
-    ...(!update && navigate ? { action: navigate, accessibility_label: card.headline } : {}) }
+  const id = 'today-item:' + card.id
+  if (!update && navigate) {
+    return { ...group('column', id, 'route_card', [group('column', 'card-content:' + card.id, 'card_lead', children)]),
+      role: 'listitem', action: navigate, accessibility_label: card.headline }
+  }
+  return { ...group('column', id, 'card', children), role: 'listitem' }
 }
 
 /** Upcoming and Today use the same controls as the workspace, with personal visit cards. */

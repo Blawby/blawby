@@ -3,7 +3,6 @@ import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
 import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, prepareTodayWork, TASK_GLYPHS, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskKind, type TaskListQuery } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { tasksAgendaScreen, workspaceAgendaTarget, type TaskAgendaControls } from '~/server/utils/agenda-layout'
-import { bookingColumns } from '~/server/utils/booking-detail-screen'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -171,7 +170,7 @@ function taskControls(slug: string, locale: string, list: TaskFilters, scope?: T
     const to = withQuery(base, next)
     return browser ? external(browser(to)) : { kind: 'route', presentation: 'page', replace: !scope, to, document: taskListPage(slug, next) } as const
   }
-  const ranges = { today: t('today'), upcoming: t('upcoming'), history: t('closed') }
+  const ranges = { today: t('today'), upcoming: t('upcoming'), history: t('closed_tasks') }
   const rangeFilters = (['today', 'upcoming', 'history'] as const).map(range =>
     ({ value: range, label: ranges[range], selected: list.range === range,
       action: scope?.range === range ? scopedTarget(scope, {}) : target({ range: range === 'today' ? undefined : range }) }))
@@ -292,6 +291,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   if (checkout) {
     const sameDay = task.starts_at !== null && task.due_at !== null && localDateAt(new Date(task.starts_at), task.timezone) === localDateAt(new Date(task.due_at), task.timezone)
     const side = (label: string, date: string | null, { time, guest }: typeof checkout) => ({ label, value: [[date, time].filter(Boolean).join(', '), guest].filter(Boolean).join('\n') })
+    const { bookingColumns } = await import('~/server/utils/booking-detail-screen')
     // A next arrival on a later day already names that day.
     items.push(bookingColumns({ id: 'when', group: 'summary', columns: [side(t('checkout'), task.sheet.date, checkout), ...checkin ? [side(t('check_in'), sameDay ? task.sheet.date : null, checkin)] : []] }))
   }

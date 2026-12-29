@@ -721,8 +721,9 @@ export function presentHasUnread(result: D1Result | undefined): boolean {
 }
 
 /** The Better Auth member row distinguishes an empty inbox from a workspace the user cannot read. */
-function workspaceMembershipQuery(organizationId: string, userId: string): BatchQuery {
-  return { query: 'SELECT id FROM member WHERE userId = ? AND organizationId = ?', params: [userId, organizationId] }
+function workspaceMembershipQuery(organizationId: string, userId: string | { sql: string }): BatchQuery {
+  return { query: `SELECT id FROM member WHERE userId = ${typeof userId === 'string' ? '?' : userId.sql} AND organizationId = ?`,
+    params: typeof userId === 'string' ? [userId, organizationId] : [organizationId] }
 }
 
 function requireInboxMembership(result: D1Result | undefined) {
@@ -748,11 +749,30 @@ export function prepareInboxRead(organization: string | { sql: string } | null, 
   }
 }
 
+export function prepareWorkspaceInboxRead(organizationId: string, options: Omit<ListGuestThreadsOptions, 'userId'>, user: string | { sql: string }, now = new Date()) {
+  const plan = prepareInboxRead(organizationId, options, user, now)
+  return {
+    queries: [workspaceMembershipQuery(organizationId, user), ...plan.queries],
+    read([membership, ...rows]: D1Result[], userId: string) {
+      requireInboxMembership(membership)
+      return plan.read(rows, userId)
+    },
+  }
+}
+
+export function prepareWorkspaceUnreadRead(organizationId: string, user: string | { sql: string }, now = new Date()) {
+  return {
+    queries: [workspaceMembershipQuery(organizationId, user), hasUnreadQuery(organizationId, user, now)],
+    read([membership, unread]: D1Result[]) {
+      requireInboxMembership(membership)
+      return { has_unread: presentHasUnread(unread) }
+    },
+  }
+}
+
 export async function readWorkspaceInbox(db: DbClient, organizationId: string, opts: ListGuestThreadsOptions, now = new Date()) {
-  const plan = prepareInboxRead(organizationId, opts, opts.userId, now)
-  const [membership, ...rows] = await executeBatch(db, [workspaceMembershipQuery(organizationId, opts.userId), ...plan.queries], { operation: 'Read workspace inbox' })
-  requireInboxMembership(membership)
-  return plan.read(rows, opts.userId)
+  const plan = prepareWorkspaceInboxRead(organizationId, opts, opts.userId, now)
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read workspace inbox' }), opts.userId)
 }
 
 /** A guest's own inbox: their conversations with every business, and whether its Current mailbox holds an unread one. */

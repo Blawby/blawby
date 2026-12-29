@@ -13,6 +13,7 @@ import { accountCalendarPane } from '~/server/utils/account-calendar'
 import { accountTodayPane } from '~/server/utils/dashboard-agenda'
 import { readInvitationScreen } from '~/server/utils/invitation-screen'
 import { dashboardMenuPane } from '~/server/utils/dashboard-menu'
+import { websiteCatalogPane } from '~/server/utils/content-screens'
 import { catalogDocumentPane, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { desktopDashboardRequest, getDashboardContext, readAccountPane, readDashboardAccount, readDashboardSession, readMemberPane, type AccountPane, type AccountSession, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
@@ -179,7 +180,7 @@ function memberPaneOf(event: H3Event, level: DashboardLevel, opened?: DashboardL
   if (target.pathname === '/api/dashboard/catalog') {
     // The detail beside Change shares its timed booking read. Staying on the detail itself still reads either kind.
     const timedBookingDetail = level.id === 'booking-details' && opened?.id === 'booking-change' && opened.path === `${level.path}/change`
-    return catalogDocumentPane(event, level.org, query, 'page', timedBookingDetail)
+    return catalogDocumentPane(event, level.org, query, websiteCatalogPane, 'page', timedBookingDetail)
   }
   if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, level.org, query)

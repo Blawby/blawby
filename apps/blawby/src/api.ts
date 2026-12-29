@@ -1,6 +1,20 @@
 import { useSyncExternalStore } from 'react'
-import { apiPath, networkFetch } from '@blawby/dashboard/host'
+import { Platform } from 'react-native'
+import { apiPath, isUnreachable, networkFetch } from '@blawby/dashboard/host'
 import { apiBaseUrl, requestInit } from './auth'
+
+// Cancel outstanding reads when the browser discards this page, including responses still streaming.
+const pageReads = Platform.OS === 'web' && typeof window !== 'undefined' ? new AbortController() : undefined
+if (pageReads) {
+  window.addEventListener('pagehide', (event) => {
+    // A page entering the back-forward cache can resume its reads when restored.
+    if (!event.persisted) pageReads.abort()
+  })
+}
+
+export function isDepartedPageRead(cause: unknown): boolean {
+  return pageReads?.signal.aborted === true && cause === pageReads.signal.reason
+}
 
 /** The events this device's writes announced, until the platform takes them as read (`changed`). */
 export const announced: string[] = []
@@ -25,7 +39,11 @@ export const useUpdateRequired = () => useSyncExternalStore(fn => { versions.add
 
 /** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message, its status and the body key it names as `field`. */
 export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
-  if (method === 'GET') return answer(path, method, body, json, signal, priority)
+  if (method === 'GET') {
+    const pageSignal = pageReads?.signal
+    const readSignal = pageSignal && signal ? AbortSignal.any([signal, pageSignal]) : pageSignal ?? signal
+    return answer(path, method, body, json, readSignal, priority)
+  }
   writing++
   try { return await answer(path, method, body, json, signal) } finally { answered() }
 }
@@ -35,6 +53,9 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   const response = await networkFetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
     method, signal, body, credentials: init.credentials, ...(priority && { priority }),
     headers: { accept: 'application/json', ...init.headers, ...(json && { 'content-type': 'application/json' }) },
+  }).catch((cause: unknown) => {
+    if (signal && !isUnreachable(cause) && isDepartedPageRead(signal.reason)) throw signal.reason
+    throw cause
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   const responseDetails = {
@@ -63,7 +84,7 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   if (events) announced.push(...events.split(','))
   if (response.status === 204) return null
   const text = await response.text().catch((cause: unknown) => {
-    if (signal?.aborted) throw cause
+    if (signal?.aborted) throw isDepartedPageRead(signal.reason) ? signal.reason : cause
     throw Object.assign(new Error(`The body of HTTP ${response.status} could not be read`, { cause }), responseDetails)
   })
   return isJson ? JSON.parse(text) as unknown : text

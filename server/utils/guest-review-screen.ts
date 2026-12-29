@@ -9,6 +9,7 @@ import type { MemberPane } from '~/server/utils/dashboard-context'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { guestTodayBack } from '~/shared/dashboard-route'
 import { isDemoOrganization } from '~/shared/demo'
 import { platformText } from '~/shared/platform-locales'
 import { bookingDay } from '~/server/domain/requests'
@@ -38,11 +39,11 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     if (!state) throw new HTTPError({ status: 404, message: 'This stay has no Airbnb guest review' })
     const locale = applicationLocale(event)
     const t = (key: string) => platformText(locale, `cms.${key}`)
-    const defaultBack = bookingEditorPath(slug, bookingId)
     const workspace = `/dashboard/${encodeURIComponent(slug)}`
     const requested = at ? new URL(at, 'https://dashboard.local').searchParams.get('back') : getQuery(event).back
-    const back = typeof requested === 'string' && (requested === workspace || requested.startsWith(`${workspace}/`)) && !requested.includes('..')
-      ? requested : defaultBack
+    const back = guestTodayBack(slug, typeof requested === 'string' ? requested : undefined)
+      ?? (typeof requested === 'string' && requested.startsWith(`${workspace}/`) && !requested.includes('..')
+        ? requested : bookingEditorPath(slug, bookingId))
     const dates = formatCalendarRange(bookingDay(state.starts_at, state.timezone), bookingDay(state.ends_at, state.timezone), locale)
     const summary = [state.guest_name, dates, state.days_left !== null ? guestReviewDaysLeft(locale, state.days_left) : null].filter(Boolean).join('\n')
     const title = guestReviewTitle(locale, state)

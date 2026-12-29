@@ -4,7 +4,9 @@ import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
 import { preloadScreen, widthNow } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
-import { paintedLevels, resolveDashboardLevels } from '../../../shared/dashboard-route'
+import { businessCalendarDefaultLink, businessCalendarLink } from '../../../shared/business-calendar'
+import { calendarHomesOperation } from '../../../shared/dashboard-first-paint'
+import { paintedLevels, resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
@@ -21,18 +23,44 @@ import * as services from './web/services'
 
 const page = readDashboardPage()
 let organizationId: string | null = null
+const returned = new Set<() => void>()
 const realtime = createRealtime(() => organizationId, {
   open: async path => new WebSocket(window.location.origin.replace(/^http/, 'ws') + path),
   online: () => navigator.onLine,
   hidden: () => document.hidden,
+  deferWhileHidden: true,
   watch(on) {
+    // The initial focus of a visible page is not a return.
+    let away = document.hidden
+    const leave = () => { away = true }
+    const resume = (socketRefresh: boolean) => {
+      if (!away || document.hidden || !navigator.onLine) return
+      away = false
+      if (!socketRefresh) {
+        for (const refresh of returned) refresh()
+      }
+    }
+    const visibility = () => {
+      if (document.hidden) leave()
+      resume(on.visibility())
+    }
+    const focus = () => { if (away && !document.hidden) visibility() }
+    const online = () => {
+      leave()
+      on.online()
+      if (!document.hidden) visibility()
+    }
+    window.addEventListener('blur', leave)
+    window.addEventListener('focus', focus)
     window.addEventListener('offline', on.offline)
-    window.addEventListener('online', on.online)
-    document.addEventListener('visibilitychange', on.visibility)
+    window.addEventListener('online', online)
+    document.addEventListener('visibilitychange', visibility)
     return () => {
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('focus', focus)
       window.removeEventListener('offline', on.offline)
-      window.removeEventListener('online', on.online)
-      document.removeEventListener('visibilitychange', on.visibility)
+      window.removeEventListener('online', online)
+      document.removeEventListener('visibilitychange', visibility)
     }
   },
 })
@@ -41,23 +69,9 @@ realtime.subscribe((signal) => {
   if (signal.kind === 'access_ended' || signal.kind === 'event' && signal.event.type === 'access.changed' && signal.event.organization_id === organizationId) documents = undefined
 })
 const live = createLive(realtime, (fn) => {
-  // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
-  let away = document.visibilityState === 'hidden'
-  const leave = () => { away = true }
-  const resume = () => { if (away && document.visibilityState === 'visible') { away = false; fn() } }
-  const visibility = () => { if (document.visibilityState === 'hidden') leave(); else resume() }
-  // Back online, the screen reads again rather than keeping the failure it met offline.
-  const online = () => fn()
-  window.addEventListener('blur', leave)
-  window.addEventListener('focus', resume)
-  window.addEventListener('online', online)
-  document.addEventListener('visibilitychange', visibility)
-  return () => {
-    window.removeEventListener('blur', leave)
-    window.removeEventListener('focus', resume)
-    window.removeEventListener('online', online)
-    document.removeEventListener('visibilitychange', visibility)
-  }
+  const refresh = () => fn()
+  returned.add(refresh)
+  return () => { returned.delete(refresh) }
 })
 const unread = createUnread(realtime, path => api(path), page)
 
@@ -68,7 +82,15 @@ let documents = paint?.documents
 const arrival = paint ? [paint.url, ...paint.opened] : []
 // Their screens' code is run before the app first draws, as the page downloads it beside the app's own: a pane that opens on arrival then draws on
 // the render that opens it instead of waiting for its code (React holds a screen that waits for code for up to 300ms).
-for (const level of arrival.flatMap(url => resolveDashboardLevels(url))) void preloadScreen(level.screen, documents?.[level.documentPath])
+for (const level of arrival.flatMap(url => resolveDashboardLevels(url))) {
+  const value = documents?.[level.documentPath]
+  void preloadScreen(level.screen, value)
+  // A bare Calendar can resolve to All Homes. The tab names that same view explicitly.
+  if (level.screen === 'business_calendar' && level.org && paint?.url === businessCalendarLink(level.org).to && calendarHomesOperation(value)) {
+    const tab = resolveDashboardRoute(businessCalendarDefaultLink(level.org, 'all_homes').to)!
+    documents = { ...documents, [tab.documentPath]: value }
+  }
+}
 const calendarFrame = document.getElementById(dashboardFrameId)
 if (calendarFrame?.hasAttribute('data-calendar-frame')) {
   // The inline frame can fetch the editor scripts before Expo boots. Once the row can paint,

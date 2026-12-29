@@ -27,8 +27,8 @@ import { bookingAgreementPane } from '~/server/utils/booking-agreement-screen'
 import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { productCreatePane } from '~/server/utils/product-create-screen'
-import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
-import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
+import { stayHomeSetupPane } from '~/server/utils/stay-setup-screen'
+import { offeringSetupScreenPane } from '~/server/utils/offering-setup-screen'
 import { removeUnfinishedListing } from '~/server/utils/stay-home-setup-draft'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
@@ -156,6 +156,8 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
+    : query.view === 'stay_setup' ? stayHomeSetupPane(event, slug)
+    : query.view === 'offering_setup' ? offeringSetupScreenPane(event, slug, query)
     : query.view === 'product_create' ? productCreatePane(event, slug, query)
     : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
@@ -219,8 +221,6 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   }
   if (query.view === 'team') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'platform-reports') return { document: await readPlatformReportsScreen(event, slug, typeof query.status === 'string' ? query.status : 'open') }
-  if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
-  if (query.view === 'offering_setup') return { document: await readOfferingSetupScreen(event, query) }
   if (query.view === 'listing') {
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
     throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
@@ -436,7 +436,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     const images = new Map(offerings.map(entry => [entry.product.id, entry.image]))
     for (const row of dishRows) row.image = mediaStillUrl(images.get(row.id))
   }
-  const listing_context = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
+  const lodging = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
+  const listing_context = lodging?.listing_context ?? null
   const ships = products.some(product => product.kind === 'item')
   const pickup = products.some(product => product.kind === 'dish')
   const settings = wide && layout !== 'listings' && kind !== 'stay' && (ships || pickup) ? {
@@ -484,16 +485,18 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   const resume = listings?.resume_home_setup
-  const resumeRow = resume && { ...addHome, label: resume.label, summary: resume.detail, to: resume.to,
-    menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }] }
+  const draftRow: CatalogRow | null = resume || (!isMenu && (kind === 'all' || kind === 'stay') && lodging?.removeOnlyDraft) ? {
+    ...(resume ? { ...addHome, label: resume.label, summary: resume.detail, to: resume.to } : { id: addHome.id, label: t('draft') }),
+    menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }],
+  } : null
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
-      resumeRow || { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
+      draftRow || { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
       { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
         to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
-  } else if (!location && resumeRow) {
-    document.intro = { rows: [...required.slice(0, 1), resumeRow] }
+  } else if (!location && draftRow) {
+    document.intro = { rows: [...required.slice(0, 1), draftRow] }
   } else if (required.length) document.intro = { rows: required.slice(0, 1) }
   if (!isMenu) {
     document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }
@@ -717,15 +720,16 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   }) : null
   const offeringQueries = offeringRead?.queries.map(statement => offeringGate
     ? withCte('offering_cards_visible', offeringGate, statement, true) : statement) ?? []
-  const menuRead = prepareCatalogMenu(scope, typeof query.location_id === 'string' ? query.location_id : null)
+  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
+  const menuRead = prepareCatalogMenu(scope, selected ?? null, !page)
   const locationGate = query.location_id === undefined ? offeringGate : null
   const locationRead = prepareDashboardLocations(locationGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId, scope.assignedUserId, true)
   const locationQueries = locationRead.queries.map(statement => locationGate
     ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
-  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
-  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
+  const homeOrganization = page ? `(SELECT organization_id FROM viewer WHERE vertical = 'lodging')` : BATCH_VIEWER.organization
+  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected), homeOrganization)
   const firstPage = page && query.cursor === undefined
-  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected) : null
+  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected, homeOrganization) : null
   const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
     WHERE pl.organization_id = ${kitchenOrganization} AND p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', BATCH_VIEWER.member, 'task')}`

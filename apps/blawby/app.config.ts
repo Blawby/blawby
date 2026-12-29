@@ -22,7 +22,7 @@ const locales = Object.fromEntries([
 
 // EAS Build supplies Firebase's Android config as the GOOGLE_SERVICES_JSON file variable; a local build without it has no FCM push.
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON
-const invitationHost = /^https:\/\/((?:staging\.)?blawby\.com)\/?$/.exec(process.env.EXPO_PUBLIC_API_BASE_URL ?? '')?.[1]
+const associationHost = /^https:\/\/((?:staging\.)?blawby\.com)\/?$/.exec(process.env.EXPO_PUBLIC_API_BASE_URL ?? '')?.[1]
 
 export default (): ExpoConfig => withEarlierAppScenes({
   name: 'Blawby',
@@ -37,7 +37,7 @@ export default (): ExpoConfig => withEarlierAppScenes({
     bundleIdentifier: 'com.krabiclaw.app',
     supportsTablet: true,
     usesAppleSignIn: true,
-    associatedDomains: ['applinks:blawby.com', 'applinks:staging.blawby.com'],
+    associatedDomains: associationHost ? [`applinks:${associationHost}`] : undefined,
     infoPlist: { CFBundleAllowMixedLocalizations: true, ITSAppUsesNonExemptEncryption: false },
   },
   android: {
@@ -46,20 +46,12 @@ export default (): ExpoConfig => withEarlierAppScenes({
     blockedPermissions: ['android.permission.SYSTEM_ALERT_WINDOW'],
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', monochromeImage: './assets/adaptive-icon.png', backgroundColor: '#1F2547' },
     ...(googleServicesFile ? { googleServicesFile } : {}),
-    intentFilters: [{
+    intentFilters: associationHost ? [{
       action: 'VIEW',
       autoVerify: true,
-      data: [
-        { scheme: 'https', host: 'blawby.com', pathPrefix: '/dashboard' },
-        { scheme: 'https', host: 'staging.blawby.com', pathPrefix: '/dashboard' },
-      ],
+      data: ['/dashboard/', '/accept-invitation/'].map(pathPrefix => ({ scheme: 'https', host: associationHost, pathPrefix })),
       category: ['BROWSABLE', 'DEFAULT'],
-    }, ...invitationHost ? [{
-      action: 'VIEW',
-      autoVerify: true,
-      data: { scheme: 'https', host: invitationHost, pathPrefix: '/accept-invitation/' },
-      category: ['BROWSABLE', 'DEFAULT'],
-    }] : []],
+    }] : [],
   },
   plugins: [
     'expo-router',

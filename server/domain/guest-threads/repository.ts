@@ -7,11 +7,11 @@ import { HTTPError } from 'nitro'
 import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
   MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL, SUPPORT_CONVERSATION_SQL,
-  archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
+  archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestConversationMemberSql, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
 import { conversationGuestName } from './inbox'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { GuestThreadSubmissionType, InboxFilterKind, InboxRow, ListGuestThreadsOptions } from './types'
 import { messageTimes } from '~/shared/message-times'
@@ -20,7 +20,7 @@ import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
 import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
-import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, turnoverDetail, turnoverGuestSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
+import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, owedTaskSql, owedWork, type OwedTask, taskScopeSql, withClock, taskStatusLabelKey, TURNOVER_TITLE_MARKERS, turnoverDetail, turnoverGuestSql, turnoverTitleForms, turnoverTitleFormSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { BATCH_VIEWER, conversationBookingDetailsSql, ownConversationBookingSql } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -137,7 +137,6 @@ const jobTaskSql = () => `
 
 /** What the post of every clean says after the guest's first name, whoever leaves and whichever home (cleaner-jobs.ts posts it in English), as the index folds it. */
 const cleanPostWords = memoize(() => foldSearchText(platformText('en', 'cms.task_clean_home_after_guest_checks_out', { home: '|', guest: '|', when: '|' }).split('|')[2]!.replace(/[^\p{L}\s]/gu, '').trim()), { getKey: () => 'en' })
-const [NAME, COUNT] = ['\uE000', '\uE001']
 /** A keyboard types ' where a title has ’. One character for one, so a position in the text holds. */
 const straightQuotes = (text: string) => text.replaceAll('’', "'")
 /** Scripts written without spaces, where two characters already say as much as three letters. */
@@ -146,17 +145,13 @@ type CleanTitleForm = { named: number; many: number; tokens: string[][]; countPh
 const cleanTitleForms = new Map<string, CleanTitleForm[]>()
 /** The forms a clean's title takes in a language ("Clean up after a guest", "… Omar’s group of 2"), each word split around the name and the number. */
 function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
+  const [, count] = TURNOVER_TITLE_MARKERS
   let forms = cleanTitleForms.get(locale)
   if (!forms) {
-    forms = [
-      { named: 0, many: 0, group: platformText(locale, 'cms_metadata.today.a_guest') },
-      { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count: COUNT }) },
-      { named: 1, many: 0, group: NAME },
-      { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: NAME, count: COUNT }) },
-    ].map(({ group, ...form }) => ({
+    forms = turnoverTitleForms(locale).map(({ group, title, ...form }) => ({
       ...form,
-      tokens: straightQuotes(foldSearchText(platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }))).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)),
-      countPhrase: straightQuotes(foldSearchText(group)).split(/\S*\uE000\S*/).find(part => part.includes(COUNT))?.trim(),
+      tokens: straightQuotes(foldSearchText(title)).split(/\s+/).map(token => token.split(/([\uE000\uE001])/).filter(Boolean)),
+      countPhrase: straightQuotes(foldSearchText(group)).split(/\S*\uE000\S*/).find(part => part.includes(count))?.trim(),
     }))
     cleanTitleForms.set(locale, forms)
   }
@@ -170,6 +165,7 @@ function cleanTitleFormsIn(locale: string): CleanTitleForm[] {
  * says it. Null when no word is the title's.
  */
 function cleanTitleWords(query: string, locale: string, user: string): { terms: string[]; sql: string; params: string[] } | null {
+  const [NAME, COUNT] = TURNOVER_TITLE_MARKERS
   const words = searchWords(query)
   const forms = cleanTitleFormsIn(locale)
   const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
@@ -222,7 +218,7 @@ function cleanTitleWords(query: string, locale: string, user: string): { terms: 
         UNION ALL SELECT clean.id, json_extract(told.payload_json, '$.job.guest'), json_extract(told.payload_json, '$.job.party')
         FROM clean CROSS JOIN messages told ON told.id = ${toldJobSql('clean', 'thread_id')} WHERE NOT clean.visible
       ) SELECT titled.id, json_extract(answer.value, '$[2]') AS word FROM titled CROSS JOIN json_each(?) answer
-        WHERE json_extract(answer.value, '$[0]') = (trim(COALESCE(titled.guest, '')) <> '') AND json_extract(answer.value, '$[1]') = (titled.party > 1)
+        WHERE 2 * json_extract(answer.value, '$[0]') + json_extract(answer.value, '$[1]') = ${turnoverTitleFormSql('trim(titled.guest)', 'titled.party')}
           AND (json_extract(answer.value, '$[3]') IS NULL OR titled.party GLOB json_extract(answer.value, '$[3]'))
           AND (json_extract(answer.value, '$[4]') IS NULL OR EXISTS (SELECT 1 FROM matched WHERE matched.id = titled.id AND matched.word = json_extract(answer.value, '$[4]'))))` }
 }
@@ -322,6 +318,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
 
 type ListRow = {
   id: string
+  off_page?: 0 | 1
   kind: 'contact' | 'booking' | 'team' | 'session'
   user_id: string | null
   name: string | null
@@ -358,7 +355,7 @@ type ListRow = {
   latest_actor_name: string | null
   latest_event_name: string | null
   latest_body: string | null
-  latest_payload_json: string
+  latest_payload_json: string | null
   latest_dedupe_key: string | null
   latest_provider_inserted_at: string | null
   latest_occurred_at: string | null
@@ -410,22 +407,32 @@ function firstListedConversationQuery(organizationId: Parameters<typeof conversa
     params: [...scope.params, ...(opts.unreadOnly ? unread.params : []), opts.offset ?? 0] }
 }
 
-export function conversationListQuery(organizationId: string | { sql: string } | null, opts: Omit<ListGuestThreadsOptions, 'userId'> & { userId: string | { sql: string } }, now: Date): BatchQuery {
-  const scope = inboxScope(organizationId, opts, now.toISOString())
+export function conversationListQuery(organizationId: string | { sql: string } | null, opts: Omit<ListGuestThreadsOptions, 'userId'> & { userId: string | { sql: string } }, now: Date, beside?: string): BatchQuery {
+  const filter = beside !== undefined && typeof opts.kind === 'object' ? opts.kind?.filter : undefined
+  const options = filter ? { ...opts, kind: { filter: { query: 'SELECT filter FROM opening_filter' } } } : opts
+  const scope = inboxScope(organizationId, options, now.toISOString())
+  const selected = beside === undefined ? undefined : inboxScope(organizationId, { ...options, conversationIds: [beside], mailbox: null }, now.toISOString())
   const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'page.viewer_is_buyer')}` : ''
   const unread = unreadSql('gt', opts.userId)
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 200))
-  // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
-  return withClock(now, { query: `
+  const candidate = `gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, ${scope.user} AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}`
+  const viewerParams = typeof opts.userId === 'string' ? [opts.userId] : []
+  // Include the selected conversation before reading previews so a page row, including its lookahead, is projected once.
+  const statement = withClock(now, { query: `
     WITH page AS MATERIALIZED (
-      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, ${scope.user} AS viewer_user_id${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      SELECT ${candidate}
       FROM ${scope.from}
       JOIN organization o ON o.id = gt.organization_id
       WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
       ORDER BY ${LIST_ORDER}
       LIMIT ? OFFSET ?
-    ), listed AS (
-    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${SUPPORT_CONVERSATION_SQL('gt')} AS support_case,
+    )${selected ? `, retained AS MATERIALIZED (
+      SELECT page.*, 0 AS off_page FROM page
+      UNION ALL
+      SELECT ${candidate}, 1 FROM ${selected.from}
+      WHERE gt.rowid NOT IN (SELECT thread_rowid FROM page) AND ${selected.where}
+    )` : ''}, listed AS (
+    SELECT gt.*, page.viewer_archived_at, page.viewer_muted_at, ${selected ? 'page.off_page, ' : ''}${REPLY_CHANNEL_SQL} AS reply_channel, ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${SUPPORT_CONVERSATION_SQL('gt')} AS support_case,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title,
       -- A job's times are its home's: a clean's conversation names no location.
       COALESCE(job_task.timezone, bl.timezone, o.timezone) AS time_zone,
@@ -462,7 +469,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
           (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))`)}) AS record_image_url,
       latest.id AS latest_message_id,
       ${unread.sql} AS unread
-    FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
+    FROM ${selected ? 'retained AS page' : 'page'} CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
     LEFT JOIN messages latest ON latest.id = (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1)${jobTaskSql()}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
@@ -475,7 +482,10 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       COALESCE(CASE WHEN listed.kind = 'session' AND e.author_kind = 'guest' THEN (${SESSION_AUTHOR_NAME_SQL('listed', 'e')}) END,
         u.name, CASE WHEN e.event_name = '${MIRRORED_EVENT}' AND json_type(e.payload_json, '$.meta.name') = 'text'
         THEN NULLIF(trim(json_extract(e.payload_json, '$.meta.name')), '') END) AS latest_actor_name,
-      e.event_name AS latest_event_name, e.body AS latest_body, e.payload_json AS latest_payload_json, e.dedupe_key AS latest_dedupe_key,
+      e.event_name AS latest_event_name, e.body AS latest_body,
+      CASE WHEN listed.kind = 'team' OR e.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) OR e.event_name = '${MIRRORED_EVENT}'
+        THEN e.payload_json END AS latest_payload_json,
+      CASE WHEN listed.kind = 'team' THEN e.dedupe_key END AS latest_dedupe_key,
       json_extract(e.payload_json, '$.provider_inserted_at') AS latest_provider_inserted_at, e.occurred_at AS latest_occurred_at,
       (SELECT COUNT(*) FROM media_placements mp WHERE mp.owner_type = 'message' AND mp.owner_id = e.id AND mp.slot = 'attachments' AND mp.status = 'active') AS latest_photos,
       CASE WHEN listed.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', person.user_id, 'name', person.name))
@@ -487,7 +497,9 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     LEFT JOIN messages e ON e.id = listed.latest_message_id
     LEFT JOIN user u ON u.id = e.author_user_id
     ORDER BY listed.last_message_at DESC, listed.id
-  `, params: [...typeof opts.userId === 'string' ? [opts.userId] : [], ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0, ...unread.params] })
+  `, params: [...viewerParams, ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0,
+    ...selected ? [...viewerParams, ...selected.params] : [], ...unread.params] })
+  return filter ? withCte('opening_filter', filter, statement, true) : statement
 }
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {
@@ -513,7 +525,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     if (message && isEventMessage({ author_kind: message.authorKind, event_name: message.eventName })) {
       const mine = message.actorUserId === opts.userId
       const actor = conversationEventActor({ author_kind: message.authorKind, author_user_id: message.actorUserId, event_name: message.eventName }, { userId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), name: message.actorName, guestName, organizationName: row.organization_name })
-      message.text = conversationEventText({ id: row.latest_message_id!, event_name: message.eventName, body: row.latest_body, payload_json: row.latest_payload_json }, actor, guestName, Boolean(opts.buyerAudience), row.reply_channel === 'airbnb', locale, row.product_kind, row.vertical, row.order_number, mine ? undefined : { userId: opts.userId, booker: Boolean(opts.buyerAudience) && row.user_id === opts.userId })
+      message.text = conversationEventText({ id: row.latest_message_id!, event_name: message.eventName, body: row.latest_body, payload_json: row.latest_payload_json! }, actor, guestName, Boolean(opts.buyerAudience), row.reply_channel === 'airbnb', locale, row.product_kind, row.vertical, row.order_number, mine ? undefined : { userId: opts.userId, booker: Boolean(opts.buyerAudience) && row.user_id === opts.userId })
     }
     // Someone who no longer has the job reads it as they had it, not its stay's dates since.
     const told = row.told_job === null ? null : JSON.parse(row.told_job) as JobFacts
@@ -615,7 +627,7 @@ function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitl
   const own = about === (told?.task_id ?? row.job_id)
   const say = (line: string) => ({ ...words, preview: untitled && line ? `${title} · ${line}` : line })
   if (left) {
-    const { job } = JSON.parse(row.latest_payload_json) as { job?: JobFacts }
+    const { job } = JSON.parse(row.latest_payload_json!) as { job?: JobFacts }
     return !job ? words : own ? say(jobNotice(job, true, locale)) : { ...words, preview: jobNotice(job, false, locale) }
   }
   if (told) return words
@@ -671,20 +683,36 @@ function previewFrom(message: LatestMessage, context: { guestName: string; viewe
   return isPlatformMessageAuthor(message.authorKind) ? 'Blawby' : platformText(context.locale, 'cms_metadata.messages.deleted_account')
 }
 
-/**
- * Whether the reader's whole Current mailbox holds an unread conversation, for
- * the nav's dot: the list's access scope and the one unread statement, without
- * the page's filters.
- */
-function currentUnreadScope(organizationId: string | { sql: string } | null | undefined, userId: string | { sql: string }, now: Date) {
-  const scope = inboxScope(organizationId === undefined ? { sql: 'gt.organization_id' } : organizationId, { userId, buyerAudience: organizationId === null, mailbox: 'current' }, now.toISOString())
+function guestUnreadScope(userId: string | { sql: string }, now: Date) {
+  const scope = inboxScope(null, { userId, buyerAudience: true, mailbox: 'current' }, now.toISOString())
   const unread = unreadSql('gt', userId)
   return { from: scope.from, where: `${scope.where} AND ${unread.sql}`, params: [...scope.params, ...unread.params] }
 }
 
+/** Read the sequence range before opening the occurrence and archive records. An unread message also proves the session was written in. */
+function workspaceUnreadScope(now: Date) {
+  const unread = unreadSql('gt', { sql: 'mailbox_member.userId' })
+  const past = pastSql(now.toISOString())
+  return { from: 'conversations gt', where: `gt.organization_id = mailbox_member.organizationId AND gt.blocked_at IS NULL AND ${HAS_CONVERSATION_SQL}
+    AND CASE WHEN ${unread.sql} THEN EXISTS (
+      SELECT 1 FROM (SELECT 1)${operationalRecordSql()}
+      LEFT JOIN conversation_participants me ON me.conversation_id = gt.id AND me.organization_id = gt.organization_id AND me.user_id = mailbox_member.userId
+      WHERE NOT ${past.sql}
+        AND CASE WHEN gt.kind = 'team' THEN me.role = 'member' ELSE ${guestConversationMemberSql('gt', 'mailbox_member')} END
+    ) END`, params: [...unread.params, ...past.params] }
+}
+
 export function hasUnreadQuery(organizationId: string | { sql: string } | null, userId: string | { sql: string }, now: Date): BatchQuery {
-  const scope = currentUnreadScope(organizationId, userId, now)
-  return { query: `SELECT EXISTS (SELECT 1 FROM ${scope.from} WHERE ${scope.where}) AS has_unread`, params: scope.params }
+  if (organizationId === null) {
+    const scope = guestUnreadScope(userId, now)
+    return { query: `SELECT EXISTS (SELECT 1 FROM ${scope.from} WHERE ${scope.where}) AS has_unread`, params: scope.params }
+  }
+  const scope = workspaceUnreadScope(now)
+  return { query: `SELECT EXISTS (SELECT 1 FROM member mailbox_member CROSS JOIN ${scope.from}
+    WHERE mailbox_member.userId = ${typeof userId === 'string' ? '?' : userId.sql}
+      AND mailbox_member.organizationId = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+      AND ${scope.where}) AS has_unread`,
+  params: [...typeof userId === 'string' ? [userId] : [], ...typeof organizationId === 'string' ? [organizationId] : [], ...scope.params] }
 }
 
 export function presentHasUnread(result: D1Result | undefined): boolean {
@@ -706,13 +734,17 @@ function requireInboxMembership(result: D1Result | undefined) {
 export function prepareInboxRead(organization: string | { sql: string } | null, options: Omit<ListGuestThreadsOptions, 'userId'>, user: string | { sql: string }, now = new Date(), beside?: string) {
   const scope = { ...options, buyerAudience: organization === null }
   return {
-    queries: [conversationListQuery(organization, { ...scope, userId: user }, now), hasUnreadQuery(organization, user, now),
-      ...beside === undefined ? [] : [conversationListQuery(organization, { ...scope, userId: user, conversationIds: [beside], mailbox: null, unreadOnly: false, limit: 1, offset: 0 }, now)]],
+    queries: [conversationListQuery(organization, { ...scope, userId: user }, now, beside), hasUnreadQuery(organization, user, now)],
     first: firstListedConversationQuery(organization, { ...scope, userId: user }, now),
-    read([list, unread, open]: D1Result[], userId: string) {
+    read([list, unread]: D1Result[], userId: string) {
       if (!list) throw new Error('Conversation list could not be read')
-      const present = (result: D1Result, mailbox = scope.mailbox) => presentConversationList(result.results as ListRow[], { ...scope, mailbox, userId }, now)
-      return { threads: present(list), has_unread: presentHasUnread(unread), beside: beside !== undefined && open ? present(open, 'past')[0] : undefined }
+      const rows = list.results as ListRow[]
+      const present = (items: ListRow[], mailbox = scope.mailbox) => presentConversationList(items, { ...scope, mailbox, userId }, now)
+      const threads = present(beside === undefined ? rows : rows.filter(row => !row.off_page))
+      const offPage = beside === undefined ? undefined : rows.find(row => row.off_page === 1)
+      // The selected thread can be the lookahead row used to compute pagination.
+      const open = offPage ? present([offPage], 'past')[0] : beside === undefined ? undefined : threads.find(row => row.id === beside)
+      return { threads, has_unread: presentHasUnread(unread), beside: open }
     },
   }
 }
@@ -732,11 +764,12 @@ export async function readGuestInbox(db: DbClient, opts: ListGuestThreadsOptions
 
 /** The unread count used by notifications and the app's cross-workspace badge. */
 export function unreadBadgeQuery(userId: string | { sql: string }, now = new Date()): BatchQuery {
-  const guest = currentUnreadScope(null, userId, now)
-  const members = currentUnreadScope(undefined, userId, now)
+  const guest = guestUnreadScope(userId, now)
+  const workspace = workspaceUnreadScope(now)
   return { query: `SELECT (SELECT COUNT(*) FROM ${guest.from} WHERE ${guest.where})
-      + (SELECT COUNT(*) FROM ${members.from} WHERE ${members.where}) AS count`,
-    params: [...guest.params, ...members.params] }
+      + (SELECT COUNT(*) FROM member mailbox_member CROSS JOIN ${workspace.from}
+        WHERE mailbox_member.userId = ${typeof userId === 'string' ? '?' : userId.sql} AND ${workspace.where}) AS count`,
+    params: [...guest.params, ...typeof userId === 'string' ? [userId] : [], ...workspace.params] }
 }
 
 function unreadBadgeFrom(result: D1Result | undefined): number {
@@ -753,8 +786,8 @@ export async function unreadBadge(db: DbClient, userId: string): Promise<number>
 /** The account and every current membership use the same unread scope, with no per-workspace requests. */
 export function prepareUnreadMailboxes(now = new Date()) {
   const userId = { sql: 'badge_viewer.user_id' }
-  const guest = currentUnreadScope(null, userId, now)
-  const workspace = currentUnreadScope({ sql: 'mailbox_member.organizationId' }, userId, now)
+  const guest = guestUnreadScope(userId, now)
+  const workspace = workspaceUnreadScope(now)
   // Start with the guest's distinct organizations, including booking seats for shared sessions.
   // The inbox still checks each conversation inside those organizations.
   return { queries: [{

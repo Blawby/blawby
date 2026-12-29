@@ -1,11 +1,11 @@
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
-import { jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
+import { MAX_BODY, jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
-import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
-import { notifyTaskStarting } from '~/server/utils/notifications'
+import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
+import { notifyTaskStarting, resumeTeamAssignmentNotification } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -34,6 +34,7 @@ const WARNING_BEFORE_ARRIVAL_MS = 2 * 3_600_000
 interface Member { id: string; userId: string; role: string; name: string }
 
 interface Roster {
+  acceptance: string | null
   /** Every seat: the cleaner and every owner and admin. */
   seats: string[]
   /** The people the job is for, as users: told by every channel they keep. */
@@ -48,20 +49,24 @@ function rosterFor(task: TaskRow, members: Member[]): Roster | null {
   const cleaner = members.find(member => member.id === task.assigned_member_id)
   if (!cleaner) return null
   return {
+    acceptance: task.accepted_member_id === cleaner.id ? acceptedCleanLine(firstName(cleaner.name)) : null,
     seats: [...new Set([cleaner, ...hosts].map(member => member.id))].sort(),
     cleaners: [cleaner.userId],
     hosts: [...new Set(hosts.map(member => member.userId))],
   }
 }
 
-function lines(view: TaskView): string {
+function lines(view: TaskView, acceptance: string | null): string {
   // A clean says itself in one sentence; a repair names its place, what is wrong and when it is due; other jobs name their kind, place and day.
   const head = view.kind === 'turnover' ? [view.detail]
     : view.kind === 'maintenance' ? [`${jobPhrase(view, 'at', '')}.`.replace(/^./, letter => letter.toUpperCase()), view.sheet.date ? `Due ${view.sheet.date}` : null, view.detail]
       : [`${view.sheet.heading}: ${view.sheet.title}`, view.sheet.date, view.when, view.detail]
   // A clean handed on: who could not do it, and why (#2091).
   const declined = (view.confirmation?.declined ?? []).map(decline => `${decline.name} can’t do it${decline.reason ? `: ${decline.reason}` : ''}.`)
-  return [...head, view.notes, ...declined].filter((line): line is string => Boolean(line)).join('\n')
+  const post = (history: string[]) => [...head, view.notes, ...history, acceptance].filter((line): line is string => Boolean(line)).join('\n')
+  const body = post(declined)
+  // The job keeps the full history. Never crowd instructions or the new cleaner’s answer out of the post.
+  return declined.length && body.length > MAX_BODY ? post(['See job details for earlier declines.']) : body
 }
 
 /** How a post names the job in a sentence: "maintenance at Ocean Avenue Studio: AC not cooling", "clean at Cabin 63". */
@@ -119,7 +124,7 @@ function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'time
 }
 
 /** Post and schedule only the tasks recorded by the write. */
-export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null): Promise<void> {
+export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null, deferAlertFailure?: (failure: AggregateError) => void): Promise<void> {
   const now = new Date()
   // A repair reported by a guest carries the active photos of their message, read with the task.
   const tasks = await queryAll<TaskRow & { job_booking_id: string | null; report_photo_ids: string; home: string; guest: string | null; party: number | null; checkout: string | null; checkout_day: string | null; stay_timezone: string | null }>(db, `SELECT t.*, ${jobBookingIdSql('t')} AS job_booking_id,
@@ -140,13 +145,17 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   const subjectIds = [...new Set(tasks.flatMap(task => task.job_booking_id && isJobTask(task) ? [task.job_booking_id] : []))]
   // A repair's conversation is its place's.
   const placeIds = [...new Set(tasks.flatMap(task => task.kind === 'maintenance' && task.location_id ? [task.location_id] : []))]
-  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; idempotency_key: string; member_id: string | null; job: string | null; body: string }>(db, `
+  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; pending_email_id: string | null; pending_non_email: number; idempotency_key: string; member_id: string | null; job: string | null; body: string }>(db, `
     WITH relevant_threads AS (
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IN (SELECT value FROM json_each(?))
       UNION
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IS NULL AND location_id IN (SELECT value FROM json_each(?))
     )
     SELECT m.id AS message_id, m.conversation_id AS thread_id, COALESCE(t.booking_id, t.location_id) AS subject_id, t.participants_key,
+      (SELECT d.id FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status = 'pending'
+        AND d.channel = 'email' AND d.purpose = 'owner_alert' AND d.provider_message_id IS NULL) AS pending_email_id,
+      EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status = 'pending'
+        AND d.channel IN ('push', 'whatsapp') AND d.purpose = 'owner_alert') AS pending_non_email,
       json_extract(m.payload_json, '$.key') AS idempotency_key, json_extract(m.payload_json, '$.member_id') AS member_id, json_extract(m.payload_json, '$.job') AS job, m.body
     FROM relevant_threads r JOIN conversations t ON t.id = r.id JOIN messages m ON m.conversation_id = t.id
     WHERE m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND json_type(m.payload_json, '$.key') = 'text' ORDER BY m.conversation_id, m.sequence`,
@@ -158,7 +167,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     postsByThread.set(row.thread_id, (postsByThread.get(row.thread_id) ?? new Map()).set(row.idempotency_key, { id: row.message_id, job: row.job === null ? undefined : JSON.parse(row.job) as JobFacts, body: row.body }))
     threads.set(row.thread_id, { subject_id: row.subject_id, participants_key: row.participants_key })
   }
-  const postedFor = new Map(posted.map(row => [row.message_id, row.member_id]))
+  const postedById = new Map(posted.map(row => [row.message_id, row]))
   const seatUsers = new Map<string, string[]>()
   if (threads.size) {
     for (const seat of await queryAll<{ thread_id: string; user_id: string }>(db, `SELECT s.conversation_id AS thread_id, s.user_id FROM conversation_participants s
@@ -175,6 +184,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     return result
   }
   const failures: unknown[] = []
+  const alertFailures: unknown[] = []
   const stamp = now.toISOString()
   /** The start alert of a task with no conversation, stored for the morning of its day. */
   const startAlert = (task: TaskRow): PlannedSend[] => {
@@ -203,7 +213,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       const lastCard = (threadId: string) => [...postsByThread.get(threadId) ?? []].findLast(([key]) => isJobPost(key))
       const carries = (threadId: string) => { const last = lastPost(threadId); return last !== undefined && isJobPost(last[0]) }
       // Whose job the conversation's last card was. A card posted before cards said so is in a conversation with its one cleaner, or with the hosts alone.
-      const holder = (threadId: string) => postedFor.get(lastCard(threadId)![1].id)
+      const holder = (threadId: string) => postedById.get(lastCard(threadId)![1].id)?.member_id
         ?? (members.find(member => seatUsers.get(threadId)?.includes(member.userId) && !hostUsers.includes(member.userId))
           ?? members.find(member => member.id === task.assigned_member_id && hostUsers.includes(member.userId)))?.id
       // The conversation that carries the job now comes first.
@@ -270,12 +280,27 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       // A newer release ends an assignment. A later reactivation is a new post
       // keyed by that message, so retries still announce it once.
       const postedForAssignment = last && (last[0] === baseKey || last[0].startsWith(`${baseKey}:after:`))
+      let replay: { threadId: string; messageId: string; body: string } | undefined
       if (!postedForAssignment) {
-        const result = await post(task, facts, subject, roster.seats, jobKey(task, last?.[1].id), lines(view), roster.cleaners, heldIn ?? undefined, {
+        const body = lines(view, roster.acceptance).trim()
+        const result = await post(task, facts, subject, roster.seats, jobKey(task, last?.[1].id), body, roster.cleaners, heldIn ?? undefined, {
           photoAssetIds: JSON.parse(task.report_photo_ids) as string[], memberId: task.assigned_member_id,
         })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })
         heldIn = result.threadId
+        if (result.alertFailure) alertFailures.push(result.alertFailure.error)
+        if (!result.created) replay = { threadId: result.threadId, messageId: result.messageId, body }
+      } else {
+        const assignment = postedById.get(last[1].id)
+        if (assignment?.member_id === task.assigned_member_id && (assignment.pending_non_email || (!quiet && assignment.pending_email_id))) {
+          replay = { threadId: assignment.thread_id, messageId: assignment.message_id, body: assignment.body }
+        }
+      }
+      if (replay) {
+        await resumeTeamAssignmentNotification(env, db, {
+          organizationId, threadId: replay.threadId, messageId: replay.messageId, category: 'tasks',
+          senderName: organization.name, messagePreview: replay.body, recipientUserIds: roster.cleaners.filter(userId => userId !== actorUserId),
+        }, quiet).catch((error: unknown) => { alertFailures.push(error) })
       }
       for (const reminder of reminders(task)) {
         if (now >= reminder.until) continue
@@ -294,7 +319,12 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       failures.push(error)
     }
   }
-  if (failures.length) throw new AggregateError(failures, `${failures.length} jobs of ${organizationId} could not be posted in their conversations: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
+  const errors = [...failures, ...alertFailures]
+  if (!errors.length) return
+  const label = failures.length ? `${failures.length} jobs of ${organizationId} could not be posted in their conversations` : `Assignment alerts for ${organizationId} failed`
+  const error = new AggregateError(errors, `${label}: ${errors.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
+  if (!failures.length && deferAlertFailure) return deferAlertFailure(error)
+  throw error
 }
 
 /**

@@ -685,15 +685,16 @@ export async function updateLocation(
   const { version, cardInputChanged } = plan;
   if ('unchanged' in plan) {
     if (!preceding.length) return { status: 200, data: { success: true, location: existing } };
-    // The caller's statements land only on the row it read, as an update would.
-    if (preceding.length) {
-      const landed = await executeBatch(db, [{ query: `SELECT CASE WHEN (${version.query}) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END`, params: version.params }, ...preceding])
-        .then(() => true, (error: unknown) => { if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return false; throw error });
-      if (!landed) return LOCATION_STALE;
-    }
+    // The caller can still change public data, such as imported Google reviews.
+    const landed = await executeBatch(db, [
+      { query: `SELECT CASE WHEN (${version.query}) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END`, params: version.params },
+      ...preceding,
+      (await loadPublicResourceCache()).publicResourceCacheInvalidationQuery(organizationId, 'write-through-purge'),
+    ]).then(() => true, (error: unknown) => { if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return false; throw error });
+    if (!landed) return LOCATION_STALE;
     await (await loadBilling()).reportBillingUsage(env, db, organizationId, { committed: true });
+    await (await loadGuestInboxEvents()).publishBusinessInvalidation(env, organizationId);
     if (cardInputChanged) await (await loadSocialCard()).refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId });
-    await (await loadPublicResourceCache()).purgePublicResourceCacheNow(env, organizationId);
     await publishLocationHomes(db, env, organizationId, locationId, existing.updated_at);
     return { status: 200, data: { success: true, location: existing } };
   }
@@ -710,8 +711,6 @@ export async function updateLocation(
         throw error;
       });
     const changed = results?.[preceding.length + 2]?.results.length === 1;
-    // The saved privacy mode must be visible even if readback or card work fails.
-    if (changed) await (await loadPublicResourceCache()).purgePublicResourceCacheNow(env, organizationId);
     if (!changed) return LOCATION_STALE;
     location = results![preceding.length + 2]!.results[0] as LocationRecord | undefined ?? null;
     if (!location) throw new Error('Updated location was not returned');
@@ -720,8 +719,8 @@ export async function updateLocation(
     if (refusal) return refusal;
     throw error;
   }
+  await (await loadGuestInboxEvents()).publishBusinessInvalidation(env, organizationId);
   if (cardInputChanged) await (await loadSocialCard()).refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId })
-  await (await loadPublicResourceCache()).purgePublicResourceCacheNow(env, organizationId);
   await publishLocationHomes(db, env, organizationId, locationId, location.updated_at);
   return { status: 200, data: { success: true, location } };
 }

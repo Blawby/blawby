@@ -18,7 +18,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { activateOnboardingDraftAndRoute } from '~/server/utils/onboarding-activation'
 import { saveOnboardingDraft } from '~/server/utils/onboarding-apply'
 import { onboardingAnswers, onboardingFlow, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
-import { freeSystemSubdomain } from '~/server/utils/domains'
+import { freeSystemSubdomain, prepareFreeSystemSubdomain } from '~/server/utils/domains'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type SavedOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
 import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
@@ -147,28 +147,31 @@ const websiteHost = (env: CloudflareEnv, subdomain: string) => new URL(tenantOrg
   platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain,
 })).host
 
-type SavedAnswers = Awaited<ReturnType<typeof readSavedAnswers>>
+type SavedAnswers = ReturnType<ReturnType<typeof prepareSavedAnswers>['read']>
 /** The address somebody supplied for the saved draft, which stays its own while the business keeps its name. */
 const suppliedAddress = ({ answers, derived }: SavedAnswers, name: string) => !derived && name.trim() === answers.name && answers.subdomain?.trim().toLowerCase() || null
 
-/** The address a business name gets: the one supplied with its saved draft, or the name's own, or the next free one when another website has it. */
-async function nameAddress(env: CloudflareEnv, db: D1Database, saved: SavedAnswers, name: string) {
-  const candidate = onboardingSubdomainCandidate(name)
-  return suppliedAddress(saved, name) ?? (candidate && await freeSystemSubdomain(env, db, candidate, saved.draftId))
-}
-
-/** The owner's saved draft, with the state of the one the form is addressed by. */
-async function readSavedAnswers(db: D1Database, userId: string, draftId?: string) {
+/** The owner's saved draft as the form reads it. */
+function prepareSavedAnswers(userId: string) {
   const plan = prepareActiveOnboardingDraft(userId, false)
-  const [active, named] = await executeBatch(db, [plan.query, ...(draftId ? [{ query: 'SELECT status, updated_at FROM onboarding_drafts WHERE id = ? AND user_id = ?', params: [draftId, userId] }] : [])])
-  const stored = plan.read(active!)
-  const payload = stored && parseStoredOnboardingDraftPayload(stored.payload_json)
-  return { own: (named?.results[0] ?? null) as Pick<SavedOnboardingDraft, 'status' | 'updated_at'> | null, draftId: stored?.id ?? null, derived: payload?.address_derived === true, answers: stored && payload ? draftAnswers(stored, payload) : emptyAnswers() }
+  return {
+    query: plan.query,
+    read(active: D1Result) {
+      const stored = plan.read(active)
+      const payload = stored && parseStoredOnboardingDraftPayload(stored.payload_json)
+      return { draftId: stored?.id ?? null, derived: payload?.address_derived === true, answers: stored && payload ? draftAnswers(stored, payload) : emptyAnswers() }
+    },
+  }
 }
 
 /** The website address shown under the business name as it is typed. */
 export async function readNameAddress(env: CloudflareEnv, db: D1Database, userId: string, name: string) {
-  return { address: websiteHost(env, await nameAddress(env, db, await readSavedAnswers(db, userId), name)) }
+  const draft = prepareSavedAnswers(userId)
+  const availability = prepareFreeSystemSubdomain(env, onboardingSubdomainCandidate(name))
+  const [active, collisions] = await executeBatch(db, [draft.query, availability.query])
+  const saved = draft.read(active!)
+  const subdomain = suppliedAddress(saved, name) ?? availability.read(collisions!.results, saved.draftId)
+  return { address: websiteHost(env, subdomain) }
 }
 
 const newDraftId = z.uuid()
@@ -280,8 +283,10 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   const to = onboardingReturnTarget(return_to) ?? WEBSITE_ONBOARDING_EXIT_PATH
   if (exiting && !sent.vertical) return { to }
   // Without a revision the form was opened before its draft was saved: the draft is this form's own, or is still to be made.
-  const saved = await readSavedAnswers(db, userId, draftId)
-  const own = saved.own
+  const draft = prepareSavedAnswers(userId)
+  const [active, named] = await executeBatch(db, [draft.query, ...(draftId ? [{ query: 'SELECT status, updated_at FROM onboarding_drafts WHERE id = ? AND user_id = ?', params: [draftId, userId] }] : [])])
+  const saved = draft.read(active!)
+  const own = named?.results[0] as Pick<SavedOnboardingDraft, 'status' | 'updated_at'> | undefined
   if (draftId && own?.status === 'committed') {
     const activated = await activateOnboardingDraftAndRoute(event, env, db, { userId, draftId, updated_at: own.updated_at })
     return { to: activated.next_url, organization_id: activated.organization_id }
@@ -292,7 +297,9 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   // A website that already exists keeps its address and language, which the form does not send.
   const base = saved.answers
   const placeId = sent.place_id.trim() || null
-  const subdomain = base.savedSubdomain ? undefined : await nameAddress(env, db, saved, sent.name)
+  const supplied = suppliedAddress(saved, sent.name)
+  const candidate = onboardingSubdomainCandidate(sent.name)
+  const subdomain = base.savedSubdomain ? undefined : supplied ?? (candidate && await freeSystemSubdomain(env, db, candidate, saved.draftId))
   const flowAnswers = onboardingAnswers.safeParse({
     ...base, vertical: sent.vertical || null, source: placeId ? 'google_places' : 'manual', placeId, name: sent.name, subdomain,
     sourceLocale: sent.source_locale === undefined ? base.sourceLocale : sent.source_locale || null,
@@ -320,7 +327,7 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   const { row } = await saveOnboardingDraft(env, db, userId, {
     draft_id: makes ? undefined : draftId, updated_at: revision ?? own?.updated_at ?? null,
     source_type: answers.source ?? 'manual', google_place_id: answers.placeId,
-    name: answers.name.trim(), subdomain: base.savedSubdomain || suppliedAddress(saved, sent.name) ? undefined : complete ? '' : null, vertical: answers.vertical,
+    name: answers.name.trim(), subdomain: base.savedSubdomain || supplied ? undefined : complete ? '' : null, vertical: answers.vertical,
     partial: !complete || undefined, paused_step: complete ? undefined : step,
     details: {
       name: answers.name.trim(), country: sent.country.trim().toUpperCase(),

@@ -1780,7 +1780,7 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
   assert.deepEqual(await owed(), [{ owed: 300000, requested: 150000 }])
   const requested = await card()
   assert.match(requested.title, /^Money requested · /)
-  assert.deepEqual([requested.detail, requested.to], ['$1,500', editor])
+  assert.deepEqual([requested.detail, requested.to], ['$1,500', `${editor}?rent_action=history`])
   await pay('in_1')
   assert.deepEqual(await months(), [100000, 50000, 0, 0, 0])
   assert.deepEqual(await owed(), [{ owed: 150000, requested: null }])
@@ -3223,7 +3223,12 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const accountCookie = await cookie('verified')
   const app = new H3()
   app.use(event => { event.context.organizationId = ORG })
-  app.get('/api/dashboard/orders', listOrdersRoute)
+  app.get('/api/dashboard/orders', async event => {
+   const response = await listOrdersRoute(event)
+   const { batchRoundTrips, singleStatementRoundTrips } = getRequestDataMetrics(event)
+   assert.deepEqual([batchRoundTrips, singleStatementRoundTrips], [1, 0])
+   return response
+  })
   app.post('/api/dashboard/orders/:order_id/fulfill', fulfillOrderRoute)
   app.post('/api/dashboard/orders/:order_id/ready', orderReadyRoute)
   app.get('/api/public/orders/:activity_id', publicOrderReceiptRoute)

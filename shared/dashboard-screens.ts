@@ -50,6 +50,7 @@ export interface DashboardScreen {
 }
 
 const INTEGRATIONS = ['facebook', 'instagram', 'discord', 'google-analytics', 'google-search-console', 'google-ads', 'meta-ads', 'vrbo', 'youtube']
+const TASK_FILTERS = ['?range', '?assignee', '?status', '?kind', '?location_id', '?after', '?q', '?search'] as const
 const OFFERING_SETUP = { view: 'offering_setup', take: ['?location_id', '?step', '?return_to', 'product_id'], index: true as const, meta: { tabs: false, dashboardFrame: true } as const }
 
 const website = (path: string, id: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path: `website/${path}`, id, view: 'website', screen: path, ...extra })
@@ -150,9 +151,9 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'payments/surcharge', id: 'organization-surcharge', view: 'payments', leaf: 'surcharge' },
   { path: 'payments/unpaid', id: 'organization-unpaid', view: 'payments', leaf: 'unpaid' },
 
-  { path: 'tasks', id: 'organization-tasks', component: 'layout', endpoint: '/api/dashboard/today', with: { document: 'true', view: 'tasks' }, take: ['org=@org', '?range', '?assignee', '?status', '?kind', '?location_id', '?after'], index: true, blank: true, meta: { tab: 'today' } },
-  { path: 'tasks/:task_id', id: 'organization-task', view: 'tasks', leaf: 'task', take: ['task_id', '?range', '?assignee', '?status', '?kind', '?location_id', '?after', '?back'], index: true, blank: true },
-  { path: 'tasks/:task_id/:task_leaf', id: 'organization-task-leaf', view: 'tasks', leaf: ':task_leaf', take: ['task_id'], validate: { param: 'task_leaf', values: ['complete', 'skip', 'decline', 'edit'] } },
+  { path: 'tasks', id: 'organization-tasks', component: 'layout', endpoint: '/api/dashboard/today', with: { document: 'true', view: 'tasks' }, take: ['org=@org', ...TASK_FILTERS], index: true, blank: true, meta: { tab: 'today' } },
+  { path: 'tasks/:task_id', id: 'organization-task', view: 'tasks', leaf: 'task', take: ['task_id', ...TASK_FILTERS, '?back'], index: true, blank: true },
+  { path: 'tasks/:task_id/:task_leaf', id: 'organization-task-leaf', view: 'tasks', leaf: ':task_leaf', take: ['task_id', ...TASK_FILTERS, '?back'], validate: { param: 'task_leaf', values: ['complete', 'skip', 'decline', 'edit'] } },
 
   { path: 'shipping', id: 'organization-shipping', view: 'shipping', leaf: 'index', index: true, name: 'cms.shipping_and_pickup', blank: true, meta: { tab: 'catalog', back: 'products' } },
   { path: 'shipping/pickup', id: 'shipping-pickup', view: 'shipping', leaf: 'pickup' },

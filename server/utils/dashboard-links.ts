@@ -106,6 +106,10 @@ export function pageEditorPath(orgSlug: string, page: { id: string }): string {
   return `${organizationBase(orgSlug)}/website/pages/${encodeURIComponent(page.id)}`
 }
 
+export function pageTranslationPath(orgSlug: string, page: { page_id: string; locale: string }): string {
+  return `${pageEditorPath(orgSlug, { id: page.page_id })}?${new URLSearchParams({ editMode: 'translations', locale: page.locale })}`
+}
+
 export function blogEditorPath(orgSlug: string, articleId: string): string {
   return `${organizationBase(orgSlug)}/website/blog/${encodeURIComponent(articleId)}`
 }

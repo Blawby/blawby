@@ -5,6 +5,12 @@ import type { AgreementScreen } from '~/shared/booking-agreement-screen'
 import { isCheckedKind, type CheckedKind } from '~/shared/catalog-routes'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 
+const invalidLabelKeys = {
+  money: 'cms.enter_a_valid_amount', url: 'cms.enter_a_valid_link', email: 'cms.please_enter_a_valid_email_address', number: 'cms.enter_a_valid_number',
+  date: 'cms.choose_a_valid_calendar_date', time: 'cms.enter_a_valid_time', datetime: 'cms.enter_a_valid_time', records: 'cms.complete_every_row',
+  navigation: 'cms.give_every_menu_item_a_link', palette: 'cms.enter_every_colour_as_hex',
+} satisfies Record<CheckedKind, string>
+
 /**
  * The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be
  * saved. A screen that uses a kind for another unit (a weight or a rate kept as a fixed decimal) names its own words, which are kept.
@@ -14,14 +20,9 @@ export function finishCatalogDocument<T extends CatalogScreenDocument | Agreemen
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
   document.required_label = platformText(locale, 'cms.this_field_is_required')
-  const invalid = {
-    money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), email: platformText(locale, 'cms.please_enter_a_valid_email_address'), number: platformText(locale, 'cms.enter_a_valid_number'),
-    date: platformText(locale, 'cms.choose_a_valid_calendar_date'), time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
-    navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
-  } satisfies Record<CheckedKind, string>
   for (const field of document.fields) {
-    if (field.figure?.money) field.invalid_label ??= invalid.money
-    else if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+    const kind = field.figure?.money ? 'money' : field.kind
+    if (isCheckedKind(kind)) field.invalid_label ??= platformText(locale, invalidLabelKeys[kind])
     if (field.text_editor && field.max_length) {
       field.invalid_label ??= platformText(locale, 'cms.text_is_too_long')
       field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })

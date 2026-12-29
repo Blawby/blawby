@@ -1,8 +1,8 @@
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import { addressFields } from '~/server/utils/address-fields'
-import { runOfferingSetup } from '~/server/utils/offering-setup-flow'
+import type { MemberPane } from '~/server/utils/dashboard-context'
+import { offeringSetupPane, type OfferingSetupResult } from '~/server/utils/offering-setup-flow'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -12,8 +12,12 @@ import type { OfferingSetupField } from '~/shared/offering-setup'
 const kinds = { text: 'text', textarea: 'textarea', money: 'text', number: 'text', date: 'date', time: 'time', choice: 'radio', country: 'select', select: 'select', timezone: 'select', photo: 'upload' } as const
 
 /** One step of a first-offering guide as a form: its answers post under `values`, and the server names the next step. */
-export async function readOfferingSetupScreen(event: H3Event, query: Record<string, unknown> = getQuery(event)): Promise<CatalogScreenDocument> {
-  const { response, organization } = await runOfferingSetup(event, query)
+export function offeringSetupScreenPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  const pane = offeringSetupPane(event, slug, query)
+  return { ...pane, read: async resources => offeringSetupDocument(event, query, await pane.read(resources)) }
+}
+
+function offeringSetupDocument(event: H3Event, query: Record<string, unknown>, { response, organization }: OfferingSetupResult): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const empty = { title: '', presentation: dashboardPresentation, rows: [], fields: [] }

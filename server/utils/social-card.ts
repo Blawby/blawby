@@ -24,10 +24,15 @@ export function hashSocialCardGenerationInput(value: string): string {
   return bytesToHex(sha256(new TextEncoder().encode(value)))
 }
 
+const publishedProductSql = (alias: string) => `EXISTS (SELECT 1 FROM product_publications pub
+  WHERE pub.product_id = ${alias}.id AND pub.organization_id = ${alias}.organization_id AND pub.published = 1)`
+
 const SOCIAL_CARD_OWNERS = {
   organization: { table: 'organization', tenant: 'o.id', filter: "o.status = 'active'" },
   business_location: { table: 'business_locations', tenant: 'o.organization_id', filter: "o.status = 'active'" },
-  product: { table: 'products', tenant: 'o.organization_id', filter: 'o.active = 1' },
+  product: { table: 'products', tenant: 'o.organization_id', filter: `CASE WHEN ${publishedProductSql('o')} THEN o.active = 1
+    ELSE EXISTS (SELECT 1 FROM media_placements mp WHERE mp.owner_type = 'product' AND mp.owner_id = o.id
+      AND mp.organization_id = o.organization_id AND mp.slot = 'social_card') END` },
   content_document: { table: 'content_documents', tenant: 'o.organization_id', filter: "o.kind IN ('page','article','social_post') AND EXISTS (SELECT 1 FROM content_documents root WHERE root.id = COALESCE(o.root_id, o.id) AND (root.kind = 'page' OR root.status = 'published') AND (root.kind != 'page' OR root.path != '/'))" },
   review: { table: 'reviews', tenant: 'o.organization_id', filter: "o.status = 'approved' AND o.organization_id IS NOT NULL" },
 } satisfies Record<string, { table: string; tenant: string; filter: string }>
@@ -318,9 +323,7 @@ function socialCardOwnerQuery(owner: SocialCardOwner): string {
         NULLIF(trim(p.description), '') AS description,
         'Product' AS label, NULL AS location
         FROM products p
-        JOIN product_publications pub ON pub.product_id = p.id
-          AND pub.organization_id = p.organization_id AND pub.published = 1
-        WHERE p.id = ? LIMIT 1`
+        WHERE p.id = ? AND ${publishedProductSql('p')} LIMIT 1`
     case 'content_document':
       return `SELECT d.organization_id,
         COALESCE(NULLIF(trim(d.title), ''), NULLIF(trim(substr(d.summary, 1, 80)), '')) AS title,

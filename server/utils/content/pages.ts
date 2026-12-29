@@ -1,6 +1,6 @@
 import { PAYMENTS_FEE_TERMS_HEADING, PAYMENTS_FEE_TERMS_PATH, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 import { HTTPError } from 'nitro';
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import {
   contentBlocksQuery,
@@ -27,6 +27,7 @@ import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
 import { assertExactCanonicalLocale, getPersistedSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
+import { localizationError } from '~/server/utils/localization-errors'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { buildMediaPlacementReplacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -263,7 +264,7 @@ export interface TenantPageScope {
 }
 
 export function pageRepresentationQuery(
-  target: string | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
+  target: string | BatchQuery | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
   organization?: string | { sql: string }, editor = false,
 ): BatchQuery {
   const scope = typeof organization === 'string' ? '?' : organization?.sql
@@ -272,9 +273,12 @@ export function pageRepresentationQuery(
       WHERE l.organization_id = v.organization_id AND l.locale = v.locale
         AND (v.row_role = 'root' OR l.status = 'published'))
       THEN p.path END AS public_path` : ''
-  const where = typeof target === 'string' ? 'v.id = ?'
-    : `${'product_id' in target ? 'p.product_id' : 'p.path'} = ? AND v.locale = ${typeof target.locale === 'string' ? '?' : target.locale.sql}
-        ${target.preview ? '' : `AND ${publicTenantPageSql('p')}`}`
+  const byRoute = typeof target !== 'string' && 'locale' in target
+  const where = byRoute ? {
+    query: `${'product_id' in target ? 'p.product_id' : 'p.path'} = ? AND v.locale = ${typeof target.locale === 'string' ? '?' : target.locale.sql}
+        ${target.preview ? '' : `AND ${publicTenantPageSql('p')}`}`,
+    params: ['product_id' in target ? target.product_id : target.path, ...(typeof target.locale === 'string' ? [target.locale] : target.locale.params ?? [])],
+  } : bound(target)
   return {
     query: `SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path, p.path AS source_path,
       v.title, v.summary, p.product_id, v.kind, v.row_role, v.root_id, v.created_at,
@@ -282,22 +286,22 @@ export function pageRepresentationQuery(
       FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id)
         AND p.row_role = 'root' AND p.kind = 'page' AND p.organization_id = v.organization_id
       ${coverJoinSql('v')}
-      WHERE v.row_role IN ('root','representation') AND v.kind = 'page' AND ${where} ${scope ? `AND v.organization_id = ${scope}` : ''} LIMIT 1`,
-    params: [...(typeof target === 'string' ? [target] : ['product_id' in target ? target.product_id : target.path, ...(typeof target.locale === 'string' ? [target.locale] : target.locale.params ?? [])]),
-      ...(typeof organization === 'string' ? [organization] : [])],
+      WHERE v.row_role IN ('root','representation') AND v.kind = 'page' AND ${byRoute ? where.query : `v.id = ${where.query}`} ${scope ? `AND v.organization_id = ${scope}` : ''} LIMIT 1`,
+    params: [...where.params, ...(typeof organization === 'string' ? [organization] : [])],
   }
+}
+
+function configuredPageLocaleQuery(organizationId: string | { sql: string }, locale: string): BatchQuery {
+  const org = typeof organizationId === 'string' ? bound(organizationId) : { query: organizationId.sql, params: [] }
+  // Authoring can read and write a configured language before it is published.
+  return { query: `SELECT locale FROM organization_locales WHERE organization_id = ${org.query} AND locale = ?`, params: [...org.params, locale] }
 }
 
 async function resolveLocale(db: DbClient, organizationId: string, locale?: string | null): Promise<string> {
   if (locale?.trim()) {
     const exactLocale = assertExactCanonicalLocale(locale)
-    const row = await queryFirst<{ locale: string } | null>(
-      db,
-      // Authoring: a language being translated is `disabled` until it is
-      // published, and its pages have to be writable before then.
-      'SELECT locale FROM organization_locales WHERE organization_id = ? AND locale = ? LIMIT 1',
-      [organizationId, exactLocale],
-    )
+    const { query, params } = configuredPageLocaleQuery(organizationId, exactLocale)
+    const row = await queryFirst<{ locale: string } | null>(db, query, params)
     if (!row) notFound('Locale is not configured for this organization')
     return row.locale
   }
@@ -406,7 +410,7 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
     ` WHERE v.id IN (SELECT id FROM content_documents WHERE ${representations}) ORDER BY p.sort_order ASC, v.title ASC`,
   ].join('\n')
   const queries = [
-    locale ? { query: `SELECT locale FROM organization_locales WHERE organization_id = ${org} AND locale = ?`, params: [...orgParams, locale] } : sourceLocaleQuery(organizationId),
+    locale ? configuredPageLocaleQuery(organizationId, locale) : sourceLocaleQuery(organizationId),
     { query: `SELECT theme_id FROM organization WHERE id = ${org}`, params: orgParams },
     { query: pages, params },
     mediaPlacementsQuery({ organizationId, ownerType: 'content_document', owners: {
@@ -480,14 +484,40 @@ function tenantPageBlocksFromRows([blocks, media]: Awaited<ReturnType<typeof exe
 }
 
 export function prepareTenantPageEditorSnapshot(variantId: string, organization?: string | { sql: string }, editor = false) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor), editor)
+  return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor), editor ? 'editor' : 'page')
+}
+
+/** The page editor's source and requested representation, including unpublished authoring material. */
+export function prepareTenantPageTranslation(organization: string | { sql: string }, pageId: string, requestedLocale: string) {
+  const source = prepareTenantPageSnapshot(pageRepresentationQuery(pageId, organization), 'translation')
+  const translation = prepareTenantPageSnapshot(pageRepresentationQuery({
+    query: "(SELECT id FROM content_documents WHERE root_id = ? AND row_role = 'representation' AND locale = ?)",
+    params: [pageId, requestedLocale],
+  }, organization), 'translation')
+  const queries = [sourceLocaleQuery(organization), ...source.queries,
+    configuredPageLocaleQuery(organization, requestedLocale), ...translation.queries]
+
+  return {
+    queries,
+    read(results: D1Result[], organizationId: string) {
+      const sourceLocale = sourceLocaleFromRows(organizationId, results[0]!.results).locale
+      const localeIndex = 1 + source.queries.length
+      const page = source.read(results.slice(1, localeIndex))?.page
+      if (!page || page.id !== page.page_id || page.locale !== sourceLocale) throw new HTTPError({ statusCode: 404, message: 'The source page is unavailable.' })
+      const locale = assertExactCanonicalLocale(requestedLocale)
+      if (locale === sourceLocale) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
+      if (!results[localeIndex]!.results.length) notFound('Locale is not configured for this organization')
+      const variant = translation.read(results.slice(localeIndex + 1))?.page ?? null
+      return { source: page, variant }
+    },
+  }
 }
 
 export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), false)
+  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), 'page')
 }
 
-function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
+function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | 'translation') {
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const pageWithFaq = { sql: `(SELECT path FROM page_scope WHERE EXISTS (
@@ -495,7 +525,8 @@ function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
       AND json_extract(b.data_json, '$.source') = 'page_qa'))` }
   const locale = { sql: '(SELECT locale FROM page_scope)' }
   const material = tenantPageBlockQueries(scoped, document)
-  if (editor) material.push(qaListQuery(scoped, null, locale, true, pageWithFaq), publicLocalizationsQuery(scoped, locale))
+  if (mode !== 'page') material.push(qaListQuery(scoped, null, locale, true, pageWithFaq))
+  if (mode === 'editor') material.push(publicLocalizationsQuery(scoped, locale))
   return {
     statement: page,
     queries: [
@@ -510,11 +541,11 @@ function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
       const row = result!.results[0] as (PageRepresentationRow & ContentDocumentRow & { public_path?: string | null; source_path: string | null }) | undefined
       if (!row) return null
       const blocks = tenantPageBlocksFromRows([blockRows!, mediaRows!])
-      if (editor && row.id !== row.page_id) {
+      if (mode === 'editor' && row.id !== row.page_id) {
         const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
         for (const block of blocks) block.media = projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations)
       }
-      const faq = editor ? faqRows!.results as QaDocument[] : undefined
+      const faq = mode !== 'page' ? faqRows!.results as QaDocument[] : undefined
       if (faq?.length) for (const block of blocks) {
         if (block.type === 'faq' && block.data.source === 'page_qa' && (!Array.isArray(block.data.items) || !block.data.items.length)) {
           block.data.items = faq.map(qa => ({ title: qa.question, description: qa.answer ?? '' }))

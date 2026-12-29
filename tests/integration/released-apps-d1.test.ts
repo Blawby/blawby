@@ -14,6 +14,7 @@ import { addLocalDays } from '../../shared/calendar-date.ts'
 import { formatCalendarDate, formatCalendarRange, localDateAt } from '../../utils/timezone.ts'
 import { checkoutPaid } from '../../shared/stripe-ga4.ts'
 import { resolveDashboardRoute } from '../../shared/dashboard-route.ts'
+import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import bookingSearchRoute from '../../server/api/dashboard/bookings/search.get.ts'
@@ -51,6 +52,7 @@ import migrationPreviewRoute from '../../server/api/dashboard/stays/migration/pr
 import migrationVerifyRoute from '../../server/api/dashboard/stays/migration/verify.post.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
 import webAuthorizationRoute from '../../server/api/dashboard/web-authorization.ts'
+import postLoginRoute from '../../server/api/post-login.get.ts'
 import productRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].get.ts'
 import productSaveRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].patch.ts'
 import discordRoute from '../../server/api/organizations/[organization_id]/integrations/discord/channels.get.ts'
@@ -130,6 +132,7 @@ async function boot(t: TestContext) {
   const signed = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password: PASSWORD }, asResponse: true })
   assert.equal(signed.status, 200)
   const token = signed.headers.get('set-auth-token')
+  const browserCookie = signed.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
   const original = globalThis.fetch
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
@@ -140,6 +143,7 @@ async function boot(t: TestContext) {
   })
   const app = new H3()
   app.use(appVersion)
+  app.get('/api/post-login', postLoginRoute)
   app.get('/api/account/screen', accountScreenRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
   app.get('/api/dashboard/bookings/search', bookingSearchRoute)
@@ -201,7 +205,7 @@ async function boot(t: TestContext) {
   }
   const home = (name: string) => createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: { kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
     stay: { location_id: 'cabin', check_in_time: '16:00', check_out_time: '11:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-owner' } } })
-  return { db, env, queue, run, call, send, home }
+  return { db, env, queue, run, call, send, home, browserCookie }
 }
 
 test('Swift ChoicesRead: a linked Google account’s properties, sites and channels', { timeout: 120_000 }, async (t) => {
@@ -731,32 +735,47 @@ test('Swift InsightsPage: orders in two currencies read in the business’s own'
   assert.deepEqual((await call('GET', reviews)).list.reviews.map((review: { content: string; status: null }) => [review.content, review.status]), [['Quiet.', null]])
 })
 
-test('Swift DashboardDestination: Today’s rent and payments cards open their own screens on the web', { timeout: 120_000 }, async (t) => {
-  const { call, home, db, env, run } = await boot(t)
+test('Swift Today: the rent card opens its payment setup, guest email and money request screens on the web', { timeout: 120_000 }, async (t) => {
+  const { call, send, home, db, env, run, browserCookie } = await boot(t)
   const manager = { organizationId: ORG, actorId: OWNER, manage: true }
   const cabin = await home('Garden studio')
   const today = localDateAt(new Date(), 'America/Denver')
   const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'lease', guest_name: 'Dylan', check_in_date: addLocalDays(today, -40), check_out_date: addLocalDays(today, 120), adults: 1, total_minor: 900_000 })
   const lease = await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 180_000, rent_due_day: 1 }, 'en')
-  const card = async (path: string) => {
-    const { screen } = await call('GET', `/api/dashboard/today?org=${ORG}&range=today&document=true`)
-    const link = [...JSON.stringify(screen).matchAll(/"to":"([^"]+)"/g)].map(match => match[1]!).find(to => to.startsWith(`/dashboard/${ORG}/${path}`))
-    assert.ok(link, `Today opens ${path}`)
-    return new URL(resolveDashboardRoute(link)!.documentPath!, 'https://proof.example')
+  const base = `/dashboard/${ORG}`
+  const card = async (destination: string) => {
+    const { screen } = todayScreenResponseSchema.parse(await call('GET', `/api/dashboard/today?org=${ORG}&range=today&document=true`))
+    const action = screen.layout.body.children?.filter(node => node.role === 'list')
+      .flatMap(list => list.children ?? []).find(node => node.id === `today-item:unpaid:${stay.id}`)?.action
+    assert.ok(action?.kind === 'route' && action.presentation === 'external', 'The rent card opens the browser')
+    assert.equal(action.to, `https://proof.example/api/post-login?${new URLSearchParams({ redirect: destination })}`)
+    const redirected = await send('GET', action.to, { cookie: browserCookie })
+    assert.equal(redirected.status, 302)
+    const location = redirected.headers.get('location')
+    assert.ok(location)
+    assert.equal(location, destination)
+    const route = resolveDashboardRoute(location)
+    assert.equal(route?.org, ORG)
+    assert.ok(route?.documentPath)
+    return route.documentPath
   }
-  const open = async (url: URL) => await call('GET', url.pathname + url.search, undefined, 200, 'dashboard')
+  const open = async (path: string) => {
+    const response = await send('GET', path, { cookie: browserCookie })
+    assert.equal(response.status, 200, await response.clone().text())
+    return response.json()
+  }
   // The rent card asks a business that takes no payments to set them up, and one that does for the guest's email, then to request the money.
-  const payments = await open(await card('billing/payments'))
+  const payments = await open(await card(`${base}/billing/payments?from=today`))
   assert.equal(payments.redirect_to, undefined)
-  assert.ok(payments.pinned_action.to)
+  assert.equal(payments.pinned_action?.to, `${base}/billing/upgrade?service=payments&from=today`)
   env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = 'pk_test_released_apps'
   await run("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub', 'business', ?, 'active')", ORG)
   await run("INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, livemode, country, status, card_payments_status, fee_mode, stripe_refreshed_at, created_at, updated_at) VALUES ('connected', ?, 'acct_inn', 0, 'US', 'ready', 'active', 'standard', ?, ?, ?)", ORG, NOW, NOW, NOW)
-  const guest = await open(await card(`bookings/${stay.id}/guest`))
+  const guest = await open(await card(`${base}/bookings/${stay.id}/guest?${new URLSearchParams({ back: base })}`))
   assert.ok(guest.fields.some((field: { key: string }) => field.key === 'guest_email'))
   await updateStay(db, env, manager, stay.id, { version: lease.version, guest_email: 'dylan@proof.example' }, 'en')
-  const request = await card(`bookings/${stay.id}/payment`)
-  assert.equal(request.searchParams.get('rent_action'), 'request')
+  const request = await card(`${base}/bookings/${stay.id}/payment?rent_action=request`)
+  assert.equal(new URL(request, 'https://proof.example').searchParams.get('rent_action'), 'request')
   // The amount is refused above what is owed; owing less than the minimum charge, it is refused with the minimum, since no amount can be sent.
   const amount = async () => (await open(request)).fields.find((field: { key: string }) => field.key === 'amount_minor') as { max: number; invalid_label: string }
   const owed = await amount()

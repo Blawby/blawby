@@ -14,7 +14,7 @@ import guidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.post.ts
 import removeGuidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.delete.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { getLocation } from '../../server/utils/location-management.ts'
-import { getProduct } from '../../server/utils/product-management.ts'
+import { createProduct, getProduct } from '../../server/utils/product-management.ts'
 import { cancelStay, createStay, publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
 import { executeBatch } from '../../server/db/index.ts'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
@@ -375,12 +375,64 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // Remove listing deletes an unfinished home: its setup wrote one draft row, none is left, and the guide opens empty.
     assert.equal((await guided({ action: 'exit', step: 'title', answers, idempotency_key: 'guided-remove' })).status, 200)
     assert.equal(await count('stay_home_setup_drafts'), 1)
-    const removeDraft = () => app.request(Object.assign(new Request(`${BASE}/api/dashboard/stay-homes/setup?org=org`, { method: 'DELETE', headers: { cookie: owner, origin: BASE } }),
+    const removeDraft = (cookie = owner, { path, method } = { path: '/api/dashboard/stay-homes/setup?org=org', method: 'DELETE' }) => app.request(Object.assign(new Request(BASE + path, { method, headers: { cookie, origin: BASE } }),
       { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal((await removeDraft()).status, 200)
     assert.equal(await count('stay_home_setup_drafts'), 0)
+    await db.prepare("UPDATE member SET role = 'property_manager' WHERE id = 'm-helper'").run()
+    const manager = await cookieFor('helper')
+    const stayChoices = await call(manager, 'GET')
+    assert.equal(stayChoices.status, 200)
+    assert.equal(stayChoices.body.manage, true)
+    const draft = await call(manager, 'POST', { action: 'exit', step: 'title', answers, idempotency_key: 'manager-draft' }, 'setup')
+    assert.deepEqual(refusal(draft), { status: 403, code: 'STAY_ROLE_REQUIRED' })
+    assert.equal(await count('stay_home_setup_drafts'), 0)
     assert.equal((await guided({})).body.draft, null)
     assert.equal((await removeDraft()).status, 409)
+
+    // The same seat can discard a draft it saved before losing provisioning permission.
+    const tour = await createProduct(db, { env, organizationId: ORG, actor: { actorId: 'owner' }, product: { kind: 'experience', name: 'Canyon tour' } })
+    await db.prepare("UPDATE member SET role = 'admin' WHERE id = 'm-helper'").run()
+    assert.equal((await call(manager, 'POST', { action: 'exit', step: 'title', answers, idempotency_key: 'manager-draft' }, 'setup')).status, 200)
+    await db.prepare("UPDATE member SET role = 'property_manager' WHERE id = 'm-helper'").run()
+    assert.equal((await removeDraft()).status, 409)
+    const managerCatalog = async (kind: 'stay' | 'all' = 'stay') => {
+      const query = new URLSearchParams({ org: 'org', document: 'true' })
+      if (kind === 'stay') query.set('kind', kind)
+      const response = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/catalog?${query}`, { headers: { cookie: manager, origin: BASE } }),
+        { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200)
+      return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    const catalog = await managerCatalog()
+    const ownDraft = catalog.intro?.rows.find(row => row.id === 'add-home')
+    assert.equal(ownDraft?.label, 'Draft')
+    assert.equal(ownDraft?.to, undefined)
+    assert.equal(ownDraft?.native, undefined)
+    assert.deepEqual(catalog.header_actions?.map(action => action.id), ['search'])
+    assert(ownDraft?.menu)
+    assert.equal(ownDraft.menu.length, 1)
+    const [remove] = ownDraft.menu
+    assert.equal(remove?.label, 'Remove listing')
+    const action = remove?.action
+    assert(action?.kind === 'request')
+    assert.deepEqual(action.requests, [{ path: '/api/dashboard/stay-homes/setup?org=org', method: 'DELETE' }])
+    assert.equal(action.confirm?.title, 'Remove this listing?')
+
+    const all = await managerCatalog('all')
+    assert.equal(all.active_filter, 'all')
+    assert(all.cards?.some(row => row.id === made.product_id && row.native === 'stay'))
+    assert(all.cards?.some(row => row.id === tour.id && row.native === 'offering'))
+    const mixedDrafts = all.intro?.rows.filter(row => row.id === 'add-home') ?? []
+    assert.deepEqual(mixedDrafts, [ownDraft], 'mixed All shows the same removal-only Draft as Stay')
+    const mixedAction = mixedDrafts[0]?.menu?.[0]?.action
+    assert(mixedAction?.kind === 'request')
+    const [request] = mixedAction.requests
+    assert(request)
+    assert.equal((await removeDraft(manager, request)).status, 200)
+    assert.equal(await count('stay_home_setup_drafts'), 0)
+    assert.equal((await managerCatalog()).intro?.rows.some(row => row.id === 'add-home') ?? false, false)
+    assert.equal((await managerCatalog('all')).intro?.rows.some(row => row.id === 'add-home') ?? false, false)
 
     // Imported durations may predate the editor's choices. Read the stored value in the signed document, then save a different rule.
     const legacy = { booking_lead_time: 36, max_days_notice: 45, turnover_days: 3 }

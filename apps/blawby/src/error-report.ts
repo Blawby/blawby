@@ -3,9 +3,10 @@ import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import { BROWSER_ERROR_PATH, confirmErrorReport, expoErrorReport, type ExpoErrorReport } from '../../../shared/error-telemetry'
 import { recordBrowserError } from '../../../shared/report-browser-error'
-import { api } from './api'
+import { api, isDepartedPageRead } from './api'
 
 export async function reportExpoError(error: unknown, context: ExpoErrorReport['context'], pathname = '/dashboard'): Promise<void> {
+  if (isDepartedPageRead(error)) return
   const platform = Platform.OS
   const report: ExpoErrorReport = expoErrorReport(error, context, { event_id: uuid.v4(), platform, path: platform === 'web' ? window.location.pathname : pathname })
   if (platform === 'web') {

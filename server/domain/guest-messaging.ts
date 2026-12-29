@@ -358,41 +358,48 @@ export function scheduledGuestMessage(row: ScheduledGuestMessageRow, locale = 'e
   return { ...message, error_code }
 }
 
-/** The outbox rows a member may see: automatic messages for managers, and their own send-later replies. */
-export function visibleScheduledMessagesSql(alias: string, access: StayAccess): { query: string; params: [number, string] } {
-  return { query: `((${alias}.author_user_id IS NULL AND ? = 1) OR ${alias}.author_user_id = ?)`, params: [access.manage ? 1 : 0, access.actorId] }
-}
-
 /** The outbox, newest first: every automatic message for managers, and each member's own send-later replies. */
 export async function listScheduledGuestMessages(db: DbClient, principal: MemberAccessPrincipal, query: MessageListQuery, conversationId: string | null, productId: string | null = null, locale = 'en') {
   const access = await stayAccessFor(principal)
   if (conversationId !== null) await assertConversationAccess(db, principal, conversationId, true)
-  const visible = visibleScheduledMessagesSql('m', access)
-  const rows = await queryAll<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL}
-    WHERE m.organization_id = ? AND m.task_id IS NULL AND ${visible.query} ${conversationId === null ? '' : `AND ${SCHEDULED_MESSAGE_CONVERSATION_SQL} = ?`}
-      ${productId === null ? '' : 'AND m.product_id = ?'}
-    ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`,
-  [access.organizationId, ...visible.params, ...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset])
-  const page = messageListPage(rows.map(row => scheduledGuestMessage(row, locale)), query)
-  return { messages: page.items, pagination: page.pagination }
+  const plan = prepareScheduledGuestMessageList(query, conversationId, productId, access)
+  return plan.read(await queryAll<ScheduledGuestMessageRow>(db, plan.statement.query, plan.statement.params), locale)
 }
 
 /**
- * The outbox as a screen's batch reads it, under the viewer's membership: every automatic message for a member who manages operations,
+ * The outbox under the viewer's membership: every automatic message for a member who manages operations,
  * and each member's own send-later replies. A conversation named is checked by the caller.
  */
+export function prepareScheduledGuestMessageList(query: MessageListQuery, conversationId: string | null, productId: string | null, access?: StayAccess) {
+  const organization = access ? '?' : BATCH_VIEWER.organization
+  const actor = access ? '?' : BATCH_VIEWER.user
+  const manages = access ? '? = 1' : roleMatchesSql(BATCH_VIEWER.role, rolesAllowing({ operations: ['update'] }))
+  const statement = {
+    query: `${SCHEDULED_MESSAGE_VIEW_SQL}
+      WHERE m.organization_id = ${organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${actor})
+        ${conversationId === null ? '' : `AND ${SCHEDULED_MESSAGE_CONVERSATION_SQL} = ?`} ${productId === null ? '' : 'AND m.product_id = ?'}
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`,
+    params: [...(access ? [access.organizationId, access.manage ? 1 : 0, access.actorId] : []),
+      ...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset],
+  }
+  return {
+    statement,
+    read(rows: ScheduledGuestMessageRow[], locale: string) {
+      const page = messageListPage(rows.map(row => scheduledGuestMessage(row, locale)), query)
+      return { messages: page.items, pagination: page.pagination }
+    },
+  }
+}
+
 export function prepareScheduledGuestMessages(query: MessageListQuery, conversationId: string | null, productId: string | null) {
-  const manages = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
+  const { statement } = prepareScheduledGuestMessageList(query, conversationId, productId)
   return {
     statement: { query: `SELECT scheduled.*, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone,
       CASE WHEN c.kind = 'booking' AND c.booking_id = b.id AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')}
-        AND ${conversationMemberSql('c', BATCH_VIEWER.user, 'booking')} AND ${conversationBookingDetailsSql('b', BATCH_VIEWER.member, BATCH_VIEWER.role!)}
+        AND ${conversationMemberSql('c', BATCH_VIEWER.user, 'booking')} AND ${conversationBookingDetailsSql('b', BATCH_VIEWER.member, BATCH_VIEWER.role)}
         THEN b.id END AS readable_booking_id,
       CASE WHEN scheduled.booking_id IS NULL THEN NULL ELSE ${guestMessageBookingJsonSql('b')} END AS booking, sent.body AS sent_body
-    FROM (${SCHEDULED_MESSAGE_VIEW_SQL}
-    WHERE m.organization_id = ${BATCH_VIEWER.organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${BATCH_VIEWER.user})
-      ${conversationId === null ? '' : `AND ${SCHEDULED_MESSAGE_CONVERSATION_SQL} = ?`} ${productId === null ? '' : 'AND m.product_id = ?'}
-    ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?) scheduled
+    FROM (${statement.query}) scheduled
     LEFT JOIN conversations c ON c.organization_id = scheduled.organization_id AND c.id = scheduled.conversation_id
     LEFT JOIN bookings b ON b.organization_id = scheduled.organization_id AND b.id = COALESCE(scheduled.booking_id, c.booking_id)
     LEFT JOIN product_sessions ps ON ps.organization_id = scheduled.organization_id AND ps.id = COALESCE(b.product_session_id, c.product_session_id)
@@ -400,7 +407,7 @@ export function prepareScheduledGuestMessages(query: MessageListQuery, conversat
     LEFT JOIN organization o ON o.id = scheduled.organization_id
     ${guestMessageBookingJoinsSql('b')}
     LEFT JOIN messages sent ON sent.organization_id = scheduled.organization_id AND sent.id = scheduled.message_id
-    ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
+    ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: statement.params },
     read(result: D1Result) {
       const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null; booking: string | null; sent_body: string | null; readable_booking_id: string | null })[]
       const page = messageListPage(rows.map(row => {

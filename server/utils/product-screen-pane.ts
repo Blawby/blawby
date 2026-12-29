@@ -61,7 +61,7 @@ export async function readProductScreen(event: H3Event, business: { slug: string
  */
 function productReadPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null, leaf: ProductReadLeaf | null): MemberPane<CatalogScreenDocument> {
   const field = productFieldScreen(screen)
-  const product = prepareDashboardProductRead(productId)
+  const product = prepareDashboardProductRead(productId, true, undefined, { editCollections: screen === 'collections' })
   const own = product.queries.length
   return { slug, statements: [...product.queries, ...leaf?.statements ?? []], read: async resources => {
     const read = await product.read(resources.rows.slice(0, own), { ...resources, locale: applicationLocale(event) }, field ? locationId : null)

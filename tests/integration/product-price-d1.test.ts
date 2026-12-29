@@ -29,6 +29,7 @@ import { groupProductsByCollection } from '../../utils/product-presentation.ts'
 import { CapacityUnavailableError, claimSessionCapacity, getScheduleSession, sessionMoveQuery, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { loadPublicSiteProductDetail, loadPublicProductDetail, loadPublicProductSessions } from '../../server/utils/public-products.ts'
 import { readPublicProductAvailability } from '../../server/utils/public-session-booking.ts'
+import { listSocialCardOwners } from '../../server/utils/social-card.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -252,7 +253,11 @@ test('merchant activation, organization publication, and location publication ar
   const { runtime, db } = await boot()
   try {
     const product = await createProduct(db, { organizationId: ORG, actor: ACTOR, product: { kind: 'dish', name: 'Pad Thai' } })
+    assert.deepEqual((await listSocialCardOwners(db, { organizationId: ORG })).filter(owner => owner.owner_type === 'product').map(owner => owner.owner_id),
+      [], 'an active unpublished product without a card is skipped')
     await setProductPublication(db, { organizationId: ORG, productId: product.id, published: true, actor: ACTOR })
+    assert.deepEqual((await listSocialCardOwners(db, { organizationId: ORG })).filter(owner => owner.owner_type === 'product').map(owner => owner.owner_id),
+      [product.id], 'an active published product is selected')
     await setProductLocation(db, { organizationId: ORG, productId: product.id, locationId: 'loc-a', published: true, active: true, actor: ACTOR })
 
     await updateProduct(db, { organizationId: ORG, productId: product.id, patch: { active: false }, actor: ACTOR })
@@ -408,6 +413,8 @@ test('deletion respects the canonical page', { timeout: 120_000 }, async () => {
       VALUES ('doc-1', ?, 'page', 'root', 'en', ?, 'One', '/one', 0, '{"page_type":"custom"}', ?, ?)`).bind(ORG, id, NOW, NOW).run()
     await db.prepare("INSERT INTO media_assets (id, organization_id, kind, provider, source) VALUES ('src-1-photo', ?, 'image', 'cloudflare_r2', 'uploaded')").bind(ORG).run()
     await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id) VALUES ('src-1-card', ?, 'product', ?, 'social_card', 'src-1-photo')").bind(ORG, id).run()
+    assert.equal((await listSocialCardOwners(db, { organizationId: ORG })).some(owner => owner.owner_type === 'product' && owner.owner_id === id),
+      true, 'an unpublished product with a card is selected so the card can be cleared')
     await deleteProduct(db, { organizationId: ORG, productId: id, env, actorId: ACTOR.actorId })
     assert.equal(await db.prepare("SELECT count(*) n FROM content_documents WHERE id='doc-1'").first<number>('n'),0)
     assert.equal(await db.prepare("SELECT count(*) n FROM media_placements WHERE owner_type='product' AND owner_id=?").bind(id).first<number>('n'), 0, 'its pictures went with it')

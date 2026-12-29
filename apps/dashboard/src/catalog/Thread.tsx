@@ -436,6 +436,19 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
     style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
 
+  const renderNotificationFailures = (entry: ConversationMessage, mine: boolean) => {
+    if (conversation.kind !== 'team') return null
+    const failed = entry.deliveries.filter(delivery => delivery.status === 'failed')
+    if (!failed.length) return null
+    const reasons = [...new Set(failed.flatMap(delivery => delivery.error ? [delivery.error] : []))]
+    const expanded = deliveryDetails === entry.id
+    return <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+      <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: failed.length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: failed.length }) })}
+        {reasons.length ? <Text accessibilityRole="button" aria-expanded={expanded} style={{ textDecorationLine: 'underline' }} onPress={() => setDeliveryDetails(expanded ? null : entry.id)}>{` · ${L('cms.delivery_error_details')}`}</Text> : null}</Text>
+      {expanded ? reasons.map(reason => <Text key={reason} style={{ fontSize: 12, color: ink.secondary }}>{reason}</Text>) : null}
+    </View>
+  }
+
   const renderRun = (row: Extract<Row, { type: 'run' }>) => {
     const first = row.runs[0]!
     const team = conversation.kind === 'team'
@@ -450,6 +463,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: entry.photos.length })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} />
         {page.job_responses?.[entry.id] ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.accept'), () => void respond(entry.id, 'accept'), closing)}{button(L('cms.can_t_do_it'), () => setDeclining(entry.id), closing)}</View> : null}
         {page.job_actions?.[entry.id] && !page.job_responses?.[entry.id] ? button(page.job_checklists?.includes(entry.id) ? L('cms.open_checklist') : L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
+        {renderNotificationFailures(entry, row.mine)}
       </View>
       : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
@@ -499,16 +513,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {/* A message Blawby sent on the business's behalf says so under it, with where it is managed, as Airbnb's "Sent via hosting software · Manage". */}
         {!team && entry.automatic && !data.personal ? <Text testID="conversation-sent-automatically" style={{ fontSize: 12, color: ink.secondary }}>{L('cms_metadata.messages.sent_automatically')}
           {scheduledTo ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => open(scheduledTo)}>{` · ${L('cms.manage')}`}</Text> : null}</Text> : null}
-        {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? (() => {
-          const failed = entry.deliveries.filter(delivery => delivery.status === 'failed')
-          const reasons = [...new Set(failed.flatMap(delivery => delivery.error ? [delivery.error] : []))]
-          const expanded = deliveryDetails === entry.id
-          return <View style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
-            <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: failed.length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: failed.length }) })}
-              {reasons.length ? <Text accessibilityRole="button" aria-expanded={expanded} style={{ textDecorationLine: 'underline' }} onPress={() => setDeliveryDetails(expanded ? null : entry.id)}>{` · ${L('cms.delivery_error_details')}`}</Text> : null}</Text>
-            {expanded ? reasons.map(reason => <Text key={reason} style={{ fontSize: 12, color: ink.secondary }}>{reason}</Text>) : null}
-          </View>
-        })() : null}
+        {renderNotificationFailures(entry, row.mine)}
       </View>})}
     </View>
   }

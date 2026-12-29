@@ -47,21 +47,26 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
   getEventContext(event).dashboardPageAssembly = true
   const expo = await readPage()
   const requested = url.pathname + url.search
-  const levels = 'paint' in answer ? resolveDashboardLevels(answer.paint.url) : []
+  const levels = 'paint' in answer ? answer.levels : []
   // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
-  // Consume the server's destination before Expo reads window.location. The actual viewport decides whether a beside pane fits.
+  // The viewport may open a beside pane. A normalized URL is already in the payload.
   const entryAddress = level && (level.id === CONVERSATION_LEVEL_ID || level.id === ACCOUNT_CONVERSATION_LEVEL_ID || level.id === 'organization-billing') && 'paint' in answer && answer.paint.opened[0]
-  const entryScript = 'paint' in answer && (entryAddress || answer.paint.url !== requested) ? `<script>
+  const entryScript = entryAddress ? `<script>
 {
   const element = document.getElementById(${JSON.stringify(DASHBOARD_PAYLOAD_ELEMENT)})
   const payload = JSON.parse(element.textContent)
-  ${entryAddress ? `if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) payload.paint.url = payload.paint.opened.shift()` : ''}
+  if (matchMedia(${JSON.stringify(dashboardWidthQueries.lg)}).matches) payload.paint.url = payload.paint.opened.shift()
   if (payload.paint.url !== location.pathname + location.search) {
     history.replaceState(history.state, '', payload.paint.url + location.hash)
     element.textContent = JSON.stringify(payload)
   }
+}
+</script>` : 'paint' in answer && answer.paint.url !== requested ? `<script>
+{
+  const url = ${JSON.stringify(answer.paint.url).replace(/</g, '\\u003c')}
+  if (url !== location.pathname + location.search) history.replaceState(history.state, '', url + location.hash)
 }
 </script>` : ''
   const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
@@ -126,12 +131,14 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>${entryScript}</body>`)
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
-    const editorScripts = homes
-      ? [...new Set([...expo.screens.catalog!, ...expo.routes['[...path]']!])]
-        .filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src))
+    const idleScripts = homes
+      ? [...new Set([
+        ...expo.screens.catalog!, ...expo.routes['[...path]']!,
+        ...expo.screens.today!, ...expo.routes.messages!,
+      ])].filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src) && !conversationScripts.includes(src))
       : []
     html = writeDashboardStaticFrame(html, workspace, levels, document,
-      { unread: dashboardInitialUnread(payload), todayWork: answer.context?.workspaces.find(({ id }) => id === answer.context!.organization.id)?.has_today_work }, answer.paint.account, payload.app_words, url, editorScripts, expo.entry)
+      { unread: dashboardInitialUnread(payload), todayWork: answer.context?.workspaces.find(({ id }) => id === answer.context!.organization.id)?.has_today_work }, answer.paint.account, payload.app_words, url, idleScripts, expo.entry)
   } else html = dashboardNavSymbols(html)
   return new Response(html, {
     status,

@@ -208,16 +208,28 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const answer = await sent
     expect(answer.status(), await answer.text()).toBe(200)
-    await expect(page.getByText(/Awaiting payment/)).toBeVisible()
+    const history = `${bookingEditorPath(tenant.slug, bookingId)}/payment?rent_action=history`
+    const changeAmount = page.getByTestId('catalog-request-money').getByText('Change the amount', { exact: true })
+    const expectPaymentHistory = async () => {
+      await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === history)
+      await expect(page.getByRole('heading', { name: 'Payments', exact: true })).toBeVisible()
+      await expect(page.getByText(/Awaiting payment/)).toBeVisible()
+      await expect(changeAmount).toBeVisible()
+      await expect(amount).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toHaveCount(0)
+    }
+    await expectPaymentHistory()
     await picture('reservation-awaiting')
     // The open request is changed from what it asks for now.
-    await page.getByTestId('catalog-request-money').getByText('Change the amount', { exact: true }).click()
+    await changeAmount.click()
     await expect(amount).toHaveValue(/^15,?000(\.00)?$/)
     await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Thank you for staying with us.')
     await picture('sheet-change')
     await page.goto(`/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Money requested · ')
     await picture('today-after')
+    await card.click()
+    await expectPaymentHistory()
 
     // The guest opens the link of the message they were sent.
     const booked = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })

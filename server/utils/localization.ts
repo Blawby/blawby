@@ -202,13 +202,13 @@ export async function assertOrganizationLanguage(
 }
 
 type OrganizationLanguageRow = OrganizationLanguageStateRow & { organization_slug: string | null }
-const organizationLanguageQuery = (organizationId: string, locale: string): BatchQuery => ({ query: `
+const organizationLanguageQuery = (organization: string | { sql: string }, locale: string): BatchQuery => ({ query: `
     SELECT sl.status AS locale_status, o.slug AS organization_slug
       FROM organization o
       LEFT JOIN organization_locales sl ON sl.organization_id = o.id AND sl.locale = ?
-     WHERE o.id = ?
+     WHERE o.id = ${typeof organization === 'string' ? '?' : organization.sql}
      LIMIT 1
-  `, params: [locale, organizationId] })
+  `, params: typeof organization === 'string' ? [locale, organization] : [locale] })
 
 function organizationLanguageFromRow(organizationId: string, locale: string, row: OrganizationLanguageRow | null | undefined, requires: 'available' | 'exists' | 'published') {
   if (!row) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Organization was not found', { organization_id: organizationId })
@@ -388,31 +388,46 @@ export async function getLocalizationForAuthoring(
 
 export type DocumentTranslationRead = Awaited<ReturnType<typeof readDocumentTranslation>>
 
-/** A document and its translation in one language, `null` when there is none yet, with the blocks of both, in one batch. */
-export async function readDocumentTranslation(db: DbClient, organizationId: string, documentId: string, localeInput: unknown) {
+function documentTranslationLocale(localeInput: unknown) {
   const locale = assertExactCanonicalLocale(localeInput)
   if (!platformLocale(locale)) localizationError(403, 'PLATFORM_LOCALE_UNAVAILABLE', 'The platform locale is unavailable', { locale })
-  const translated = { sql: "(SELECT id FROM content_documents WHERE root_id = ? AND organization_id = ? AND row_role = 'representation' AND locale = ?)", params: [documentId, organizationId, locale] }
-  const root = { sql: "(SELECT id FROM content_documents WHERE id = ? AND organization_id = ? AND row_role = 'root')", params: [documentId, organizationId] }
+  return locale
+}
+
+/** A document and its translation in one language, `null` when there is none yet, with the blocks of both, in one batch. */
+export function prepareDocumentTranslation(organization: string | { sql: string }, documentId: string, requestedLocale: string) {
+  const scope = typeof organization === 'string' ? { sql: '?', params: [organization] } : { sql: organization.sql, params: [] }
+  const translated = { sql: `(SELECT id FROM content_documents WHERE root_id = ? AND organization_id = ${scope.sql} AND row_role = 'representation' AND locale = ?)`, params: [documentId, ...scope.params, requestedLocale] }
+  const root = { sql: `(SELECT id FROM content_documents WHERE id = ? AND organization_id = ${scope.sql} AND row_role = 'root')`, params: [documentId, ...scope.params] }
   const document = (id: { sql: string; params: unknown[] }): BatchQuery => ({ query: `SELECT id, organization_id, kind, row_role, root_id, locale, created_at, updated_at, source, title, summary, seo_keywords, metadata_json
     FROM content_documents WHERE id = ${id.sql} AND kind <> 'resource'`, params: id.params })
-  const results = await executeBatch(db, [
-    sourceLocaleQuery(organizationId), organizationLanguageQuery(organizationId, locale), document(root), document(translated),
-    contentBlocksQuery(root), contentBlockMediaQuery(root), contentBlocksQuery(translated), contentBlockMediaQuery(translated),
-    publicLocalizationsQuery(organizationId, locale),
-  ], { operation: 'Read a document and its translation' })
-  const rows = <T>(index: number) => results[index]!.results as T[]
-  if (locale === sourceLocaleFromRows(organizationId, rows(0)).locale) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
-  organizationLanguageFromRow(organizationId, locale, rows<OrganizationLanguageRow>(1)[0], 'exists')
-  type DocumentRow = ContentDocumentRow & { source: string | null; title: string | null; summary: string | null; seo_keywords: string | null; metadata_json: string }
-  const source = rows<DocumentRow>(2)[0]
-  if (!source) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Source document was not found')
-  const existing = rows<DocumentRow>(3)[0]
-  const blocks = (index: number) => contentBlocksWithMedia(rows<ContentBlockRow>(index).map(formatBlockOutline), rows<ContentBlockPlacementRow>(index + 1))
-  const localizations = indexStoredPublicLocalizations(rows<StoredPublicLocalizationRow>(8))
-  const { metadata_json: metadata, source: _source, ...fields } = existing ?? { metadata_json: '{}', source: null }
-  return { locale, source, sourceBlocks: blocks(4), translation: existing ? { ...fields as Omit<DocumentRow, 'metadata_json' | 'source'>, metadata: JSON.parse(metadata) as Record<string, unknown>,
-    blocks: blocks(6).map(block => ({ ...block, media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations) })) } : null }
+  return {
+    queries: [
+      sourceLocaleQuery(organization), organizationLanguageQuery(organization, requestedLocale), document(root), document(translated),
+      contentBlocksQuery(root), contentBlockMediaQuery(root), contentBlocksQuery(translated), contentBlockMediaQuery(translated),
+      publicLocalizationsQuery(organization, requestedLocale),
+    ],
+    read(results: D1Result[], organizationId: string) {
+      const locale = documentTranslationLocale(requestedLocale)
+      const rows = <T>(index: number) => results[index]!.results as T[]
+      if (locale === sourceLocaleFromRows(organizationId, rows(0)).locale) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
+      organizationLanguageFromRow(organizationId, locale, rows<OrganizationLanguageRow>(1)[0], 'exists')
+      type DocumentRow = ContentDocumentRow & { source: string | null; title: string | null; summary: string | null; seo_keywords: string | null; metadata_json: string }
+      const source = rows<DocumentRow>(2)[0]
+      if (!source) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Source document was not found')
+      const existing = rows<DocumentRow>(3)[0]
+      const blocks = (index: number) => contentBlocksWithMedia(rows<ContentBlockRow>(index).map(formatBlockOutline), rows<ContentBlockPlacementRow>(index + 1))
+      const localizations = indexStoredPublicLocalizations(rows<StoredPublicLocalizationRow>(8))
+      const { metadata_json: metadata, source: _source, ...fields } = existing ?? { metadata_json: '{}', source: null }
+      return { locale, source, sourceBlocks: blocks(4), translation: existing ? { ...fields as Omit<DocumentRow, 'metadata_json' | 'source'>, metadata: JSON.parse(metadata) as Record<string, unknown>,
+        blocks: blocks(6).map(block => ({ ...block, media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations) })) } : null }
+    },
+  }
+}
+
+export async function readDocumentTranslation(db: DbClient, organizationId: string, documentId: string, localeInput: unknown) {
+  const plan = prepareDocumentTranslation(organizationId, documentId, documentTranslationLocale(localeInput))
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read a document and its translation' }), organizationId)
 }
 
 export async function resolveLocalizedPublicRoute(

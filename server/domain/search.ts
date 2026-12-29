@@ -3,6 +3,15 @@ import { SEARCH_ROW_STRIDE, SEARCH_SOURCES } from '~/server/db/search-index'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { searchWords } from '~/shared/search'
 
+/** The first word exposed by stayGuestFirstName, using JavaScript's whitespace code points. */
+export function guestFirstNameSql(name: string): string {
+  const spaces = '9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279'
+  const trimmedName = `ltrim(${name}, char(${spaces}))`
+  return `substr(${trimmedName}, 1, (SELECT min(at) FROM (
+    SELECT instr(${trimmedName} || ' ', char(value)) AS at FROM json_each('[${spaces}]')
+  ) WHERE at > 0) - 1)`
+}
+
 type Source = typeof SEARCH_SOURCES[number]['table']
 
 /** FTS runs once per query word; canonical row lookups start from those hits. */
@@ -48,16 +57,18 @@ export function searchIndexMatch(table: Source, alias: string, hit: string): str
 }
 
 /** A text without an FTS index, folded as the index folds one. */
-export const foldedTextSql = (text: string) => `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
+export const foldedTextSql = (text: string) => {
+  const character = 'substr(input.text, position + 1, 1)'
+  return `(WITH RECURSIVE input(text) AS MATERIALIZED (SELECT ${text}),
       characters(position, folded) AS (
         SELECT 0, ''
         UNION ALL
-        SELECT position + 1, COALESCE(
-          json_extract((SELECT characters FROM search_character_folds), '$."' || unicode(substr(input.text, position + 1, 1)) || '"'),
-          substr(input.text, position + 1, 1))
+        SELECT position + 1, CASE WHEN unicode(${character}) < 128 THEN lower(${character})
+          ELSE COALESCE(json_extract((SELECT characters FROM search_character_folds), '$."' || unicode(${character}) || '"'), ${character}) END
         FROM characters CROSS JOIN input WHERE position < length(input.text)
       ) SELECT CASE WHEN length(CAST(text AS BLOB)) = length(text) THEN lower(text)
         ELSE (SELECT group_concat(folded, '' ORDER BY position) FROM characters) END FROM input)`
+}
 
 /** Match a small scoped projection, including fields without an FTS index (such as a home address). */
 export function searchFieldsMatchSql(query: string, fields: string[]): { sql: string; params: string[] } | null {

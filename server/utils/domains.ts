@@ -210,21 +210,37 @@ export async function isSystemSubdomainSpent(
   return Boolean(spent)
 }
 
-/** The wanted website address when no website has or had it and Blawby does not use it, or else the next free one: `cafe`, `cafe-2`, `cafe-3`. The organization a draft's interrupted finish created is that draft's own, so its address is still free to it. */
-export async function freeSystemSubdomain(env: DomainEnv, db: D1Database, wanted: string, draftId: string | null = null): Promise<string> {
-  const host = platformHostname(env)
+/** Match the requested address and its numbered alternatives so the lookup can run alongside the draft read. */
+export function prepareFreeSystemSubdomain(env: DomainEnv, wanted: string) {
+  const suffix = `.${platformHostname(env)}`
   // A numbered address still fits a hostname label.
   const root = wanted.slice(0, 57).replace(/-+$/, '')
-  const rows = await queryAll<{ name: string }>(db, `
-    SELECT slug AS name FROM organization WHERE (slug = ?1 OR slug GLOB ?2) AND (?4 IS NULL OR metadata ->> ?5 IS NOT ?4)
-    UNION SELECT subdomain FROM organization WHERE (subdomain = ?1 OR subdomain GLOB ?2) AND (?4 IS NULL OR metadata ->> ?5 IS NOT ?4)
-    UNION SELECT substr(domain, 1, length(domain) - length(?3)) FROM organization_domains WHERE (domain = ?1 || ?3 OR domain GLOB ?2 || ?3)
-      AND NOT (status = 'active' AND EXISTS (SELECT 1 FROM organization o WHERE o.id = organization_domains.organization_id AND o.metadata ->> ?5 = ?4))
-  `, [wanted, `${root}-[0-9]*`, `.${host}`, draftId, `$.${ONBOARDING_ORGANIZATION_MARKER}`])
-  const held = new Set(rows.map(row => row.name))
-  let free = wanted
-  for (let number = 2; held.has(free) || isReservedSubdomain(env, free); number++) free = `${root}-${number}`
-  return free
+  const numbered = `${root}-[0-9]*`
+  return {
+    query: { query: `
+      SELECT slug AS name, metadata ->> ?5 AS draft_id FROM organization WHERE slug = ?1 OR slug GLOB ?2
+      UNION SELECT subdomain, metadata ->> ?5 FROM organization WHERE subdomain = ?1 OR subdomain GLOB ?2
+      UNION SELECT substr(domain, 1, length(domain) - length(?6)), CASE WHEN status = 'active' THEN (
+        SELECT o.metadata ->> ?5 FROM organization o WHERE o.id = organization_domains.organization_id
+      ) END FROM organization_domains WHERE domain = ?3 OR domain GLOB ?4
+    `, params: [wanted, numbered, wanted + suffix, numbered + suffix, `$.${ONBOARDING_ORGANIZATION_MARKER}`, suffix] },
+    read(rows: D1Result['results'], draftId: string | null) {
+      // A draft can reuse the address held by its interrupted setup. Retired domains always hold their names.
+      const held = new Set<string>()
+      for (const row of rows as { name: string; draft_id: string | null }[]) {
+        if (draftId === null || row.draft_id !== draftId) held.add(row.name)
+      }
+      let free = wanted
+      for (let number = 2; held.has(free) || isReservedSubdomain(env, free); number++) free = `${root}-${number}`
+      return free
+    },
+  }
+}
+
+/** The wanted website address, or the next free one when another website or Blawby holds it. */
+export async function freeSystemSubdomain(env: DomainEnv, db: D1Database, wanted: string, draftId: string | null = null): Promise<string> {
+  const { query, read } = prepareFreeSystemSubdomain(env, wanted)
+  return read(await queryAll(db, query.query, query.params), draftId)
 }
 
 export async function createSystemSubdomain(

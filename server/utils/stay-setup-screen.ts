@@ -1,8 +1,8 @@
 import { offeringReturnTo } from '~/shared/offering-setup'
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
-import { stayAccessFor } from '~/server/domain/stays'
-import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { requireManager, stayAccessFor } from '~/server/domain/stays'
+import { dashboardOrganizationRequired, dashboardOrgQueryParam, readMemberPane, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { prepareStayHomeSetup, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
@@ -16,19 +16,33 @@ import { MAP_STYLE } from '~/utils/location-map'
 import { timezoneLabel } from '~/utils/timezone'
 import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 
-/** The home setup guide as the server reads it: its steps, the saved draft and the address the workspace started with. */
-export async function readStayHomeSetupFlow(event: H3Event) {
+function prepareStayHomeSetupFlow(event: H3Event) {
   const plan = prepareStayHomeSetup(BATCH_VIEWER, applicationLocale(event))
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug: dashboardOrgQueryParam(event) ?? (() => { throw dashboardOrganizationRequired() })() }, plan.queries)
-  const principal = memberAccessPrincipal(organization, { env, event })
-  if (!(await stayAccessFor(principal)).manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
-  return { ...plan.read(rows), organization }
+  return { statements: plan.queries, async read({ env, organization, rows }: MemberResources) {
+    const principal = memberAccessPrincipal(organization, { env, event })
+    requireManager(await stayAccessFor(principal))
+    return { ...plan.read(rows), organization }
+  } }
 }
 
+/** The home setup guide as the server reads it: its steps, the saved draft and the address the workspace started with. */
+export async function readStayHomeSetupFlow(event: H3Event) {
+  const slug = dashboardOrgQueryParam(event)
+  if (!slug) throw dashboardOrganizationRequired()
+  return readMemberPane(event, { slug, ...prepareStayHomeSetupFlow(event) })
+}
+
+export function stayHomeSetupPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
+  const plan = prepareStayHomeSetupFlow(event)
+  return { slug, statements: plan.statements, read: async resources => stayHomeSetupDocument(event, await plan.read(resources)) }
+}
+
+export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogScreenDocument> {
+  return stayHomeSetupDocument(event, await readStayHomeSetupFlow(event))
+}
 
 /** The home setup guide as one form in steps: the answers go under `answers`, each step is checked by the server before the next opens. */
-export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogScreenDocument> {
-  const { flow, address, organization } = await readStayHomeSetupFlow(event)
+function stayHomeSetupDocument(event: H3Event, { flow, address, organization }: Awaited<ReturnType<typeof readStayHomeSetupFlow>>): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const draft = flow.draft

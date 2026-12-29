@@ -43,12 +43,6 @@ function invitationDeliveriesQuery(organization: BatchQuery, ids: BatchQuery): B
 const invitationDeliveriesFrom = (result: D1Result) =>
   new Map((result.results as Array<InvitationDelivery & { invitationId: string }>).map(({ invitationId, ...delivery }) => [invitationId, delivery]))
 
-/** The members list of a business, read by the dashboard's batch or this request's own. */
-export async function getOrganizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null; timezone: string }, userId: string, locale: string) {
-  const plan = prepareOrganizationMembersData({ query: '?', params: [organization.id] })
-  return plan.read(env, organization, userId, await executeBatch(env.DB, plan.queries, { operation: 'Read the team' }), locale)
-}
-
 /**
  * The business's members and pending invitations with each invitation's email receipt, as statements: Better Auth's member, user and invitation
  * rows, selected as its organization adapter's listMembers and findPendingInvitations select them (`organizationMembersQuery`).

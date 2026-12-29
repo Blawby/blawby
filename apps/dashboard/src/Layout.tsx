@@ -1,6 +1,6 @@
 import { layoutGridSteps } from '../../../shared/dashboard-grid'
 import React, { createContext, memo, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
 import { InsertionText, Toggle } from './FormControls'
@@ -39,9 +39,11 @@ interface Props {
   /** The path on screen: a list item that opens it, or a page under it, is the open one, as the conversation beside the inbox. */
   here?: string
   suggestedReplies?: DashboardHost['suggestedReplies']
-  action(value: DashboardLayoutAction, node?: string, item?: string): void
+  action(value: DashboardLayoutAction, node: DashboardLayoutNode, item?: string): void
+  search(target: Extract<DashboardLayoutAction, { kind: 'route' }>, key: string, query: string, immediate: boolean): void
   deviceAction(value: DeviceCommand): void
   rowMenu?: RowMenu
+  searchTrigger?: { id: string; ref: React.RefObject<React.ComponentRef<typeof Pressable> | null>; expanded: boolean }
 }
 export const commands = {
   enable: 'enableNotifications', retry_enable: 'enableNotifications', disable: 'disableNotifications',
@@ -113,7 +115,8 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
   // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
   const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined
-  const chosenChip = useChosenChip(Boolean(chip && node.selected))
+  // All clears the work-type filter. Its default selection must not scroll the active date range out of view.
+  const chosenChip = useChosenChip(Boolean(chip && node.selected && node.id !== 'task-kind-all'))
   const frame = chip ? chip.box : open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
   const label = chip ? chip.label : textStyle(s, ink, at)
   const current = device && deviceStates?.[device.status]
@@ -128,7 +131,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   if (node.binding === 'device_actions') return <>{current?.actions.map(action =>
     <Pressable key={action.kind} testID={node.id} role="button" disabled={acting.has('device')}
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
-  if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={value => props.action(value, node.id, item)} />
+  if (node.kind === 'search') return <SearchField node={node} style={[frame, label, { minWidth: 0 }]} action={props.search} />
   if (node.kind === 'toggle') {
     if (node.binding !== 'suggested_replies' || !props.suggestedReplies) throw new Error('This screen needs its suggested replies preference')
     return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} ink={props.ink} />
@@ -149,7 +152,8 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const glyph = () => <View style={{ flexShrink: 0 }}><Picture name={node.icon} size={s.width ?? s.font_size ?? 20} color={label.color as string} required /></View>
   // A pending action's check turns to a spinner of the same size, as Vue's card.
   if (node.kind === 'icon') {
-    if (node.action) return <Pressable {...aria} role="button" disabled={busy} onPress={() => props.action(node.action!, node.id, item)}
+    const searchTrigger = props.searchTrigger?.id === node.id ? props.searchTrigger : undefined
+    if (node.action) return <Pressable {...aria} ref={searchTrigger?.ref} aria-expanded={searchTrigger?.expanded} role="button" disabled={busy} onPress={() => props.action(node.action!, node, item)}
       style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
       {busy ? <ActivityIndicator color={label.color as string} /> : glyph()}
     </Pressable>
@@ -166,7 +170,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
       <WebsitePreview embeddingOrigin={props.embeddingOrigin ?? props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
     </View>
     const previewStyle = [frame, { overflow: 'hidden' } as const]
-    if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!, node.id, item)}>
+    if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!, node, item)}>
       <View pointerEvents="none" style={{ flex: 1 }}>{preview}</View>
     </Pressable>
     return <View {...aria} style={previewStyle} onLayout={onLayout} pointerEvents="none">{preview}</View>
@@ -187,20 +191,40 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const quick = menu?.options?.[0]
   const other = menu?.options?.[1]
   if (menu && quick?.action.kind === 'submit') return <RowGestures label={menu.accessibility_label} primary={quick} ink={ink} busy={busy || acting.has(menu.id)}
-    run={() => props.action(quick.action, menu.id, item)}
-    alternate={other?.action.kind === 'submit' ? { label: other.label, icon: other.icon, run: () => props.action(other.action, menu.id, item) } : undefined}>{rowMenu =>
+    run={() => props.action(quick.action, menu, item)}
+    alternate={other?.action.kind === 'submit' ? { label: other.label, icon: other.icon, run: () => props.action(other.action, menu, item) } : undefined}>{rowMenu =>
       <View {...aria} style={frame}><View style={{ width: '100%', flexDirection: 'row', alignItems: frame.alignItems, gap: frame.gap }}>
         {node.children?.map(child => renderChild(child, rowMenu))}
       </View>{note(failure)}</View>}
   </RowGestures>
+  const renderTextPart = (part: DashboardLayoutNode) => {
+    const style = textStyle(part.style ? styles[part.style]! : s, ink, at)
+    const action = part.action
+    if (!action) return <Text key={part.id} testID={part.id} style={style}>{part.text}</Text>
+    const link = action.kind === 'route' && action.presentation !== 'dialog' && !action.draft
+    const activate = () => props.action(action, part, item)
+    const anchor = Platform.OS === 'web' && link ? {
+      href: action.to,
+      onClick(event: React.MouseEvent) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        event.stopPropagation()
+        activate()
+      },
+    } : undefined
+    return <Text key={part.id} testID={part.id} {...anchor} accessibilityLabel={part.accessibility_label} accessibilityRole={link ? 'link' : 'button'}
+      style={{ ...style, textDecorationLine: 'underline' }} onPress={activate}>{part.text}</Text>
+  }
   const words = node.kind !== 'text' ? null : node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined
     : node.insertions ? <InsertionText text={node.text ?? ''} insertions={node.insertions} ink={ink} />
-      : <>{node.local_timestamp ? messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), node.local_timestamp.locale, node.local_timestamp.words).list(new Date(node.local_timestamp.at)) : node.text}{node.children?.map(part => <Text key={part.id} testID={part.id} style={textStyle(part.style ? styles[part.style]! : s, ink, at)}>{part.text}</Text>)}</>
+      : node.children?.some(part => part.action) ? node.children.map(renderTextPart)
+      : [node.local_timestamp ? messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), node.local_timestamp.locale, node.local_timestamp.words).list(new Date(node.local_timestamp.at)) : node.text,
+        ...(node.children?.map(renderTextPart) ?? [])]
   const children = node.kind === 'text'
-    ? <Text style={label}>{words}</Text>
+    ? <Text numberOfLines={s.max_lines} style={label}>{words}</Text>
     : node.children?.map(child => renderChild(child))
   // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
-  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} compact={props.rowMenu?.compact} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
+  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} compact={props.rowMenu?.compact} action={value => props.action(value, node, item)}>{node.icon && !node.children?.length
     ? busy ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph() : children}</ActionDisclosure>
   if (node.action) {
     const action = node.action
@@ -212,7 +236,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both;
     // the item draws the box and the link inside it lays out the item's children.
     const nested = link && node.role === 'listitem'
-    const opensHereLink = target && props.here !== undefined && (() => { const path = target.pathname; return props.here === path || props.here!.startsWith(path + '/') })()
+    const opensHereLink = !chip && target && props.here !== undefined && (() => { const path = target.pathname; return props.here === path || props.here!.startsWith(path + '/') })()
     // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
     const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
     const rowMenu = link ? props.rowMenu : undefined
@@ -239,7 +263,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
       } } : {}),
     } : undefined
     const pressable = <Pressable ref={roving || rowMenu ? control : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} {...gestures} onLayout={chip && chosenChip} role={action.kind === 'route' && action.draft ? 'button' : nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
-      style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
+      style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); props.action(action, node, item) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }
   if (node.kind === 'text') {
@@ -257,14 +281,12 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     const next = (to + tabs.length) % tabs.length
     if (next === at) return
     keyedTab = tabs[next]!.id
-    props.action(tabs[next]!.action!, tabs[next]!.id, item)
+    props.action(tabs[next]!.action!, tabs[next]!, item)
   } } : undefined
-  // A row of nothing but chips is one line that scrolls sideways, never a second line.
-  const chips = node.kind === 'row' && node.children?.length && node.children.every(child => child.kind === 'text' && child.action && child.selected !== undefined)
-  if (chips) return <ChipRow {...aria} {...keys} gap={frame.gap as number | undefined} style={{ width: frame.width, maxWidth: frame.maxWidth }}>{children}</ChipRow>
-  // On the web the scrollbar stays, so a mouse without a sideways wheel can still reach what overflows; a touch screen swipes.
-  if (s.scroll_x) return <ScrollView {...aria} {...keys} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
-    contentContainerStyle={[frame, { flexDirection: 'row', width: undefined }]}>{children}</ScrollView>
+  // A leading tablist and the chips beside it can share a single scroll view.
+  const chips = node.kind === 'row' && node.children?.length && (s.scroll_x ?? node.children.every(child => child.kind === 'text' && child.action && child.selected !== undefined))
+  if (chips) return <ChipRow {...aria} {...keys} gap={s.gap}
+    style={{ width: frame.width, maxWidth: frame.maxWidth, ...(s.grow && { flex: 1, minWidth: 0 }) }}>{children}</ChipRow>
   // A failed change stays under its item's content; a row's content keeps its row above it.
   if (failure) return <View {...aria} {...keys} style={[frame, { flexDirection: 'column' }]}>
     {node.kind === 'row' ? <View style={{ flexDirection: 'row', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap }}>{children}</View> : children}{note(failure)}</View>
@@ -379,20 +401,12 @@ function ActionDisclosure({ node, frame, ink, action, busy, menuRef, compact, ch
 }
 
 /** A search field that replaces the screen's route with its query as the reader types. */
-function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'origin'> & { action(value: DashboardLayoutAction): void; style: React.ComponentProps<typeof TextInput>['style'] }) {
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+function SearchField({ node, style, action }: Pick<Props, 'node'> & { action: Props['search']; style: React.ComponentProps<typeof TextInput>['style'] }) {
   if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')
   const target: Extract<DashboardLayoutAction, { kind: 'route' }> = node.action
   const key = node.input_key
   function search(value: string, immediate = false) {
-    clearTimeout(timer.current)
-    const url = new URL(target.to, origin)
-    if (value.trim()) url.searchParams.set(key, value.trim())
-    else url.searchParams.delete(key)
-    const navigate = () => action({ ...target, to: url.pathname + url.search, replace: true })
-    if (immediate) navigate()
-    else timer.current = setTimeout(navigate, 250)
+    action(target, key, value, immediate)
   }
   return <TextInput testID={node.id} accessibilityLabel={node.accessibility_label} placeholder={node.accessibility_label} defaultValue={node.text}
     autoFocus inputMode="search" enterKeyHint="search" style={style} onChangeText={value => search(value)} onSubmitEditing={event => search(event.nativeEvent.text, true)} />

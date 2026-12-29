@@ -10,7 +10,7 @@ import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { availabilityRulesQuery, slotReadQueries, slotCalendars, scheduleSessions, type SlotWindow, type ProductAvailabilityRule } from '~/server/utils/availability'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { prepareDashboardOffering } from '~/server/utils/dashboard-offering'
+import { dashboardCollectionOrder, prepareDashboardOffering } from '~/server/utils/dashboard-offering'
 import { publishedHostProfilesQuery } from '~/server/utils/public-provider'
 import { HTTPError } from 'nitro';
 
@@ -210,7 +210,8 @@ export async function loadDashboardProduct(
   event: H3Event, organization: string | { slug: string }, locationId: string | null, productId: string,
   { editor = false, calendar, template }: { editor?: boolean; calendar?: SlotWindow; template?: boolean } = {},
 ) {
-  const plan = prepareDashboardProductRead(productId, editor || calendar !== undefined, undefined, { calendar, template })
+  const includeEditor = editor || calendar !== undefined
+  const plan = prepareDashboardProductRead(productId, includeEditor, undefined, { calendar, template, editCollections: includeEditor })
   const context = await readDashboardMemberResources(event, organization, plan.queries)
   return plan.read(context.rows, { ...context, locale: applicationLocale(event) }, locationId)
 }
@@ -222,7 +223,7 @@ export async function presentDashboardProduct(
   const organization = { ...context.organization, ...context.organization.membership }
   const viewer = { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide',
     params: [organization.id, organization.userId, organization.memberId, organization.role, Number(isOrganizationWideRole(organization.role))] }
-  const plan = prepareDashboardProductRead(product.id, editor, product)
+  const plan = prepareDashboardProductRead(product.id, editor, product, { editCollections: editor })
   return plan.read(await executeBatch(context.db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read saved product editor' }),
     { ...context, organization }, locationId)
 }
@@ -279,7 +280,7 @@ export async function assertProductEditorRole(organization: { organizationId: st
 }
 
 /** The same authorized product read joins either the document batch or its direct API batch. */
-export function prepareDashboardProductRead(productId: string, editor = true, saved?: Product, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; calendar?: SlotWindow } = {}) {
+export function prepareDashboardProductRead(productId: string, editor = true, saved?: Product, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; calendar?: SlotWindow; editCollections?: boolean } = {}) {
   const organization = { sql: 'editor_product.organization_id' }
   const record = saved ? null : prepareOrganizationProduct(organization, productId)
   const metadata = prepareDashboardProductMetadata(organization, productId, editor, concerns)
@@ -287,30 +288,36 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
   const slots = concerns.calendar ? { organization: { query: organization.sql, params: [] }, products: { query: 'SELECT ?', params: [productId] }, ...concerns.calendar } : null
   const calendarQueries = slots ? slotReadQueries(slots) : []
   const authorized = authorizedProductQueries(productId, [...recordQueries, ...metadata.queries, ...calendarQueries])
+  // Keep the common statement identical for the index and its leaves so first paint sends and decodes it once.
+  const order = concerns.editCollections ? authorizedProductQueries(productId, [dashboardCollectionOrder]) : null
   const read = async (merged: D1Result[], context: ProductEditorContext, locationId: string | null) => {
     await assertProductEditorRole(context.organization)
     const rows = authorized.read(merged)
     if (saved && rows[0]!.results.length !== 1) throw new HTTPError({ statusCode: 404, message: 'Product not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
     const product = saved ?? record!.read(rows.slice(0, recordQueries.length))[0]
     if (!product || product.organization_id !== context.organization.id) throw new HTTPError({ statusCode: 404, message: 'Product not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
-    const document = await metadata.read(rows.slice(recordQueries.length, recordQueries.length + metadata.queries.length), product, locationId, context)
-    if (!slots) return document
+    const result = await metadata.read(rows.slice(recordQueries.length, recordQueries.length + metadata.queries.length), product, locationId, context)
+    if (!slots) return result
+    const { document } = result
     const locations = document.locations!.filter(place => product.locations.some(binding => binding.location_id === place.id))
     for (const place of locations) if (!place.timezone || !isValidTimezone(place.timezone)) {
       throw new HTTPError({ statusCode: 409, message: `Set an IANA timezone for ${place.title} before opening its calendar`, data: { code: 'LOCATION_TIMEZONE_REQUIRED', field: 'locations.timezone', location_id: place.id } })
     }
     const calendar = slotCalendars(slots, rows.slice(recordQueries.length + metadata.queries.length)).get(productId)
     if (!calendar) throw new HTTPError({ statusCode: 409, message: 'This offering has no session calendar', data: { code: 'NO_SESSION_CALENDAR', field: 'product.booking' } })
-    return { ...document, locations, calendar: { from: slots.fromInstant, to: slots.toInstant,
-      sessions: scheduleSessions(calendar, await calendar.places(), slots) } }
+    return { ...result, document: { ...document, locations, calendar: { from: slots.fromInstant, to: slots.toInstant,
+      sessions: scheduleSessions(calendar, await calendar.places(), slots) } } }
   }
   // Two panes of a page drawn from the same read (an editor and the leaf it opens) share its rows, so they share its decoded document.
-  return { queries: authorized.queries, read(merged: D1Result[], context: ProductEditorContext, locationId: string | null): ReturnType<typeof read> {
+  return { queries: [...authorized.queries, ...order?.queries ?? []], async read(merged: D1Result[], context: ProductEditorContext, locationId: string | null) {
     const drawn = (productReads.get(merged[0]!) ?? new Map()) as Map<string | null, ReturnType<typeof read>>
     productReads.set(merged[0]!, drawn)
-    const document = drawn.get(locationId) ?? read(merged, context, locationId)
-    drawn.set(locationId, document)
-    return document
+    const result = drawn.get(locationId) ?? read(merged, context, locationId)
+    drawn.set(locationId, result)
+    const { document, collectionEditor } = await result
+    return order && collectionEditor
+      ? { ...document, field_documents: { ...document.field_documents, collections: collectionEditor(order.read(merged.slice(authorized.queries.length))[0]!) } }
+      : document
   } }
 }
 
@@ -383,7 +390,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
           summary: platformText(previewLocale, 'cms.add_the_dish_to_a_location_to_preview_its_menu_page') },
         { id: 'locations', label: platformText(previewLocale, 'cms.locations'), to: `${editorPath}/locations` },
       ]
-      return { success: true as const, product: hydrated!,
+      const document = { success: true as const, product: hydrated!,
         ...(template ? { agreement_template_text: await template.read(env, rows.at(-1)!),
           ...agreementTemplatePresentation(product.kind, previewLocale),
         } : {}),
@@ -396,6 +403,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
           preview: { ...catalogPreview(context.locale ?? 'en', product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), previewUrl ?? null, canPreview),
             ...(unplacedDish ? { error: undefined, rows: dishPreviewRows } : {}) },
           ...(previewUrl || unplacedDish ? { floating_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: previewPath(locationId) } } : {}) } : null }
+      return { document, collectionEditor: details?.collectionEditor }
     },
   }
 }

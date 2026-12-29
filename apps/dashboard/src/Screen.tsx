@@ -1,17 +1,17 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useMessage, Said } from './catalog/ink'
-import { type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
+import { DocumentReadAddress, useMessage, Said } from './catalog/ink'
+import { type Pressable, type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
-import { resolveDashboardLevels } from '../../../shared/dashboard-route'
+import { resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
 import type { TodayScreenResponse } from '../../../shared/today-screen'
 import type { DashboardLayoutAction, DashboardLayoutNode, LayoutDocument } from '../../../shared/dashboard-layout'
-import { appendLayoutPage, matchesExpectedFields, nextLayoutPage } from './layout-actions'
+import { appendLayoutPage, findLayoutNode, matchesExpectedFields, nextLayoutPage } from './layout-actions'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
-import { DialogsHidden } from './Dialog'
+import { dialogOpen, DialogsHidden } from './Dialog'
 import { FieldScroll } from './KeyboardSpace'
 import { usePull } from './pull'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
@@ -21,6 +21,7 @@ import { inkOf } from './ink'
 import { useBreakpoints } from './shell/breakpoints'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
+type LayoutRoute = Extract<DashboardLayoutAction, { kind: 'route' }>
 function routeKey(path: string, origin: string) {
   const url = new URL(path, origin)
   url.searchParams.sort()
@@ -41,6 +42,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
   const fitted = useContext(SurfaceFit)
+  const paneDocument = useContext(DocumentReadAddress)
   const { lg } = useBreakpoints()
   // The height of what floats over the content, which scrolls clear of it.
   const [floatingHeight, setFloatingHeight] = useState(0)
@@ -103,6 +105,35 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     restoreOffset.current = undefined
   }, [document, path])
   const covered = useContext(DialogsHidden)
+  const origin = host.apiBaseUrl
+  const routeUrl = route ? new URL(route, origin) : undefined
+  const searchOpen = routeUrl?.searchParams.get('search') === '1' || Boolean(routeUrl?.searchParams.get('q'))
+  const searchRoute = searchOpen && route ? routeKey(route, origin) : undefined
+  const pendingSearch = useRef<{
+    key: string
+    to: string
+    sentTo?: string
+    timer?: ReturnType<typeof setTimeout>
+    apply(target: LayoutRoute): LayoutRoute
+  }>(undefined)
+  const cancelSearch = useCallback(() => {
+    const pending = pendingSearch.current
+    pendingSearch.current = undefined
+    clearTimeout(pending?.timer)
+    return pending
+  }, [])
+  useLayoutEffect(() => {
+    // Discard the edit as soon as browser history moves, before the restored route commits.
+    if (Platform.OS === 'web' && searchOpen && !covered) window.addEventListener('popstate', cancelSearch)
+    return () => {
+      if (Platform.OS === 'web' && searchOpen && !covered) window.removeEventListener('popstate', cancelSearch)
+      cancelSearch()
+    }
+  }, [cancelSearch, covered, routeUrl?.pathname, searchOpen])
+  useLayoutEffect(() => {
+    const pending = pendingSearch.current
+    if (pending && pending.sentTo !== searchRoute) cancelSearch()
+  }, [cancelSearch, searchRoute])
   const due = useRef<string | undefined>(undefined)
   const refresh = useCallback(async () => {
     due.current = undefined
@@ -217,15 +248,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     finally { running.current.delete(node); setActing(new Set(running.current)) }
   }
   function perform(action: DashboardLayoutAction, node?: string, item?: string) {
-    if (action.kind === 'route' && action.presentation === 'page' && (Platform.OS === 'web' || action.document?.kind !== 'agenda')) {
+    // Released native hosts switch agenda ranges in place. The Expo shell follows the URL and retains each visit for Back.
+    const embeddedAgenda = paneDocument === undefined && Platform.OS !== 'web' && action.kind === 'route' && action.document?.kind === 'agenda' ? action.document : undefined
+    if (action.kind === 'route' && action.presentation === 'page' && !embeddedAgenda) {
       if (actionError) setActionError(null)
       return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
     }
     return act(async () => {
       if (action.kind === 'route') {
-        // The apps draw another view of this agenda (Today, Upcoming) in its own pane; an agenda at another address is another screen.
-        if (action.document?.kind === 'agenda' && Platform.OS !== 'web' && route && new URL(action.to, host.apiBaseUrl).pathname === new URL(route, host.apiBaseUrl).pathname) {
-          setPath(action.document.endpoint)
+        if (embeddedAgenda && route && new URL(action.to, host.apiBaseUrl).pathname === new URL(route, host.apiBaseUrl).pathname) {
+          setPath(embeddedAgenda.endpoint)
         } else if (action.document && action.presentation === 'dialog') {
           if (Platform.OS === 'web') await host.openRoute(action)
           else setNativeDialogRoute(action.to)
@@ -288,17 +320,74 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const handlers = useRef({ perform, deviceAction })
   handlers.current = { perform, deviceAction }
   const layoutHandlers = useMemo(() => ({
-    action: (value: DashboardLayoutAction, node?: string, item?: string) => void handlers.current.perform(value, node, item),
+    action: (value: DashboardLayoutAction, node: DashboardLayoutNode, item?: string) => {
+      if (value.kind === 'route') {
+        const pending = cancelSearch()
+        if (pending && value.presentation === 'page') {
+          if (node.kind === 'text' && (node.selected !== undefined || node.input_key === pending.key)) value = pending.apply(value)
+          else if (resolveDashboardRoute(value.to)?.id === 'organization-task') {
+            // A job in the previous results still carries their Back target and cursor.
+            const detail = new URL(value.to, origin)
+            const results = new URL(pending.to, origin)
+            if (results.searchParams.has('category')) detail.searchParams.set('back', pending.to)
+            else detail.search = results.search
+            value = { ...value, to: detail.pathname + detail.search }
+          }
+        }
+      }
+      void handlers.current.perform(value, node.id, item)
+    },
+    search: (target: LayoutRoute, key: string, query: string, immediate: boolean) => {
+      const previous = cancelSearch()
+      const text = query.trim()
+      // A URL with only a query can open the field too. Keep it open when a chip applies a cleared query.
+      const open = new URL(target.to, origin).searchParams.get('search')
+      const withQuery = (address: string) => {
+        const url = new URL(address, origin)
+        if (open !== null) url.searchParams.delete('search')
+        if (text) url.searchParams.set(key, text)
+        else url.searchParams.delete(key)
+        if (open !== null) url.searchParams.set('search', open)
+        return url.pathname + url.search
+      }
+      const apply = (route: LayoutRoute): LayoutRoute => ({
+        ...route, to: withQuery(route.to),
+        ...(route.document && { document: { ...route.document, endpoint: withQuery(route.document.endpoint) } }),
+      })
+      const next = apply({ ...target, replace: true })
+      const pending: NonNullable<typeof pendingSearch.current> = { key, to: next.to, apply, sentTo: previous?.sentTo }
+      pendingSearch.current = pending
+      const navigate = () => {
+        pending.timer = undefined
+        pending.sentTo = routeKey(next.to, origin)
+        void handlers.current.perform(next)
+      }
+      if (immediate) navigate()
+      else pending.timer = setTimeout(navigate, 250)
+    },
     deviceAction: (command: DeviceCommand) => void handlers.current.deviceAction(command),
     dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),
-  }), [])
+  }), [cancelSearch, origin])
   const deviceView = useMemo(() => ({ device, states: sheet?.states }), [device, sheet?.states])
   const head = screen?.layout.header
+  const searchButton = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const searchToggle = head && findLayoutNode(head, node => node.kind === 'icon' && Boolean(node.input_key) && node.action?.kind === 'route')
+  const isSearchField = (node: DashboardLayoutNode) => node.kind === 'search' && node.input_key === searchToggle?.input_key
+  const searchField = screen && searchToggle &&
+    (findLayoutNode(screen.layout.header, isSearchField) || findLayoutNode(screen.layout.body, isSearchField))
+  const searchExpanded = Boolean(searchOpen && searchField)
+  const routeQuery = searchField?.input_key ? routeUrl?.searchParams.get(searchField.input_key) ?? '' : undefined
+  useLayoutEffect(() => {
+    // The address can commit while the previous results and their actions are still on screen.
+    const pending = pendingSearch.current
+    if (pending?.sentTo && pending.timer === undefined && pending.sentTo === searchRoute && searchField?.text === routeQuery) cancelSearch()
+  }, [cancelSearch, routeQuery, searchField?.text, searchRoute])
+  const searchTrigger = useMemo(() => searchToggle && { id: searchToggle.id, ref: searchButton, expanded: searchExpanded }, [searchToggle, searchExpanded])
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={layoutInk} origin={host.apiBaseUrl} here={route ? new URL(route, host.apiBaseUrl).pathname : undefined} embeddingOrigin={host.embeddingOrigin}
-      acting={acting} failures={failures} suggestedReplies={host.suggestedReplies} {...layoutHandlers} />
+      ink={layoutInk} origin={origin} here={routeUrl?.pathname} embeddingOrigin={host.embeddingOrigin}
+      acting={acting} failures={failures} suggestedReplies={host.suggestedReplies} searchTrigger={node === head ? searchTrigger : undefined} {...layoutHandlers} />
   }
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
@@ -310,6 +399,18 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [formOpened, setFormOpened] = useState(false)
   if (formEndpoint && !formOpened) setFormOpened(true)
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
+  // The search field can sit below the pushed header. React Native Web stops its key events from bubbling.
+  const closeSearch = searchToggle?.action
+  const searchKeys = Platform.OS === 'web' && searchExpanded && searchToggle && closeSearch && !covered && !showSheet && !dialog ? {
+    onKeyDownCapture: (event: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDownCapture']>>[0]) => {
+      const { nativeEvent } = event
+      if (nativeEvent.key !== 'Escape' || dialogOpen() || ('isComposing' in nativeEvent && nativeEvent.isComposing)) return
+      event.preventDefault()
+      event.stopPropagation()
+      searchButton.current?.focus()
+      layoutHandlers.action(closeSearch, searchToggle)
+    },
+  } : undefined
   const alertStyle = { color: ink?.text, padding: 16 }
   const deviceReadFailure = deviceError && sheet?.states.check_failed
   const alerts = <>
@@ -329,7 +430,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {screen?.floating && <SafeAreaView edges={['bottom']} pointerEvents="box-none" onLayout={event => setFloatingHeight(event.nativeEvent.layout.height)}
       style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}><View pointerEvents="box-none" style={{ alignItems: 'center', paddingTop: 12, paddingBottom: 24 }}>{renderNode(screen.floating)}</View></SafeAreaView>}
   </>
-  return <DeviceView.Provider value={deviceView}><View style={{ ...fitted?.column ?? { flex: 1 }, backgroundColor: ink?.background, minHeight: 0 }}>
+  return <DeviceView.Provider value={deviceView}><View {...searchKeys} style={{ ...fitted?.column ?? { flex: 1 }, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
     {screen?.beside ? <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
       <View style={{ minHeight: 0, ...lg ? { width: 480, borderRightWidth: 1, borderRightColor: ink?.border } : { flex: 1 } }}>{column}</View>

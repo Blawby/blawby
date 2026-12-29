@@ -46,7 +46,7 @@ type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 export type DashboardAnswer =
   | { redirect: string }
   | ({ notFound: DashboardNotFound; context: DashboardContext | null } & DashboardRefusalDetails)
-  | { paint: DashboardFirstPaint; context: DashboardContext | null }
+  | { paint: DashboardFirstPaint; levels: readonly DashboardLevel[]; context: DashboardContext | null }
 
 /** How many rows first paint follows a screen opening on arrival. */
 const OPENING_HOPS = 3
@@ -146,7 +146,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
       documents, ...accountShell && { account_shell: accountShell },
     }
-    return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
+    return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), levels, context }
   } catch (error) {
     if (!HTTPError.isError(error)) throw error
     if (error.status === 401) return { redirect: buildLoginUrl({ redirect: url }) }
@@ -229,7 +229,9 @@ export function prepareDashboardPanes(event: H3Event, slug: string, address: str
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.
   const first = visible[0]
   const listed = first && new URL(first.documentPath, 'https://dashboard.local')
+  const today = visible.find(level => level.org === slug && level.screen === 'today')
   return {
+    today: today && new URL(today.documentPath, event.url.origin).searchParams,
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
     statements: [...panes.map(({ pane }) => pane), ...chosen].flatMap(pane => pane.statements),
     accountStatements: accounts.flatMap(({ plan }) => plan.queries),

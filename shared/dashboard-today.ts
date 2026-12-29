@@ -35,6 +35,35 @@ export function agendaToTodayCard(item: AgendaItem, input: { resolved_at: string
 /** How far ahead the business's Upcoming reads its reservations, and so how far ahead a booked client is offered a welcome. */
 export const UPCOMING_RESERVATION_DAYS = 30
 
+export type TodayRange = 'today' | 'upcoming'
+
+export const todayCountKeys = {
+  reservation: { today: 'cms_metadata.today.count_reservation_count_reservations', upcoming: 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations' },
+  consultation: { today: 'cms_metadata.today.count_consultation_count_consultations', upcoming: 'cms_metadata.today.count_upcoming_consultation_count_upcoming_consultations' },
+  class: { today: 'cms_metadata.today.count_class_count_classes', upcoming: 'cms_metadata.today.count_upcoming_class_count_upcoming_classes' },
+  clean: { today: 'cms_metadata.today.count_home_to_clean_count_homes_to_clean', upcoming: 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean' },
+  follow_up: { today: 'cms_metadata.today.count_follow_up_count_follow_ups', upcoming: 'cms_metadata.today.count_upcoming_follow_up_count_upcoming_follow_ups' },
+  request: { today: 'cms_metadata.today.count_request_count_requests', upcoming: 'cms_metadata.today.count_upcoming_request_count_upcoming_requests' },
+  change: { today: 'cms_metadata.today.count_change_request_count_change_requests', upcoming: 'cms_metadata.today.count_upcoming_change_request_count_upcoming_change_requests' },
+  message: { today: 'cms_metadata.today.count_message_that_didn_t_send_count_messages_that_didn_t_send', upcoming: 'cms_metadata.today.count_upcoming_message_that_didn_t_send_count_upcoming_messages_that_didn_t_send' },
+  task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
+  payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
+  listing_issue: { today: 'cms_metadata.today.count_listing_issue_count_listing_issues', upcoming: 'cms_metadata.today.count_listing_issue_count_listing_issues' },
+} as const
+
+export type TodayCategory = keyof typeof todayCountKeys
+export const isTodayCategory = (value: unknown): value is TodayCategory => typeof value === 'string' && Object.hasOwn(todayCountKeys, value)
+
+export function workspaceTodayPath(slug: string, range: TodayRange, category?: TodayCategory) {
+  const query = new URLSearchParams()
+  if (range === 'upcoming') query.set('range', range)
+  if (category) query.set('category', category)
+  return `/dashboard/${encodeURIComponent(slug)}${query.size ? `?${query}` : ''}`
+}
+
+export type TodayHeadingPart = { text: string; category?: TodayCategory }
+export type TodayHeadingSection = { id: string; title: string | null; count: number; parts?: TodayHeadingPart[] }
+
 /** Business Today tiles supported by released native clients. */
 export type TodayIcon = 'i-lucide-house' | 'i-lucide-ticket' | 'i-lucide-scale' | 'i-lucide-utensils'
   | 'i-lucide-calendar-check' | 'i-lucide-list-checks' | 'i-lucide-credit-card' | 'i-lucide-package'
@@ -80,7 +109,7 @@ export interface TodayItem {
   line: string | null
   /** "Say hello to your guest", with the glyph of what the tap does at the row's end. */
   action: { title: string; detail: string; icon: TodayGlyph }
-  /** The conversation about it, its record when the viewer has no seat in one, or the editor that finishes a setup step; none for a task someone added. */
+  /** The conversation, its record, or the editor that finishes a setup step. */
   to: string | null
   destination: TodayDestination | null
   /** The welcome the conversation opens with, for the owner to review and send. */

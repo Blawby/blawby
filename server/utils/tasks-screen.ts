@@ -1,16 +1,16 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
-import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, prepareTodayWork, TASK_GLYPHS, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
+import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, prepareTodayWork, TASK_GLYPHS, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskKind, type TaskListQuery } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
-import { tasksAgendaScreen } from '~/server/utils/agenda-layout'
+import { tasksAgendaScreen, workspaceAgendaTarget, type TaskAgendaControls } from '~/server/utils/agenda-layout'
 import { bookingColumns } from '~/server/utils/booking-detail-screen'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
-import type { LayoutDocument, LayoutScreen } from '~/shared/dashboard-layout'
+import type { DashboardLayoutNode, LayoutDocument, LayoutScreen } from '~/shared/dashboard-layout'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import type { TodayItem } from '~/shared/dashboard-today'
+import { isTodayCategory, workspaceTodayPath, type TodayCategory, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
 import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -21,10 +21,17 @@ import { localDateAt } from '~/utils/timezone'
 type Text = (key: string, values?: Record<string, string | number>) => string
 const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit'] as const
 type TaskLeaf = typeof LEAVES[number]
+type TaskFilters = TaskListQuery & { search?: '1' }
+const COUNT_KINDS = {
+  clean: ['turnover'], task: undefined, change: ['booking_change'], message: ['message_delivery'],
+} as const satisfies Record<string, readonly TaskKind[] | undefined>
+type TaskCount = { category: keyof typeof COUNT_KINDS; range: TodayRange; filters: TaskFilters }
 
 const endpoint = (slug: string, query: Record<string, string>) => '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'tasks', ...query })
-const tasksPath = (slug: string) => `/dashboard/${encodeURIComponent(slug)}/tasks`
+export const tasksPath = (slug: string) => `/dashboard/${encodeURIComponent(slug)}/tasks`
+const withQuery = (path: string, params: Record<string, string>) => Object.keys(params).length ? `${path}?${new URLSearchParams(params)}` : path
 type Task = Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>
+type JobConversation = ReturnType<ReturnType<typeof prepareTask>['jobConversation']>
 /** The kind of work, drawn where the home has no picture. */
 const KIND_ICONS: Record<Task['kind'], TodayItem['icon']> = { turnover: 'i-lucide-house', message_delivery: 'i-lucide-calendar-check', booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-check',
   maintenance: 'i-lucide-list-checks', order_fulfillment: 'i-lucide-package', custom: 'i-lucide-list-checks' }
@@ -46,36 +53,77 @@ function taskState(task: Task): string | null {
 }
 type TaskList = Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>
 
-function historyParams(list: TaskListQuery, after = list.after): Record<string, string> {
+function taskFilters(query: Record<string, unknown>): TaskFilters {
+  return { ...parseTaskListQuery(query), ...(query.search === '1' ? { search: '1' } : {}) }
+}
+
+function listParams(list: TaskFilters): Record<string, string> {
+  const kind = list.kind
   return {
-    range: 'history', ...(list.assignee !== 'all' ? { assignee: list.assignee } : {}),
+    ...(list.range !== 'today' ? { range: list.range } : {}), ...(list.assignee !== 'all' ? { assignee: list.assignee } : {}),
     ...(list.location_id ? { location_id: list.location_id } : {}), ...(list.status ? { status: list.status } : {}),
-    ...(list.kind ? { kind: list.kind } : {}), ...(after ? { after } : {}),
+    ...(kind ? { kind } : {}), ...(list.q ? { q: list.q } : {}),
+    ...(list.search ? { search: list.search } : {}), ...(list.after ? { after: list.after } : {}),
   }
 }
 
-const historyPath = (base: string, list: TaskListQuery) => `${base}?${new URLSearchParams(historyParams(list))}`
+const listPath = (base: string, list: TaskFilters) => withQuery(base, listParams(list))
+const taskListPage = (slug: string, params: Record<string, string>) => ({ kind: 'layout' as const, endpoint: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', view: 'tasks', org: slug, ...params }) })
 
-function historyBack(base: string, list: TaskListQuery, back: unknown): TaskListQuery | undefined {
+export function taskCountScope(category: TodayCategory | undefined, range: TodayRange, query: URLSearchParams): TaskCount | undefined {
+  if (!category || !Object.hasOwn(COUNT_KINDS, category)) return undefined
+  const key = category as TaskCount['category']
+  return { category: key, range, filters: taskFilters({ range, kind: COUNT_KINDS[key]?.join(','), q: query.get('q'), search: query.get('search'), assignee: query.get('assignee') === 'me' ? 'me' : 'all' }) }
+}
+
+export function taskCountPath(slug: string, { category, range, filters }: TaskCount) {
+  const { assignee, search, q } = listParams(filters)
+  const query = new URLSearchParams()
+  if (assignee) query.set('assignee', assignee)
+  if (q) query.set('q', q)
+  if (search) query.set('search', search)
+  const path = workspaceTodayPath(slug, range, category)
+  return query.size ? `${path}&${query}` : path
+}
+
+function historyBack(event: H3Event, base: string, list: TaskFilters, back: unknown): TaskFilters | undefined {
   if (back === undefined) return undefined
   const prefix = `${base}?`
-  const invalid = () => new HTTPError({ statusCode: 400, message: 'Choose a valid task history return' })
+  const invalid = () => new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.invalid_task_return') })
   if (list.range !== 'history' || typeof back !== 'string' || !back.startsWith(prefix)) throw invalid()
   const supplied = new URLSearchParams(back.slice(prefix.length))
-  const returned = parseTaskListQuery(Object.fromEntries(supplied))
-  const query = new URLSearchParams(historyParams(returned))
-  const current = new URLSearchParams(historyParams(list))
-  if (returned.range !== 'history' || supplied.size !== query.size || [...supplied].some(([key, value]) => query.get(key) !== value)) throw invalid()
+  const returned = taskFilters(Object.fromEntries(supplied))
+  const query = new URLSearchParams(listParams(returned))
+  const current = new URLSearchParams(listParams(list))
+  if (returned.range !== 'history' || supplied.size !== query.size || [...query].some(([key, value]) => supplied.get(key) !== value)) throw invalid()
   query.delete('after')
   current.delete('after')
   if (query.toString() !== current.toString()) throw invalid()
   return returned
 }
 
+function todayBack(event: H3Event, slug: string, back: unknown): string | undefined {
+  const root = workspaceTodayPath(slug, 'today')
+  if (back === root) return root
+  if (typeof back !== 'string' || !back.startsWith(root + '?')) return undefined
+  const supplied = new URLSearchParams(back.slice(root.length + 1))
+  const range = supplied.get('range')
+  const category = supplied.get('category')
+  if (isTodayCategory(category) && (range === null || range === 'upcoming')) {
+    const count = taskCountScope(category, range ?? 'today', supplied)
+    if (count && taskCountPath(slug, count) === back) return back
+  }
+  if ((range !== null && range !== 'upcoming') || (category !== null && !isTodayCategory(category)) ||
+    supplied.size !== Number(range !== null) + Number(category !== null) || !supplied.size) {
+    throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.invalid_task_return') })
+  }
+  return withQuery(root, { ...(range ? { range } : {}), ...(category ? { category } : {}) })
+}
+
 /** The workspace's tasks as Today's cards, in one batch. */
 export function tasksListPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<LayoutDocument> {
-  const list = parseTaskListQuery(query)
-  const origin = historyBack(tasksPath(slug), list, query.back)
+  const list = taskFilters(query)
+  const origin = historyBack(event, tasksPath(slug), list, query.back)
   const plan = prepareTaskList(list, undefined, applicationLocale(event))
   const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, requestNow(event))
   return { slug, statements: [...plan.queries, work.query], read: async ({ env, organization, rows, session }) => ({ session_id: session.session.id, has_today_work: work.read(rows.at(-1)!).has(organization.id),
@@ -88,60 +136,111 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   const base = tasksPath(slug)
   if (!(LEAVES as readonly string[]).includes(leaf)) throw new HTTPError({ statusCode: 404, message: 'Task screen not found' })
   if (typeof query.task_id !== 'string' || !query.task_id) throw new HTTPError({ statusCode: 400, message: 'Choose a task' })
-  const plan = prepareTask(query.task_id, { includeOutcomeConversation: leaf === 'task' || leaf === 'complete' || leaf === 'skip', locale: applicationLocale(event) })
-  const history = query.range === 'history' || query.back !== undefined ? parseTaskListQuery(query) : undefined
-  const back = history && (historyBack(base, history, query.back) ?? history)
-  const backTo = back ? historyPath(base, back) : base
+  const plan = prepareTask(query.task_id, { view: leaf === 'edit' ? 'edit' : 'screen', locale: applicationLocale(event) })
+  const filters = taskFilters(query)
+  const agenda = todayBack(event, slug, query.back)
+  const back = agenda ? undefined : historyBack(event, base, filters, query.back)
+  const backTo = agenda ?? listPath(base, back ?? filters)
+  const detailQuery = { ...listParams(filters), ...(agenda || back ? { back: backTo } : {}) }
   // Only someone who can assign work reads who it can go to.
   const assigners = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] }))} THEN ${BATCH_VIEWER.organization} END` }
   return { slug, statements: [...plan.queries, ...leaf === 'edit' ? [taskAssigneesQuery(assigners)] : []], read: async resources => {
     const task = await plan.read(resources.rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(resources.organization, { env: resources.env, event })))
-    const outcomeConversationId = task.kind === 'maintenance' || task.booking_id ? plan.outcomeConversationId(resources.rows) : null
-    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [], backTo, outcomeConversationId)
+    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [], detailQuery, backTo, plan.jobConversation(resources.rows))
   } }
 }
 
 const asksForContact = (task: Task) => task.kind === 'message_delivery' && task.path !== null && task.path.endsWith('/guest')
 
-function taskList(event: H3Event, slug: string, organizationId: string, list: TaskListQuery, { sections, next_cursor }: TaskList, origin: TaskListQuery | undefined): LayoutScreen {
+export function taskCountControls(slug: string, locale: string, scope: TaskCount, browser?: (path: string) => string): TaskAgendaControls {
+  return taskControls(slug, locale, scope.filters, scope, browser)
+}
+
+function taskControls(slug: string, locale: string, list: TaskFilters, scope?: TaskCount, browser?: (path: string) => string): TaskAgendaControls {
+  const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+  const base = tasksPath(slug)
+  const external = (to: string) => ({ kind: 'route', presentation: 'external', to }) as const
+  const scopedTarget = (scope: TaskCount, patch: Pick<Partial<TaskFilters>, 'assignee' | 'q' | 'search'>) => {
+    const to = taskCountPath(slug, { ...scope, filters: { ...list, ...patch } })
+    return { kind: 'route', presentation: 'page', replace: true, ...workspaceAgendaTarget(slug, scope.range, locale, to) } as const
+  }
+  const target = (patch: Partial<Record<keyof TaskFilters, string | undefined>>) => {
+    const params = { ...listParams(list), ...patch }
+    delete params.after
+    const next = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined))
+    const to = withQuery(base, next)
+    return browser ? external(browser(to)) : { kind: 'route', presentation: 'page', replace: !scope, to, document: taskListPage(slug, next) } as const
+  }
+  const ranges = { today: t('today'), upcoming: t('upcoming'), history: t('closed') }
+  const rangeFilters = (['today', 'upcoming', 'history'] as const).map(range =>
+    ({ value: range, label: ranges[range], selected: list.range === range,
+      action: scope?.range === range ? scopedTarget(scope, {}) : target({ range: range === 'today' ? undefined : range }) }))
+  const kinds = [
+    { value: 'all', label: t('all'), members: [] },
+    { value: 'turnover', label: t('cleans'), members: ['turnover'] },
+    { value: 'maintenance', label: t('repairs'), members: ['maintenance'] },
+    { value: 'message_delivery', label: t('messages_that_didn_t_send'), members: ['message_delivery'] },
+    { value: 'booking_change', label: t('change_requests'), members: ['booking_change'] },
+    { value: 'order_fulfillment', label: t('insights_orders'), members: ['order_fulfillment'] },
+    { value: 'other', label: t('other_tasks'), members: ['custom', 'booking_review'] },
+  ] as const
+  const kind = list.kind
+  const selectedKinds = kind ? kind.split(',') : []
+  const kindNodes: DashboardLayoutNode[] = kinds.map(({ value, label, members }) => {
+    const selected = value === 'all' ? !scope && !selectedKinds.length : members.some(kind => selectedKinds.includes(kind))
+    const next = scope ? members : selected ? selectedKinds.filter(kind => members.every(member => member !== kind)) : [...new Set([...selectedKinds, ...members])]
+    return { id: `task-kind-${value}`, kind: 'text', text: label, selected, style: selected ? 'filter_on' : 'filter',
+      action: scope && selected && value !== 'all' && selectedKinds.every(kind => members.some(member => member === kind)) ? scopedTarget(scope, {}) : target({ kind: value === 'all' ? undefined : next.join(',') || undefined }) }
+  })
+  const tasksLabel = platformText(locale, 'cms_metadata.notifications.tasks')
+  const titles = browser ? kinds.filter(({ members }) => members.some(kind => selectedKinds.includes(kind))).map(({ label }) => label) : []
+  const title = browser ? [ranges[list.range], titles.length ? new Intl.ListFormat(locale).format(titles) : tasksLabel].join(' · ') : tasksLabel
+  const searchOpen = Boolean(list.search || list.q)
+  const searchLabel = t('search_tasks')
+  const search = (open: boolean, q?: string) => {
+    const patch = { search: open ? '1' as const : undefined, q }
+    return scope ? scopedTarget(scope, patch) : target(patch)
+  }
+  return { title, kinds: kindNodes,
+    ...(scope ? { fullList: target({}) } : {}),
+    filters: rangeFilters,
+    assignee: { value: 'mine', label: t('assigned_to_me'), selected: list.assignee === 'me',
+      action: scope ? scopedTarget(scope, { assignee: list.assignee === 'me' ? 'all' : 'me' }) : target({ assignee: list.assignee === 'me' ? undefined : 'me' }) },
+    search: { label: searchLabel, toggle: browser ? external(browser(search(true, list.q).to)) : search(!searchOpen),
+      ...searchOpen && !browser ? { field: { to: search(true).to, query: list.q ?? '' } } : {} } }
+}
+
+function taskList(event: H3Event, slug: string, organizationId: string, list: TaskFilters, { sections, next_cursor }: TaskList, origin: TaskFilters | undefined): LayoutScreen {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const base = tasksPath(slug)
-  const history = list.range === 'history'
-  const active = history ? 'history' : list.assignee === 'me' ? 'mine' : list.range
-  const page = (params: Record<string, string>) => ({ kind: 'layout' as const, endpoint: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', view: 'tasks', org: slug, ...params }) })
-  const filter = (value: string, label: string, params: Record<string, string>) => {
-    const search = new URLSearchParams(params)
-    return { value, label, selected: value === active, to: search.size ? `${base}?${search}` : base, document: page(params) }
-  }
   // An appended card leaves its list in place and supplies its own cursor page to the task's Back.
-  const suffix = history ? '?' + new URLSearchParams({ ...historyParams(origin ?? list), ...(origin && { back: historyPath(base, list) }) }) : ''
-  return tasksAgendaScreen({ slug, locale, title: platformText(locale, 'cms_metadata.notifications.tasks'),
-    filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('mine', t('assigned_to_me'), { assignee: 'me' }),
-      filter('history', t('closed'), { range: 'history' })],
+  const detailParams = { ...listParams(origin ?? list), ...(origin ? { back: listPath(base, list) } : {}) }
+  return tasksAgendaScreen({ slug, locale, range: list.range === 'history' ? 'today' : list.range, controls: taskControls(slug, locale, list),
     // Upcoming's cards name their own days, so its days are one list.
     lists: list.range === 'upcoming' ? [{ id: 'upcoming', title: null, cards: sections.flatMap(section => section.tasks.map(task => taskCard(task))) }].filter(({ cards }) => cards.length)
       : sections.map(section => ({ id: section.id, title: section.id === 'done' ? t('done') : null, cards: section.tasks.map(task => taskCard(task, section.id === 'open')) })),
-    ...(next_cursor ? { more: { label: t('show_more'), document: page({ ...historyParams(list, next_cursor), back: historyPath(base, origin ?? list) }) } } : {}),
-    empty: t('no_tasks_here') })
+    ...(next_cursor ? { more: { label: t('show_more'), document: taskListPage(slug, { ...listParams({ ...list, after: next_cursor }), back: listPath(base, origin ?? list) }) } } : {}),
+  })
 
   function taskCard(task: Task, today = false): TodayItem {
     // A guest nothing can reach is the one task whose work is another screen's: its card opens the contact it asks for.
-    const contact = task.status === 'open' && asksForContact(task) ? `${task.path}?${new URLSearchParams({ back: base })}` : null
+    const contact = task.status === 'open' && asksForContact(task) ? withQuery(task.path!, { back: listPath(base, list) }) : null
     const mine = !task.assignee || task.assignee.you
     return { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, guest: null, icon: KIND_ICONS[task.kind], headline: task.title,
-      line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: contact ?? `${base}/${encodeURIComponent(task.id)}${suffix}`, destination: null, draft: null,
+      line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: contact ?? withQuery(`${base}/${encodeURIComponent(task.id)}`, detailParams), destination: null, draft: null,
       action: task.card ? { title: task.card.title, detail: task.card.detail, icon: task.card.icon } : { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '', icon: TASK_GLYPHS[task.kind] },
       done: task.card && mine && task.can.complete && (task.kind === 'custom' || task.kind === 'maintenance') ? { path: `${taskCollectionPath(organizationId)}/${encodeURIComponent(task.id)}/complete` } : null,
       ...task.claim ? { claim: { path: task.claim.path, version: task.claim.version, label: task.kind === 'turnover' ? t('accept') : platformText(locale, 'cms_metadata.today.claim') } } : {} }
   }
 }
 
-async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], backTo: string, outcomeConversationId: string | null): Promise<CatalogScreenDocument> {
+async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], detailQuery: Record<string, string>, backTo: string, { outcomeConversationId, awaitingFirstPost }: JobConversation): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const api = `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}`
-  const here = `/dashboard/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(task.id)}`
+  const detail = `${tasksPath(slug)}/${encodeURIComponent(task.id)}`
+  const here = withQuery(detail, detailQuery)
   const unavailable = () => new HTTPError({ statusCode: 404, message: 'This task cannot be changed that way' })
   const form = (title: string, saveLabel: string, fields: CatalogField[], method: 'POST' | 'PATCH', path: string, base?: Record<string, unknown>): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields, save_label: saveLabel, cancel_label: t('cancel'), back_to: here, desktop_cancel: true,
@@ -150,12 +249,11 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const note = (label: string): CatalogField => ({ key: 'note', label, kind: 'textarea', value: '', trim: true, optional: true, omit_empty: true, max_length: JOB_NOTES_MAX })
   const dismissLabel = task.dismiss?.label === 'Dismiss' ? t('dismiss') : t('skip')
   const outcomeConversation = outcomeConversationId ? guestConversationPath(slug, outcomeConversationId) : null
-  const conversation = task.checklist ? outcomeConversation : task.conversation_id ? guestConversationPath(slug, task.conversation_id) : null
 
   if (leaf === 'complete' || leaf === 'skip') {
     if (!task.can[leaf]) throw unavailable()
     if (leaf === 'complete' && task.checklist) {
-      if (!outcomeConversation) throw new HTTPError({ statusCode: 409, message: `${t('conversation')} · ${t('pending')}`, data: { code: 'JOB_CONVERSATION_PENDING' } })
+      if (!outcomeConversation) throw new HTTPError({ statusCode: 409, message: t('task_conversation_unavailable'), data: { code: 'JOB_CONVERSATION_PENDING' } })
       return { title: task.title, presentation: dashboardPresentation, rows: [], fields: [], redirect_to: outcomeConversation }
     }
     const title = leaf === 'complete' ? task.title : dismissLabel
@@ -211,18 +309,24 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   if (task.note) info('note', 'note', task.note, { paragraph: true, clamp: { lines: 8, more: t('read_more') } })
 
   // The one thing to do next is the button; what the task is about opens from the pills under it, each named for what it opens.
-  const opensConversation = task.conversation_id !== null && task.path === guestConversationPath(slug, task.conversation_id)
+  const subjectConversation = task.conversation_id ? guestConversationPath(slug, task.conversation_id) : null
+  const opensConversation = subjectConversation !== null && task.path === subjectConversation
   const openBooking = (key: 'open_booking' | 'open_the_reservation') => platformText(locale, `cms_metadata.today.${organization.vertical === 'service' ? 'open_the_consultation' : key}`)
   const opens = task.kind === 'booking_change' && task.starts_at !== null ? openBooking('open_booking') : task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
-    : opensConversation ? t('open_conversation') : asksForContact(task) ? platformText(locale, 'cms_metadata.today.add_email') : openBooking('open_the_reservation')
+    : opensConversation ? t(outcomeConversation ? 'guest_conversation' : 'open_conversation') : asksForContact(task) ? platformText(locale, 'cms_metadata.today.add_email') : openBooking('open_the_reservation')
   if (task.path) items.push({ id: 'record', label: opens, to: task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
     : { group: 'links', pill_action: true as const, icon: task.kind === 'order_fulfillment' ? 'i-lucide-package' : opensConversation ? 'i-lucide-message-circle' : 'i-lucide-calendar' } })
+  const conversation = outcomeConversation ?? subjectConversation
   if (conversation && conversation !== task.path) items.push({ id: 'conversation', label: t('open_conversation'), group: 'links', to: conversation, pill_action: true, icon: 'i-lucide-message-circle' })
+  if (!outcomeConversation && awaitingFirstPost && task.assignee && task.confirmation?.state !== 'offered') {
+    info('links', 'job-conversation-unavailable', t('task_conversation_unavailable'))
+  }
 
   const act = (id: string, label: string, extra: Partial<CatalogRow>) => items.push({ id, label, group: 'actions', ...extra })
   const request = (label: string, method: 'POST' | 'PATCH', path: string, body: Record<string, unknown>) => ({ kind: 'request' as const, label, requests: [{ path, method, body }] })
   const next = { group: 'next', button: 'primary' as const }
-  const leafRow = (id: TaskLeaf, label: string, extra: Partial<CatalogRow> = {}) => act(id, label, { ...extra, to: `${here}/${id}`, document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: id, task_id: task.id }) } })
+  const leafRow = (id: TaskLeaf, label: string, extra: Partial<CatalogRow> = {}) => act(id, label, { ...extra, to: withQuery(`${detail}/${id}`, detailQuery),
+    document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: id, task_id: task.id, ...detailQuery }) } })
   if (task.can.accept) act('accept', t('accept'), { ...next, action: request(t('accept'), 'POST', `${api}/accept`, { version: task.version }) })
   else if (task.claim) {
     const claim = platformText(locale, 'cms_metadata.today.claim')
@@ -235,7 +339,6 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
     const place = task.can.accept ? {} : next
     if (!task.checklist) leafRow('complete', label, place)
     else if (outcomeConversation) act('complete', label, { ...place, to: outcomeConversation })
-    else act('complete', label, { ...place, disabled: true, summary: `${t('conversation')} · ${t('pending')}` })
   }
   if (task.can.edit || task.can.assign) leafRow('edit', t('edit_task'))
   if (task.can.decline) leafRow('decline', t('can_t_do_it'))

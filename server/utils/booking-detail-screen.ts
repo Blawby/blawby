@@ -151,31 +151,64 @@ const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: B
 export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
   bookingPane(event, slug, booking, async ({ read, bookingId, query, rows, member }) => {
     const back = query.get('back') ?? undefined
-    const request = view === 'manage' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, back), member, rows.slice(1)) : undefined
-    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, bookingGuestReviewFrom(event, rows[0]), request?.action)
-  }, timedOnly ? [] : [bookingGuestReviewQuery(booking), ...view === 'manage' ? moneyRequestQueries(booking) : []], timedOnly)
+    const request = view === 'manage' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, back), member, rows) : undefined
+    const guestReview = view === 'record' ? bookingGuestReviewFrom(event, rows[0]) : undefined
+    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, guestReview, request?.action)
+  }, view === 'manage' ? moneyRequestQueries(booking) : timedOnly ? [] : [bookingGuestReviewQuery(booking)], timedOnly)
 
 /** The reservation as the business reads it, or (`manage`) the one destination its changes and cancellation open from, as Airbnb's Manage reservation. */
 function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>, requestMoney?: CatalogRow | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
-  const tx: Text = (key, values) => platformText(locale, key, values)
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
   const base = bookingScreenBase(event, slug, bookingId, back)
   const link = (leaf: string, query: Record<string, string> = {}): Pick<CatalogRow, 'to' | 'document'> =>
     ({ to: childAddress(base, leaf.replace(/^(deposit|agreement)-/, '$1/'), query), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
-  const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const record = read.booking
   const managedRead = 'home' in read && read.manage ? read : null
-  // Someone who turns the home over reads its name, times, check-in and photo from the turnover read of it.
-  const turnover = 'home' in read && !read.manage ? read.home : null
   const managed = managedRead?.booking ?? null
   const withPayments = managed?.total_minor !== undefined ? managed as typeof managed & NightBooking<StayDetail> : null
   const stay = managed ?? ('home' in read ? read.booking : null)
   const timed = record.unit === 'slot' ? record : null
   const place = managedRead?.home ?? null
   if (!stay && !timed) throw new Error('The reservation has no screen')
+  const bookingWords = timed ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale) : undefined
+  const noun = bookingWords?.noun ?? ''
+  const version = managed?.version ?? timed?.version ?? null
+  const actions = managed?.available_actions ?? timed?.available_actions ?? []
+  const requests = (...items: { path: string; body?: Record<string, unknown> }[]) => items.map(item => ({ ...item, method: 'POST' as const }))
+
+  // What the team changes about it: one Manage destination on the record, as Airbnb's, holding each change and the cancellation.
+  const manage: CatalogRow[] = []
+  if (withPayments && isCurrencyCode(withPayments.currency) && !isChannelManagedStay(withPayments) && !withPayments.request_status) manage.push({ id: 'record_payment', label: t(withPayments.installments && !paidAtCheckout(withPayments.online_payments) ? 'rent_payment' : 'record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
+  if (withPayments && requestMoney) manage.unshift(requestMoney)
+  if (managed && !isChannelManagedStay(managed)) {
+    if (actions.includes('edit')) manage.push({ id: 'dates', label: t(withPayments ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
+  }
+  // The home the guest sleeps in, and the other homes free on these nights they can be moved to. A channel's reservation stays on the listing it was booked on.
+  if (managed && actions.includes('move_home')) manage.push({ id: 'home', label: t('change_home'), icon: 'i-lucide-house', value: place?.name ?? '',
+    ...(managed.booked_home_name ? { summary: t('booked_on_value_1', { value_1: managed.booked_home_name }) } : {}), ...link('home') })
+  if (managed && !isChannelManagedStay(managed) && actions.includes('cancel')) manage.push({ id: 'cancel', label: t('cancel_reservation'), icon: 'i-lucide-ban', ...link('cancel') })
+  if (managed && actions.includes('release_nights')) manage.push({ id: 'release', label: t('release_remaining_nights'), icon: 'i-lucide-calendar-minus',
+    action: { kind: 'request', label: t('release_remaining_nights'), requests: requests({ path: `${path}/early-checkout?org=${org}`, body: { version, actual_check_out_date: localDateAt(new Date(), managed.timezone) } }),
+      confirm: { title: t('has_the_guest_checked_out'), detail: t('the_calendar_releases_the_remaining_nights_starting_today_the_airbnb_reservation_keeps'), confirm_label: t('release_remaining_nights'), cancel_label: t('keep_nights_blocked') }, return_to: base } })
+  if (timed && !timed.complete) {
+    if (actions.includes('move')) manage.push({ id: 'change', label: t('change_value_1', { value_1: noun }), icon: 'i-lucide-pencil', ...link('change') })
+    if (timed.status === 'confirmed') manage.push({ id: 'cancel', label: t('cancel_value_1', { value_1: noun }), icon: 'i-lucide-ban', ...link('cancel') })
+  }
+  const manageLabel = timed ? t('manage_value_1', { value_1: noun }) : t('manage_reservation')
+  const dates = manage.find(row => row.id === 'dates')?.to
+  if (view === 'manage') {
+    // With nothing left to change, the manage address opens the reservation itself.
+    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base,
+      read_ahead: dates ? [dates] : [], ...!manage.length && { redirect_to: base } }
+  }
+
+  const tx: Text = (key, values) => platformText(locale, key, values)
+  const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
+  // Someone who turns the home over reads its name, times, check-in and photo from the turnover read of it.
+  const turnover = 'home' in read && !read.manage ? read.home : null
   const stayParty = stay ? stay.adults + stay.children : 0
   const currency = managed?.currency ?? (timed?.type === 'booking' ? timed.balance?.currency : null)
   const money = (minor: number) => {
@@ -183,14 +216,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     return `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency, locale)}`
   }
   const copy = timed ? getVerticalCopy(timed.vertical, locale) : null
-  const bookingWords = timed ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale) : undefined
-  const noun = bookingWords?.noun ?? ''
   const legal = timed?.vertical === 'service'
   const guestName = timed?.guest_name ?? stay?.guest_name ?? ''
   const first = guestName.split(' ')[0] ?? ''
-  const version = managed?.version ?? timed?.version ?? null
-  const actions = managed?.available_actions ?? timed?.available_actions ?? []
-  const requests = (...items: { path: string; body?: Record<string, unknown> }[]) => items.map(item => ({ ...item, method: 'POST' as const }))
   const decide = (action: 'confirm' | 'reject' | 'cancel', label: string): CatalogRow['action'] => ({ kind: 'request', label,
     requests: requests({ path: `${path}/${action}?org=${org}`, body: { version, idempotency_key: randomUUID() } }),
     ...(managed && action === 'reject' ? { confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } : {}) })
@@ -244,7 +272,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'stay-home', group: 'summary', label: when, summary: title, ...cover ? { image: cover, image_size: 56 } : {},
       ...listing ? { external_url: new URL(STAY_PRESENTATION.productPath('', listing.slug), tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain: listing.subdomain, canonicalDomain: listing.canonical_domain })).href } : {} })
   }
-  if (guestReview && (guestReview.guest_review_submitted_at || guestReview.guest_review_claimed_at || guestReview.days_left !== null) && view === 'record') add({ id: 'guest-review', group: 'actions', label: guestReviewTitle(locale, guestReview), ...(!guestReview.guest_review_submitted_at && guestReview.guest_review_claimed_at ? { summary: t('airbnb_guest_review_in_progress') } : {}), ...link('guest-review') })
+  if (guestReview && (guestReview.guest_review_submitted_at || guestReview.guest_review_claimed_at || guestReview.days_left !== null)) add({ id: 'guest-review', group: 'actions', label: guestReviewTitle(locale, guestReview), ...(!guestReview.guest_review_submitted_at && guestReview.guest_review_claimed_at ? { summary: t('airbnb_guest_review_in_progress') } : {}), ...link('guest-review') })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   // A direct stay's conversation is useful even when the guest has no reply destination.
@@ -324,33 +352,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       to: `/dashboard/${org}/products/${encodeURIComponent(managed.product_id)}?${new URLSearchParams({ guide: 'arrival', editMode: 'preview', previewViewport: 'desktop' })}` })
   }
 
-  // What the team changes about it: one Manage destination on the record, as Airbnb's, holding each change and the cancellation.
-  const manage: CatalogRow[] = []
-  if (withPayments && isCurrencyCode(withPayments.currency) && !isChannelManagedStay(withPayments) && !withPayments.request_status) manage.push({ id: 'record_payment', label: t(withPayments.installments && !paidAtCheckout(withPayments.online_payments) ? 'rent_payment' : 'record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
-  if (withPayments && requestMoney) manage.unshift(requestMoney)
-  if (managed && !isChannelManagedStay(managed)) {
-    if (actions.includes('edit')) manage.push({ id: 'dates', label: t(withPayments ? 'change_dates_guests_and_price' : 'what_do_you_want_to_change'), icon: 'i-lucide-pencil', ...link('dates') })
-  }
-  // The home the guest sleeps in, and the other homes free on these nights they can be moved to. A channel's reservation stays on the listing it was booked on.
-  if (managed && actions.includes('move_home')) manage.push({ id: 'home', label: t('change_home'), icon: 'i-lucide-house', value: place?.name ?? '',
-    ...(managed.booked_home_name ? { summary: t('booked_on_value_1', { value_1: managed.booked_home_name }) } : {}), ...link('home') })
-  if (managed && !isChannelManagedStay(managed) && actions.includes('cancel')) manage.push({ id: 'cancel', label: t('cancel_reservation'), icon: 'i-lucide-ban', ...link('cancel') })
-  if (managed && actions.includes('release_nights')) manage.push({ id: 'release', label: t('release_remaining_nights'), icon: 'i-lucide-calendar-minus',
-    action: { kind: 'request', label: t('release_remaining_nights'), requests: requests({ path: `${path}/early-checkout?org=${org}`, body: { version, actual_check_out_date: localDateAt(new Date(), managed.timezone) } }),
-      confirm: { title: t('has_the_guest_checked_out'), detail: t('the_calendar_releases_the_remaining_nights_starting_today_the_airbnb_reservation_keeps'), confirm_label: t('release_remaining_nights'), cancel_label: t('keep_nights_blocked') }, return_to: base } })
-  if (timed && !timed.complete) {
-    if (actions.includes('move')) manage.push({ id: 'change', label: t('change_value_1', { value_1: noun }), icon: 'i-lucide-pencil', ...link('change') })
-    if (timed.status === 'pending') {
-      add({ id: 'confirm', group: 'summary', label: t('confirm_value_1', { value_1: noun }), icon: 'i-lucide-calendar-check', action: decide('confirm', t('confirm_value_1', { value_1: noun })) })
-      add({ id: 'reject', group: 'summary', label: t('decline_value_1', { value_1: noun }), icon: 'i-lucide-calendar-x', action: decide('reject', t('decline_value_1', { value_1: noun })) })
-    } else if (timed.status === 'confirmed') manage.push({ id: 'cancel', label: t('cancel_value_1', { value_1: noun }), icon: 'i-lucide-ban', ...link('cancel') })
-  }
-  const manageLabel = timed ? t('manage_value_1', { value_1: noun }) : t('manage_reservation')
-  const dates = manage.find(row => row.id === 'dates')?.to
-  if (view === 'manage') {
-    // With nothing left to change, the manage address opens the reservation itself.
-    return { title: manageLabel, presentation: dashboardPresentation, fields: [], rows: manage, back_to: base,
-      read_ahead: dates ? [dates] : [], ...!manage.length && { redirect_to: base } }
+  if (timed && !timed.complete && timed.status === 'pending') {
+    add({ id: 'confirm', group: 'summary', label: t('confirm_value_1', { value_1: noun }), icon: 'i-lucide-calendar-check', action: decide('confirm', t('confirm_value_1', { value_1: noun })) })
+    add({ id: 'reject', group: 'summary', label: t('decline_value_1', { value_1: noun }), icon: 'i-lucide-calendar-x', action: decide('reject', t('decline_value_1', { value_1: noun })) })
   }
   if (manage.length) add({ id: 'manage', group: 'actions', label: manageLabel, icon: 'i-lucide-pencil', ...link('manage') })
 

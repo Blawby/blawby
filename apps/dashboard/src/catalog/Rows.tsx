@@ -14,20 +14,18 @@ import { EmptyPanel } from './Chrome'
 import { CardSummary, StatusDot, TileGrid, ValueCardSummary, valueCardFigure } from './OverviewCards'
 import { MapCard } from './MapCard'
 import { formatTimestamp } from '../../../../utils/timezone'
-import { useBreakpoints } from '../shell/breakpoints'
 
 export { tones } from './ink'
 
 /** One document row: its label and value, and a chevron when it opens something. */
-export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies, testID, last }: {
+export function RowButton({ row, doc, ink, md: wide, value, active, busy, editing, press, menu, unsaved, copies, testID, last }: {
   /** Ends a card, which needs no line under it. */
   last?: boolean
-  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean; testID?: string
+  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; md: boolean; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean; testID?: string
 }) {
   const link = useLink()
   const image = useImage()
   const scheme = useInkScheme()
-  const wide = useBreakpoints().md
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -337,8 +335,8 @@ export function Clamped({ text, lines, open, measured, style }: { text: string; 
 }
 
 /** The rows of a document in its groups, in order; a group with no rows is not shown. */
-export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press, unsaved, copies, anchor, go }: {
-  doc: CatalogScreenDocument; ink: CatalogInk; go(to: string): void; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; unsaved?: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void; copies?: boolean
+export function RowGroups({ doc, ink, md, valueFor, route, busy, editing, visible, press, unsaved, copies, anchor, go }: {
+  doc: CatalogScreenDocument; ink: CatalogInk; md: boolean; go(to: string): void; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; unsaved?: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void; copies?: boolean
   /** Each shown group's view by its id, for a row that jumps to it. */
   anchor?(id: string, view: React.ComponentRef<typeof View> | null): void
 }) {
@@ -362,7 +360,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
   const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
-  const button = (row: CatalogRow, menu = false, last = false) => <RowButton key={row.id} last={last} row={row} doc={doc} ink={ink} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
+  const button = (row: CatalogRow, menu = false, last = false) => <RowButton key={row.id} last={last} row={row} doc={doc} ink={ink} md={md} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
     active={Boolean(row.to && opened(row))} menu={menu} />
   const top = (group: (typeof groups)[number]) => <>
     {heading(group)}

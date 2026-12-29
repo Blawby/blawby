@@ -3,6 +3,8 @@ import { HTTPError, type H3Event } from 'nitro'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
 import { prepareTenantPages } from '~/server/utils/content/pages'
+import { pageEditorPath, pageTranslationPath } from '~/server/utils/dashboard-links'
+import { translationBlockKey } from '~/server/utils/dashboard-localization'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareEditorCatalog } from '~/server/utils/product-management'
@@ -193,7 +195,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
       rows: [] }
   }
   const blocks = savedBlocks(page)
-  const pageRoute = `${base}/${encodeURIComponent(page.id)}`
+  const pageRoute = pageEditorPath(slug, page)
   if (field === 'photo') {
     if (page.path === '/' || page.product_id) throw new HTTPError({ statusCode: 404, message: 'Page photo not found' })
     const media = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
@@ -212,7 +214,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
     commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks), return_to: pageRoute },
   }
   const registry = tenantPageBlockRegistry(locale)
-  const sectionBase = `${base}/${encodeURIComponent(page.id)}/sections`
+  const sectionBase = `${pageRoute}/sections`
   const addable = Object.values(registry).filter(definition => isTenantPageBlockAllowed(definition, page.recipe, page.page_type, organization.vertical))
   const sectionRows = page.blocks.map((block): CatalogRow => {
     const picture = block.media.find(item => item.slot === 'media' || item.slot === 'gallery')
@@ -223,14 +225,14 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
       ...(image ? { image } : { icon: registry[block.type].icon }), to: `${sectionBase}/${encodeURIComponent(block.id)}` }
   })
   const preview = previewOf(editor, page)
-  const previewRoute = `${base}/${encodeURIComponent(page.id)}?editMode=preview&previewViewport=desktop`
-  const localized = page.blocks.flatMap((block, index) => tenantPageLocalizedTextFields(block, locale).map(field => ({
-    key: `content:${block.id}:${field.path.join('.')}`, label: `${tenantPageBlockLabel(block.type, locale)} ${index + 1} · ${field.label}`, source: field.value, multiline: true, rows: 3 })))
+  const previewRoute = `${pageRoute}?editMode=preview&previewViewport=desktop`
+  const source = page.id === page.page_id
   // The header previews the page and adds a section from its types; the page itself is a short index of its title, summary and sections.
   return { title: page.title || t('page'), presentation: dashboardPresentation, back_to: base, image_size: 48,
     preview: { ...catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
       ...editor.publicUrl ? { share: { url: editor.publicUrl, label: platformText(locale, 'site.experience_detail.share'), copied: platformText(locale, 'site.experience_detail.link_copied') } } : {} },
     header_actions: [
+      ...source ? [] : [{ id: 'translate', label: t('translations'), icon: 'i-lucide-languages', to: pageTranslationPath(slug, page) }],
       ...preview ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: previewRoute }] : [],
       ...addable.length ? [{ id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus', to: `${sectionBase}/new` }] : []],
     fields: [],
@@ -244,9 +246,11 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
       { id: 'delete', group: 'delete', label: t('delete_page'), status: 'error' as const,
         action: { kind: 'request' as const, label: t('delete_page'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(page.id)}`, method: 'DELETE' as const, body: { updated_at: page.document.updated_at } }],
           confirm: { title: t('delete_page'), detail: page.title || t('page'), confirm_label: t('delete_page'), cancel_label: t('cancel') } } }],
-    localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
+    ...source ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
-      fields: [{ key: 'title', label: t('title'), source: page.title }, { key: 'summary', label: t('summary'), source: page.summary, multiline: true, rows: 3 }, ...localized] } }
+      fields: [{ key: 'title', label: t('title'), source: page.title }, { key: 'summary', label: t('summary'), source: page.summary, multiline: true, rows: 3 },
+        ...page.blocks.flatMap((block, index) => tenantPageLocalizedTextFields(block, locale).map(field => ({
+          key: translationBlockKey(block.id, field.path), label: `${tenantPageBlockLabel(block.type, locale)} ${index + 1} · ${field.label}`, source: field.value, multiline: true, rows: 3 })))] } } : {} }
 }
 
 /** A section's heading as the host wrote it, and a plain line of what it says, for its row in the page's index. */

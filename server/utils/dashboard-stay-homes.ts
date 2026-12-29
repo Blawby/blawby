@@ -23,14 +23,18 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const result = await plan.read(rows, organization, { env, userId })
-  return { ...result, homes: result.homes.map(home => dashboardStayHome(home)) }
+  // Installed clients use manage here for adding stays. Catalog uses it for adding homes.
+  return { ...result, manage: access.manage, homes: result.homes.map(home => dashboardStayHome(home)) }
 }
 
 export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: { calendar?: boolean; locale?: string } = {}) {
   const homes = prepareStayHomesDocument(null)
-  if (!calendar) return prepareDashboardHomeSetup(homes, locale)
+  if (!calendar) {
+    const plan = prepareDashboardHomeSetup(homes, locale)
+    return { queries: plan.queries, read: async (...args: Parameters<typeof plan.read>) => (await plan.read(...args)).listing_context }
+  }
   const connection = prepareChannexStatus({ sql: BATCH_VIEWER.organization })
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, locale)
   return { queries: [...homes.queries, ...connection.queries, capabilities.query], async read(rows: D1Result[], organization: DashboardOrganizationRow, context?: { env: CloudflareEnv; userId: string }) {
@@ -45,20 +49,25 @@ export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: {
   } }
 }
 
-export function prepareDashboardCatalogHomes(cardsOnly: boolean, locale: string, page?: Parameters<typeof prepareStayHomeCards>[0], showSetup = true) {
-  const homes = cardsOnly ? prepareStayHomeCards(page) : prepareStayHomesDocument(null)
-  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, locale, showSetup)
+export function prepareDashboardCatalogHomes(cardsOnly: boolean, locale: string, page: Parameters<typeof prepareStayHomeCards>[0], showSetup: boolean, organizationSql: string) {
+  const homes = cardsOnly ? prepareStayHomeCards(page, organizationSql) : prepareStayHomesDocument(null)
+  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, locale, showSetup, organizationSql)
 }
 
-function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, locale: string, showSetup = true) {
-  const draft = showSetup ? prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member }) : null
-  const plan = showSetup ? prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) : null
+function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, locale: string, showSetup = true, organizationSql = BATCH_VIEWER.organization) {
+  const draft = showSetup ? prepareStayHomeSetupDraft({ sql: organizationSql }, { sql: BATCH_VIEWER.member }) : null
+  const plan = showSetup ? prepareOrganizationPlan({ sql: organizationSql }) : null
   return { queries: [...homes.queries, ...draft && plan ? [draft.query, plan.query] : []], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
-    const manage = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
+    const managesStays = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
+    const manage = managesStays && await roleAllows({ ...organization, permissions: { products: ['update'] } })
     const listed = homes.read(rows)
-    if (!draft || !plan) return { homes: listed, manage, first_home_setup: null, resume_home_setup: null }
-    return stayHomeSetup(organization, listed, manage, manage ? draft.read(rows[homes.queries.length]!) : null,
-      manage && getPlanEntitlements(plan.read(rows[homes.queries.length + 1]!, organization.id)).channel_sync === true, locale)
+    if (!draft || !plan) return { listing_context: { homes: listed, manage, first_home_setup: null, resume_home_setup: null }, removeOnlyDraft: false }
+    const saved = managesStays ? draft.read(rows[homes.queries.length]!) : null
+    return {
+      listing_context: stayHomeSetup(organization, listed, manage, manage ? saved : null,
+        manage && getPlanEntitlements(plan.read(rows[homes.queries.length + 1]!, organization.id)).channel_sync === true, locale),
+      removeOnlyDraft: !manage && saved !== null && !saved.finishHash,
+    }
   } }
 }
 

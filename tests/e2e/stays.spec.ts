@@ -13,6 +13,7 @@ import type { Product } from '../../server/types/products'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { listingScreenEndpoint } from '../../shared/catalog-routes'
 import { ALL_HOMES_VISIBLE_DESKTOP_DAYS } from '../../shared/business-calendar'
+import { platformText } from '../../shared/platform-locales'
 import { publicArea } from '../../shared/public-area'
 import type { PublicStayCalendar, StayQuote } from '../../server/domain/stays'
 
@@ -1120,7 +1121,10 @@ test('guided home setup exits to its business Catalog on direct loads and resume
   await page.close()
   page = await context.newPage()
   await page.setViewportSize({ width: 375, height: 844 })
-  await page.goto(setup)
+  const setupPage = await page.goto(setup)
+  expect(setupPage?.status()).toBe(200)
+  expect(setupPage!.headers()['x-d1-batch-count']).toBe('1')
+  expect(setupPage!.headers()['x-d1-round-trip-count']).toBe('1')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(new URL(catalog, baseURL).href)
   await expect(page.getByRole('link', { name: /Continue your listing/ })).toHaveCount(0)
@@ -1590,8 +1594,9 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const saved = await call('set_home_turnover_checklist', { product_id: productId, expected_revision: empty.data!.checklist.revision,
     items: [{ title: 'Bath towels', type: 'count', minimum: 2, per_guest: true, baseline: 4, photo_required: true }] })
   expect(saved.error).toBeNull()
+  const leavingGuest = 'Lena Fischer'
   const leaving = await call<{ booking_id: string }>('create_product_booking', {
-    product_id: productId, idempotency_key: `${slug}-leaving`, check_in_date: localDay(2), check_out_date: localDay(3), adults: 1, guest_name: 'Lena Fischer', total_minor: 10000,
+    product_id: productId, idempotency_key: `${slug}-leaving`, check_in_date: localDay(2), check_out_date: localDay(3), adults: 1, guest_name: leavingGuest, total_minor: 10000,
   })
   expect(leaving.error).toBeNull()
   const sameDay = await call<{ booking_id: string }>('create_product_booking', {
@@ -1612,15 +1617,125 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
     return cards.find(card => card.id === `task:${jobId}`) ?? cards.map(card => card.id)
   }
   await expect.poll(jobCard).toMatchObject({ id: `task:${jobId}`, to: expect.stringMatching(new RegExp(`^/dashboard/${slug}/messages/`)) })
-  await page.goto(`/dashboard/${slug}/tasks?range=upcoming`)
-  await expect(page.getByTestId(`today-item:task:${jobId}`)).toContainText('Open the job')
-  await captureWholePage(page, info.outputPath('today-tasks-upcoming-375.png'))
+  const tasksPath = `/dashboard/${slug}/tasks`
+  const upcomingPath = `/dashboard/${slug}?range=upcoming`
+  await page.goto(upcomingPath)
+  const tasksEntry = page.getByTestId('today-tasks')
+  await expect(tasksEntry).toHaveAttribute('href', `${tasksPath}?range=upcoming`)
+  await tasksEntry.click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === `${tasksPath}?range=upcoming`)
+  const result = page.getByTestId(`today-item:task:${jobId}`)
+  await expect(result).toContainText('Open the job')
+  const body = page.getByTestId('tasks-body')
+  const header = page.getByTestId('tasks-header')
+  const strip = body.getByTestId('task-kinds')
+  const upcoming = strip.getByTestId('task-filter-upcoming')
+  const cleans = strip.getByTestId('task-kind-turnover')
+  const other = strip.getByTestId('task-kind-other')
+  const results = body.getByTestId(/^today-item:task:/)
+  const chips = strip.getByTestId(/^task-(filter|kind)-/)
+  await expect(chips).toHaveCount(11)
+  expect(await chips.evaluateAll(elements => new Set(elements.map(element => element.getBoundingClientRect().y)).size)).toBe(1)
+  await expect(strip.getByTestId('task-filter-today')).toBeInViewport({ ratio: 1 })
+  await expect(upcoming).toBeInViewport({ ratio: 1 })
+  await expect(other).not.toBeInViewport()
+  await page.screenshot({ path: info.outputPath('today-tasks-upcoming-375.png') })
+  await upcoming.hover()
+  await page.mouse.wheel(2_000, 0)
+  await expect(other).toBeInViewport({ ratio: 1 })
+  await expect(upcoming).not.toBeInViewport()
+  await page.screenshot({ path: info.outputPath('today-tasks-scrolled-375.png') })
+  await other.click()
+  await expect(page).toHaveURL(url => url.pathname === tasksPath && url.searchParams.get('range') === 'upcoming'
+    && url.searchParams.get('kind') === 'custom,booking_review')
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(other).toHaveAttribute('aria-selected', 'true')
+  await expect(other).toBeInViewport({ ratio: 1 })
+  await expect(result).toHaveCount(0)
+  await other.click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === `${tasksPath}?range=upcoming`)
+  await expect(other).toHaveAttribute('aria-selected', 'false')
+  await cleans.click()
+  const upcomingCleansPath = `${tasksPath}?range=upcoming&kind=turnover`
+  await expect(page).toHaveURL(url => url.pathname + url.search === upcomingCleansPath)
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(cleans).toHaveAttribute('aria-selected', 'true')
+  await expect(results.nth(1)).toBeVisible()
+
+  const firstName = leavingGuest.split(' ')[0]!
+  const query = firstName.toUpperCase()
+  const title = platformText('en', 'cms_metadata.today.clean_up_after_group', { group: firstName })
+  const search = body.getByTestId('tasks-search')
+  const openSearch = header.getByRole('button', { name: platformText('en', 'cms.search_tasks'), exact: true })
+  const closeSearch = header.getByRole('button', { name: platformText('en', 'cms.close_search'), exact: true })
+  await expect(search).toHaveCount(0)
+  await openSearch.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('today-tasks-closed-search-375.png') })
+  const beforeSearchY = (await result.boundingBox())!.y
+  const beforeStripY = (await strip.boundingBox())!.y
+  await openSearch.click()
+  await expect(search).toBeVisible()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
+  await expect(strip).toBeInViewport({ ratio: 1 })
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(cleans).toHaveAttribute('aria-selected', 'true')
+  const fieldBox = (await search.boundingBox())!
+  const openStripY = (await strip.boundingBox())!.y
+  expect(fieldBox.y + fieldBox.height).toBeLessThanOrEqual(openStripY)
+  expect(openStripY).toBeGreaterThan(beforeStripY)
+  expect((await result.boundingBox())!.y).toBe(beforeSearchY + openStripY - beforeStripY)
+  await page.screenshot({ path: info.outputPath('today-tasks-empty-search-375.png') })
+  await search.fill(query)
+  const filteredTasks = (url: URL) => url.pathname === tasksPath && url.searchParams.get('range') === 'upcoming'
+    && url.searchParams.get('kind') === 'turnover' && url.searchParams.get('q') === query && url.searchParams.get('search') === '1'
+  await expect(page).toHaveURL(filteredTasks)
+  await expect(results).toHaveCount(1)
+  await expect(result.getByTestId(`title:task:${jobId}`)).toHaveText(title)
+  await page.screenshot({ path: info.outputPath('today-tasks-search-375.png') })
+
   // Nobody accepts their own home's clean: its page has Mark as done.
-  await page.goto(`/dashboard/${slug}/tasks/${jobId}`)
+  await result.click()
+  await expect(page).toHaveURL(url => url.pathname === `${tasksPath}/${jobId}`)
   const own = page.locator('#dashboard-panel-organization-task')
   await expect(own.getByText('Mark as done', { exact: true })).toBeVisible()
   await expect(own).not.toContainText(/Accept|Can’t do it|Not confirmed yet/)
   await captureWholePage(page, info.outputPath('today-task-own-clean-375.png'))
+  await own.getByTestId('dashboard-navbar-back').filter({ visible: true }).click()
+  await expect(page).toHaveURL(filteredTasks)
+  await expect(search).toHaveValue(query)
+  await expect(strip).toBeInViewport({ ratio: 1 })
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(cleans).toHaveAttribute('aria-selected', 'true')
+  await expect(results).toHaveCount(1)
+  await expect(result).toBeVisible()
+  await search.press('Escape')
+  await expect(page).toHaveURL(url => url.pathname + url.search === upcomingCleansPath)
+  await expect(search).toHaveCount(0)
+  await expect(openSearch).toBeFocused()
+  await expect.poll(async () => (await result.boundingBox())!.y).toBe(beforeSearchY)
+  await expect(strip).toBeVisible()
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(cleans).toHaveAttribute('aria-selected', 'true')
+  await expect(results.nth(1)).toBeVisible()
+
+  await openSearch.click()
+  await search.fill(query)
+  await expect(page).toHaveURL(filteredTasks)
+  await closeSearch.click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === upcomingCleansPath)
+  await expect(search).toHaveCount(0)
+  await expect(strip).toBeVisible()
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(cleans).toHaveAttribute('aria-selected', 'true')
+  await expect(results.nth(1)).toBeVisible()
+
+  const tasksBack = page.locator('#dashboard-panel-organization-tasks').getByTestId('dashboard-navbar-back').filter({ visible: true })
+  await expect(tasksBack).toHaveAttribute('href', upcomingPath)
+  await tasksBack.click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === upcomingPath)
+  await expect(page.getByTestId('today-range-upcoming')).toHaveAttribute('aria-selected', 'true')
+
   await page.goto(((await jobCard()) as { to: string }).to)
   await expect(page.getByTestId('conversation-job-done')).toBeVisible()
   await captureWholePage(page, info.outputPath('today-job-conversation-375.png'))

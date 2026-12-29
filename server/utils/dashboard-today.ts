@@ -29,6 +29,12 @@ export function readDashboardTodayDocument(event: H3Event, orgSlug: string, prel
   })
 }
 
+export function todayRange(query: URLSearchParams) {
+  const [range = 'today', repeated] = query.getAll('range')
+  if (repeated !== undefined || range !== 'today' && range !== 'upcoming') throw new HTTPError({ statusCode: 400, message: 'range must be today or upcoming', data: { code: 'INVALID_TODAY_QUERY', field: 'range' } })
+  return range
+}
+
 /**
  * Today and Upcoming for the person looking, one list (server/domain/today.ts).
  * Read the membership by the route's slug and the rows for the cards in one batch.
@@ -39,8 +45,7 @@ export async function readDashboardToday(event: H3Event, orgSlug?: string, rende
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required. Use /dashboard/{orgSlug} routes.', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const query = getQuery(event)
   const locale = applicationLocale(event)
-  const range = query.range ?? 'today'
-  if (range !== 'today' && range !== 'upcoming') throw new HTTPError({ statusCode: 400, message: 'range must be today or upcoming', data: { code: 'INVALID_TODAY_QUERY', field: 'range' } })
+  const range = todayRange(event.url.searchParams)
   // Installed iOS clients use Better Auth bearer sessions and share this URL.
   const document = renderPage || query.document === 'true'
   const native = !document && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')

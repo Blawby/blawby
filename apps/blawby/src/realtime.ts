@@ -14,8 +14,8 @@ import { requestWorkspaces } from './workspace'
 export type RealtimeStatus = 'closed' | 'connecting' | 'open' | 'failed'
 
 /**
- * What the dashboard's connection tells its subscribers: an invalidation, a reconnect at every open after the first (a screen kept mounted while
- * the connection was down or elsewhere re-reads once), access to an account scope that ended, and a change of its status.
+ * What the dashboard's connection tells its subscribers: an invalidation, a reconnect to reconcile missed events (including after a deferred
+ * first open), access to an account scope that ended, and a change of its status.
  */
 export type RealtimeSignal =
   | { kind: 'event'; event: DashboardInvalidation }
@@ -50,7 +50,10 @@ export interface RealtimeDevice {
   open(path: string): Promise<WebSocket>
   online(): boolean
   hidden(): boolean
-  watch(on: { online(): void; offline(): void; visibility(): void }): () => void
+  /** Defer connection attempts and missed-event reconciliation while hidden. */
+  deferWhileHidden?: boolean
+  /** The visibility handler reports whether reconciliation covers this return. */
+  watch(on: { online(): void; offline(): void; visibility(): boolean }): () => void
 }
 
 const CONNECT_TIMEOUT_MS = 8_000
@@ -74,11 +77,13 @@ async function readSocketAccess(path: string, signal: AbortSignal): Promise<bool
 export function createRealtime(organizationId: () => string | null, device: RealtimeDevice): Realtime {
   const listeners = new Set<(signal: RealtimeSignal) => void>()
   const emit = (signal: RealtimeSignal) => { for (const listener of listeners) listener(signal) }
+  const deferred = () => device.deferWhileHidden === true && device.hidden()
   let path: string | null = null
   let sessionId: string | undefined
   let status: RealtimeStatus = 'closed'
-  let opens = 0
+  let opened = false
   let reconnectEpoch = 0
+  let missedEvents = deferred()
   let receivedAccessChange = false
   const seenEventIds = new Set<string>()
   let socket: WebSocket | null = null
@@ -109,7 +114,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
 
   function scheduleReconnect(cause?: unknown) {
     if (stopped || refused || opening || reconnectTimer || !path) return
-    if (device.online()) {
+    if (device.online() && !deferred()) {
       const delay = Math.min(10_000, 500 * 2 ** Math.min(reconnectAttempt, 5))
       reconnectAttempt += 1
       reconnectTimer = setTimeout(() => {
@@ -118,6 +123,8 @@ export function createRealtime(organizationId: () => string | null, device: Real
       }, delay)
     }
     setStatus('failed', cause)
+    // A failed first handshake still owes the refresh deferred on return.
+    if (!opened && reconnectTimer) reconcile()
   }
 
   function endAccess() {
@@ -178,8 +185,13 @@ export function createRealtime(organizationId: () => string | null, device: Real
   }
 
   function connect() {
-    if (stopped || refused || opening || !path || !device.online()) return
+    if (stopped || refused || opening || !path) return
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return
+    if (deferred()) {
+      missedEvents = true
+      return
+    }
+    if (!device.online()) return
 
     clearReconnectTimer()
     const handshake = opening = new AbortController()
@@ -195,6 +207,14 @@ export function createRealtime(organizationId: () => string | null, device: Real
     })
   }
 
+  function reconcile() {
+    if (!missedEvents || deferred()) return false
+    missedEvents = false
+    reconnectEpoch += 1
+    emit({ kind: 'reconnect', epoch: reconnectEpoch })
+    return true
+  }
+
   function listen(nextSocket: WebSocket) {
     clearHealthTimer()
     receivedAccessChange = false
@@ -205,12 +225,12 @@ export function createRealtime(organizationId: () => string | null, device: Real
     nextSocket.addEventListener('open', () => {
       if (socket !== nextSocket) return
       reconnectAttempt = 0
-      opens += 1
-      const reconnected = opens > 1
-      if (reconnected) reconnectEpoch = opens
+      // A refresh after a failed handshake cannot cover changes during the retry.
+      if (opened || reconnectEpoch > 0 || deferred()) missedEvents = true
+      opened = true
       setStatus('open')
       scheduleHeartbeat(nextSocket)
-      if (reconnected) emit({ kind: 'reconnect', epoch: reconnectEpoch })
+      reconcile()
     })
 
     nextSocket.addEventListener('message', (message) => {
@@ -285,12 +305,23 @@ export function createRealtime(organizationId: () => string | null, device: Real
   function handleVisibilityChange() {
     // Hidden pages can be suspended. Their timers cannot measure socket health.
     clearHealthTimer()
-    if (device.hidden() || stopped || !path) return
-    if (socket?.readyState === WebSocket.OPEN) scheduleHeartbeat(socket)
-    else if (socket?.readyState === WebSocket.CONNECTING) {
+    if (device.hidden()) {
+      if (device.deferWhileHidden) {
+        clearReconnectTimer()
+        if (!opened) missedEvents = true
+      }
+      return false
+    }
+    if (stopped || !path) return false
+    if (socket?.readyState === WebSocket.OPEN) {
+      scheduleHeartbeat(socket)
+      return reconcile()
+    } else if (socket?.readyState === WebSocket.CONNECTING) {
       const activeSocket = socket
       healthTimer = setTimeout(() => failConnection(activeSocket), CONNECT_TIMEOUT_MS)
     } else connect()
+    // The first handshake takes responsibility for the deferred return refresh.
+    return !opened && missedEvents && (opening !== null || socket?.readyState === WebSocket.CONNECTING)
   }
 
   const unwatch = device.watch({ online: handleOnline, offline: handleOffline, visibility: handleVisibilityChange })
@@ -352,10 +383,9 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
       const stay = returned(fn)
       return () => { listening = false; stop(); stay() }
     },
-    // Messages of any conversation reach the socket; this one's, a change of access and a reconnect read the thread again.
+    // The thread already handles reconnects through subscribeRefresh.
     subscribeConversation(conversationId: string, fn: () => void) {
       return realtime.subscribe((signal) => {
-        if (signal.kind === 'reconnect') fn()
         if (signal.kind !== 'event') return
         const event = signal.event
         if (event.type === 'access.changed') fn()

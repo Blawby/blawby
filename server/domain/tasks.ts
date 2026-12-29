@@ -8,15 +8,18 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, execute, executeBatch, mergeStatements, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, mergeStatements, tableColumnsSql, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { tasks } from '~/server/db/schema'
+import { guestFirstNameSql, searchFieldsMatchSql } from '~/server/domain/search'
 import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBookingDetailsSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { conversationMemberSql, messageQueries, participantGuard } from '~/server/domain/conversations'
-import { firstName } from '~/server/domain/guest-threads/presentation'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql, guestConversationSql, messageQueries, participantGuard } from '~/server/domain/conversations'
+import { firstName, jobTitle } from '~/server/domain/guest-threads/presentation'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePhotoPlacements, messagePhotoRowsSql, MessagePhotoRejection, uploadMessagePhotos, type MessagePhoto, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
+import { applicationLocale } from '~/server/utils/localization'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { viewerClock } from '~/server/utils/request-scope'
 import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
@@ -110,26 +113,44 @@ export const jobAssigneeSeatedSql = (task: string, conversation: string) => `EXI
   JOIN member assigned ON assigned.organizationId = seat.organization_id AND assigned.userId = seat.user_id
   WHERE seat.conversation_id = ${conversation}.id AND seat.role = 'member' AND assigned.id = ${task}.assigned_member_id)`
 
-/** Older posts recorded the assignment through the conversation's seats alone. */
-export const jobPostAssigneeSql = (task: string, message: string) => `(json_extract(${message}.payload_json, '$.member_id') IS NULL
-  OR json_extract(${message}.payload_json, '$.member_id') = ${task}.assigned_member_id)`
+/** An older post belongs to its seated cleaner, even when a host also sits in that conversation. */
+export const jobPostAssigneeSql = (task: string, message: string) => `(json_extract(${message}.payload_json, '$.member_id') = ${task}.assigned_member_id
+  OR (json_extract(${message}.payload_json, '$.member_id') IS NULL AND NOT EXISTS (
+    SELECT 1 FROM conversation_participants seat
+    JOIN member cleaner ON cleaner.organizationId = seat.organization_id AND cleaner.userId = seat.user_id
+    WHERE seat.conversation_id = ${message}.conversation_id AND seat.organization_id = ${task}.organization_id
+      AND seat.role = 'member' AND cleaner.id <> ${task}.assigned_member_id AND NOT ${roleMatchesSql('cleaner.role', workspaceManagementRoles)})))`
 
 export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay
   WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
 
-/** The active team conversation that both this reader and the current assignee sit in. */
-function jobConversationSql(task: string, booking: string, user: string): string {
-  return `SELECT c.id FROM conversations c
+export const TURNOVER_TITLE_MARKERS = ['\uE000', '\uE001'] as const
+
+/** Localized title templates, indexed by whether the guest is named and whether they are a group. */
+export function turnoverTitleForms(locale: string) {
+  const [name, count] = TURNOVER_TITLE_MARKERS
+  return [
+    { named: 0, many: 0, group: platformText(locale, 'cms_metadata.today.a_guest') },
+    { named: 0, many: 1, group: platformText(locale, 'cms_metadata.today.a_group_of_count', { count }) },
+    { named: 1, many: 0, group: name },
+    { named: 1, many: 1, group: platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name, count }) },
+  ].map(form => ({ ...form, title: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group: form.group }) }))
+}
+
+export const turnoverTitleFormSql = (name: string, party: string) => `(2 * (NULLIF(${name}, '') IS NOT NULL) + (${party} > 1))`
+
+/** The active team conversation. A reader must sit in it with the current assignee. */
+function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean }): string {
+  return `SELECT ${reader.existsOnly ? '1' : 'c.id'} FROM conversations c
     JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-    JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.role = 'member' AND seat.user_id = ${user}
-    WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team' AND c.booking_id IS ${booking}
-      AND (${task}.kind = 'maintenance' OR (c.booking_id IS NOT NULL
-        AND ${task}.kind = 'turnover'))
-      AND EXISTS (SELECT 1 FROM conversation_participants assignee
-        JOIN member assigned ON assigned.organizationId = c.organization_id AND assigned.userId = assignee.user_id
-        WHERE assignee.conversation_id = c.id AND assignee.role = 'member' AND assigned.id = ${task}.assigned_member_id)
+    WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team'
+      AND c.booking_id IS ${reader.booking}
+      AND (${task}.kind = 'maintenance' OR (c.booking_id IS NOT NULL AND ${task}.kind = 'turnover'))
+      AND ${conversationMemberSql('c', reader.user, 'team')}
+      AND ${jobAssigneeSeatedSql(task, 'c')}
+      ${reader.requireCurrentPost ? `AND ${jobPostAssigneeSql(task, 'm')}` : ''}
       AND ${jobPostMatchSql(task, 'm')}
-    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`
+    ${reader.existsOnly ? '' : 'ORDER BY m.created_at DESC, m.id DESC LIMIT 1'}`
 }
 
 /**
@@ -142,6 +163,16 @@ export const jobAssigneeSql = (organizationSql: string, memberSql: string) => `C
 export const hostHoldsCleanSql = (task: string) => `(${task}.kind = 'turnover' AND ${task}.claim_role IS NULL AND ${task}.assigned_member_id = (
   SELECT ${jobAssigneeSql('host_home.organization_id', 'host_home.assigned_member_id')} FROM product_booking_configs host_home
   WHERE host_home.organization_id = ${task}.organization_id AND host_home.product_id = ${task}.product_id))`
+
+function confirmedTurnover(task: TaskRow): boolean {
+  return task.kind === 'turnover' && Boolean(task.accepted_member_id) && task.accepted_member_id === task.assigned_member_id
+}
+
+/** A cleaner's outcome belongs after the post assigning the turnover to them. */
+function closeRequiresAssignmentPost(task: TaskRow, viewer: TaskViewer, hostHeld: boolean): boolean {
+  return task.kind === 'turnover' && task.assigned_member_id === viewer.memberId
+    && (confirmedTurnover(task) || (!viewer.manage && task.claim_role === null && !hostHeld))
+}
 
 // ---------------------------------------------------------------------------
 // Subject writes. Each returns statements for the batch that changes the
@@ -783,11 +814,11 @@ interface Context {
 }
 
 /**
- * Everything the listed tasks' cards show, as one statement a batch runs beside the task read: `listed` is a query of task rows, so it waits on no
- * other statement's result. Each part, the products' pictures and the closing reports included, is a column of that statement; `read` returns
- * each part's rows in the order taskContext takes them.
+ * Everything the listed tasks' cards show, in one statement. A task list also reads its rows from the same selected IDs.
+ * Each part, including pictures and closing reports, is a column of that statement.
  */
-function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
+function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string },
+  list?: BatchQuery & { order: string }) {
   // D1 plans a CTE's definition again at every reference, and these sets nest, so each is named once: the tasks, then the bookings, stays and
   // products their cards name, each a column added to the one row before it, and every part reads the last row's columns.
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
@@ -800,7 +831,7 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
     { query: `stay_set AS MATERIALIZED (SELECT booking_set.*, ${ids(contextIdSets('booking_set').stays)} AS stays FROM booking_set)` },
     { query: `context AS MATERIALIZED (SELECT stay_set.*, ${ids(contextIdSets('stay_set').products)} AS products FROM stay_set)` },
   ]
-  const merged = mergeStatements(null, taskContextParts(), sets, ['context'])
+  const merged = mergeStatements(null, [...list ? [list] : [], ...taskContextParts()], sets, ['context'])
   return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
 }
 
@@ -848,7 +879,7 @@ function taskContextParts(): BatchQuery[] {
   const productIds = 'SELECT value FROM json_each(context.products)'
   // Only the photo a card shows, as Today's: the cover, or the first of the gallery.
   const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product',
-    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.value')} FROM json_each(context.products) shown` } })
+    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.value')} AS id FROM json_each(context.products) shown`, driveFromIds: true } })
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM ${listed} t
       CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       CROSS JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
@@ -980,7 +1011,9 @@ async function loadContext(db: DbClient, viewer: TaskViewer, rows: TaskRow[]): P
 
 const initialOf = (name: string) => name.trim().charAt(0).toUpperCase()
 
-function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, locale = 'en'): TaskView {
+type TaskPresentationRow = TaskRow & { awaiting_first_post?: number | null }
+
+function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context, now: Date, locale = 'en'): TaskView {
   const zone = row.timezone
   const tx = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -1025,7 +1058,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       const stay = context.stay(row.subject_id!)
       if (!stay || !product) throw new Error(`Turnover ${row.id} has no stay or home`)
       booking_id = stay.id
-      title = capital(tx('clean_up_after_group', { group: guestGroup(stay.guest_name, stay.adults + stay.children, locale) }))
+      title = jobTitle({ kind: 'turnover', title: row.title, guest: stay.guest_name, party: stay.adults + stay.children }, locale)
       const window = turnoverWindow(row, stay.check_out_date, locale)
       checkoutSide = { label: 'Checkout', time: window.start ?? tx('time_not_set'), guest: who(stay.guest_name) }
       const next = context.arrival(stay)
@@ -1196,24 +1229,26 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
   const available = context.claimable.has(row.id) && (offered || (!viewer.manage && row.assigned_member_id === null))
   if (available) {
     status_line = null
-    detail = null
+    if (!assignee?.you) detail = null
     action = null
   }
   const mine = assignee?.you ?? false
   const reachable = viewer.manage || mine || PERSON_WORK.has(row.kind) || row.kind === 'booking_change'
   const personClosed = (row.status === 'done' || row.status === 'skipped') && row.closed_by_user_id !== null
-  const confirmed = row.kind === 'turnover' && Boolean(row.accepted_member_id) && row.accepted_member_id === row.assigned_member_id
+  const confirmed = confirmedTurnover(row)
+  const awaitingPost = Boolean(row.awaiting_first_post) && !available
   const host_held = context.hostHeld.has(row.id)
+  const closePending = awaitingPost && closeRequiresAssignmentPost(row, viewer, host_held)
   const confirmation: TaskView['confirmation'] = row.kind !== 'turnover' || row.status !== 'open' ? null : {
     state: confirmed || host_held ? 'confirmed' : offered ? 'offered' : 'not_confirmed',
     label: host_held ? ct('assigned_to_value_1', { value_1: member ? firstName(member.name) : ct('task_a_former_member') }) : confirmed ? assignee?.you ? ct('task_confirmed_by_you') : ct('task_confirmed_by_name', { name: member ? firstName(member.name) : ct('task_a_former_member') }) : offered ? ct('task_offered_to_the_home_s_cleaners') : ct('not_confirmed_yet'),
     declined: context.declines.get(row.id) ?? [],
   }
   const can = {
-    accept: row.kind === 'turnover' && row.status === 'open' && !confirmed && !host_held && (offered ? available : mine),
-    decline: row.kind === 'turnover' && row.status === 'open' && mine && !offered && !host_held,
-    complete: row.status === 'open' && action?.type === 'complete' && reachable,
-    skip: row.status === 'open' && reachable && !available,
+    accept: row.kind === 'turnover' && row.status === 'open' && !awaitingPost && !confirmed && !host_held && (offered ? available : mine),
+    decline: row.kind === 'turnover' && row.status === 'open' && !awaitingPost && mine && !offered && !host_held,
+    complete: row.status === 'open' && action?.type === 'complete' && reachable && !closePending,
+    skip: row.status === 'open' && reachable && !available && !closePending,
     reopen: personClosed && (viewer.manage || row.closed_by_user_id === viewer.principal.userId),
     assign: viewer.manage && row.status === 'open',
     edit: viewer.manage && row.status === 'open',
@@ -1247,7 +1282,7 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
     image_url: image, status_line, title, place, when, overdue, detail, card, error, note: outcome?.note ? `“${outcome.note}”` : null,
     person: row.status === 'open' ? assignee : closer, assignee, action, sheet: { ...sheet, checkout: checkoutSide, checkin: checkinSide },
     ...(available ? { claim: { label: 'Claim', path: taskUpdatePath(row.organization_id, row.id), version: row.version } } : {}),
-    starts_at: row.starts_at, due_at: row.due_at, timezone: zone, notes: available ? null : row.notes,
+    starts_at: row.starts_at, due_at: row.due_at, timezone: zone, notes: available && !mine ? null : row.notes,
     outcome, checklist: row.status === 'open' ? checklist : null, confirmation,
     path, product_id: row.product_id, location_id: row.location_id, booking_id, conversation_id, can,
     dismiss: can.skip ? { label: PERSON_WORK.has(row.kind) ? 'Skip' : 'Dismiss' } : null,
@@ -1258,7 +1293,13 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
 // Reads.
 // ---------------------------------------------------------------------------
 
-export interface TaskListQuery { range: 'today' | 'upcoming' | 'history'; assignee: 'me' | 'all' | string; location_id?: string; status?: TaskStatus; kind?: TaskKind; after?: string }
+export interface TaskListQuery {
+  range: 'today' | 'upcoming' | 'history'; assignee: string; location_id?: string; status?: TaskStatus
+  /** A single task kind or a comma-separated list, in URL order. */
+  kind?: string
+  q?: string
+  after?: string
+}
 
 const STATUSES: readonly TaskStatus[] = ['open', 'done', 'skipped', 'cancelled']
 const TASK_HISTORY_PAGE_SIZE = 25
@@ -1280,9 +1321,12 @@ export function parseTaskListQuery(query: Record<string, unknown>, defaults: Par
   if (after) taskHistoryCursor(after)
   const status = read('status')
   if (status !== undefined && !STATUSES.includes(status as TaskStatus)) fail(400, 'INVALID_TASK_QUERY', 'status must be open, done, skipped or cancelled', 'status')
-  const kind = read('kind')
-  if (kind !== undefined && !TASK_KINDS.includes(kind as TaskKind)) fail(400, 'INVALID_TASK_QUERY', `kind must be one of ${TASK_KINDS.join(', ')}`, 'kind')
-  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind: kind as TaskKind | undefined, ...(after ? { after } : {}) }
+  const kinds = read('kind')?.split(',').map(kind => kind.trim())
+  if ((query.kind !== undefined && typeof query.kind !== 'string') || kinds?.some(kind => !(TASK_KINDS as readonly string[]).includes(kind))) {
+    fail(400, 'INVALID_TASK_QUERY', `kind must contain only ${TASK_KINDS.join(', ')}`, 'kind')
+  }
+  const q = read('q')?.trim()
+  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind: kinds?.join(','), ...(q ? { q } : {}), ...(after ? { after } : {}) }
 }
 
 /** Work a person does and closes themselves: they Skip it, and say what they found when they finish. Everything else is Dismissed. */
@@ -1293,6 +1337,54 @@ export function taskStatusLabelKey(task: Pick<TaskRow, 'kind' | 'status'>) {
 /** Today's open work in the owner's order: overdue work, failed deliveries, turnovers, then everything else. */
 const TODAY_ORDER: Record<TaskKind, number> = { message_delivery: 0, turnover: 1, maintenance: 1, booking_review: 2, booking_change: 2, custom: 3, order_fulfillment: 2 }
 
+/** Notes shown on both Today and Full Tasks cards belong to the viewer's open work. */
+const taskCardNotesSql = (member: string) => `CASE WHEN t.status = 'open' AND t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${member} THEN t.notes END`
+
+function taskSearch(q: string, locale: string) {
+  const name = "json_extract(r.payload_json, '$.guest.name')"
+  const [nameMarker, countMarker] = TURNOVER_TITLE_MARKERS
+  const template = `json_extract(?, '$[' || ${turnoverTitleFormSql('first_name', 'b.party_size')} || ']')`
+  const turnoverTitle = `(SELECT replace(replace(${template}, '${countMarker}', b.party_size), '${nameMarker}', COALESCE(first_name, ''))
+    FROM (SELECT ${guestFirstNameSql(name)} AS first_name) WHERE r.id IS NOT NULL)`
+  const guest = `CASE
+    WHEN ${guestConversationSql('r')} AND (
+      ${conversationMemberSql('r', 'm.userId')}
+      OR (b.id IS NOT NULL AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('r')} AND ${conversationBookingDetailsSql('b', 'm.id', 'm.role')})
+    ) THEN ${name}
+    WHEN t.kind <> 'maintenance' OR (t.status = 'open' AND report.body <> '') THEN ${guestFirstNameSql(name)}
+    END`
+  const fields = {
+    title: `CASE WHEN t.kind = 'turnover' THEN ${turnoverTitle} ELSE t.title END`,
+    notes: taskCardNotesSql('m.id'),
+    template_title: 'message.template_title',
+    order_number: 'CAST(o.number AS TEXT)',
+    place_name: "COALESCE(CASE WHEN p.kind = 'stay' THEN home.internal_name ELSE p.name END, place.title)",
+    guest_name: guest,
+    participant_name: `CASE WHEN ${name} IS NULL AND (t.kind IN ('booking_review', 'booking_change')
+      OR (t.kind = 'message_delivery' AND b.product_session_id IS NOT NULL)
+      OR (t.kind = 'maintenance' AND t.status = 'open' AND report.body <> ''))
+      THEN json_extract(r.payload_json, '$.participant.title') END`,
+    assignee_name: 'assignee.name',
+  }
+  const match = searchFieldsMatchSql(q, Object.keys(fields))
+  if (!match) return null
+  return { ...match, titleForms: JSON.stringify(turnoverTitleForms(locale).map(form => form.title)),
+    columns: Object.entries(fields).map(([column, value]) => `${value} AS ${column}`).join(', '), joins: `
+    LEFT JOIN scheduled_guest_messages message ON t.subject_type = 'scheduled_guest_message' AND message.organization_id = t.organization_id AND message.id = t.subject_id
+    LEFT JOIN bookings b ON b.organization_id = t.organization_id AND b.id = COALESCE(${jobBookingIdSql('t')}, message.booking_id)
+    LEFT JOIN messages report ON t.subject_type = 'message' AND report.organization_id = t.organization_id AND report.id = t.subject_id
+    LEFT JOIN orders o ON t.subject_type = 'order' AND o.organization_id = t.organization_id AND o.id = t.subject_id
+    LEFT JOIN conversations r ON r.organization_id = t.organization_id AND r.id = COALESCE(report.conversation_id, o.conversation_id,
+      (SELECT booking_thread.id FROM conversations booking_thread
+        WHERE booking_thread.organization_id = t.organization_id AND booking_thread.booking_id = b.id AND booking_thread.kind = 'booking'))
+    LEFT JOIN products p ON p.organization_id = t.organization_id AND p.id = COALESCE(
+      CASE WHEN t.kind IN ('booking_review', 'booking_change', 'message_delivery') AND b.product_session_id IS NULL AND r.id IS NOT NULL THEN b.product_id END, t.product_id)
+    LEFT JOIN product_stay_configs home ON home.organization_id = p.organization_id AND home.product_id = p.id
+    LEFT JOIN business_locations place ON t.kind <> 'turnover' AND place.organization_id = t.organization_id AND place.id = t.location_id
+    LEFT JOIN member assigned ON assigned.organizationId = t.organization_id AND assigned.id = t.assigned_member_id
+    LEFT JOIN user assignee ON assignee.id = assigned.userId` }
+}
+
 /** Today and Upcoming show the work ahead. History shows persisted task closures in reverse order. */
 export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskListQuery, now = new Date()): Promise<{ sections: TaskSection[]; resolved_at: string; next_cursor?: string | null }> {
   const plan = prepareTaskList(query, now)
@@ -1300,16 +1392,15 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
   return plan.read(await executeBatch(db, plan.queries.map(statement => withViewer(member, statement)), { operation: 'List tasks' }), viewer)
 }
 
-/** Task cards can be included in the screen's authorization and data batch. */
-export function prepareTaskList(query: TaskListQuery, now = new Date(), locale = 'en') {
+/** The IDs selected by Tasks, including its search and member scope. */
+export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string) {
   const history = query.range === 'history'
-  const organization = BATCH_VIEWER.organization
   const filters: string[] = []
   const params: unknown[] = []
   if (query.assignee === 'me') filters.push(`t.assigned_member_id = ${BATCH_VIEWER.member}`)
   else if (query.assignee !== 'all') { filters.push('t.assigned_member_id = ?'); params.push(query.assignee) }
   if (query.location_id) { filters.push('t.location_id = ?'); params.push(query.location_id) }
-  if (query.kind) { filters.push('t.kind = ?'); params.push(query.kind) }
+  if (query.kind) { filters.push('t.kind IN (SELECT value FROM json_each(?))'); params.push(d1JsonStringSet(query.kind.split(','))) }
   const closedSince = new Date(now.getTime() - 2 * 86_400_000).toISOString()
   const statusSql = query.status ? 't.status = ?' : history ? "t.status IN ('done', 'skipped', 'cancelled')"
     : `((t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
@@ -1321,45 +1412,83 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
       params.push(...taskHistoryCursor(query.after))
     }
   }
-  const listed = { sql: `WITH task_access AS MATERIALIZED (
+  const search = query.q ? taskSearch(query.q, locale) : null
+  const access = `WITH task_access AS MATERIALIZED (
       SELECT organization_id, member_id AS id, user_id AS userId,
         ${roleMatchesSql('role', rolesAllowing({ task: ['assign'] }))} AS can_assign,
         ${roleMatchesSql('role', ['maintenance'])} AS maintenance,
         ${roleMatchesSql('role', assignedOperationsRoles)} AS assigned_operations,
         role, ${roleMatchesSql('role', claimRoles)} AS can_claim, ',' || replace(role, ' ', '') || ',' AS claim_roles
       FROM viewer
-    ) SELECT t.*, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone
-    FROM task_access m CROSS JOIN tasks t ON t.organization_id = m.organization_id
-    LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id
+    )`
+  const candidates = `SELECT t.id${search ? `, t.closed_at, ${search.columns}` : ''}
+    FROM task_access m CROSS JOIN tasks t ON t.organization_id = m.organization_id${search?.joins ?? ''}
     WHERE t.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}'))
       AND ${taskMemberScopeSql('t', 'm.can_assign', 'm.maintenance', 'm.assigned_operations', claimAudienceSql('t', 'm', 'm.can_claim', 'm.claim_roles'), 'm.role')}
-      AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}
-    ${history ? 'ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`, params: [...statusParams, ...params, ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []] }
-  const queries = [
-    { query: history ? listed.sql : `${listed.sql} ORDER BY COALESCE(t.starts_at, t.due_at, t.created_at), t.id`, params: listed.params },
-  ]
-  const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user })
-  return { queries: [...queries, ...context.queries], read: ([read, ...rows]: D1Result[], viewer: TaskViewer) => presentTaskList([read!, ...context.read(rows)], viewer, query, now, locale) }
+      AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}`
+  // Stop D1 from expanding guest visibility checks into the Unicode folding expression.
+  const selection = search
+    ? `${access}, task_search AS MATERIALIZED (${candidates}) SELECT t.id FROM task_search t WHERE ${search.sql}`
+    : `${access} ${candidates}`
+  return {
+    query: `${selection}${history ? ' ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`,
+    params: [...search ? [search.titleForms] : [], ...statusParams, ...params, ...search?.params ?? [], ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []],
+  }
 }
 
+/** Task cards can be included in the screen's authorization and data batch. */
+export function prepareTaskList(query: TaskListQuery, now = new Date(), locale = 'en') {
+  const listed = taskListIdsQuery(query, now, locale)
+  const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, { sql: listed.query, params: listed.params }, { sql: BATCH_VIEWER.user }, {
+    query: `SELECT ${tableColumnsSql(tasks, 't')}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone,
+        ${awaitingTurnoverPostSql} AS awaiting_first_post
+      FROM ${listedTasksOf('context')} t
+      LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id`,
+    order: query.range === 'history' ? 'closed_at DESC, id DESC' : 'COALESCE(starts_at, due_at, created_at), id',
+  })
+  return { queries: context.queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(context.read(rows), viewer, query, now, locale) }
+}
+
+const awaitingTurnoverPostSql = `CASE WHEN t.status = 'open' AND t.kind = 'turnover' AND t.assigned_member_id = ${BATCH_VIEWER.member}
+  THEN NOT EXISTS (${jobConversationSql('t', { booking: jobBookingIdSql('t'), user: BATCH_VIEWER.user, requireCurrentPost: true, existsOnly: true })}) END`
+
 /** One task in the viewer's authorization and data batch, scoped as the list is. */
-export function prepareTask(taskId: string, { includeOutcomeConversation = true, now = new Date(), locale = 'en' } = {}) {
+export function prepareTask(taskId: string, { view = 'screen', now = new Date(), locale = 'en' }: { view?: 'screen' | 'edit' | 'json'; now?: Date; locale?: string } = {}) {
   const listed = { sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${BATCH_VIEWER.organization} AND t.id = ?
     AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['read'] }))}
     AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
   const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })
+  const currentPost = { booking: jobBookingIdSql('t'), user: BATCH_VIEWER.user, requireCurrentPost: true }
   const queries = [{
-    query: includeOutcomeConversation ? `SELECT t.*, CASE WHEN t.status = 'open'
-      THEN (${jobConversationSql('t', jobBookingIdSql('t'), BATCH_VIEWER.user)}) END AS outcome_conversation_id
-      FROM (${listed.sql}) t` : listed.sql,
+    query: view === 'screen' ? `SELECT t.*,
+      CASE WHEN t.status = 'open' AND t.kind IN ('turnover', 'maintenance') AND t.assigned_member_id IS NOT NULL
+        THEN CASE
+          WHEN t.assigned_member_id = ${BATCH_VIEWER.member} THEN t.outcome_conversation_id IS NULL
+          WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN NOT EXISTS (${jobConversationSql('t', {
+            booking: jobBookingIdSql('t'),
+            user: '(SELECT userId FROM member WHERE organizationId = t.organization_id AND id = t.assigned_member_id)',
+            requireCurrentPost: true,
+          })})
+        END END AS awaiting_first_post
+      FROM (SELECT t.*, CASE WHEN t.status = 'open'
+        THEN (${jobConversationSql('t', currentPost)})
+        WHEN t.closed_at IS NOT NULL THEN (
+          SELECT c.id FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
+          WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
+            AND ${conversationMemberSql('c', BATCH_VIEWER.user, 'team')}
+        ) END AS outcome_conversation_id
+        FROM (${listed.sql}) t) t` : view === 'json' ? `SELECT t.*, ${awaitingTurnoverPostSql} AS awaiting_first_post FROM (${listed.sql}) t` : listed.sql,
     params: listed.params,
   }, ...context.queries]
   return {
     queries,
-    outcomeConversationId: ([read]: D1Result[]) => (read!.results[0] as { outcome_conversation_id?: string | null } | undefined)?.outcome_conversation_id ?? null,
+    jobConversation: ([read]: D1Result[]) => {
+      const row = read!.results[0] as { outcome_conversation_id?: string | null; awaiting_first_post?: number | null }
+      return { outcomeConversationId: row.outcome_conversation_id ?? null, awaitingFirstPost: Boolean(row.awaiting_first_post) }
+    },
     read: async ([read, ...rows]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
       const related = context.read(rows)
-      const row = read!.results[0] as TaskRow | undefined
+      const row = read!.results[0] as TaskPresentationRow | undefined
       if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
       return present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now, locale)
     },
@@ -1369,7 +1498,7 @@ export function prepareTask(taskId: string, { includeOutcomeConversation = true,
 async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date, locale: string): Promise<{ sections: TaskSection[]; resolved_at: string; next_cursor?: string | null }> {
   const organizationId = viewer.principal.organizationId
   if (query.assignee !== 'all' && query.assignee !== 'me' && !viewer.manage && query.assignee !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'You can list your own tasks only', 'assignee')
-  const rows = read!.results as Array<TaskRow & { checkout_at: string | null; checkout_timezone: string | null }>
+  const rows = read!.results as Array<TaskPresentationRow & { checkout_at: string | null; checkout_timezone: string | null }>
   const resolved_at = now.toISOString()
   if (query.range === 'history') {
     if (!rows.length) return { resolved_at, sections: [], next_cursor: null }
@@ -1551,7 +1680,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: stri
           ORDER BY c.created_at DESC, c.id LIMIT 1) AS team_conversation_id
       FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id, t.dedupe_key,
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
-          CASE WHEN t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${viewer.member} THEN t.notes END AS notes,
+          ${taskCardNotesSql(viewer.member)} AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
           t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer, ${viewerDoesSql(viewer)} AS viewer_does,
           (SELECT u.name FROM user u WHERE u.id = t.created_by_user_id) AS creator_name, COALESCE(t.created_by_user_id = ${viewer.user}, 0) AS created_by_viewer,
@@ -1645,8 +1774,9 @@ export async function taskViewForUser(db: DbClient, env: MediaLinkEnv, organizat
 }
 
 export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, now = new Date()): Promise<TaskView> {
-  const row = await readTaskRow(db, viewer, taskId)
-  return present(row, viewer, await loadContext(db, viewer, [row]), now)
+  const plan = prepareTask(taskId, { view: 'json', now })
+  const member = membershipByIdQuery(viewer.principal.organizationId, viewer.principal.userId)
+  return plan.read(await executeBatch(db, plan.queries.map(statement => withViewer(member, statement)), { operation: 'Read task detail' }), viewer)
 }
 
 // ---------------------------------------------------------------------------
@@ -1856,7 +1986,9 @@ async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, versi
     fail(409, 'TASK_CLAIM_UNAVAILABLE', 'This task is no longer available to claim', 'version')
   }
   const now = new Date().toISOString()
-  const entry = offered ? await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now) : []
+  const entry = offered && current.assigned_member_id === viewer.memberId
+    ? await jobEntryQueries(db, viewer, current, acceptedCleanLine(await memberFirstName(db, viewer)), { task_response: 'accepted' }, now, { allowUnposted: true })
+    : []
   const [result] = await executeBatch(db, [{
     query: `UPDATE tasks AS t SET assigned_member_id = ?, ${offered ? 'accepted_member_id = ?, accepted_at = ?, claim_role = NULL, ' : ''}version = version + 1, updated_at = ?
       WHERE t.organization_id = ? AND t.id = ? AND ${audience} AND t.status = 'open' AND ${offered ? 't.accepted_member_id IS NULL AND t.claim_role IS NOT NULL' : 't.assigned_member_id IS NULL'} AND t.version = ?
@@ -1935,15 +2067,17 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const itemOrder = checked ? checked.items.filter(item => itemPhotos.has(item.id)).map(item => item.id) : []
   const photos = [...itemOrder.map(id => itemPhotos.get(id)!), ...input.photos ?? []]
   const authored = note !== null || photos.length > 0 || checked !== null || skippedChecklist
+  const requiresAssignmentPost = closeRequiresAssignmentPost(current, viewer, context.hostHeld.has(current.id))
   // A job closes in its conversation too: "Done" is the person's own message there, and nobody is alerted.
   // The conversation that carries this job is the one its automatic post went to, and the closer must still sit in it.
   // A maintenance job's conversation is its place's, with no booking.
   const hasThread = current.kind === 'maintenance' || (view.booking_id && isJobTask(current))
   const thread = hasThread ? await queryFirst<{ id: string | null }>(db, `WITH t(id, product_id, organization_id, booking_id, assigned_member_id, kind, subject_type) AS (VALUES (?, ?, ?, ?, ?, ?, ?))
-    SELECT (${jobConversationSql('t', 't.booking_id', '?')}) AS id FROM t`,
+    SELECT (${jobConversationSql('t', { booking: 't.booking_id', user: '?', requireCurrentPost: requiresAssignmentPost })}) AS id FROM t`,
   [current.id, current.product_id, organizationId, view.booking_id, current.assigned_member_id, current.kind, current.subject_type, viewer.principal.userId]) : null
   const conversationId = thread?.id
-  if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
+  if (authored && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
+  if (!conversationId && requiresAssignmentPost) jobConversationPending(viewer)
   const assetIds = await uploadMessagePhotos(db, input.env, organizationId, photos, { source: 'uploaded', userId: viewer.principal.userId },
     MAX_MESSAGE_PHOTOS + itemOrder.length, 'cloudflare_r2').catch((error: unknown) => {
     if (error instanceof MessagePhotoRejection) throw new HTTPError({ statusCode: 422, message: error.message, data: { code: 'INVALID_PHOTO', field: 'photos' }, cause: error })
@@ -1966,14 +2100,16 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   try {
     await executeBatch(db, [{
       query: `UPDATE tasks SET status = ?, closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open'`,
-      params: [input.status, now, viewer.principal.userId, now, organizationId, taskId, current.version],
+        WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open'${requiresAssignmentPost ? `
+          AND (${jobConversationSql('tasks', { booking: jobBookingIdSql('tasks'), user: '?', requireCurrentPost: true })}) = ?` : ''}`,
+      params: [input.status, now, viewer.principal.userId, now, organizationId, taskId, current.version,
+        ...requiresAssignmentPost ? [viewer.principal.userId, conversationId] : []],
     },
-    // Everything after this is this request's own close: a close that lost to another one fails the batch here.
+    // If the task changed or its required assignment was withdrawn, fail before writing the close event or message.
     { query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json('TASK_VERSION_CONFLICT') END" },
     taskEventQuery(viewer, current, input.status === 'done' ? 'task.completed' : 'task.skipped', { after: { status: input.status } }),
     ...message?.queries ?? [],
-    ...(message && authored ? [
+    ...(message ? [
       { query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM messages WHERE id = ?) THEN NULL ELSE json('TASK_THREAD_ACCESS_CHANGED') END", params: [message.id] },
       ...messagePhotoPlacements(organizationId, message.id, assetIds, now),
       ...[...new Set(submission?.items.flatMap(item => item.reference_photo ? [item.reference_photo.id] : []) ?? [])].map((assetId, sortOrder) =>
@@ -2007,11 +2143,18 @@ export async function reopenTask(db: DbClient, viewer: TaskViewer, taskId: strin
 // ---------------------------------------------------------------------------
 // A cleaner accepts a clean, or hands it back (#2091 section 8). Turno's
 // primaries and backups, with the home's team as the list: Can't do it hands
-// the clean to the home's next cleaner, then to its host. Each answer is one
-// line in the job's conversation, written with the task.
+// the clean to the home's next cleaner, then to its host. A direct answer
+// writes one line in the job's conversation with the task.
 // ---------------------------------------------------------------------------
 
 const DECLINE_REASON_MAX = 500
+
+export const acceptedCleanLine = (name: string) => `${name} accepted this clean.`
+
+function jobConversationPending(viewer: TaskViewer): never {
+  const { event } = viewer.principal
+  fail(409, 'JOB_CONVERSATION_PENDING', platformText(event ? applicationLocale(event) : 'en', 'cms.task_conversation_unavailable'), 'task_id')
+}
 
 async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string> {
   const row = await queryFirst<{ name: string }>(db, 'SELECT u.name FROM user u WHERE u.id = ?', [viewer.principal.userId])
@@ -2021,16 +2164,23 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
 
 /**
  * The line a job's answer writes into the conversation that carries the job now, for the batch that
- * changes the task. A job whose conversation has not been written yet cannot be answered.
+ * changes the task. Direct answers require a posted assignment. An offer claimed before its
+ * assignment is posted is announced by that first post.
  */
-async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string): Promise<BatchQuery[]> {
-  const thread = await queryFirst<{ id: string }>(db, `WITH t(id, product_id) AS (SELECT ?, ?)
-    SELECT c.id FROM t, conversations c JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-    WHERE c.organization_id = ? AND c.kind = 'team' AND ${jobPostMatchSql('t', 'm')}
-    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
-  [task.id, task.product_id, viewer.principal.organizationId])
-  if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
-  return messageQueries({ conversationId: thread.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
+async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
+  const { organizationId, userId } = viewer.principal
+  const reader = { booking: jobBookingIdSql('t'), user: '?', requireCurrentPost: true }
+  const conversation: BatchQuery = {
+    query: `(SELECT (${jobConversationSql('t', reader)}) FROM tasks t WHERE t.organization_id = ? AND t.id = ?)`,
+    params: [userId, organizationId, task.id],
+  }
+  let conversationId: string | BatchQuery = conversation
+  if (!allowUnposted) {
+    const thread = await queryFirst<{ id: string | null }>(db, `SELECT ${conversation.query} AS id`, conversation.params)
+    if (!thread?.id) jobConversationPending(viewer)
+    conversationId = thread.id
+  }
+  return messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
     payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } }).queries
 }
@@ -2046,7 +2196,7 @@ export async function acceptTask(db: DbClient, viewer: TaskViewer, taskId: strin
   if (current.accepted_member_id === viewer.memberId) return getTask(db, viewer, taskId)
   if (!present(current, viewer, await loadContext(db, viewer, [current]), new Date()).can.accept) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to accept', 'task_id')
   const now = new Date().toISOString()
-  const entry = await jobEntryQueries(db, viewer, current, `${await memberFirstName(db, viewer)} accepted this clean.`, { task_response: 'accepted' }, now)
+  const entry = await jobEntryQueries(db, viewer, current, acceptedCleanLine(await memberFirstName(db, viewer)), { task_response: 'accepted' }, now)
   await executeBatch(db, [{
     query: `UPDATE tasks SET accepted_member_id = ?, accepted_at = ?, claim_role = NULL, version = version + 1, updated_at = ?
       WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open' AND assigned_member_id = ?`,

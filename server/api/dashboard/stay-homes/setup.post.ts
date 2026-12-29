@@ -1,7 +1,7 @@
 import { offeringReturnTo } from '~/shared/offering-setup'
 import { defineHandler, HTTPError } from 'nitro'
 import { queryFirst } from '~/server/db'
-import { createStayHome, placeStayHomePhotosFirst, readStayHome, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
+import { createStayHome, placeStayHomePhotosFirst, readStayHome, requireManager, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { requireStays } from '~/server/utils/cms-capabilities'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
@@ -35,7 +35,7 @@ export default defineHandler(async (event) => {
   const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
-  if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
+  requireManager(access)
   await requireStays(db, organization.id)
   const defaults = async (locationId?: string) => {
     const main = await queryFirst<StayHomeSetupLocation>(db, `

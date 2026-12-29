@@ -1706,6 +1706,32 @@ test('opening a night of a unit opens it on every home, refuses only a sibling r
     await pushNights(db, env, manager, a, [[day(-3), day(2)]], 'dates', true)
     await pushNights(db, env, manager, solo, [[day(-3), day(2)]], 'dates', true)
     assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM channel_night_pushes WHERE date < ?').bind(day(0)).first())!.count, 0)
+
+    await setStayUnit(db, env, manager, solo, b)
+    await setStayNights(db, env, manager, { product_id: b, from: day(20), to: day(22), closed: true })
+    const beforeDetach = await calendar(a)
+    const unit = beforeDetach.home.unit_id
+    assert(unit)
+    assert.deepEqual(beforeDetach.nights.map(night => night.sibling_closure?.product_id), [b, b])
+
+    // Detach A after the night edit reads its unit, while B and the third home still share B's block.
+    let batches = 0
+    const racing = new Proxy(db, { get(target, key) {
+      if (key === 'batch') return async (...args: Parameters<typeof db.batch>) => {
+        if (++batches === 2) await setStayUnit(db, env, manager, a, null)
+        return target.batch(...args)
+      }
+      const value = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    } })
+    await assert.rejects(setStayNights(racing, env, manager, { product_id: a, from: day(20), to: day(22), closed: false }, dashboard),
+      (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_HOME_CHANGED')
+
+    const [detached, blocker, peer] = await Promise.all([calendar(a), calendar(b), calendar(solo)])
+    assert.deepEqual([detached.home.unit_id, blocker.home.unit_id, peer.home.unit_id], [null, unit, unit])
+    assert.deepEqual(blocker.nights.map(night => [night.date, night.closed_on_home]), [[day(20), true], [day(21), true]])
+    assert.deepEqual(peer.nights.map(night => [night.date, night.sibling_closure?.code, night.sibling_closure?.product_id]),
+      [[day(20), 'blocked', b], [day(21), 'blocked', b]])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

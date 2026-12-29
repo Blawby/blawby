@@ -527,6 +527,7 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       }
     }, { timeout: 180_000, intervals: [200] }).toBe(true)
   }
+  let planBookingId!: string
   for (let pair = 0; pair < 10; pair++) {
     // Balance which arm runs first so a fixed request order cannot favor either checkout.
     const first = pair % 2 === 0 ? 'baseline' : 'candidate'
@@ -576,13 +577,7 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       }
       samples.push({ document, wall, d1 })
     }
-    if (pair === 0) {
-      const turnover = execFileSync(process.execPath, ['--experimental-strip-types', '--import', './tests/unit/support/register-aliases.mjs', '--input-type=module', '-e', "import { stayTurnoverSql } from './server/domain/turnover-checklists.ts'; process.stdout.write(stayTurnoverSql('b', 'before'))"], { encoding: 'utf8' })
-      const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-      const sql = `EXPLAIN QUERY PLAN SELECT ${turnover} FROM bookings b WHERE b.id = ${quote(id)}`
-      const plan = await localSql(baseURL!, sql)
-      await writeFile(info.outputPath(`document-plan-${arm}.json`), JSON.stringify(plan))
-    }
+    if (pair === 0) planBookingId = id
     await writeFile(info.outputPath(`document-${arm}-${pair}.json`), JSON.stringify({ arm, pair, samples }))
     if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
   }
@@ -595,4 +590,9 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       }
     }, { timeout: 180_000, intervals: [200] }).toBe(true)
   }
+  const turnover = execFileSync(process.execPath, ['--experimental-strip-types', '--import', './tests/unit/support/register-aliases.mjs', '--input-type=module', '-e', "import { stayTurnoverSql } from './server/domain/turnover-checklists.ts'; process.stdout.write(stayTurnoverSql('b', 'before'))"], { encoding: 'utf8' })
+  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  const sql = `EXPLAIN QUERY PLAN SELECT ${turnover} FROM bookings b WHERE b.id = ${quote(planBookingId)}`
+  const plan = await localSql(baseURL!, sql)
+  await writeFile(info.outputPath(`document-plan-${arm}.json`), JSON.stringify(plan))
 })

@@ -116,12 +116,17 @@ jobs:
           candidate=$!
           trap 'kill "$staging" "$candidate" 2>/dev/null || true' EXIT
           result=0
-          if ! wait -n "$staging" "$candidate"; then
+          if ! wait -n -p finished "$staging" "$candidate"; then
             result=1
-            kill "$staging" "$candidate" 2>/dev/null || true
+            if [[ ! -f "$ALL_HOMES_BENCHMARK_TURNS/baseline-documents-done" || ! -f "$ALL_HOMES_BENCHMARK_TURNS/candidate-documents-done" ]]; then
+              kill "$staging" "$candidate" 2>/dev/null || true
+            fi
           fi
-          wait "$staging" || [[ "$?" == 127 ]] || result=1
-          wait "$candidate" || [[ "$?" == 127 ]] || result=1
+          if [[ "$finished" == "$staging" ]]; then
+            wait "$candidate" || result=1
+          else
+            wait "$staging" || result=1
+          fi
           tail -100 /tmp/staging-calendar.log
           tail -100 /tmp/candidate-calendar.log
           exit "$result"

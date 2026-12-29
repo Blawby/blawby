@@ -4,9 +4,9 @@ import { getQuery } from 'nitro/h3'
 import { readQuickRepliesScreen } from '~/server/utils/inbox-screen'
 import { jsonResponse } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
-import { memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
-import { listMessageTemplates } from '~/server/domain/guest-messaging'
+import { prepareMessageTemplates, type MessageTemplateRow } from '~/server/domain/guest-messaging'
 import { messageScheduleLabel } from '~/server/utils/message-schedule-presentation'
 import { applicationLocale } from '~/server/utils/localization'
 import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
@@ -22,9 +22,10 @@ export default defineHandler(async (event) => {
   if (productId !== undefined && (typeof productId !== 'string' || !productId.trim() || productId !== productId.trim())) {
     messagingError(400, 'INVALID_MESSAGING_QUERY', 'product_id must be one product ID', 'product_id')
   }
-  const { db, env, organization } = await readDashboardMemberResources(event)
+  const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, query, productId, messageTemplateKind(event))
+  const { env, organization, rows } = await readDashboardMemberResources(event, undefined, [plan.statement])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const page = await listMessageTemplates(db, access, query, productId, messageTemplateKind(event))
+  const page = plan.read(rows[0]!.results as MessageTemplateRow[])
   return jsonResponse({
     ...page,
     can_manage: access.manage,

@@ -88,20 +88,21 @@ const inSelection = ({ ranges, weekdays }: Pick<ReturnType<typeof selection>, 'r
 /** The form for editing a selection of nights, as a pane: what changes is chosen, and one request writes every home. `query` is the document's own. */
 export function stayNightsPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   let chosen: ReturnType<typeof selection>
+  let locale: string
   try {
-    chosen = selection(query, applicationLocale(event))
+    locale = applicationLocale(event)
+    chosen = selection(query, locale)
   } catch (error) {
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
   const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, explainMinimumGaps: chosen.ids.length === 1, stays: false })
   return { slug, statements: [...plan.queries, connectedAssistants(chosen.ids)], read: ({ env, organization, rows }) =>
-    stayNightsDocument(event, chosen, plan.read, { env, organization, rows: rows.slice(0, -1) }, rows.at(-1)!.results) }
+    stayNightsDocument(event, locale, chosen, plan.read, { env, organization, rows: rows.slice(0, -1) }, rows.at(-1)!.results) }
 }
 
-async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar<false>>['read'],
+async function stayNightsDocument(event: H3Event, locale: string, chosenNights: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar<false>>['read'],
   { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>, assistants: unknown[]): Promise<CatalogScreenDocument> {
   const { slug, ids, ranges, from, to, weekdays, calendar: route, concern, mode } = chosenNights
-  const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const calendar = readCalendar(rows, access.manage)
@@ -109,7 +110,7 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
   const picked = inSelection(chosenNights)
-  const chosen = calendar.homes.flatMap(row => row.nights.filter(night => picked(night.date)).map(night => dashboardCalendarNight(night, locale)).map(night => ({ home: row.home, night })))
+  const chosen = calendar.homes.flatMap(({ home, nights }) => nights.filter(night => picked(night.date)).map(night => ({ home, night: dashboardCalendarNight(night, locale) })))
   // A night another home of the unit blocked is this home's to open too; one its reservation holds is not.
   const siblingBooked = (night: Pick<StayNight, 'sibling_closure'>) => night.sibling_closure?.code === 'booked'
   const locked = (night: Pick<StayNight, 'booking_id' | 'sibling_closure'>) => Boolean(night.booking_id || siblingBooked(night))
@@ -133,14 +134,21 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   const nouns = t('nights')
   const count = (value: number) => `${value} ${t(value === 1 ? 'night' : 'nights')}`
   // One value the free nights share, or undefined where they differ.
-  const same = <T>(pick: (night: (typeof free)[number]['night']) => T): T | undefined => new Set(free.map(entry => pick(entry.night))).size === 1 ? pick(free[0]!.night) : undefined
+  const same = <T>(pick: (night: (typeof free)[number]['night'], home: (typeof free)[number]['home']) => T): T | undefined => {
+    const first = free[0]
+    if (!first) return undefined
+    const value = pick(first.night, first.home)
+    return free.every(({ night, home }, index) => index === 0 || pick(night, home) === value) ? value : undefined
+  }
   const price = same(night => night.price_minor)
   const digits = currencyFractionDigits(currency)
   const priceText = (minor: number | null | undefined) => minor === undefined ? t('mixed_prices') : minor === null ? t('no_price_set') : formatMinorAmount(minor, currency, locale, 'compact')
   const nightMinimum = same(night => night.min_stay_arrival)
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
   // Each range's `to` is the exclusive end: its last night is the day before it.
-  const today = localDateAt(new Date(), calendar.homes[0]!.home.timezone)
+  const now = new Date()
+  const timezone = calendar.homes[0]!.home.timezone
+  const today = localDateAt(now, timezone)
   const dates = ranges.map(([start, end]) => formatCalendarRange(start, addLocalDays(end, -1), locale, today)).join(', ')
   const homes = one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`
   // Every screen writes the selection in one request; the nights booked when it opened are left out of it.
@@ -207,12 +215,11 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   if (concern === 'price') return priceForm(mode)
   if (concern === 'minimum') return minimumForm()
 
-  const policies = new Set(free.map(({ home, night }) => bookedPolicyFor(1, home, night.cancellation_policy)))
-  const policy = policies.size === 1 ? [...policies][0]! : undefined
-  const policyLabel = policy === undefined ? t('mixed') : policy === null ? t('not_set') : bookedPolicyTerms(policy, 'host', locale).label
-  const policyTitle = t('cancellation_policy')
+  const selectedPolicy = () => same((night, home) => bookedPolicyFor(1, home, night.cancellation_policy))
   if (concern === 'cancellation') {
     if (!prices) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) })
+    const policy = selectedPolicy()
+    const policyTitle = t('cancellation_policy')
     const custom = screen('custom')
     const reset = t('reset_to_default')
     return finishCatalogDocument(event, {
@@ -227,9 +234,11 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
     } satisfies CatalogScreenDocument)
   }
 
-  const maximum = same(night => night.max_stay)
-  if (concern === 'maximum') return form(t('maximum_nights'), [{ key: 'max_stay', label: t('maximum_nights'), kind: 'number', value: maximum == null ? '' : String(maximum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
-    placeholder: maximum === undefined ? t('mixed_settings') : t('use_default'), suffix: nouns, figure: { step: 1 } }])
+  if (concern === 'maximum') {
+    const maximum = same(night => night.max_stay)
+    return form(t('maximum_nights'), [{ key: 'max_stay', label: t('maximum_nights'), kind: 'number', value: maximum == null ? '' : String(maximum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
+      placeholder: maximum === undefined ? t('mixed_settings') : t('use_default'), suffix: nouns, figure: { step: 1 } }])
+  }
 
   if (concern === 'arrival') {
     const title = t('check_in_and_checkout')
@@ -264,11 +273,14 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   }
 
   if (concern === 'custom') {
+    const maximum = same(night => night.max_stay)
+    const policy = selectedPolicy()
+    const policyLabel = policy === undefined ? t('mixed') : policy === null ? t('not_set') : bookedPolicyTerms(policy, 'host', locale).label
     return finishCatalogDocument(event, { ...page, title: t('custom_settings'), lead: undefined, fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
       ...(free.length ? [{ id: 'minimum', label: t('minimum_nights'), value: minimumLabel, to: screen('minimum') }] : []),
       { id: 'maximum', label: t('maximum_nights'), value: maximum === undefined ? t('mixed') : maximum === null ? t('not_set') : count(maximum), to: screen('maximum') },
       { id: 'arrival', label: t('check_in_and_checkout'), to: screen('arrival') },
-      { id: 'cancellation', label: policyTitle, value: policyLabel, ...(prices ? { to: screen('cancellation') } : {}) },
+      { id: 'cancellation', label: t('cancellation_policy'), value: policyLabel, ...(prices ? { to: screen('cancellation') } : {}) },
       ...(prices ? [{ id: 'reset', label: t('reset_all_night_settings'), action: request(t('reset_all_night_settings'), { reset: true }, { title: t('reset_all_night_settings'),
         detail: t('reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay', { value_1: nouns }), confirm_label: t('reset_all_night_settings'), cancel_label: t('cancel') }) }] : []),
     ] } satisfies CatalogScreenDocument)
@@ -300,11 +312,18 @@ async function stayNightsDocument(event: H3Event, chosenNights: ReturnType<typeo
   }
   if (reasons.size) availability.summary = [...reasons].join(' · ')
   // What a guest booking today gets off these nights whatever the length of their stay: the home's early-bird or last-minute discount.
-  const guestPrices = new Set(free.map(({ home, night }) => {
-    const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, 1, (Date.parse(night.date) - Date.parse(localDateAt(new Date(), home.timezone))) / 86_400_000)
-    return night.price_minor && discount ? changeNightPrice(night.price_minor, -discount) : night.price_minor
-  }))
-  const guestPrice = guestPrices.size === 1 ? [...guestPrices][0]! : undefined
+  const todayByTimezone = new Map([[timezone, Date.parse(today)]])
+  const guestPrice = same((night, home) => {
+    const rules = home.calendar_rules?.pricing_rules
+    if (!night.price_minor || !rules?.length) return night.price_minor
+    let localToday = todayByTimezone.get(home.timezone)
+    if (localToday === undefined) {
+      localToday = Date.parse(localDateAt(now, home.timezone))
+      todayByTimezone.set(home.timezone, localToday)
+    }
+    const discount = stayPricingDiscount(rules, 1, (Date.parse(night.date) - localToday) / 86_400_000)
+    return discount ? changeNightPrice(night.price_minor, -discount) : night.price_minor
+  })
   return finishCatalogDocument(event, {
     ...page, title: dates, title_to: screen('dates'), lead: undefined, fields: [], back_to: route, compact_sheet: true, row_style: 'tiles',
     // A stay on the nights selected, at their home, when they are all free and follow one another: Add stay opens with both filled in.

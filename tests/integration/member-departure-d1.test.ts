@@ -7,7 +7,8 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { createTables } from './support/table-product.ts'
 import { listStayHomes, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
-import { getOrganizationMembersData } from '../../server/utils/dashboard-members.ts'
+import { prepareOrganizationMembersData } from '../../server/utils/dashboard-members.ts'
+import { bound, executeBatch } from '../../server/db/index.ts'
 import { readHomeTeam } from '../../server/domain/home-cleaning.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -132,7 +133,13 @@ test('every way a member leaves clears their homes, tables and cleaning orders a
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 6)
 
     // The last owner is offered their own roles; Better Auth saves another role beside owner and refuses one without it.
-    const ownRow = async () => (await getOrganizationMembersData(env, { id: ORG, role: 'owner', vertical: 'lodging', timezone: 'UTC' }, 'owner', 'en')).members.find(member => member.isCurrentUser)!
+    const organization = { id: ORG, role: 'owner', vertical: 'lodging', timezone: 'UTC' }
+    const roster = prepareOrganizationMembersData(bound(organization.id))
+    const ownRow = async () => {
+      const rows = await executeBatch(db, roster.queries, { operation: 'Read the team' })
+      const { members } = await roster.read(env, organization, 'owner', rows, 'en')
+      return members.find(member => member.isCurrentUser)!
+    }
     assert.ok((await ownRow()).roleChoices.some(choice => choice.value === 'owner'))
     const kept = await post('/organization/update-member-role', tokens.owner!, { organizationId: ORG, memberId: 'm-owner', role: ['owner', 'maintenance'] })
     assert.equal(kept.status, 200, await kept.clone().text())

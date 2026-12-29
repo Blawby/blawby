@@ -1805,39 +1805,57 @@ for (const status of [500, 503]) test(`a failed dashboard first paint uses the E
   await expect(page.getByTestId('today-title')).toBeVisible()
 })
 
-test('Insights displays an imported Airbnb review without adding D1 round trips', async ({ page, baseURL }, testInfo) => {
-  test.setTimeout(90_000)
-  const tenant = seededTenant('lodging')
-  const home = tenant.products['cabin-63']!
-  const day = addLocalDays(tenant.seedDay, -62)
-  const filters = new URLSearchParams({ start_date: day, end_date: day })
-  const path = '/insights/quality/overall-rating'
-  const providerId = crypto.randomUUID()
-  const id = `channex:${providerId}`
-  const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
-  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  const read = async (expected: string) => {
-    const samples = []
-    for (let index = 0; index < 5; index++) {
-      const response = await page.request.get(`/api/dashboard${path}?${new URLSearchParams({ org: tenant.slug, ...Object.fromEntries(filters) })}`)
-      expect(response.status()).toBe(200)
-      const document = insightsPageSchema.parse(await response.json())
-      expect(document.metrics.find(metric => metric.key === 'reviews')?.display).toBe(expected)
-      const headers = response.headers()
-      expect(headers['x-d1-batch-count']).toBe('1')
-      expect(headers['x-d1-round-trip-count']).toBe('1')
-      const worker_ms = Number(headers['x-total-duration-ms']), d1_ms = Number(headers['x-d1-duration-ms'])
-      expect(Number.isFinite(worker_ms) && Number.isFinite(d1_ms)).toBe(true)
-      samples.push({ worker_ms, d1_ms })
+test.describe(() => {
+  let restore: (() => Promise<unknown>) | undefined
+  let release: (() => Promise<void>) | undefined
+
+  // Playwright gives teardown its own budget when the test body times out.
+  test.afterEach(async () => { await restore?.() })
+  test.afterEach(async () => { await release?.() })
+
+  test('Insights displays an imported Airbnb review without adding D1 round trips', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(90_000)
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-63']!
+    const day = addLocalDays(tenant.seedDay, -62)
+    const filters = new URLSearchParams({ start_date: day, end_date: day })
+    const path = '/insights/quality/overall-rating'
+    const providerId = crypto.randomUUID()
+    const id = `channex:${providerId}`
+    const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+    const tour = quote(`tour-${providerId}`)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const read = async (expected: string) => {
+      const samples = []
+      for (let index = 0; index < 5; index++) {
+        const response = await page.request.get(`/api/dashboard${path}?${new URLSearchParams({ org: tenant.slug, ...Object.fromEntries(filters) })}`)
+        expect(response.status()).toBe(200)
+        const document = insightsPageSchema.parse(await response.json())
+        expect(document.metrics.find(metric => metric.key === 'reviews')?.display).toBe(expected)
+        const headers = response.headers()
+        expect(headers['x-d1-batch-count']).toBe('1')
+        expect(headers['x-d1-round-trip-count']).toBe('1')
+        const worker_ms = Number(headers['x-total-duration-ms']), d1_ms = Number(headers['x-d1-duration-ms'])
+        expect(Number.isFinite(worker_ms) && Number.isFinite(d1_ms)).toBe(true)
+        samples.push({ worker_ms, d1_ms })
+      }
+      return samples
     }
-    return samples
-  }
-  const before = await read('0')
-  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
-  const guest = await page.context().newPage()
-  const reviewsPath = `/api/editor/organizations/${encodeURIComponent(tenant.organizationId)}/reviews`
-  const publication = `organization_id = ${quote(tenant.organizationId)} AND product_id = ${quote(home.id)}`
-  try {
+    const before = await read('0')
+    release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const guest = await page.context().newPage()
+    const reviewsPath = `/api/editor/organizations/${encodeURIComponent(tenant.organizationId)}/reviews`
+    const organization = quote(tenant.organizationId)
+    const publication = `organization_id = ${organization} AND product_id = ${quote(home.id)}`
+    const [original] = await localSql(baseURL!, `SELECT quote(settings_json -> '$.show_airbnb_reviews') AS visibility,
+      (SELECT published FROM product_publications WHERE ${publication}) AS published
+      FROM organization WHERE id = ${organization};`)
+    const { visibility: originalVisibility, published } = original!.results[0]!
+    restore = () => localSql(baseURL!, `DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${organization};
+      DELETE FROM products WHERE id = ${tour} AND organization_id = ${organization};
+      UPDATE organization SET settings_json = CASE WHEN ${originalVisibility} IS NULL THEN json_remove(settings_json, '$.show_airbnb_reviews')
+        ELSE json_set(settings_json, '$.show_airbnb_reviews', json(${originalVisibility})) END WHERE id = ${organization};
+      UPDATE product_publications SET published = ${published} WHERE ${publication};`)
     // The importer is driven at the provider boundary in D1 tests. Here the
     // stored review isolates the actual Worker read and the phone rendering.
     await localSql(baseURL!, `UPDATE product_publications SET published = 1 WHERE ${publication};
@@ -1903,7 +1921,6 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-imported-review-375.png')
     await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     // A business that books stays and experiences: each headline number names its kind.
-    const tour = quote(`tour-${providerId}`)
     await localSql(baseURL!, `INSERT INTO products (id, kind, organization_id, name, slug, created_by, updated_by)
         SELECT ${tour}, 'experience', organization_id, 'Bay tour', 'bay-tour', created_by, updated_by FROM products WHERE id = ${quote(home.id)};
       INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by)
@@ -1937,17 +1954,41 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await page.reload()
     await named()
     await captureWholePage(page, '.github/pr-evidence/insights-airbnb-parity/insights-named-review-375.png')
-    await page.getByTestId('insights-date-range-pill').click()
-    await page.getByRole('group', { name: 'Performance date range', exact: true }).getByRole('button', { name: 'Reset', exact: true }).click()
-    await expect(page).toHaveURL(`/dashboard/${tenant.slug}${path}?days=365`)
-    await expect(page.getByTestId('insights-date-range-pill')).toBeVisible()
-    if (!(await imported.isVisible())) {
-      await page.getByTestId('insights-reviews').getByRole('button', { name: /^Show .+ reviews$/ }).click()
+    const dateRange = page.getByTestId('insights-date-range-pill')
+    const dateFilters = page.getByRole('group', { name: 'Performance date range', exact: true })
+    const filtered = new URL(page.url())
+    await dateRange.click()
+    await dateFilters.getByRole('button', { name: 'End date', exact: true }).click()
+    let month = `${filtered.searchParams.get('end_date')!.slice(0, 7)}-01`
+    while (month > day) {
+      const previous = addLocalDays(month, -1)
+      const label = formatCalendarDate(previous, 'en-US', { month: 'long', year: 'numeric' })
+      await page.getByRole('button', { name: label, exact: true }).click()
+      month = `${previous.slice(0, 7)}-01`
     }
+    await page.getByTestId(`date-${day}`).click()
+    await dateFilters.getByRole('button', { name: 'Apply', exact: true }).click()
+    filtered.searchParams.set('end_date', day)
+    filtered.searchParams.delete('review')
+    await expect(page).toHaveURL(filtered.href)
     await expect(imported).toBeVisible()
+    await imported.scrollIntoViewIfNeeded()
+    await expect(imported).toBeInViewport({ ratio: 1 })
     await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await page.goBack()
     await named()
+    await expect(imported).toBeInViewport({ ratio: 1 })
+
+    await dateRange.click()
+    await dateFilters.getByRole('button', { name: 'Reset', exact: true }).click()
+    await expect(page).toHaveURL(`/dashboard/${tenant.slug}${path}?days=365`)
+    await expect(dateRange).toBeVisible()
+    await expect(page.getByTestId('insights-metric-reviews').getByText('2', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('insights-reviews').getByTestId(/^insights-review-/)).toHaveCount(2)
+    await expect(imported).toHaveCount(0)
+    await page.goBack()
+    await named()
+    await expect(imported).toBeInViewport({ ratio: 1 })
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })
     await open(page, `/dashboard/${tenant.slug}${path}?${filters}`)
     await expect(averages.getByRole('link', { name: /Location/ })).toContainText('5.0')
@@ -1980,20 +2021,9 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
       const result = await response.json() as { reviews: Array<{ id: string; status: string }> }
       return result.reviews.find(review => review.id === id)?.status
     }).toBe('approved')
-
-  } finally {
-    try {
-      const reset = await page.request.patch(reviewsPath, { data: { show_airbnb_reviews: false } })
-      expect(reset.status()).toBe(200)
-      await localSql(baseURL!, `DELETE FROM reviews WHERE id = ${quote(id)} AND organization_id = ${quote(tenant.organizationId)};
-        DELETE FROM product_booking_configs WHERE product_id = ${quote(`tour-${providerId}`)};
-        DELETE FROM products WHERE id = ${quote(`tour-${providerId}`)};
-        UPDATE product_publications SET published = 0 WHERE ${publication};`)
-    } finally {
-      await guest.close()
-      await release()
-    }
-  }
+    const reset = await page.request.patch(reviewsPath, { data: { show_airbnb_reviews: false } })
+    expect(reset.status()).toBe(200)
+  })
 })
 
 test('Insights compares the current and previous periods on a phone', async ({ page, baseURL }, testInfo) => {

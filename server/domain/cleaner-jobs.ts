@@ -4,7 +4,7 @@ import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { MAX_BODY, jobThreadParticipantsKey, postAutomaticTeamMessage, reseatAutomaticThread } from '~/server/domain/team-messages'
 import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { firstName } from '~/server/domain/guest-threads/presentation'
-import { INCOMPLETE_ASSIGNMENT_ALERT_SQL, incompleteAssignmentAlertsQuery, notifyTaskStarting, resumeTeamAssignmentNotification, type IncompleteAssignmentAlert } from '~/server/utils/notifications'
+import { INCOMPLETE_ASSIGNMENT_ALERT_SQL, notifyTaskStarting, resumeTeamAssignmentNotification } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -272,15 +272,12 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
             : `${view.sheet.title} is not marked done and the next guests arrive at ${formatTimestamp(task.due_at!, 'en', task.timezone, { hour: 'numeric', minute: '2-digit' })}.`
         plan.push({ id: reminder.key, due_at: reminder.at.toISOString(), body, conversation_id: heldIn! })
       }
-      const queries = plannedSendQueries(task, plan, stamp)
-      // Read the current receipts with the reminder write so replay stays in task order.
-      if (replay) queries.push(incompleteAssignmentAlertsQuery(organizationId, replay.threadId, replay.messageId, quiet))
-      const results = await executeBatch(db, queries, { operation: 'Store job reminders' })
+      await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Store job reminders' })
       if (replay) {
         await resumeTeamAssignmentNotification(env, db, {
           organizationId, threadId: replay.threadId, messageId: replay.messageId, category: 'tasks',
           senderName: organization.name, messagePreview: replay.body, recipientUserIds: roster.cleaners,
-        }, results.at(-1)!.results as IncompleteAssignmentAlert[]).catch((reason: unknown) => { alertFailure = { reason } })
+        }, quiet).catch((reason: unknown) => { alertFailure = { reason } })
       }
     } catch (error) {
       postingFailed = true

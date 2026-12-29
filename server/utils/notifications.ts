@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } from '~/utils/timezone'
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
-import { d1JsonStringSet, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import { getEmailDeliveryMode, hashEmail, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
 import { buildWhatsAppTemplatePayload, sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
@@ -1973,17 +1973,12 @@ export const INCOMPLETE_ASSIGNMENT_ALERT_SQL = `d.purpose = 'owner_alert'
   AND ((d.channel IN ('push', 'whatsapp') AND d.status = 'pending')
     OR (d.channel = 'email' AND d.status = 'pending' AND d.provider_message_id IS NULL AND ?))`
 
-export type IncompleteAssignmentAlert = Pick<GuestThreadDeliveryRow, 'id' | 'channel' | 'provider' | 'status'>
-
-export function incompleteAssignmentAlertsQuery(organizationId: string, threadId: string, messageId: string, quiet: boolean): BatchQuery {
-  return { query: `
+/** Redelivery resumes only the original email and reports other incomplete deliveries from their receipts. */
+export async function resumeTeamAssignmentNotification(env: NotificationEnv, db: DbClient, input: Omit<TeamMessageNotificationInput, 'pendingEmailId'>, quiet: boolean): Promise<void> {
+  const incomplete = await queryAll<Pick<GuestThreadDeliveryRow, 'id' | 'channel' | 'provider' | 'status'>>(db, `
     SELECT d.id, d.channel, d.provider, d.status FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
     WHERE m.id = ? AND m.organization_id = ? AND m.conversation_id = ? AND ${INCOMPLETE_ASSIGNMENT_ALERT_SQL}
-    ORDER BY d.id`, params: [messageId, organizationId, threadId, quiet ? 0 : 1] }
-}
-
-/** Redelivery resumes only the original email and reports other incomplete deliveries from their receipts. */
-export async function resumeTeamAssignmentNotification(env: NotificationEnv, db: DbClient, input: Omit<TeamMessageNotificationInput, 'pendingEmailId'>, incomplete: IncompleteAssignmentAlert[]): Promise<void> {
+    ORDER BY d.id`, [input.messageId, input.organizationId, input.threadId, quiet ? 0 : 1])
   const outcomes = await Promise.allSettled(incomplete.map(async receipt => {
     if (receipt.channel !== 'email') {
       throw new Error(`Assignment ${receipt.channel} delivery (${receipt.provider}) is still ${receipt.status} for message ${input.messageId}`)

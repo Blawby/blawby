@@ -248,10 +248,14 @@ test('location edits record exact changed facts and do not manufacture an edit f
     const id = (created.data as { location: { id: string } }).location.id
     const original = await getLocation(db, ORG, id)
     assert.ok(original)
+    const revisions = () => db.prepare('SELECT count(*) AS n FROM public_resource_cache_invalidations WHERE organization_id = ?').bind(ORG).first<number>('n')
+    const before = await revisions()
+    assert.ok(before !== null)
     const changed = await updateLocation(db, ORG, id, { phone: '+66812345678', updated_at: original.updated_at }, actor, env)
     assert.equal(changed.status, 200)
     const read = await getLocation(db, ORG, id)
     assert.equal(read!.phone, '+66812345678')
+    assert.equal(await revisions(), before + 1)
     const entries = async () => (await db.prepare("SELECT actor_user_id, payload_json FROM activity_entries WHERE event_name = 'location.updated' AND json_extract(payload_json, '$.entityId') = ?")
       .bind(id).all<{ actor_user_id: string; payload_json: string }>()).results
     const receipts = await entries()
@@ -265,5 +269,6 @@ test('location edits record exact changed facts and do not manufacture an edit f
     const stale = await updateLocation(db, ORG, id, { phone: '+66812345679', updated_at: original.updated_at }, actor, env)
     assert.equal(stale.status, 409)
     assert.equal((await getLocation(db, ORG, id))!.phone, '+66812345678')
+    assert.equal(await revisions(), before + 1)
   } finally { await runtime.dispose() }
 })

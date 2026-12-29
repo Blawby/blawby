@@ -477,7 +477,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   const created = row.id === messageId
   if (created) {
     try {
-      if (input.memberId) await assignment?.send(assignment.receipt?.id)
+      if (input.memberId) await assignment?.send('assignment', assignment.receipt?.id)
       else await notifyTeamMessage(env, db, await readAlert(threadId))
     } catch (error) {
       // The assignment is already actionable. Keep its post and receipts even if the alert failed.

@@ -14,6 +14,7 @@ import * as WebBrowser from 'expo-web-browser'
 import type { Href } from 'expo-router'
 import { router } from 'expo-router/build/imperative-api'
 import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
+import { resolveDashboardAppTarget } from '../../../shared/auth/return-target'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { checkoutPaid, classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { api } from './api'
@@ -271,8 +272,10 @@ export const platform: Platform = {
     if (router.canDismiss()) router.dismissAll()
     router.replace(to as Href)
   },
-  // The apps sell no plan: a business opens at its start.
-  async entered(slug, target) { await platform.land(target.redirect ?? `/dashboard/${encodeURIComponent(slug)}`) },
+  async entered(slug, { redirect }) {
+    const workspace = `/dashboard/${encodeURIComponent(slug)}`
+    await platform.land(redirect === undefined ? workspace : resolveDashboardAppTarget(workspace, redirect))
+  },
   async openExternal(url) { await WebBrowser.openBrowserAsync(url) },
   extras({ userId, organizationId }) {
     if (!userId || !organizationId) return {}

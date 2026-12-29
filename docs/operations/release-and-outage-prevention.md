@@ -177,6 +177,16 @@ request headers in that message. To go back to a Worker from before it, first
 let the `EVENTS` queue empty: the older consumer rejects the message and writes
 its body to the logs.
 
+Before rolling back to a consumer that skips existing assignment posts, let
+the current consumer drain queued and retried `jobs.changed` and `stay.changed`
+events. The older consumer can acknowledge a post while its cleaner email
+remains pending. Pause `EVENTS`, confirm in-flight deliveries have finished
+and check the dead-letter queue. In the active database, check the affected
+posts' `guest_thread_deliveries` by `message_id`, with `channel = 'email'` and
+`purpose = 'owner_alert'`. Confirm provider IDs for accepted sends and review
+any skips or failures. If a receipt remains pending, keep the older consumer
+off the queue and resolve the delivery with a compatible Worker.
+
 Zaraz pageview triggers in both platform and SaaS zones accept
 `blawby_native_pageview`, which is excluded from general tracks. The collector
 dispatches it after recording the pageview. Verify a consented pageview reaches
@@ -579,8 +589,12 @@ bug. Fix the source.
 
 1. Identify the environment, the broken routes or MCP operations, and the
    first-party failure.
-2. Restore the last known-good Worker from Cloudflare's deployment history,
-   without changing D1 data.
+2. Restore the last known-good Worker from Cloudflare's deployment history
+   only if it supports the active D1 binding and schema without changing D1
+   data. Check [queue compatibility](#queue-and-webhook-cutover) before the
+   rollback. If the previous deployment requires the old database or schema,
+   fix the Worker on the replacement so writes made after the switch stay live.
+   Resume any paused queue after confirming the consumer is compatible.
 3. Re-open the affected customer journeys.
 4. Land the source fix through `staging` and `main`.
 

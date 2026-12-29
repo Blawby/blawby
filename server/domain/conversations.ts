@@ -374,6 +374,17 @@ export const CURRENT_GUEST_SQL = (conversation: string) => `${conversation}.user
   AND NOT EXISTS (SELECT 1 FROM bookings guest_booking WHERE guest_booking.id = ${conversation}.booking_id AND guest_booking.organization_id = ${conversation}.organization_id
     AND (guest_booking.user_id IS NULL OR guest_booking.user_id <> ${conversation}.user_id))`
 
+type MessageDeliveryReceipt = { id: string; channel: GuestThreadDeliveryChannel; provider: GuestThreadDeliveryProvider; purpose: GuestThreadDeliveryPurpose }
+
+export function messageDeliveryQuery(messageId: string, receipt: MessageDeliveryReceipt, now: string): BatchQuery {
+  return {
+    query: `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, created_at, updated_at)
+      SELECT ?, id, ?, ?, ?, 'pending', ?, ? FROM messages WHERE id = ?
+      ON CONFLICT(id) DO NOTHING`,
+    params: [receipt.id, receipt.channel, receipt.provider, receipt.purpose, now, now, messageId],
+  }
+}
+
 interface MessageSendWrite {
   organizationId: string
   env: UploadResolvedMediaInput['env']
@@ -384,7 +395,7 @@ interface MessageSendWrite {
   recorded?: MessageRow | null
   /** A deliberate retry can only resend a specific durable message. */
   retryMessageId?: string
-  receipt?: { id: string; channel: GuestThreadDeliveryChannel; provider: GuestThreadDeliveryProvider; purpose: GuestThreadDeliveryPurpose }
+  receipt?: MessageDeliveryReceipt
   extra?: BatchQuery[]
 }
 
@@ -452,12 +463,7 @@ export async function appendMessage(db: DbClient, input: MessageInput, additions
     const receipt = send?.receipt
     const results = await executeBatch(db, [
       ...writer.queries,
-      ...receipt ? [{
-        query: `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, created_at, updated_at)
-          SELECT ?, id, ?, ?, ?, 'pending', ?, ? FROM messages WHERE id = ?
-          ON CONFLICT(id) DO NOTHING`,
-        params: [receipt.id, receipt.channel, receipt.provider, receipt.purpose, now, now, id],
-      }] : [],
+      ...receipt ? [messageDeliveryQuery(id, receipt, now)] : [],
       ...send && media ? media.messagePhotoPlacements(send.organizationId, id, assetIds, now) : [],
       ...extra,
       { query: 'SELECT * FROM messages WHERE dedupe_key = ?', params: [dedupeKey] },

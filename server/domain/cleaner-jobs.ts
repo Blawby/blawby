@@ -4,7 +4,7 @@ import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { MAX_BODY, jobThreadParticipantsKey, postAutomaticTeamMessage, reseatAutomaticThread } from '~/server/domain/team-messages'
 import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { firstName } from '~/server/domain/guest-threads/presentation'
-import { notifyTaskStarting, notifyTeamMessage } from '~/server/utils/notifications'
+import { INCOMPLETE_ASSIGNMENT_ALERT_SQL, notifyTaskStarting, resumeTeamAssignmentNotification } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -119,8 +119,8 @@ function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'time
   }))]
 }
 
-/** Post and schedule only the tasks recorded by the write. */
-export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean): Promise<void> {
+/** Post and schedule only the tasks recorded by the write. The event handler can defer alerts for assignments whose posts and reminders were saved. */
+export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, deferAlertFailure?: (failure: AggregateError) => void): Promise<void> {
   const now = new Date()
   // A repair reported by a guest carries the active photos of their message, read with the task.
   const tasks = await queryAll<TaskRow & { job_booking_id: string | null; report_photo_ids: string }>(db, `SELECT t.*, ${jobBookingIdSql('t')} AS job_booking_id,
@@ -137,19 +137,18 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   const subjectIds = [...new Set(tasks.flatMap(task => task.job_booking_id && isJobTask(task) ? [task.job_booking_id] : []))]
   // A repair's conversation is its place's.
   const placeIds = [...new Set(tasks.flatMap(task => task.kind === 'maintenance' && task.location_id ? [task.location_id] : []))]
-  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; pending_email_id: string | null; body: string; idempotency_key: string }>(db, `
+  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; body: string; idempotency_key: string; has_incomplete_alerts: number }>(db, `
     WITH relevant_threads AS (
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IN (SELECT value FROM json_each(?))
       UNION
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IS NULL AND location_id IN (SELECT value FROM json_each(?))
     )
     SELECT m.id AS message_id, m.conversation_id AS thread_id, COALESCE(t.booking_id, t.location_id) AS subject_id, t.participants_key, m.body,
-      (SELECT d.id FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status = 'pending'
-        AND d.channel = 'email' AND d.purpose = 'owner_alert' AND d.provider_message_id IS NULL) AS pending_email_id,
+      EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND ${INCOMPLETE_ASSIGNMENT_ALERT_SQL}) AS has_incomplete_alerts,
       json_extract(m.payload_json, '$.key') AS idempotency_key
     FROM relevant_threads r JOIN conversations t ON t.id = r.id JOIN messages m ON m.conversation_id = t.id
     WHERE m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND json_type(m.payload_json, '$.key') = 'text' ORDER BY m.conversation_id, m.sequence`,
-    [organizationId, d1JsonStringSet(subjectIds), organizationId, d1JsonStringSet(placeIds)]) : []
+    [organizationId, d1JsonStringSet(subjectIds), organizationId, d1JsonStringSet(placeIds), quiet ? 0 : 1]) : []
   const postsByThread = new Map<string, Map<string, string>>()
   const threads = new Map<string, { subject_id: string; participants_key: string }>()
   for (const row of posted) {
@@ -171,6 +170,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     return result
   }
   const failures: unknown[] = []
+  let postingFailed = false
   const stamp = now.toISOString()
   /** The start alert of a task with no conversation, stored for the morning of its day. */
   const startAlert = (task: TaskRow): PlannedSend[] => {
@@ -179,6 +179,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     return [{ id: morning.key, due_at: morning.at.toISOString(), body: 'Starts today', conversation_id: null }]
   }
   for (const task of tasks) {
+    let alertFailure: { reason: unknown } | undefined
     try {
       // What the job says later; a task that is not open says nothing more.
       const plan: PlannedSend[] = []
@@ -244,19 +245,20 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       // A newer release ends an assignment. A later reactivation is a new post
       // keyed by that message, so retries still announce it once.
       const postedForAssignment = last && (last[0] === baseKey || last[0].startsWith(`${baseKey}:after:`))
+      let replay: { threadId: string; messageId: string; body: string } | undefined
       if (!postedForAssignment) {
-        const result = await post(task, subject, roster.seats, jobKey(task, last?.[1]), lines(view, roster.acceptance), roster.cleaners, heldIn ?? undefined, {
+        const body = lines(view, roster.acceptance).trim()
+        const result = await post(task, subject, roster.seats, jobKey(task, last?.[1]), body, roster.cleaners, heldIn ?? undefined, {
           photoAssetIds: JSON.parse(task.report_photo_ids) as string[], assignmentTaskId: task.id,
         })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })
         heldIn = result.threadId
-      } else if (!quiet) {
+        alertFailure = result.alertFailure
+        if (!result.created) replay = { ...result, body }
+      } else {
         const assignment = postedById.get(last[1])
-        if (assignment?.pending_email_id) {
-          await notifyTeamMessage(env, db, { organizationId, threadId: assignment.thread_id, messageId: assignment.message_id,
-            category: 'tasks', senderName: organization.name, messagePreview: assignment.body, pendingEmailId: assignment.pending_email_id,
-            recipientUserIds: roster.cleaners.filter(userId => seatUsers.get(assignment.thread_id)?.includes(userId)) })
-        }
+        if (!assignment) throw new Error(`Assignment message ${last[1]} was not loaded`)
+        if (assignment.has_incomplete_alerts) replay = { threadId: assignment.thread_id, messageId: assignment.message_id, body: assignment.body }
       }
       for (const reminder of reminders(task)) {
         if (now >= reminder.until) continue
@@ -271,11 +273,24 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         plan.push({ id: reminder.key, due_at: reminder.at.toISOString(), body, conversation_id: heldIn! })
       }
       await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Store job reminders' })
+      if (replay) {
+        await resumeTeamAssignmentNotification(env, db, {
+          organizationId, threadId: replay.threadId, messageId: replay.messageId, category: 'tasks',
+          senderName: organization.name, messagePreview: replay.body, recipientUserIds: roster.cleaners,
+        }, quiet).catch((reason: unknown) => { alertFailure = { reason } })
+      }
     } catch (error) {
-      failures.push(error)
+      postingFailed = true
+      failures.push(alertFailure ? new AggregateError([alertFailure.reason, error], 'The assignment alert and job reminders failed') : error)
+      continue
     }
+    if (alertFailure) failures.push(alertFailure.reason)
   }
-  if (failures.length) throw new AggregateError(failures, `${failures.length} jobs of ${organizationId} could not be posted in their conversations: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
+  if (!failures.length) return
+  const label = postingFailed ? `Job posts for ${organizationId} failed` : `Assignment alerts for ${organizationId} failed`
+  const failure = new AggregateError(failures, `${label}: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
+  if (postingFailed || !deferAlertFailure) throw failure
+  deferAlertFailure(failure)
 }
 
 /**

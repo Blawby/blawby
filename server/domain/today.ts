@@ -7,7 +7,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, bookingReadWindow, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -99,14 +99,22 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
     checkoutSellerQuery({ query: management.sql, params: [] }),
   ] : []
-  const pictures = (input: Parameters<typeof mediaPlacementsQuery>[0]) => {
-    const placements = mediaPlacementsQuery(input)
-    return withViewer(membership, {
-      query: `SELECT owner_id, slot, presentation_json, id, kind, public_url, thumbnail_url, status
-        FROM (${placements.query}) ORDER BY owner_id, slot, sort_order`,
-      params: placements.params,
-    })
-  }
+  const pictures = [
+    // Today also shows stay segments and, for administrators, channel listing issues.
+    mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
+      placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
+        UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
+        ${isToday ? `UNION SELECT p.id FROM products p WHERE p.organization_id = ${org} AND EXISTS (
+          SELECT 1 FROM stay_nights n WHERE n.product_id = p.id AND n.date >= ? AND n.date <= ? AND n.organization_id = p.organization_id
+        )
+        UNION SELECT product_id FROM product_channel_mappings WHERE organization_id = ${management.sql} AND provider = 'channex'` : ''}) shown`,
+      params: [wideTo, wideFrom, ...(isToday ? [wideFrom, to] : [])] } }),
+    mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
+      sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
+        UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
+        UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
+          WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } }),
+  ]
   const queries = [
     membership,
     // Read the full Calendar's capability with the matched bookings, in the same statement.
@@ -114,19 +122,13 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       query: `SELECT booked.*, (${calendar.query.query}) AS calendar_json FROM (${booked.query}) booked`,
       params: [...calendar.query.params ?? [], ...booked.params ?? []],
     } : booked),
-    withViewer(membership, openWorkQuery(BATCH_VIEWER, to, now.toISOString())),
-    // Upcoming uses the booking's product and the task's product. Today can also show a home from a stay segment.
-    pictures({ organizationId: { sql: org }, ownerType: 'product', owners: {
-      placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
-        UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
-        ${isToday ? `UNION SELECT p.id FROM products p WHERE p.organization_id = ${org} AND EXISTS (
-          SELECT 1 FROM stay_nights n WHERE n.product_id = p.id AND n.date >= ? AND n.date <= ? AND n.organization_id = p.organization_id
-        )` : ''}) shown`, params: [wideTo, wideFrom, ...(isToday ? [wideFrom, to] : [])] } }),
-    pictures({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
-      sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
-        UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
-        UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
-          WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } }),
+    withViewer(membership, openWorkQuery(BATCH_VIEWER, wideTo, now.toISOString())),
+    withViewer(membership, paymentWorkQuery(BATCH_VIEWER, wideTo, now.toISOString(), isToday)),
+    withViewer(membership, {
+      query: `${pictures.map(placements => `SELECT owner_type, owner_id, slot, sort_order, presentation_json, id, kind, public_url, thumbnail_url, status
+        FROM (${placements.query})`).join(' UNION ALL ')} ORDER BY owner_type DESC, owner_id, slot, sort_order`,
+      params: pictures.flatMap(placements => placements.params ?? []),
+    }),
     withViewer(membership, bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })),
     ...(input.document
       ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
@@ -162,7 +164,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 }
 
 async function presentToday(
-  [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, ...supportingResults]: D1Result[],
+  [viewerResult, recordResult, workResult, paymentWorkResult, pictureResult, welcomeResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     taskCount: ReturnType<typeof taskCountScope>; matchedTaskCards: Set<string> | null;
@@ -177,8 +179,9 @@ async function presentToday(
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['read'] } })
   const manage = viewer.organization_wide === 1
   const administration = viewer.role.split(',').some(value => workspaceManagementRoles.some(role => role === value.trim()))
-  const products = mediaPlacementPictures(productResult!.results)
-  const locations = mediaPlacementPictures(locationResult!.results)
+  const pictures = pictureResult!.results as Array<{ owner_type: 'product' | 'business_location' }>
+  const products = mediaPlacementPictures(pictures.filter(row => row.owner_type === 'product'))
+  const locations = mediaPlacementPictures(pictures.filter(row => row.owner_type === 'business_location'))
   // What was booked shows its cover, or its first gallery photo.
   const picture = (ownerType: 'product' | 'business_location', id: string | null) => id === null ? null
     : mediaStillUrl(ownerType === 'product' ? products.get(id)?.[0] : resolveOwnerPicture(ownerType, locations.get(id) ?? [], []))
@@ -375,15 +378,9 @@ async function presentToday(
     held.card.line = [record.location_id === null ? platformText(locale, 'cms.online') : record.location_title, platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: held.party, value: held.party })].filter(Boolean).join(' · ')
   }
 
-  const payments = new Map<string, OpenWorkRow[]>()
   const cleaningAssignments = new Map<string, { label: string; homes: Array<{ id: string; label: string }> }>()
   for (const work of works) {
     if (work.kind === 'booking_review') continue
-    if (work.kind === PAYMENT_TASK_KIND) {
-      // One card for everything a booking has to pay, built below once every task is read.
-      if (range === 'today' && administration && work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
-      continue
-    }
     const excludedAssignee = assignedOnly && work.assigned_to_viewer !== 1
     if (excludedAssignee && work.kind !== 'turnover') continue
     const at = work.starts_at ?? work.due_at
@@ -523,6 +520,12 @@ async function presentToday(
 
   // Who has to pay: a booking whose rent, balance or deposit fell due on or before today, as its open tasks say,
   // in the amounts its stored payments leave owing. The writes that cancel a booking or settle a debt close its tasks.
+  const payments = new Map<string, PaymentWorkRow[]>()
+  if (range === 'today' && administration) {
+    for (const work of paymentWorkResult!.results as PaymentWorkRow[]) {
+      if (work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
+    }
+  }
   const [unpaidResult, sellerResult] = context.payments
   const paymentsEnv = (input.presentation ?? native)?.env
   const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
@@ -535,13 +538,13 @@ async function presentToday(
   for (const [bookingId, tasks] of payments) {
     const work = tasks[0]!
     const row = owing.get(bookingId)
-    const zone = row?.timezone ?? work.booking_timezone ?? work.timezone
-    const guest = first(row?.guest_name ?? work.guest_name)
     const fallen = tasks.filter(task => isTodaysWork(task, now))
     const dues = row ? bookingDues(row, row, now) : []
     const due = dues.filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
       .sort((left, right) => left.due_at.localeCompare(right.due_at))
     if (!due.length || !row) continue
+    const zone = row.timezone
+    const guest = first(row.guest_name)
     if (!row.currency) throw new Error(`Booking ${bookingId} owes money and has no currency`)
     const oldest = due[0]!
     const late = oldest.due_on < today(zone)
@@ -718,7 +721,8 @@ async function presentToday(
       },
     ),
     // The work read includes undated tasks and every local day through today, even when showing Upcoming.
-    has_today_work: unlistedHomes.length > 0 || works.some(work => work.viewer_does && isTodaysWork(work, now)),
+    has_today_work: unlistedHomes.length > 0 || works.some(work => work.viewer_does && isTodaysWork(work, now)) ||
+      (paymentWorkResult!.results as Pick<PaymentWorkRow, 'timezone' | 'work_at'>[]).some(work => isTodaysWork(work, now)),
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

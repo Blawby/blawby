@@ -1553,7 +1553,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
 
 /** An open task as Today reads it: what it is about, who has it, and the conversation it is done in. */
 export interface OpenWorkRow {
-  id: string; kind: TaskKind | typeof PAYMENT_TASK_KIND; version: number; subject_type: TaskRow['subject_type']; subject_id: string | null; dedupe_key: string
+  id: string; kind: TaskKind; version: number; subject_type: TaskRow['subject_type']; subject_id: string | null; dedupe_key: string
   product_id: string | null; location_id: string | null; title: string | null; timezone: string; starts_at: string | null; due_at: string | null
   claim_role: string | null; notes: string | null; assigned_member_id: string | null; accepted_member_id: string | null; assignee_name: string | null; assigned_to_viewer: number
   can_claim: number
@@ -1663,9 +1663,33 @@ export function prepareTodayWork(members: BatchQuery, now: Date) {
   }
 }
 
-export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: string): BatchQuery {
-  const wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
-  const guestCard = `x.kind IN ('message_delivery', 'booking_change', '${PAYMENT_TASK_KIND}')`
+export type PaymentWorkRow = WorkTime & {
+  booking_id: string | null; dedupe_key: string; guest_image_url: string | null
+  guest_conversation_id: string | null; viewer_seated: number; viewer_can_read_booking: number
+}
+
+export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, now: string, includeCardDetails: boolean): BatchQuery {
+  const cardColumns = includeCardDetails ? `, t.id, t.organization_id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id` : ''
+  const open = `SELECT t.timezone, ${WORK_AT_SQL} AS work_at${cardColumns}
+    FROM tasks t WHERE t.kind = '${PAYMENT_TASK_KIND}' AND ${openWorkSql(viewer)} AND ${viewerDoesSql(viewer)}`
+  return {
+    query: includeCardDetails ? `SELECT x.timezone, x.work_at, x.booking_id, x.dedupe_key,
+        (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url,
+        r.id AS guest_conversation_id, ${conversationMemberSql('r', viewer.user)} AS viewer_seated,
+        CASE WHEN b.id IS NOT NULL THEN ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)} ELSE 0 END AS viewer_can_read_booking
+      FROM (${open}) x
+      LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
+      LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+      WHERE COALESCE(x.work_at, '') <= ?
+      ORDER BY COALESCE(x.starts_at, x.due_at, x.work_at), x.id`
+      // Upcoming only needs the earliest payment time per zone and time format, like prepareTodayWork.
+      : `SELECT timezone, MIN(work_at) AS work_at FROM (${open}) WHERE COALESCE(work_at, '') <= ? GROUP BY timezone, length(work_at)`,
+    params: [now, now, wideTo],
+  }
+}
+
+export function openWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, now: string): BatchQuery {
+  const guestCard = `x.kind IN ('message_delivery', 'booking_change')`
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
         CASE WHEN b.id IS NULL THEN NULL WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS booking_unit, b.party_size,
@@ -1694,7 +1718,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, to: string, now: stri
         FROM tasks t
         LEFT JOIN scheduled_guest_messages g ON t.kind = 'message_delivery' AND g.organization_id = t.organization_id AND g.id = t.subject_id
         LEFT JOIN orders o ON t.kind = 'order_fulfillment' AND o.organization_id = t.organization_id AND o.id = t.subject_id
-        WHERE ${openWorkSql(viewer)}) x
+        WHERE t.kind <> '${PAYMENT_TASK_KIND}' AND ${openWorkSql(viewer)}) x
       LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
       -- A clean is of the home it was made for: a guest who changed homes leaves one behind.
       LEFT JOIN products p ON p.organization_id = x.organization_id AND p.id = COALESCE(CASE WHEN x.kind = 'turnover' THEN x.product_id END, b.product_id, x.product_id)

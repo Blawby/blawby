@@ -7,6 +7,7 @@ import { preparePostList } from '~/server/utils/post-management'
 import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
 import { careerJobQuery, careerJobsQuery } from '~/server/domain/career-jobs'
 import { blogScreenPane } from '~/server/utils/blog-screens'
+import { websiteScreenPane } from '~/server/utils/website-screen'
 import { pageScreenPane } from '~/server/utils/page-screens'
 import { postEditorScreenPane } from '~/server/utils/post-editor-screen'
 import { formQuestionsScreenPane } from '~/server/utils/form-questions-screen'
@@ -28,6 +29,12 @@ import { unnamedReviewerKey } from '~/utils/vertical-copy'
 import { formatTimestamp } from '~/utils/timezone'
 import type { QaRow } from '~/server/utils/organization-qa'
 import type { OwnerReviewCollectionMethod } from '~/shared/organization-reviews'
+
+export function websiteCatalogPane(event: H3Event, slug: string, query: Record<string, unknown>) {
+  if (query.view === 'website' && typeof query.screen === 'string') return websiteScreenPane(event, slug, query.screen)
+  if (query.view === 'content' && typeof query.leaf === 'string') return contentScreenPane(event, slug, query.leaf, query)
+  return undefined
+}
 
 const GENERAL = 'general'
 

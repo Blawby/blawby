@@ -1553,7 +1553,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
 
 /** An open task as Today reads it: what it is about, who has it, and the conversation it is done in. */
 export interface OpenWorkRow {
-  id: string; kind: TaskKind; version: number; subject_type: TaskRow['subject_type']; subject_id: string | null; dedupe_key: string
+  id: string; kind: TaskKind; version: number; subject_type: TaskRow['subject_type']
   product_id: string | null; location_id: string | null; title: string | null; timezone: string; starts_at: string | null; due_at: string | null
   claim_role: string | null; notes: string | null; assigned_member_id: string | null; accepted_member_id: string | null; assignee_name: string | null; assigned_to_viewer: number
   can_claim: number
@@ -1608,13 +1608,17 @@ export const owedTaskSql = (c: string, visible: string) => `CASE WHEN ${c}.kind 
 /** The clock `owedTaskSql` reads, ahead of `statement`. */
 export const withClock = (now: Date, statement: BatchQuery): BatchQuery => withCte('clock', { query: 'SELECT ? AS now', params: [now.toISOString()] }, statement)
 
-/** The open tasks a viewer reads as work, for `now` bound twice. What a booking still has to pay is read only by the people who manage the business, as its payments are. */
-const openWorkSql = (viewer: typeof BATCH_VIEWER) => `t.organization_id = ${viewer.organization} AND t.status = 'open'
+const openTaskSql = (viewer: typeof BATCH_VIEWER) => `t.organization_id = ${viewer.organization} AND t.status = 'open'`
+
+/** What a booking still has to pay is read only by the people who manage the business, as its payments are. */
+const paymentWorkScopeSql = (viewer: typeof BATCH_VIEWER) => `t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}`
+
+/** The other kinds a viewer reads as work, for `now` bound twice. */
+const nonPaymentWorkScopeSql = (viewer: typeof BATCH_VIEWER) => `t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment')
           -- A turnover whose next guests have arrived is no longer open work (Not marked done).
           AND NOT ${lapsedTurnoverSql('t', '?')}
           AND ${answerableReviewSql('t', '?')}
-          AND ((t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment') AND ${taskScopeSql('t', () => viewer)})
-            OR (t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}))`
+          AND ${taskScopeSql('t', () => viewer)}`
 
 /** Whether open work is the viewer's to do, so Today gives it a card of its own: theirs, theirs to take, or nobody's for a manager. Another person's job is not. */
 const viewerDoesSql = (viewer: typeof BATCH_VIEWER) => `CASE t.kind
@@ -1645,7 +1649,7 @@ export function isTodaysWork(work: WorkTime, now: Date): boolean {
 /**
  * The businesses where a person has a task due today or earlier: the dot on the Today tab. It counts tasks, which close when they are done, and
  * not a guest arriving, leaving or to be reviewed, which is information and would keep it on every day. Today's task cards list them by the same
- * scope (`openWorkSql`), the same rule of whose it is (`viewerDoesSql`) and the same day (`isTodaysWork`). `members` is SQL over the member
+ * scopes, the same rule of whose it is (`viewerDoesSql`) and the same day (`isTodaysWork`). `members` is SQL over the member
  * row `worker`.
  */
 export function prepareTodayWork(members: BatchQuery, now: Date) {
@@ -1654,7 +1658,8 @@ export function prepareTodayWork(members: BatchQuery, now: Date) {
     // The earliest of each kind of time a business's work has: none, a bare day, an instant.
     query: { query: `SELECT organization_id, timezone, MIN(work_at) AS work_at FROM (
         SELECT worker.organizationId AS organization_id, t.timezone, ${WORK_AT_SQL} AS work_at
-        FROM member worker JOIN tasks t ON ${openWorkSql(viewer)} AND ${viewerDoesSql(viewer)}
+        FROM member worker JOIN tasks t ON ${openTaskSql(viewer)}
+          AND ((${nonPaymentWorkScopeSql(viewer)}) OR (${paymentWorkScopeSql(viewer)})) AND ${viewerDoesSql(viewer)}
         WHERE ${members.query})
       GROUP BY organization_id, timezone, length(work_at)`, params: [now.toISOString(), now.toISOString(), ...members.params ?? []] } satisfies BatchQuery,
     /** The ids of those businesses. */
@@ -1668,10 +1673,10 @@ export type PaymentWorkRow = WorkTime & {
   guest_conversation_id: string | null; viewer_seated: number; viewer_can_read_booking: number
 }
 
-export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, now: string, includeCardDetails: boolean): BatchQuery {
+export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, includeCardDetails: boolean): BatchQuery {
   const cardColumns = includeCardDetails ? `, t.id, t.organization_id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id` : ''
   const open = `SELECT t.timezone, ${WORK_AT_SQL} AS work_at${cardColumns}
-    FROM tasks t WHERE t.kind = '${PAYMENT_TASK_KIND}' AND ${openWorkSql(viewer)} AND ${viewerDoesSql(viewer)}`
+    FROM tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)}`
   return {
     query: includeCardDetails ? `SELECT x.timezone, x.work_at, x.booking_id, x.dedupe_key,
         (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url,
@@ -1684,7 +1689,7 @@ export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, no
       ORDER BY COALESCE(x.starts_at, x.due_at, x.work_at), x.id`
       // Upcoming only needs the earliest payment time per zone and time format, like prepareTodayWork.
       : `SELECT timezone, MIN(work_at) AS work_at FROM (${open}) WHERE COALESCE(work_at, '') <= ? GROUP BY timezone, length(work_at)`,
-    params: [now, now, wideTo],
+    params: [wideTo],
   }
 }
 
@@ -1704,7 +1709,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, now: 
           WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
             AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
           ORDER BY c.created_at DESC, c.id LIMIT 1) END AS team_conversation_id
-      FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id, t.dedupe_key,
+      FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           ${taskCardNotesSql(viewer.member)} AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
@@ -1718,7 +1723,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string, now: 
         FROM tasks t
         LEFT JOIN scheduled_guest_messages g ON t.kind = 'message_delivery' AND g.organization_id = t.organization_id AND g.id = t.subject_id
         LEFT JOIN orders o ON t.kind = 'order_fulfillment' AND o.organization_id = t.organization_id AND o.id = t.subject_id
-        WHERE t.kind <> '${PAYMENT_TASK_KIND}' AND ${openWorkSql(viewer)}) x
+        WHERE ${openTaskSql(viewer)} AND ${nonPaymentWorkScopeSql(viewer)}) x
       LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
       -- A clean is of the home it was made for: a guest who changed homes leaves one behind.
       LEFT JOIN products p ON p.organization_id = x.organization_id AND p.id = COALESCE(CASE WHEN x.kind = 'turnover' THEN x.product_id END, b.product_id, x.product_id)

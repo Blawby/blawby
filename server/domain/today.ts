@@ -103,7 +103,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     // Today also shows stay segments and, for administrators, channel listing issues.
     mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
-        UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
+        UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL${isToday ? '' : ` AND kind <> '${PAYMENT_TASK_KIND}'`}
         ${isToday ? `UNION SELECT p.id FROM products p WHERE p.organization_id = ${org} AND EXISTS (
           SELECT 1 FROM stay_nights n WHERE n.product_id = p.id AND n.date >= ? AND n.date <= ? AND n.organization_id = p.organization_id
         )
@@ -112,8 +112,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
-        UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
-          WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } }),
+        ${isToday ? `UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
+          WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL` : ''}`, params: [wideTo, wideFrom] } }),
   ]
   const queries = [
     membership,
@@ -123,7 +123,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       params: [...calendar.query.params ?? [], ...booked.params ?? []],
     } : booked),
     withViewer(membership, openWorkQuery(BATCH_VIEWER, wideTo, now.toISOString())),
-    withViewer(membership, paymentWorkQuery(BATCH_VIEWER, wideTo, now.toISOString(), isToday)),
+    withViewer(membership, paymentWorkQuery(BATCH_VIEWER, wideTo, isToday)),
     withViewer(membership, {
       query: `${pictures.map(placements => `SELECT owner_type, owner_id, slot, sort_order, presentation_json, id, kind, public_url, thumbnail_url, status
         FROM (${placements.query})`).join(' UNION ALL ')} ORDER BY owner_type DESC, owner_id, slot, sort_order`,

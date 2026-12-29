@@ -31,7 +31,7 @@ import { membershipBySlugQuery, BATCH_VIEWER, withViewer } from '~/server/utils/
 import { requestNow } from '~/server/utils/request-scope'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
+import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
 import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { preparePublicLocationDocument, type PublicLocationDocument } from '~/server/utils/public-route'
@@ -434,9 +434,9 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, false, applicationLocale(event), requestNow(event))
-  const todayPresentation = { env, event, notificationOffers: false }
-  const today = panel === '' ? prepareToday({
-    slug, membership, now: requestNow(event), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
+  const todayPresentation = { env, event, notificationOffers: false, query: panes.today }
+  const today = panes.today ? prepareToday({
+    slug, membership, now: requestNow(event), locale: applicationLocale(event), range: todayRange(panes.today),
     staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
   const menuDocument = /^\/products\/menu(?:\/|$)/.test(panel)
@@ -485,7 +485,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       todayPresentation.notificationOffers = !session.session.impersonatedBy
       await readDashboardTodayDocument(event, slug, {
         session_id: session.session.id,
-        read: () => today.read([viewerResult!, ...panelRows]),
+        read: () => today.read([viewerResult!, ...panelRows.slice(0, today.queries.length - 1)]),
       })
     }
     if (catalog) prepareCatalogDocumentContext(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))

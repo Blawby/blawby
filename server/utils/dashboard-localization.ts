@@ -74,13 +74,7 @@ export async function readTranslation(env: CloudflareEnv, db: DbClient, target: 
     return pageTranslationValues(await readPageTranslation(db, target))
   }
   if (target.resourceType === 'content_document') {
-    const read = await readDocumentTranslation(db, target.organizationId, target.resourceId, target.locale)
-    const values = fieldValues(read.translation ?? {}, target.fields)
-    if (read.source.kind === 'article') for (const { source, block } of translatedArticleBlocks(read)) for (const field of articleTranslationFields(source, 'en')) {
-      const value = readContentFieldValue(block.data, field.path)
-      values[field.key] = typeof value === 'string' ? value : ''
-    }
-    return { values, ...read.translation ? { revision: read.translation.updated_at } : {} }
+    return documentTranslationValues(await readDocumentTranslation(db, target.organizationId, target.resourceId, target.locale), target.fields)
   }
   const stored = await readStoredValues(env, db, target)
   if (target.resourceType === 'product') {
@@ -92,6 +86,15 @@ export async function readTranslation(env: CloudflareEnv, db: DbClient, target: 
     return { values }
   }
   return { values: fieldValues(stored, target.fields) }
+}
+
+export function documentTranslationValues(read: DocumentTranslationRead, fields: readonly TranslationField[]) {
+  const values = fieldValues(read.translation ?? {}, fields)
+  if (read.source.kind === 'article') for (const { source, block } of translatedArticleBlocks(read)) for (const field of articleTranslationFields(source, 'en')) {
+    const value = readContentFieldValue(block.data, field.path)
+    values[field.key] = typeof value === 'string' ? value : ''
+  }
+  return { values, ...read.translation ? { revision: read.translation.updated_at } : {} }
 }
 
 /** The shown fields of a stored translation; an article's sections are read from its blocks. */

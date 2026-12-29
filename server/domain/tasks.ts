@@ -1392,10 +1392,9 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
   return plan.read(await executeBatch(db, plan.queries.map(statement => withViewer(member, statement)), { operation: 'List tasks' }), viewer)
 }
 
-/** Task cards can be included in the screen's authorization and data batch. */
-export function prepareTaskList(query: TaskListQuery, now = new Date(), locale = 'en') {
+/** The IDs selected by Tasks, including its search and member scope. */
+export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string) {
   const history = query.range === 'history'
-  const organization = BATCH_VIEWER.organization
   const filters: string[] = []
   const params: unknown[] = []
   if (query.assignee === 'me') filters.push(`t.assigned_member_id = ${BATCH_VIEWER.member}`)
@@ -1414,7 +1413,6 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
     }
   }
   const search = query.q ? taskSearch(query.q, locale) : null
-  const order = history ? 'closed_at DESC, id DESC' : 'COALESCE(starts_at, due_at, created_at), id'
   const access = `WITH task_access AS MATERIALIZED (
       SELECT organization_id, member_id AS id, user_id AS userId,
         ${roleMatchesSql('role', rolesAllowing({ task: ['assign'] }))} AS can_assign,
@@ -1432,16 +1430,21 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale =
   const selection = search
     ? `${access}, task_search AS MATERIALIZED (${candidates}) SELECT t.id FROM task_search t WHERE ${search.sql}`
     : `${access} ${candidates}`
-  const listed = {
-    sql: `${selection}${history ? ' ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`,
+  return {
+    query: `${selection}${history ? ' ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`,
     params: [...search ? [search.titleForms] : [], ...statusParams, ...params, ...search?.params ?? [], ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []],
   }
-  const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }, {
+}
+
+/** Task cards can be included in the screen's authorization and data batch. */
+export function prepareTaskList(query: TaskListQuery, now = new Date(), locale = 'en') {
+  const listed = taskListIdsQuery(query, now, locale)
+  const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, { sql: listed.query, params: listed.params }, { sql: BATCH_VIEWER.user }, {
     query: `SELECT ${tableColumnsSql(tasks, 't')}, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone,
         ${awaitingTurnoverPostSql} AS awaiting_first_post
       FROM ${listedTasksOf('context')} t
       LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id`,
-    order,
+    order: query.range === 'history' ? 'closed_at DESC, id DESC' : 'COALESCE(starts_at, due_at, created_at), id',
   })
   return { queries: context.queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(context.read(rows), viewer, query, now, locale) }
 }

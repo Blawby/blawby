@@ -52,7 +52,8 @@ export interface RealtimeDevice {
   hidden(): boolean
   /** Defer connection attempts and missed-event reconciliation while hidden. */
   deferWhileHidden?: boolean
-  watch(on: { online(): void; offline(): void; visibility(): void }): () => void
+  /** The visibility handler reports whether reconciliation covers this return. */
+  watch(on: { online(): void; offline(): void; visibility(): boolean }): () => void
 }
 
 const CONNECT_TIMEOUT_MS = 8_000
@@ -205,10 +206,11 @@ export function createRealtime(organizationId: () => string | null, device: Real
   }
 
   function reconcile() {
-    if (!missedEvents || deferred()) return
+    if (!missedEvents || deferred()) return false
     missedEvents = false
     reconnectEpoch = opens
     emit({ kind: 'reconnect', epoch: reconnectEpoch })
+    return true
   }
 
   function listen(nextSocket: WebSocket) {
@@ -305,16 +307,18 @@ export function createRealtime(organizationId: () => string | null, device: Real
         clearReconnectTimer()
         if (opens === 0) missedEvents = true
       }
-      return
+      return false
     }
-    if (stopped || !path) return
+    if (stopped || !path) return false
     if (socket?.readyState === WebSocket.OPEN) {
       scheduleHeartbeat(socket)
-      reconcile()
+      return reconcile()
     } else if (socket?.readyState === WebSocket.CONNECTING) {
       const activeSocket = socket
       healthTimer = setTimeout(() => failConnection(activeSocket), CONNECT_TIMEOUT_MS)
     } else connect()
+    // A first handshake deferred while hidden reconciles as soon as it opens.
+    return opens === 0 && missedEvents && (opening !== null || socket?.readyState === WebSocket.CONNECTING)
   }
 
   const unwatch = device.watch({ online: handleOnline, offline: handleOffline, visibility: handleVisibilityChange })

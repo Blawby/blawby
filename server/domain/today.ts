@@ -7,7 +7,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -40,7 +40,6 @@ import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-man
 import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
-import { matchesSearch } from '~/shared/search'
 import { taskCountControls, taskCountPath, taskCountScope, tasksPath } from '~/server/utils/tasks-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
@@ -62,10 +61,15 @@ type Noun = TodayCategory | 'setup'
 interface Card extends TodayItem { noun: Noun; order: [number, string]; bookings: string[]; day: string; late?: boolean }
 
 type TodayReadInput = { slug: string; range: TodayRange; now: Date; locale?: string; staffAccessWrites?: boolean;
-  presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean }; document?: boolean;
+  presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean; query?: URLSearchParams }; document?: boolean;
   /** The released iPhone app opens its stay editor from the document, with the homes it may book. */
   stayEditorHomes?: boolean;
   native?: { env: CloudflareEnv; event: H3Event; query: TaskListQuery } }
+
+// A sheet can have different filters from the Today document behind it.
+function todayQuery({ document, presentation, native }: TodayReadInput) {
+  return document ? presentation?.query ?? (presentation?.event ?? native?.event)?.url.searchParams : undefined
+}
 
 export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
   const { range, now, staffAccessWrites = true } = input
@@ -83,7 +87,10 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const homes = input.document ? null : prepareStayHomesDocument(null)
   const editorHomes = input.document && input.stayEditorHomes ? prepareStayEditorHomes() : null
   const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery() : null
-  const category = input.document ? input.presentation?.event.url.searchParams.get('category') : null
+  const params = todayQuery(input)
+  const category = params?.get('category')
+  const taskCount = params && isTodayCategory(category) ? taskCountScope(category, range, params) : undefined
+  const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en') : null
   const calendar = category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request'
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null
   const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: 'summary', includeStaySegments: isToday })
@@ -129,8 +136,10 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const paymentsEnd = count + paymentQueries.length
   const tasksEnd = paymentsEnd + (tasks?.queries.length ?? 0)
   queries.push(...[...paymentQueries, ...(tasks?.queries ?? []), ...(homePresence ? [homePresence] : []), ...((homes ?? editorHomes)?.queries ?? [])].map(query => withViewer(membership, query)))
+  const taskMatchIndex = queries.length
+  if (taskMatches) queries.push(withViewer(membership, taskMatches))
   return { queries, read: (results: D1Result[]) => {
-    const homeRows = results.slice(tasksEnd)
+    const homeRows = results.slice(tasksEnd, taskMatchIndex)
     const presence = homePresence
       ? (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
           .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
@@ -138,6 +147,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     return presentToday(results.slice(0, count), input, {
       payments: results.slice(count, paymentsEnd),
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(paymentsEnd, tasksEnd), viewer) : null,
+      taskCount,
+      matchedTaskCards: taskMatches ? new Set((results[taskMatchIndex]!.results as Array<{ id: string }>).map(({ id }) => `task:${id}`)) : null,
       homes: homes ? homes.read(homeRows) : null,
       editorHomes: editorHomes ? editorHomes.read(homeRows) : null,
       listingHomes: presence,
@@ -150,6 +161,7 @@ async function presentToday(
   [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+    taskCount: ReturnType<typeof taskCountScope>; matchedTaskCards: Set<string> | null;
     homes: StayHome[] | null; editorHomes: StayHomeWithPhotos[] | null;
     listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }>;
     calendar: CalendarCapabilities | null },
@@ -178,13 +190,13 @@ async function presentToday(
   // The frozen Android host sends no app-platform header and rebuilds Today URLs with only the range.
   const frozenAndroid = !releasedIOS && bearerOnly && !event?.req.headers.has('x-blawby-app-platform')
   const released = releasedIOS || frozenAndroid
-  const query = input.document ? event?.url.searchParams : undefined
+  const query = todayQuery(input)
   const categories = query?.getAll('category') ?? []
   const [category] = categories
   if (categories.length > 1 || category !== undefined && !isTodayCategory(category)) {
     throw new HTTPError({ statusCode: 400, message: 'Choose a valid Today category', data: { code: 'INVALID_TODAY_QUERY', field: 'category' } })
   }
-  const taskCount = query && taskCountScope(category, range, query)
+  const { taskCount, matchedTaskCards } = context
   const assignedOnly = taskCount?.filters.assignee === 'me'
   // Older apps can open a trusted browser destination but do not render these newer editors.
   const webEditor = (path: string, iosOnly = false) => {
@@ -619,12 +631,8 @@ async function presentToday(
       headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: '', icon: step.icon }, to: step.path, destination: step.destination, draft: null })
   }
 
-  const q = taskCount?.filters.q
-  // Search the cards behind the count. Full Tasks also indexes fields this agenda does not expose.
   const shownCards = category === undefined ? cards : cards.filter(card => todaySection(card) === category &&
-    (!q || matchesSearch(q, [
-      card.headline, card.line, card.when, card.to || card.claim || card.done ? card.action.detail : null,
-    ])))
+    (matchedTaskCards === null || matchedTaskCards.has(card.id)))
   const categoryLinks: Array<{ key: string; to: string }> = []
   const fullScreen = (key: string, path: string) => categoryLinks.push({
     key, to: path,

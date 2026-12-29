@@ -33,25 +33,22 @@ const realtime = createRealtime(() => organizationId, {
     // The initial focus of a visible page is not a return.
     let away = document.hidden
     const leave = () => { away = true }
-    const resume = (epoch: number) => {
+    const resume = (socketRefresh: boolean) => {
       if (!away || document.hidden || !navigator.onLine) return
       away = false
-      // An already open socket can reconcile during this event and refresh the same screens.
-      if (epoch === realtime.reconnectEpoch()) {
+      if (!socketRefresh) {
         for (const refresh of returned) refresh()
       }
     }
     const visibility = () => {
       if (document.hidden) leave()
-      const epoch = realtime.reconnectEpoch()
-      on.visibility()
-      resume(epoch)
+      resume(on.visibility())
     }
     const focus = () => { if (away && !document.hidden) visibility() }
     const online = () => {
       leave()
       on.online()
-      resume(realtime.reconnectEpoch())
+      resume(false)
     }
     window.addEventListener('blur', leave)
     window.addEventListener('focus', focus)

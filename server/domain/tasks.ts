@@ -1083,8 +1083,10 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
   return plan.read(await executeBatch(db, plan.queries.map(statement => withViewer(member, statement)), { operation: 'List tasks' }), viewer)
 }
 
-/** Task cards can be included in the screen's authorization and data batch. */
-export function prepareTaskList(query: TaskListQuery, now = new Date(), locale?: string) {
+const TASK_HISTORY_ORDER = 't.closed_at DESC, t.id DESC'
+
+/** Select task IDs in the caller's membership batch before loading any card context. */
+export function taskListIdsQuery(query: TaskListQuery, now: Date, locale?: string) {
   const history = query.range === 'history'
   const organization = BATCH_VIEWER.organization
   const filters: string[] = []
@@ -1108,10 +1110,9 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale?:
   const scope = taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))
   const where = `t.organization_id = ${organization} AND ${scope} AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}`
   const search = query.q ? taskSearch(query.q, locale) : null
-  const order = history ? 't.closed_at DESC, t.id DESC' : 'COALESCE(t.starts_at, t.due_at, t.created_at), t.id'
-  const page = history ? ` ORDER BY ${order} LIMIT ?` : ''
+  const page = history ? ` ORDER BY ${TASK_HISTORY_ORDER} LIMIT ?` : ''
   // Fold the authorized fields and page the matching IDs once, before loading card context.
-  const ids = {
+  return {
     query: search ? `WITH task_search AS MATERIALIZED (
       SELECT t.id, t.closed_at, ${search.columns}
       FROM (SELECT organization_id AS organizationId, member_id AS id, user_id AS userId, role FROM viewer) m
@@ -1119,6 +1120,13 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), locale?:
     ) SELECT t.id FROM task_search t WHERE ${search.sql}${page}` : `SELECT t.id FROM tasks t WHERE ${where}${page}`,
     params: [...(search?.selectParams ?? []), ...statusParams, ...params, ...(search?.params ?? []), ...(history ? [TASK_HISTORY_PAGE_SIZE + 1] : [])],
   }
+}
+
+/** Task cards can be included in the screen's authorization and data batch. */
+export function prepareTaskList(query: TaskListQuery, now = new Date(), locale?: string) {
+  const ids = taskListIdsQuery(query, now, locale)
+  const organization = BATCH_VIEWER.organization
+  const order = query.range === 'history' ? TASK_HISTORY_ORDER : 'COALESCE(t.starts_at, t.due_at, t.created_at), t.id'
   const columns = TASK_CARD_COLUMNS.map(column => `t.${column}`).join(', ')
   const listed = {
     sql: `SELECT ${columns}, t.created_at FROM (${ids.query}) selected

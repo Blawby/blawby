@@ -6,7 +6,7 @@ import { getQuery } from 'nitro/h3'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { prepareTaskDetail, prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { prepareTaskDetail, prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { GUEST_UNREACHABLE_MESSAGE } from '~/server/domain/guest-threads/operations'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
@@ -33,7 +33,6 @@ import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { taskDetailScreen } from '~/server/utils/task-detail-layout'
 import { isTaskCountCategory, taskCountControls, taskCountDestination, tasksScreen } from '~/server/utils/tasks-screen'
 import type { AgendaScreen } from '~/shared/today-screen'
-import { matchesSearch } from '~/shared/search'
 
 /*
   Today and Upcoming for the person looking: the bookings they host in the
@@ -156,10 +155,16 @@ export function prepareToday(input: TodayReadInput & ({ userId: string; slug: st
         ]),
   ]
   const count = queries.length
+  const search = input.document && input.countList?.q && isTaskCountCategory(input.category)
+    ? taskListIdsQuery({ ...input.countList, range, status: 'open' }, now, input.locale ?? 'en')
+    : null
+  if (search) queries.push(withViewer(membership, search))
+  const taskStart = queries.length
   queries.push(...[...(tasks?.queries ?? []), ...homes.queries].map(query => withViewer(membership, query)))
   return { queries, read: (results: D1Result[]) => presentToday(results.slice(0, count), input, {
-    tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
-    homes: homes.read(results.slice(count + (tasks?.queries.length ?? 0))),
+    matchedTasks: search ? new Set((results[count]!.results as { id: string }[]).map(({ id }) => `task:${id}`)) : null,
+    tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(taskStart, taskStart + tasks.queries.length), viewer) : null,
+    homes: homes.read(results.slice(taskStart + (tasks?.queries.length ?? 0))),
   }) }
 }
 
@@ -167,6 +172,7 @@ async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
+    matchedTasks: Set<string> | null;
     homes: import('~/server/domain/stays').StayHome[] },
 ) {
   const { range, now, native, category, staffAccessWrites = true, locale = 'en' } = input
@@ -499,13 +505,10 @@ async function presentToday(
 
   cards.sort((a, b) => a.order[0] - b.order[0] || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
   const categoryCards = category ? cards.filter(card => card.noun === category) : cards
-  const assigned = countCategory && assignee === 'me'
+  const selectedTasks = context.matchedTasks ?? (countCategory && assignee === 'me'
     ? new Set(workRows.filter(work => work.assigned_to_viewer).map(work => `task:${work.id}`))
-    : null
-  const visibleCards = countCategory && (assigned || q) ? categoryCards.filter(card =>
-    (!assigned || assigned.has(card.id)) && (!q || matchesSearch(q, [
-      card.headline, card.line, card.when, card.to || card.claim || card.done ? card.action.detail : null,
-    ]))) : categoryCards
+    : null)
+  const visibleCards = selectedTasks ? categoryCards.filter(card => selectedTasks.has(card.id)) : categoryCards
   const heading = agendaHeading(visibleCards, range, locale, category)
   const canUpdateOperations = await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } })
   const response: BusinessToday = {

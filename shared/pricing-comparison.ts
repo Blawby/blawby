@@ -39,7 +39,7 @@ export const PRICING_COMPARISON: ReadonlyArray<{ title: string; rows: readonly P
   { title: 'Places to stay', rows: [
     { id: 'stays.listings', label: 'Listings and photo tours', detail: 'Publish listing descriptions, amenities, rooms, photos and house rules on your lodging website.', included: 'Included' },
     { id: 'stays.calendar', label: 'Nightly rates and stay calendar', detail: 'Set nightly prices, block dates and record stays and offline payments. Team members see the listings assigned to them.', included: 'Included' },
-    { id: 'stays.airbnb', label: 'Airbnb sync', detail: 'Choose listings from your connected Airbnb account to sync stays and availability. Blawby checks your listing allowance first and completes setup in the background. Publishing a listing on your website is separate.', entitlement: 'channel_sync' },
+    { id: 'stays.airbnb', label: 'Airbnb and Vrbo sync', detail: 'Choose listings from your connected Airbnb account to sync stays and availability, and connect each home to Vrbo for reservations, rates and availability. Blawby checks your listing allowance first and completes setup in the background. Publishing a listing on your website is separate.', entitlement: 'channel_sync' },
     { id: 'stays.guest-messaging', label: 'Arrival guides and guest messages', detail: 'Save private arrival instructions and guest replies, and schedule messages around booking, check-in and checkout. Delivery needs a guest conversation and a configured channel.', included: 'Included' },
     { id: 'stays.direct-booking', label: 'Direct stay booking with online payment', detail: `Guests book available nights and pay on your website. Set up Blawby Payments to get started.`, entitlement: 'payments' },
   ] },

@@ -9,16 +9,24 @@ import { ALL_VERTICALS, getVerticalLabel } from '../../utils/vertical-copy'
 import { testBaseUrl } from '../e2e/test-env'
 
 // Every iOS build people have installed reads this server. Each one is built
-// from its own released source and signed in to the local Worker, where the
-// app's own loaders read every main screen of every seeded business. A value a
-// build cannot decode fails here, named, instead of on a customer's phone.
+// from its own released source. The app's loaders read the seeded workspaces
+// on the local Worker or the canary's workspaces on a deployed server.
 
 const repository = process.env.IOS_APP_REPOSITORY ?? 'https://github.com/Blawby/blawby-ios-app.git'
 const dashboardRepository = 'https://github.com/Blawby/blawby.git'
-const admin = findE2eAuthFixture(E2E_ADMIN_ID)
+const deployed = Boolean(process.env.PLAYWRIGHT_PREVIEW_URL)
 // The app repository is read with the developer's own GitHub login. The project's .env, which
 // Playwright loads, carries a token for other work that has no access to it.
 const { GITHUB_TOKEN: _projectToken, GH_TOKEN: _projectCliToken, ...developer } = process.env
+
+function contractLogin() {
+  if (!deployed) return { email: findE2eAuthFixture(E2E_ADMIN_ID).email, password: E2E_PASSWORD }
+
+  const email = process.env.CANARY_LOGIN_EMAIL
+  const password = process.env.CANARY_LOGIN_PASSWORD
+  if (!email || !password) throw new Error('Deployed checks sign in with CANARY_LOGIN_EMAIL and CANARY_LOGIN_PASSWORD.')
+  return { email, password }
+}
 
 interface Build { label: string; sha: string }
 
@@ -103,18 +111,20 @@ async function simulator() {
   return phone.udid
 }
 
-test('the seed has a workspace of every business type the server can send', async () => {
-  const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
-  try {
-    const signedIn = await api.post('/api/auth/sign-in/email', { data: { email: admin.email, password: E2E_PASSWORD } })
-    expect(signedIn.status()).toBe(200)
-    const listed = await api.get('/api/account/organizations?onboarding_status=active')
-    expect(listed.status()).toBe(200)
-    const { organizations } = await listed.json() as { organizations: Array<{ workspace: { label: string } }> }
-    const seeded = new Set(organizations.map(organization => organization.workspace.label))
-    expect(ALL_VERTICALS.filter(vertical => !seeded.has(getVerticalLabel(vertical))), 'Add a business of each missing type to tests/e2e/seed, owned by the platform administrator').toEqual([])
-  } finally { await api.dispose() }
-})
+if (!deployed) {
+  test('the seed has a workspace of every business type the server can send', async () => {
+    const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
+    try {
+      const signedIn = await api.post('/api/auth/sign-in/email', { data: contractLogin() })
+      expect(signedIn.status()).toBe(200)
+      const listed = await api.get('/api/account/organizations?onboarding_status=active')
+      expect(listed.status()).toBe(200)
+      const { organizations } = await listed.json() as { organizations: Array<{ workspace: { label: string } }> }
+      const seeded = new Set(organizations.map(organization => organization.workspace.label))
+      expect(ALL_VERTICALS.filter(vertical => !seeded.has(getVerticalLabel(vertical))), 'Add a business of each missing type to tests/e2e/seed, owned by the platform administrator').toEqual([])
+    } finally { await api.dispose() }
+  })
+}
 
 /**
  * A released build draws Today and All Homes with the dashboard it bundles, pinned in `ios/dashboard-revision`. Each pinned revision's own
@@ -171,12 +181,10 @@ function documentsOpened(value: unknown, found: Array<{ schema: 'today' | 'form'
 }
 
 test.describe('bundled dashboards', () => {
-  const deployed = Boolean(process.env.PLAYWRIGHT_PREVIEW_URL)
-  const login = deployed ? { email: process.env.CANARY_LOGIN_EMAIL!, password: process.env.CANARY_LOGIN_PASSWORD! } : { email: admin.email, password: E2E_PASSWORD }
   test('every bundled dashboard decodes and draws Today, the forms it opens and All Homes', async () => {
     const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
     try {
-      expect((await api.post('/api/auth/sign-in/email', { data: login })).status()).toBe(200)
+      expect((await api.post('/api/auth/sign-in/email', { data: contractLogin() })).status()).toBe(200)
       const { organizations } = await (await api.get('/api/account/organizations?onboarding_status=active')).json() as { organizations: Array<{ slug: string }> }
       const get = async (path: string, version: string) => {
         const response = await api.get(path, { headers: { 'x-blawby-app-version': version } })
@@ -230,6 +238,7 @@ test.describe('bundled dashboards', () => {
 
 for (const build of supportedBuilds()) {
   test(`iOS ${build.label} reads every screen of every workspace`, async () => {
+    const { email, password } = contractLogin()
     const directory = await source(build.sha)
     await prepareDashboard(directory)
     const result = await run('xcodebuild', [
@@ -237,7 +246,7 @@ for (const build of supportedBuilds()) {
       '-derivedDataPath', '.derived', `BLAWBY_IDENTITY_URL=${testBaseUrl()}`,
     ], {
       cwd: directory, maxBuffer: 512 * 1024 * 1024,
-      env: { ...process.env, TEST_RUNNER_CONTRACT_BASE_URL: testBaseUrl(), TEST_RUNNER_CONTRACT_EMAIL: admin.email, TEST_RUNNER_CONTRACT_PASSWORD: E2E_PASSWORD },
+      env: { ...process.env, TEST_RUNNER_CONTRACT_BASE_URL: testBaseUrl(), TEST_RUNNER_CONTRACT_EMAIL: email, TEST_RUNNER_CONTRACT_PASSWORD: password },
     }).catch((error: { stdout: string; stderr: string }) => error)
     const output = `${result.stdout}\n${result.stderr}`
     const failures = [...new Set(output.split('\n').filter(line => line.startsWith('CONTRACT-FAILURE\t')))]

@@ -2,7 +2,7 @@
 // Avoids the generic dashboard proxy hop for this request path.
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
-import { updateOrganizationSettingsFields } from '~/server/utils/organization-settings'
+import { serializeWebsiteSettings, updateOrganizationSettingsFields } from '~/server/utils/organization-settings'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
 import { defineHandler, HTTPError } from 'nitro'
 import {  readBody } from 'nitro/h3';
@@ -30,7 +30,8 @@ export default defineHandler(async (event) => {
     const result = await updateOrganizationSettingsFields(
       db, env, organization.id, body, session.user.id, applicationLocale(event))
 
-    return jsonResponse(result.data, { status: result.status })
+    const { settings } = result.data
+    return jsonResponse(settings ? { ...result.data, settings: serializeWebsiteSettings(settings) } : result.data, { status: result.status })
   } catch (error) {
     if (HTTPError.isError(error) && isRecord(error.data) && error.data.code === 'DEMO_ORGANIZATION_READ_ONLY') {
       return jsonResponse({ error: 'Demo organization is read-only', code: error.data.code }, { status: 403 })

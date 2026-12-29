@@ -84,12 +84,13 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const managed = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${org} END` }
   const management = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN ${org} END` }
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
-  const homes = input.document ? null : prepareStayHomesDocument(null)
-  const editorHomes = input.document && input.stayEditorHomes ? prepareStayEditorHomes() : null
-  const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery() : null
   const params = todayQuery(input)
   const category = params?.get('category')
   const taskCount = params && isTodayCategory(category) ? taskCountScope(category, range, params) : undefined
+  const homes = input.document ? null : prepareStayHomesDocument(null)
+  // The task-count controls replace Add stay. These pages still read listing status.
+  const editorHomes = input.document && input.stayEditorHomes && !taskCount ? prepareStayEditorHomes() : null
+  const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery() : null
   const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en') : null
   const calendar = category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request'
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null

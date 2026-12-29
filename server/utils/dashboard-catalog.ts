@@ -255,8 +255,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const { catalog: { products, collections, scopedProducts, scopedCollections, menu, hasMenu }, locations, offerings } = data
   const env = cloudflareEnv(event)
   const listing = await data.listing?.(env.DB, env, organization.id)
-  const statusOf = (product: Product) => {
-    const status = listing?.get(product.id)
+  const statusOf = (productId: string) => {
+    const status = listing?.get(productId)
     if (!status) throw new Error('The offering listing status could not be read')
     return status
   }
@@ -542,10 +542,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       document.cards = screen.rows.filter(row => row.to).map(row => {
         const home = row.native === 'stay' ? homes.get(row.id) : undefined
         if (home) return homeCard(home)
-        const product = offerings.find(entry => entry.product.id === row.id)?.product
-        const status = product && statusOf(product)
-        return { ...row, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}),
-          ...(status ? { badge: listingBadge(status, locale) } : {}) }
+        return { ...row, ...(row.image ? { image_fit: 'cover' as const } : {}),
+          ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : { badge: listingBadge(statusOf(row.id), locale) }) }
       })
     }
     const close_label = t('close_search')
@@ -610,7 +608,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       if (!entry) throw new Error('A collection item could not be read')
       const inScope = location && entry.product.locations.some(binding => binding.location_id === location.id) ? location.id : undefined
       const row = item(entry.product, inScope)
-      const status = statusOf(entry.product)
+      const status = statusOf(entry.product.id)
       const unavailable = entry.product.kind !== 'stay' && !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
       return { ...row, badge: listingBadge(status, locale), ...(unavailable ? { summary: [t('unavailable'), row.summary].filter(Boolean).join(' · ') } : {}),
         image: mediaStillUrl(entry.image), image_fit: 'cover' }
@@ -721,12 +719,12 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const offeringQueries = offeringRead?.queries.map(statement => offeringGate
     ? withCte('offering_cards_visible', offeringGate, statement, true) : statement) ?? []
   const selected = typeof query.location_id === 'string' ? query.location_id : undefined
-  const menuRead = prepareCatalogMenu(scope, selected ?? null, !page)
+  const menuRead = prepareCatalogMenu(scope, selected ?? null, isMenu)
   const locationGate = query.location_id === undefined ? offeringGate : null
   const locationRead = prepareDashboardLocations(locationGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId, scope.assignedUserId, true)
   const locationQueries = locationRead.queries.map(statement => locationGate
     ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
-  const homeOrganization = page ? `(SELECT organization_id FROM viewer WHERE vertical = 'lodging')` : BATCH_VIEWER.organization
+  const homeOrganization = query.document === 'true' && !isMenu ? `(SELECT organization_id FROM viewer WHERE vertical = 'lodging')` : BATCH_VIEWER.organization
   const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected), homeOrganization)
   const firstPage = page && query.cursor === undefined
   const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected, homeOrganization) : null

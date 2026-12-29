@@ -76,7 +76,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
 
 export interface OrganizationSettingsUpdateResult {
   status: number
-  data: Record<string, unknown>
+  data: Record<string, unknown> & { settings?: Awaited<ReturnType<typeof loadSettingsPayload>> }
 }
 
 
@@ -131,6 +131,11 @@ export async function loadSettingsPayload(
 ) {
   const plan = prepareSettingsPayload(organizationId, env)
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read website settings' }))
+}
+
+export function serializeWebsiteSettings(settings: Awaited<ReturnType<typeof loadSettingsPayload>>) {
+  // Released clients decode a number and use a zero review count to show “No reviews yet”.
+  return { ...settings, average_rating: settings.reviews_count === 0 ? 0 : settings.average_rating }
 }
 
 export function prepareWebsiteSettings(organizationId: string | { sql: string }, env: CloudflareEnv) {

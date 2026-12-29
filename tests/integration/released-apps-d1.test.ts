@@ -729,10 +729,15 @@ test('Swift InsightsPage: orders in two currencies read in the business’s own'
   assert.deepEqual([app.filters.offering, app.note], [null, `${dashboard.note} Currency: USD`])
   assert.deepEqual(app.metrics, dashboard.metrics)
   assert.deepEqual(app.metrics.filter((metric: { key: string }) => ['orders', 'captured'].includes(metric.key)).map((metric: { display: string }) => metric.display), ['1', '$40'])
+  const website = `/api/dashboard/settings?org=${ORG}&view=website`
+  const unrated = (await call('GET', website)).settings
+  assert.deepEqual([unrated.reviews_count, unrated.average_rating], [0, 0])
   // `Review.status` is required, and null for a published review.
   await run("INSERT INTO reviews (id, organization_id, location_id, rating, status, original_review_date, content, author_name) VALUES ('review-cabin', ?, 'cabin', 5, 'approved', ?, 'Quiet.', 'Dylan')", ORG, paid.slice(0, 10))
   const reviews = `/api/dashboard/insights/quality/overall-rating?org=${ORG}`
   assert.deepEqual((await call('GET', reviews)).list.reviews.map((review: { content: string; status: null }) => [review.content, review.status]), [['Quiet.', null]])
+  const rated = (await call('GET', website)).settings
+  assert.deepEqual([rated.reviews_count, rated.average_rating], [1, 5])
 })
 
 test('Swift Today: the rent card opens its payment setup, guest email and money request screens on the web', { timeout: 120_000 }, async (t) => {

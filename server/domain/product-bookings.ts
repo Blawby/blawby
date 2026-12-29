@@ -17,6 +17,7 @@ import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/bookin
 import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
+import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import type { Price } from '~/shared/prices'
@@ -764,6 +765,8 @@ export interface BookedRecordInRange {
   id: string
   /** A stay moved partway through: its runs of nights per home (staySegmentsSql); null for every other booking. */
   segments_json?: string | null
+  turnover_before?: string | null
+  turnover_after?: string | null
   version: number
   organization_id: string
   organization_name: string
@@ -820,6 +823,11 @@ export interface BookedRecordInRange {
   viewer_can_read_details: number
 }
 
+/** A stay without a check-in or checkout time stores the day alone, which sorts before midnight on that day. */
+export function bookingReadWindow(from: string, to: string) {
+  return { wideFrom: addLocalDays(from, -1), wideTo: `${addLocalDays(to, 1)}T23:59:59.999Z` }
+}
+
 /**
  * The booked records a viewer hosts that overlap local days `from`..`to`, as
  * one statement for the caller's batch: an owner or admin hosts every one, a
@@ -831,7 +839,10 @@ export interface BookedRecordInRange {
  * their account shows them. Today, the Agenda, the host Calendar and the
  * bookings list read it.
  */
-export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string; to: string; search?: undefined } | { search: BookingSearch; from?: undefined; to?: undefined }) & {
+export function bookedRecordsInRange(viewer: ViewerTerms, range: (
+  { from: string; to: string; search?: undefined; includeStayTurnover?: 'before' | 'both' }
+  | { search: BookingSearch; from?: undefined; to?: undefined; includeStayTurnover?: never }
+) & {
   pending?: boolean; cancelled?: boolean; guest?: boolean;
   includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includeOverbooking?: boolean;
   /** Include payment amounts and the rent ledger. Only the full read also includes deposit dues inputs. */
@@ -873,8 +884,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     // Drive from the page's homes. The product/window index can seek both ends of the start range.
     // A stay can depart on the first morning, and its stored dates are instants in its own timezone.
     const earliest = `${addLocalDays(range.from, -MAX_STAY_NIGHTS - 2)}T00:00:00.000Z`
-    const first = `${addLocalDays(range.from, -1)}T00:00:00.000Z`
-    const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
+    const { wideFrom, wideTo } = bookingReadWindow(range.from, range.to)
     const tracksMoney = 'b.total_minor IS NOT NULL'
     // The page's stays, each once: the bookings on its homes, and those moved off one partway through. Their columns, and whether the
     // viewer reads each one's details, are worked out once below; a column list copied into each arm was planned once per arm.
@@ -930,7 +940,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
-      params: [...homes.params ?? [], earliest, last, first, ...homes.params ?? [], addLocalDays(range.from, -1), range.to],
+      params: [...homes.params ?? [], earliest, wideTo, wideFrom, ...homes.params ?? [], wideFrom, range.to],
     }
   }
   const paid = management ? `CASE WHEN ${management} THEN
@@ -940,9 +950,20 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
     CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''
   const ledger = management ? `, ${stayMoneyColumns('b', management)}` : ''
-  const when = range.search ? bookingSearchSql(range.search.q, { sql: viewer.organization }) : (() => {
-    const wideFrom = `${addLocalDays(range.from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
-    return { sql: `((b.starts_at <= ? AND b.ends_at >= ?)${range.pending ? " OR (b.status = 'pending' AND b.ends_at >= ?)" : ''})`, params: [wideTo, wideFrom, ...(range.pending ? [wideFrom] : [])] }
+  const { turnover, ...when } = range.search ? { ...bookingSearchSql(range.search.q, { sql: viewer.organization }), turnover: null } : (() => {
+    const { wideFrom, wideTo } = bookingReadWindow(range.from, range.to)
+    const confirmedStay = "b.product_session_id IS NULL AND b.status = 'confirmed'"
+    const after = range.includeStayTurnover === 'both'
+    return {
+      sql: `((b.starts_at <= ? AND b.ends_at >= ?)${range.pending ? " OR (b.status = 'pending' AND b.ends_at >= ?)" : ''})`,
+      params: [wideTo, wideFrom, ...(range.pending ? [wideFrom] : [])],
+      // The booking window already limits confirmed stays. Only look up turnovers near the relevant end of the stay.
+      turnover: range.includeStayTurnover ? {
+        sql: `, CASE WHEN ${confirmedStay} AND b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS turnover_before${after ? `,
+        CASE WHEN ${confirmedStay} AND COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS turnover_after` : ''}`,
+        params: after ? [wideFrom, wideTo] : [wideFrom],
+      } : null,
+    }
   })()
   // Whether the viewer reads a record's details is decided once per record, below, and read by name: each copy of it was planned again.
   const whose = range.guest
@@ -992,7 +1013,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
           WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, r.id AS conversation_id,
         ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
         ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
-          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}
+          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}${turnover?.sql ?? ''}
       ${records}
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
@@ -1003,7 +1024,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
      ${range.guest ? '' : `WHERE (k.viewer_known OR ${calendar} OR ${cleaning})
        ${cleaningMatch ? `AND CASE WHEN k.viewer_known THEN 1 ELSE ${cleaningMatch.sql} END` : ''}`}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...recordParams, ...cleaningMatch?.params ?? [], ...(range.search ? [range.search.limit, range.search.offset] : [])],
+    params: [...turnover?.params ?? [], ...recordParams, ...cleaningMatch?.params ?? [], ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
 }
 

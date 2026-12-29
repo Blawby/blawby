@@ -82,7 +82,7 @@ export function CatalogScreen({ read, ...props }: CatalogScreenProps) {
 export function CatalogDocumentView({ host, endpoint, route, colorScheme, unreadable, document, headless = !host.titled }:
   CatalogViewProps & { document: ReturnType<typeof useCatalogDocument> }) {
   const say = useMessage(undefined, host)
-  const { raw, revision, unread, reload, saved, left, edit } = document
+  const { raw, revision, unread, reload, saved, saveAndRead, left, edit } = document
   const [failedRead, setFailedRead] = useState<{ message: string; retry(): void }>()
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
@@ -459,14 +459,14 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}
       {!doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}
       <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
-      {doc.schedule_control && doc.availability_context && <Schedule key={endpoint} doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()}
+      {doc.schedule_control && doc.availability_context && <Schedule key={endpoint} doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saveAndRead={saveAndRead} unread={unread} close={() => host.closed?.()}
         readSchedule={scheduling => edit(current => current.availability_context ? { ...current, availability_context: { ...current.availability_context, scheduling } } : current)} />}
       {doc.location_hours && <Hours doc={doc} control={doc.location_hours} host={host} ink={ink} saved={saved} close={() => host.closed?.()} />}
       {doc.airbnb_sync && <AirbnbSync control={doc.airbnb_sync} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />}
       {doc.place_search && <PlaceSearch control={doc.place_search} host={host} ink={ink} saved={saved} />}
       {doc.localization && <Localization control={doc.localization} host={host} ink={ink} route={route} saved={saved} header={!headless} />}
       {doc.logo_edit && <LogoEditor key={doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos)} edit={doc.logo_edit} host={host} ink={ink} saved={saved} />}
-      {doc.organization_calendar && <OrganizationCalendar data={doc.organization_calendar} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />}
+      {doc.organization_calendar && <OrganizationCalendar data={doc.organization_calendar} host={host} ink={ink} route={route} saveAndRead={saveAndRead} unread={unread} confirm={question => asking.confirm(question)} />}
       {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
           const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })

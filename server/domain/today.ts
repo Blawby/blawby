@@ -6,13 +6,12 @@ import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-a
 import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
-import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
+import { bookedRecordsInRange, bookingReadWindow, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, isTodaysWork, workDay, openWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
-import { groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
-import { mediaStillUrl, OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
-import { ownerPicture } from '~/server/notifications/hero'
+import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
+import { mediaStillUrl, OWNER_PICTURE_SLOT, resolveOwnerPicture } from '~/shared/media-placement-contract'
 import { releasedApp } from '~/server/utils/app-version'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { buildPostLoginUrl } from '~/shared/auth/return-target'
@@ -29,11 +28,10 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { prepareStayEditorHomes, prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom, type StayHome, type StayHomeWithPhotos } from '~/server/domain/stays'
+import { prepareStayEditorHomes, prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom, type StayHome, type StayHomeCore } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
 import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
-import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { stayReadinessPhase, turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
 import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
@@ -76,7 +74,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const isToday = range === 'today'
   const utcDay = now.toISOString().slice(0, 10)
   const from = utcDay, to = isToday ? utcDay : addLocalDays(utcDay, UPCOMING_RESERVATION_DAYS + 1)
-  const wideFrom = `${addLocalDays(from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(to, 1)}T23:59:59.999Z`
+  const { wideFrom, wideTo } = bookingReadWindow(from, to)
   const membership = 'membership' in input ? input.membership : membershipBySlugQuery(input.slug, input.userId)
   const org = BATCH_VIEWER.organization
   const window = `(starts_at <= ? AND ends_at >= ?${isToday ? " OR status = 'pending'" : ''})`
@@ -94,12 +92,21 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en') : null
   const calendar = category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request'
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null
-  const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: 'summary', includeStaySegments: isToday })
+  const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: 'summary', includeStaySegments: isToday,
+    includeStayTurnover: isToday ? 'both' : 'before' })
   const paymentQueries = isToday ? [
     unpaidQuery(management, {
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }),
     checkoutSellerQuery({ query: management.sql, params: [] }),
   ] : []
+  const pictures = (input: Parameters<typeof mediaPlacementsQuery>[0]) => {
+    const placements = mediaPlacementsQuery(input)
+    return withViewer(membership, {
+      query: `SELECT owner_id, slot, presentation_json, id, kind, public_url, thumbnail_url, status
+        FROM (${placements.query}) ORDER BY owner_id, slot, sort_order`,
+      params: placements.params,
+    })
+  }
   const queries = [
     membership,
     // Read the full Calendar's capability with the matched bookings, in the same statement.
@@ -109,23 +116,18 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     } : booked),
     withViewer(membership, openWorkQuery(BATCH_VIEWER, to, now.toISOString())),
     // Upcoming uses the booking's product and the task's product. Today can also show a home from a stay segment.
-    withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: {
+    pictures({ organizationId: { sql: org }, ownerType: 'product', owners: {
       placementIds: `SELECT ${productCoverPlacementIdSql(org, 'shown.product_id')} FROM (SELECT product_id FROM bookings WHERE organization_id = ${org} AND status <> 'cancelled' AND ${window}
         UNION SELECT product_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND product_id IS NOT NULL
         ${isToday ? `UNION SELECT p.id FROM products p WHERE p.organization_id = ${org} AND EXISTS (
           SELECT 1 FROM stay_nights n WHERE n.product_id = p.id AND n.date >= ? AND n.date <= ? AND n.organization_id = p.organization_id
-        )` : ''}) shown`, params: [wideTo, wideFrom, ...(isToday ? [addLocalDays(from, -1), to] : [])] } })),
-    withViewer(membership, mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
+        )` : ''}) shown`, params: [wideTo, wideFrom, ...(isToday ? [wideFrom, to] : [])] } }),
+    pictures({ organizationId: { sql: org }, ownerType: 'business_location', slot: OWNER_PICTURE_SLOT.business_location, owners: {
       sql: `SELECT location_id FROM bookings WHERE organization_id = ${org} AND location_id IS NOT NULL AND status <> 'cancelled' AND ${window}
         UNION SELECT location_id FROM tasks WHERE organization_id = ${org} AND status = 'open' AND kind = 'maintenance' AND product_id IS NULL
         UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
-          WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } })),
+          WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL`, params: [wideTo, wideFrom] } }),
     withViewer(membership, bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })),
-    // Both ranges show arrivals, but only Today shows departures with their following clean.
-    withViewer(membership, { query: `SELECT b.id, CASE WHEN b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS before${isToday ? `,
-      CASE WHEN COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS after` : ''}
-      FROM bookings b INDEXED BY bookings_org_starts_idx
-      WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideFrom, ...(isToday ? [wideTo] : []), wideTo, wideFrom] }),
     ...(input.document
       ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
       : [
@@ -160,11 +162,11 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 }
 
 async function presentToday(
-  [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
+  [viewerResult, recordResult, workResult, productResult, locationResult, welcomeResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     taskCount: ReturnType<typeof taskCountScope>; matchedTaskCards: Set<string> | null;
-    homes: StayHome[] | null; editorHomes: StayHomeWithPhotos[] | null;
+    homes: StayHome[] | null; editorHomes: StayHomeCore[] | null;
     listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }>;
     calendar: CalendarCapabilities | null },
 ) {
@@ -175,10 +177,11 @@ async function presentToday(
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['read'] } })
   const manage = viewer.organization_wide === 1
   const administration = viewer.role.split(',').some(value => workspaceManagementRoles.some(role => role === value.trim()))
-  const products = groupMediaPlacements(productResult!.results), locations = groupMediaPlacements(locationResult!.results)
+  const products = mediaPlacementPictures(productResult!.results)
+  const locations = mediaPlacementPictures(locationResult!.results)
   // What was booked shows its cover, or its first gallery photo.
   const picture = (ownerType: 'product' | 'business_location', id: string | null) => id === null ? null
-    : ownerType === 'product' ? mediaStillUrl(products.get(id)?.[0]) : ownerPicture(ownerType, locations.get(id) ?? [], [])?.imageUrl ?? null
+    : mediaStillUrl(ownerType === 'product' ? products.get(id)?.[0] : resolveOwnerPicture(ownerType, locations.get(id) ?? [], []))
   const welcomeRows = new Map((welcomeResult!.results as Array<{ request_id: string }>).map(row => [row.request_id, row]))
   const welcomeOf = (conversationId: string) => {
     const row = welcomeRows.get(conversationId)
@@ -237,8 +240,6 @@ async function presentToday(
     ? record.party_size === 1 ? platformText(locale, 'cms_metadata.today.say_hello_to_your_client') : platformText(locale, 'cms_metadata.today.say_hello_to_your_clients')
     : record.party_size === 1 ? platformText(locale, 'cms_metadata.today.say_hello_to_your_guest') : platformText(locale, 'cms_metadata.today.say_hello_to_your_guests')
 
-
-  const turnovers = new Map((readinessResult!.results as Array<{ id: string; before: string | null; after?: string | null }>).map(row => [row.id, row]))
   const works = workResult!.results as OpenWorkRow[]
   const requests = new Set(works.filter(work => work.kind === 'booking_review' && work.viewer_does).map(work => work.booking_id))
   const cards: Card[] = []
@@ -315,7 +316,7 @@ async function presentToday(
     }
     if (record.unit === 'nights') {
       const timed = (value: string) => value.length === 10 ? platformText(locale, 'stay.all_day') : time(value, zone)
-      const stored = phase === 'before' && (range === 'upcoming' || stayEvent === 'arrival') ? turnovers.get(record.id)?.before : null
+      const stored = phase === 'before' && (range === 'upcoming' || stayEvent === 'arrival') ? record.turnover_before : null
       const readiness = stored ? turnoverReadiness(JSON.parse(stored) as StoredTurnover, record.starts_at, now, locale) : null
       const homeLine = (home: string | null) => [home, readiness?.label].filter(Boolean).join(' · ') || null
       // A stay unnamed by its channel is "a group of 2 from Airbnb"; one added by hand without a name, "a group of 2 you added".
@@ -336,7 +337,7 @@ async function presentToday(
           order: at ? [0, at] : [1, ''], when: at ? time(at, zone) : platformText(locale, 'stay.all_day'),
           headline: platformText(locale, 'cms_metadata.today.group_moves_from_home_to_home', { group: Who, from: left.name, to: next.name }), action })
       } else if (stayEvent === 'departure') {
-        const after = turnovers.get(record.id)?.after
+        const after = record.turnover_after
         const job = after ? JSON.parse(after) as Pick<StoredTurnover, 'status' | 'cleaner'> & { offered: 0 | 1 } : null
         // A clean on offer is nobody's yet: the card's action, or the clean's own card, says so.
         const clean = job?.status === 'done' ? platformText(locale, 'cms_metadata.today.clean_done')

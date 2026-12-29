@@ -663,34 +663,28 @@ async function stayHomesWhere(db: DbClient, organizationId: string, productId: s
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read homes and their media' }))
 }
 
-function prepareStayHomeSelection(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, coverPhotoOnly = false, slots?: string[]) {
+function prepareStayHomeSelection(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, coverPhotoOnly = false) {
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   const homes = stayHomeQueries(organization, productId, scope)
   const ids = { query: `SELECT product_id FROM (${homes[0].query})`, params: homes[0].params }
-  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: slots, includeRawAssetColumns: false, owners: coverPhotoOnly
+  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', includeRawAssetColumns: false, owners: coverPhotoOnly
     ? stayCoverPlacementIds(organization, ids) : { sql: ids.query, params: ids.params } })
   return { ids, queries: [...homes, photos], read: (rows: D1Result[]) => homesWithPhotosFrom(rows, stayHomeDetailsFrom) }
 }
 
-function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }): { queries: BatchQuery[]; read(rows: D1Result[]): StayHome[] }
-function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, includeDetails: false): { queries: BatchQuery[]; read(rows: D1Result[]): StayHomeWithPhotos[] }
-function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, includeDetails = true) {
-  const { ids, queries: [listed, , photos] } = prepareStayHomeSelection(organizationId, productId, scope, false, includeDetails ? undefined : ['image', 'gallery'])
+function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }) {
+  const { ids, queries: [listed, , photos] } = prepareStayHomeSelection(organizationId, productId, scope)
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   // The homes are chosen once for the small reads of them; the homes and their photos, nearly all the bytes, are rows of their own, since D1 caps a row at 2 MB.
   const shown = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
-  const [, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'full', !includeDetails)
-  const mediaDetails = includeDetails ? {
-    rooms: prepareStayPhotoRooms(organizationId, shown),
-    accessibility: prepareStayHomeAccessibility(organizationId, shown),
-  } : null
+  const [, prices] = stayHomeQueries(organization, shown, { sql: '1', params: [] })
+  const rooms = prepareStayPhotoRooms(organizationId, shown)
+  const accessibility = prepareStayHomeAccessibility(organizationId, shown)
   const merged = mergeStatements({ query: `SELECT product_id AS id FROM (${ids.query})`, params: ids.params },
-    [prices, ...(mediaDetails ? [...mediaDetails.rooms.queries, ...mediaDetails.accessibility.queries] : [])])
+    [prices, ...rooms.queries, ...accessibility.queries])
   return { queries: [listed!, photos!, merged.query], read([homeRows, photoRows, mergedRow]: D1Result[]) {
     const [offers, ...details] = merged.read(mergedRow!)
     const homes = homesWithPhotosFrom([homeRows!, offers!, photoRows!], stayHomeDetailsFrom)
-    if (!mediaDetails) return homes
-    const { rooms, accessibility } = mediaDetails
     const productIds = homes.map(home => home.product_id)
     const photoRooms = rooms.read(details.slice(0, rooms.queries.length), productIds)
     const access = accessibility.read(details.slice(rooms.queries.length), productIds)
@@ -717,7 +711,7 @@ export function prepareStayEditorHomes() {
   // Add stay uses operations:update, as does organization_wide. Every role that
   // uses the listing observations on Today also has that permission.
   const organization = `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END`
-  return prepareStayHomesRead({ sql: organization }, null, viewerHomes(), false)
+  return prepareStayHomeCores(null, false, organization)
 }
 
 const homeListedAtSql = `EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = ?)`
@@ -802,9 +796,9 @@ export function prepareStayHomeDraftTargets(locationId: string | undefined, orga
 }
 
 /** The viewer's homes' settings and nightly offers for a screen's batch, without the photos, rooms and accessibility it doesn't show. */
-export function prepareStayHomeCores(productId: string | BatchQuery | null = null, includeInactive = false) {
-  const selected = includeInactive && productId === null ? { query: `SELECT product_id FROM product_stay_configs WHERE organization_id = ${BATCH_VIEWER.organization}`, params: [] } : productId
-  const queries = stayHomeQueries({ query: BATCH_VIEWER.organization, params: [] }, selected, viewerHomes(), 'full', false, undefined, BATCH_VIEWER, includeInactive)
+export function prepareStayHomeCores(productId: string | BatchQuery | null = null, includeInactive = false, organization = BATCH_VIEWER.organization) {
+  const selected = includeInactive && productId === null ? { query: `SELECT product_id FROM product_stay_configs WHERE organization_id = ${organization}`, params: [] } : productId
+  const queries = stayHomeQueries({ query: organization, params: [] }, selected, viewerHomes(), 'full', false, undefined, BATCH_VIEWER, includeInactive)
   return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(includeInactive ? { ...rows!, results: rows!.results.filter(row => unitHomePresent(row as Record<string, unknown>)) } : rows!, prices!, stayHomeDetailsFrom) }
 }
 
@@ -820,14 +814,14 @@ export function prepareStayHomeCore(productId: string) {
 
 /** The viewer's homes and their stored booking-channel observations for Today. */
 export function stayHomesPresenceQuery(): BatchQuery {
-  const scope = `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})`
+  const scope = viewerHomes()
   return { query: `SELECT c.product_id, ${homeDisplayNameSql} AS name, l.timezone, ${PUBLIC_STAY_SQL} AS website,
     ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
     FROM product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
     JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope}` }
+    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}`, params: scope.params }
 }
 
 export function prepareStayHomeDocument(productId: string) {
@@ -841,7 +835,6 @@ export function prepareStayHomeDocument(productId: string) {
 
 /** A home's settings and nightly offer, without its photos, rooms and accessibility. */
 export type StayHomeCore = Omit<StayHome, 'photos' | 'photo_rooms' | 'accessibility'>
-export type StayHomeWithPhotos = Omit<StayHome, 'photo_rooms' | 'accessibility'>
 /** A home as a guest's quote reads it: without its host's booking channels. */
 type GuestStayHome = Omit<StayHomeCore, 'listing_status'>
 type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & StayRestrictedWeekdays & Pick<StayHomeCore, 'can_manage_unit' | 'removed_at' | 'variant_id' | 'location_id' | 'base_price_tax_behavior'>

@@ -319,7 +319,9 @@ export function stayAccessibilityEvidenceWriteError(error: unknown): unknown {
 type ResolvableMediaAsset = Pick<MediaAsset,
   'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url' | 'mime_type' | 'width' | 'height' | 'duration' | 'alt_text' | 'provider'>
 
-export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAsset {
+type PictureAsset = Pick<ResolvableMediaAsset, 'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url'>
+
+function validateMediaFile(row: PictureAsset): asserts row is PictureAsset & { public_url: string } {
   if (!row.public_url) {
     throw new HTTPError({ statusCode: 400, statusMessage: `Media asset ${row.id} does not have a public URL` })
   }
@@ -329,7 +331,10 @@ export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAs
   if (row.kind === 'video' && !row.thumbnail_url?.trim()) {
     throw new HTTPError({ statusCode: 500, statusMessage: `Active video asset ${row.id} does not have a thumbnail` })
   }
+}
 
+export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAsset {
+  validateMediaFile(row)
   const base = {
     asset_id: row.id,
     public_url: row.public_url,
@@ -425,6 +430,20 @@ export function mediaPlacementsJsonSql(input: Parameters<typeof mediaPlacementsQ
     params: placements.params }
 }
 
+function placementPresentation(json: string | null) {
+  return json ? parseLogoPresentation(JSON.parse(json)) : null
+}
+
+/** Card pictures need only the ordered files and their slots. */
+export function mediaPlacementPictures(rows: unknown[]) {
+  type Picture = PictureAsset & Pick<MediaPlacementRow, 'owner_id' | 'slot' | 'presentation_json'>
+  return Map.groupBy(rows as Picture[], row => {
+    validateMediaFile(row)
+    placementPresentation(row.presentation_json)
+    return row.owner_id
+  })
+}
+
 /** `mediaPlacementsQuery`'s rows by owner, every named owner present. */
 export function groupMediaPlacements(rows: unknown[], ownerIds: string[] = []): Map<string, StoredMediaPlacementItem[]> {
   const result = new Map(ownerIds.map(id => [id, [] as StoredMediaPlacementItem[]]))
@@ -441,7 +460,7 @@ export function groupMediaPlacements(rows: unknown[], ownerIds: string[] = []): 
       owner_id: row.owner_id,
       slot: row.slot,
       sort_order: row.sort_order,
-      presentation: row.presentation_json ? parseLogoPresentation(JSON.parse(row.presentation_json)) : null,
+      presentation: placementPresentation(row.presentation_json),
     })
     result.set(row.owner_id, list)
   }

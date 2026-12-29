@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { memberSchedulingResponseSchema, type MemberSchedulingSettings, type WorkingHours } from '../../../../shared/member-scheduling'
@@ -16,7 +16,7 @@ import { Button } from '../agreement/ui'
 
 type Control = NonNullable<CatalogScreenDocument['schedule_control']>
 type Context = NonNullable<CatalogScreenDocument['availability_context']>
-interface Props { doc: CatalogScreenDocument; control: Control; context: Context; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void>; close(): void; readSchedule(record: Context['scheduling']): void }
+interface Props { doc: CatalogScreenDocument; control: Control; context: Context; host: DashboardHost; ink: CatalogInk; route?: string; saveAndRead(): Promise<boolean>; unread: string; close(): void; readSchedule(record: Context['scheduling']): void }
 type SchedulePatch = Partial<Pick<MemberSchedulingSettings, 'timezone' | 'weekly' | 'time_off' | 'public_name' | 'public_bio' | 'public_photo_url'>> & { public_approved?: boolean }
 
 /** A member's schedule written through its own scheduling endpoint, one concern at a time, as the server's document names it. */
@@ -27,7 +27,7 @@ function label(control: Props['control'], key: string): string {
 }
 
 export function Schedule(props: Props) {
-  const { control, context, host, ink, saved, readSchedule } = props
+  const { control, context, host, ink, readSchedule } = props
   const say = useMessage(undefined, host)
   const [baseline, setBaseline] = useState<Context['scheduling']>()
   const record = baseline === undefined ? context.scheduling : baseline
@@ -69,10 +69,6 @@ export function Schedule(props: Props) {
     setBaseline(undefined)
     setConflict(undefined)
   })
-  const write = (path: string, method: 'POST', body: Record<string, unknown>) => act(async () => {
-    memberSchedulingResponseSchema.parse(await host.request(path, method, body))
-    await saved()
-  })
   // Each concern saves from the form's commit bar: Cancel at its start, Save filled at its end.
   const save = (text: string, onPress: () => void, enabled = true) => <SaveBar ink={ink} sticky
     save={<Button testID="catalog-save" ink={ink} primary commit disabled={!enabled || Boolean(conflict)} busy={busy} label={text} onPress={onPress} />}>
@@ -85,7 +81,7 @@ export function Schedule(props: Props) {
     : control.kind === 'profile' ? <Profile {...editor} />
     : control.kind === 'photo' ? <Photo {...editor} />
     : control.kind === 'published' ? <Published {...editor} />
-    : control.kind === 'google_calendar' ? <GoogleCalendar {...props} record={record} write={write} busy={busy} setFailure={setFailure} />
+    : control.kind === 'google_calendar' ? <GoogleCalendar {...props} record={record} act={act} busy={busy} setFailure={setFailure} />
     : null
   return <View style={{ gap: doc_gap(props) }}>
     {control.lead ? <Text style={{ color: ink.secondary }}>{control.lead}</Text> : null}
@@ -253,14 +249,18 @@ function TimeOff({ control, record, ink, put, begin, busy, setFailure, discard }
   </View>
 }
 
-function GoogleCalendar({ control, context, record, host, ink, route, close, write, busy, setFailure }: Base & { write(path: string, method: 'POST', body: Record<string, unknown>): Promise<boolean>; busy: boolean; setFailure(value?: { cause: unknown }): void }) {
+function GoogleCalendar({ control, context, record, host, ink, route, close, act, saveAndRead, unread, busy, setFailure }: Base & { act(action: () => Promise<unknown>): Promise<boolean>; busy: boolean; setFailure(value?: { cause: unknown }): void }) {
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const callbackAccount = query.has('error') ? undefined : query.get('account_id') ?? undefined
   const linked = record?.calendar_account_id ?? undefined
   const differentAccount = Boolean(linked && callbackAccount && linked !== callbackAccount)
   const savedEnabled = Boolean(record?.calendar_ids.length)
   const [selectedEnabled, setEnabled] = useState<boolean>()
-  const enabled = selectedEnabled ?? (savedEnabled || Boolean(callbackAccount && !linked))
+  const [submitted, setSubmitted] = useState<{ account: string; enabled: boolean }>()
+  const defaultEnabled = savedEnabled || Boolean(callbackAccount && !linked)
+  const enabled = selectedEnabled ?? defaultEnabled
+  // The document refresh can finish before React renders it. Keep the selection until the displayed value catches up.
+  if (selectedEnabled === defaultEnabled) setEnabled(undefined)
   const entitled = context.calendar_sync
   const [linking, setLinking] = useState(false)
   const path = control.calendar_path!
@@ -273,13 +273,19 @@ function GoogleCalendar({ control, context, record, host, ink, route, close, wri
     } catch (cause) { setFailure({ cause }) } finally { setLinking(false) }
   }
   const clear = () => host.openRoute({ to: (route ?? '').split('?')[0]! + (query.get('calendar_return') ? `?calendar_return=${encodeURIComponent(query.get('calendar_return')!)}` : ''), presentation: 'page', replace: true })
-  const commit = async () => {
-    if (callbackAccount && linked && enabled === savedEnabled) { await clear(); return }
-    if (await write(path, 'POST', { enabled, account_id: linked ?? callbackAccount })) {
-      setEnabled(undefined)
-      if (callbackAccount) await clear()
-    }
-  }
+  useEffect(() => {
+    if (!submitted || busy || unread || submitted.account !== callbackAccount) return
+    if (submitted.enabled ? linked !== submitted.account || !savedEnabled : Boolean(linked) || savedEnabled) return
+    setSubmitted(undefined)
+    void clear().catch((cause: unknown) => setFailure({ cause }))
+  }, [submitted, busy, unread, callbackAccount, linked, savedEnabled])
+  const commit = () => act(async () => {
+    if (callbackAccount && linked && enabled === savedEnabled) return clear()
+    memberSchedulingResponseSchema.parse(await host.request(path, 'POST', { enabled, account_id: linked ?? callbackAccount }))
+    if (callbackAccount) setSubmitted({ account: callbackAccount, enabled })
+    return saveAndRead()
+  })
+  const disabled = busy || linking || Boolean(unread)
   return <View style={{ gap: 16 }}>
     {differentAccount ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{label(control, 'different_account')}</Text> : null}
     {!entitled && !savedEnabled ? <View style={{ gap: 8, padding: 16, borderRadius: 12, backgroundColor: ink.card }}>
@@ -291,15 +297,15 @@ function GoogleCalendar({ control, context, record, host, ink, route, close, wri
         <Text style={{ flex: 1, color: ink.text, fontWeight: '500' }}>{label(control, 'provider')}</Text>
         {linked && !differentAccount ? <Text style={{ color: ink.accent }}>{label(control, 'linked')}</Text> : null}
       </View>
-      {!differentAccount ? <ToggleRow label={label(control, 'enabled')} hint={label(control, 'enabled_detail')} disabled={busy || linking || (!entitled && !enabled)} value={enabled} setValue={setEnabled} last ink={ink} /> : null}
-      {linked ? <Pressable accessibilityRole="button" disabled={busy || linking} onPress={() => void connect()} style={{ alignSelf: 'flex-start', padding: 12, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
+      {!differentAccount ? <ToggleRow label={label(control, 'enabled')} hint={label(control, 'enabled_detail')} disabled={disabled || (!entitled && !enabled)} value={enabled} setValue={setEnabled} last ink={ink} /> : null}
+      {linked ? <Pressable accessibilityRole="button" disabled={disabled} onPress={() => void connect()} style={{ alignSelf: 'flex-start', padding: 12, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
         <Text style={{ color: ink.text }}>{label(control, 'reconnect')}</Text></Pressable> : null}
-      {!differentAccount ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={linking || (enabled === savedEnabled && !(linked && callbackAccount))}
-        busy={busy} label={control.save_label} onPress={() => void commit().catch((cause: unknown) => setFailure({ cause }))} />}>
+      {!differentAccount ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={disabled || (enabled === savedEnabled && !(linked && callbackAccount))}
+        busy={busy} label={control.save_label} onPress={() => void commit()} />}>
         <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={close} /></SaveBar> : null}
     </> : <>
       {!record?.timezone ? <Text style={{ color: ink.secondary }}>{label(control, 'timezone_required')}</Text> : null}
-      <Pressable accessibilityRole="button" disabled={!record?.timezone || busy || linking} onPress={() => void connect()} style={{ padding: 14, borderRadius: 8, backgroundColor: !record?.timezone ? ink.disabled_fill : ink.text }}>
+      <Pressable accessibilityRole="button" disabled={!record?.timezone || disabled} onPress={() => void connect()} style={{ padding: 14, borderRadius: 8, backgroundColor: !record?.timezone ? ink.disabled_fill : ink.text }}>
         {busy || linking ? <ActivityIndicator /> : <Text style={{ color: !record?.timezone ? ink.disabled : ink.background, textAlign: 'center' }}>{label(control, 'connect')}</Text>}</Pressable>
     </>}
   </View>

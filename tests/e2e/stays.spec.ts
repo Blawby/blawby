@@ -1865,6 +1865,7 @@ test('a host changes a cleaner assignment from the member and reads it from the 
   const publish = profileEditor.getByRole('switch', { name: 'Publish profile', exact: true })
   await expect(publish).not.toBeChecked()
   await publish.click()
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('account-setup-publish-profile-375.png') })
   const schedulePath = `/api/organizations/${organizationId}/members/${ownerMemberId}/scheduling`
   const published = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === schedulePath)
   await profileEditor.getByTestId('catalog-save').click()

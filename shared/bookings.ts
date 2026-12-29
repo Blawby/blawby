@@ -313,6 +313,11 @@ export function dashboardStayHome<T extends { calendar_rules: StayCalendarRules 
   }
 }
 
+/** Released Swift editors decode Home for settings-only context and require its photos array. */
+export function dashboardStayHomeContext<T extends Parameters<typeof dashboardStayHome>[0]>(home: T) {
+  return dashboardStayHome({ ...home, photos: [] })
+}
+
 /** A migrated OTA reservation stays managed on its channel before its provider revision arrives. */
 export function isChannelManagedStay(stay: { owner: 'app' | 'channel'; channel: StayChannel }): boolean {
   return stay.owner === 'channel' || stay.channel !== 'direct'

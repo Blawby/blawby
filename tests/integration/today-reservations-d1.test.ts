@@ -1045,6 +1045,8 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     assert.deepEqual([title, staying.map(card => card.id)], ['You have 1 reservation', [`staying:${stay.id}`]])
     // The host sees the guest leave, which is information; the clean is Mia's task, so the host has no dot.
     assert.deepEqual(await today(OWNER, noon(6), false), [`departure:${stay.id}`])
+    // At 18:00 in Los Angeles, UTC is already on the next date and Today still shows the all-day departure.
+    assert.deepEqual(await today(OWNER, localDateTimeToInstant(addLocalDays(day, 6), '18:00', ZONE), false), [`departure:${stay.id}`])
 
     // A deposit is work until it is received.
     await setBookingDeposit(db, env, manager, stay.id, 20_000)

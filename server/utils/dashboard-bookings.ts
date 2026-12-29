@@ -31,7 +31,7 @@ import { calendarStays, canReleaseStayNights, stayEditQueries, prepareStayReserv
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
-import { dashboardStayHome, isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
+import { dashboardStayHomeContext, isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
 import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
@@ -553,7 +553,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     const segments = calendar.segments.filter(inWindow).map(labelled)
     const inventory = { calendar: capabilities, from: shown.from, to: shown.to, homes, places: [],
       manage: access.manage, presentation: localizedCalendarPresentation(locale),
-      ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)).map(home => ({ ...dashboardStayHome(home), photos: [] })), manage: access.manage } } : {}),
+      ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)).map(dashboardStayHomeContext), manage: access.manage } } : {}),
     }
     if (window.unit === 'nights') {
       const last = homes.at(-1)?.home

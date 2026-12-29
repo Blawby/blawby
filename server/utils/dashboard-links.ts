@@ -5,7 +5,7 @@ export const DASHBOARD_DESTINATIONS = {
   'settings.members': 'team',
   'organization.overview': '',
   'organization.locations.new': 'locations/new',
-  'organization.domains': 'website/domains',
+  'organization.domains': 'website/preferences/domains',
   'organization.settings': 'menu',
   'location.overview': 'locations/:locationSlug',
   'location.settings': 'locations/:locationSlug/settings',

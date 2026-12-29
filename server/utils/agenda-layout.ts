@@ -1,5 +1,5 @@
 import { accountReservationPath, conversationDestination } from '~/shared/messages-contract'
-import { dashboardStayHome } from '~/shared/bookings'
+import { dashboardStayHomeContext } from '~/shared/bookings'
 import { platformText } from '~/shared/platform-locales'
 import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
@@ -7,7 +7,7 @@ import { deviceNotificationStates } from './device-notifications'
 import { workspaceTodayPath, type BusinessToday, type TodayCard, type TodayCategory, type TodayGlyph, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardFilterChip, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { AgendaScreen, NotificationSheet } from '~/shared/today-screen'
-import type { StayHomeWithPhotos } from '~/server/domain/stays'
+import type { StayHomeCore } from '~/server/domain/stays'
 import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
@@ -62,7 +62,7 @@ export function businessTodayScreen(
   notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
   sections: readonly TodayHeadingSection[],
-  stayEditorHomes: StayHomeWithPhotos[] | null,
+  stayEditorHomes: StayHomeCore[] | null,
   refreshSeconds: number,
   { released, category, categoryLinks, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; taskControls?: TaskAgendaControls; tasksUrl?: string },
 ): AgendaScreen {
@@ -90,7 +90,7 @@ export function businessTodayScreen(
       presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range) } })
   if (!taskControls && data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
     action: { ...route(base + '/bookings/stay/new', 'create_stay'),
-      ...(stayEditorHomes ? { context: { homes: stayEditorHomes.map(home => dashboardStayHome(home)) } } : {}) } })
+      ...(stayEditorHomes ? { context: { homes: stayEditorHomes.map(dashboardStayHomeContext) } } : {}) } })
   if (operations.length) {
     const only = operations.length === 1 ? operations[0] : undefined
     const trigger = group('row', only?.action.kind === 'route' && only.action.presentation === 'dialog' ? 'today-add-task' : 'today-add', 'launcher', [glyph('today-add-icon', 'i-lucide-plus', 'plus')])

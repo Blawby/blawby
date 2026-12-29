@@ -1,5 +1,5 @@
 import type { WhatsAppTemplate } from '~/server/utils/whatsapp'
-import { reviewEditorPath } from '~/server/utils/dashboard-links'
+import { DASHBOARD_DESTINATIONS, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import type { NotificationMessage } from './messages'
 import { guestPaymentMessage, ownerPaymentMessage, subscriptionPlanMessage } from './payment-events'
@@ -65,6 +65,7 @@ export interface CatalogEntry {
 const restaurant = 'Ember & Slice'
 const studio = 'Pottery House Krabi'
 const inbox = 'https://blawby.com/dashboard/ember-slice/messages/preview-1'
+const domainSettingsUrl = `https://blawby.com/dashboard/ember-slice/${DASHBOARD_DESTINATIONS['organization.domains']}`
 
 // A restaurant's table booking: the booking messages in the reservation's words.
 const reservation = {
@@ -421,7 +422,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
     whatsappTemplate: 'domain_update',
     message: domainUpdateMessage({
       domain: 'emberslice.com', hostnames: ['emberslice.com', 'www.emberslice.com'], status: 'active', error: null, records: [], apexNote: null,
-      dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',
+      dashboardUrl: domainSettingsUrl,
     }),
   },
   {
@@ -435,7 +436,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
         { type: 'TXT', name: '_cf-custom-hostname.www.emberslice.com', value: '6f1c2a9e-preview-ownership', purpose: 'ownership' },
         { type: 'CNAME', name: 'www', value: 'customers.blawby.com', purpose: 'traffic' },
       ],
-      dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',
+      dashboardUrl: domainSettingsUrl,
     }),
   },
   {
@@ -447,7 +448,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
       domain: 'www.emberslice.com', hostnames: ['www.emberslice.com'], status: 'failed', apexNote: null,
       error: 'The CNAME record for www.emberslice.com points to another provider.',
       records: [{ type: 'CNAME', name: 'www', value: 'customers.blawby.com', purpose: 'traffic' }],
-      dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',
+      dashboardUrl: domainSettingsUrl,
     }),
   },
 

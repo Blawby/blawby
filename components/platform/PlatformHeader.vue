@@ -1,17 +1,23 @@
 <template>
-  <header class="sticky top-0 z-50 bg-default/85 backdrop-blur-md border-b border-default" :class="{ 'kc-platform-home-header': section === 'platform' && route.path === localePath('/') }">
-    <div class="mx-auto flex h-16 items-center justify-between gap-6 px-6" :class="containerClass">
+  <header class="sticky top-0 z-50 bg-default/85 backdrop-blur-md border-b border-default" :class="{ 'overflow-x-clip': section === 'platform', 'kc-platform-home-header': section === 'platform' && route.path === localePath('/') }">
+    <div ref="headerRow" class="mx-auto flex h-16 items-center justify-between gap-6 px-6" :class="containerClass">
 
       <!-- Wordmark. Docs and blog carry their own contextual word; there is no
            leading dot before it. -->
-      <NuxtLink :to="localePath(section === 'docs' ? '/docs' : section === 'blog' ? '/blog' : '/')" class="group flex shrink-0 items-center gap-2.5 no-underline">
+      <NuxtLink ref="wordmark" :to="localePath(section === 'docs' ? '/docs' : section === 'blog' ? '/blog' : '/')" class="group flex shrink-0 items-center gap-2.5 no-underline">
         <img src="/platform/blawby.svg" alt="" width="34" height="34" class="size-8.5 rounded-lg transition-transform duration-200 group-hover:rotate-12" />
         <span class="kc-wordmark text-[19px] leading-none"> {{ $t('cms.blawby') }}<span v-if="sectionSuffix" class="kc-wordmark__suffix">{{ sectionSuffix }}</span>
         </span>
       </NuxtLink>
 
-      <!-- Desktop nav pill -->
-      <nav v-if="section === 'platform'" :aria-label="$t('cms.main')" class="hidden items-center gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex">
+      <!-- Desktop nav pill. Collapsed, it stays laid out, unseen, so its width says when it fits again. -->
+      <nav
+        v-if="section === 'platform'"
+        ref="desktopNav"
+        :aria-label="$t('cms.main')"
+        class="hidden w-max shrink-0 items-center gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex"
+        :class="{ 'kc-nav-collapsed': collapsed }"
+      >
         <template v-for="item in navigation.header" :key="item.label">
           <div v-if="isNavigationGroup(item)" class="group relative">
             <button
@@ -65,12 +71,12 @@
           compact
           class="size-11 border-0 nav:hidden"
         />
-        <PlatformAccountCta account :hide-signed-out-on-mobile="section !== 'platform'" />
+        <PlatformAccountCta ref="account" account :hide-signed-out-on-mobile="section !== 'platform'" />
         <button
           ref="toggleButton"
           type="button"
           class="grid size-11 shrink-0 place-items-center rounded-lg border border-default text-default transition-colors hover:bg-muted"
-          :class="section === 'platform' ? 'nav:hidden' : ''"
+          :class="section === 'platform' && !collapsed ? 'nav:hidden' : ''"
           :aria-label="documentOnly ? $t('cms.site') : mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
           :aria-expanded="documentOnly ? undefined : mobileOpen"
           :popovertarget="documentOnly ? 'platform-mobile-nav' : undefined"
@@ -88,7 +94,7 @@
       id="platform-mobile-nav"
       :popover="documentOnly ? 'auto' : undefined"
       class="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-default bg-default py-4.5"
-      :class="[section === 'platform' ? 'nav:hidden' : '', documentOnly ? 'fixed inset-x-0 top-16 bottom-auto m-0 w-full max-w-none border-x-0 border-b-0' : '']"
+      :class="[section === 'platform' && !collapsed ? 'nav:hidden' : '', documentOnly ? 'fixed inset-x-0 top-16 bottom-auto m-0 w-full max-w-none border-x-0 border-b-0' : '']"
     >
       <nav :aria-label="$t('cms.site')" class="mx-auto px-6" :class="containerClass">
         <PlatformCommandSearchTrigger
@@ -163,6 +169,8 @@
 </template>
 
 <script setup lang="ts">
+import type { ComponentPublicInstance } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import { authClient } from '~/lib/auth-client'
 import PlatformCommandSearchTrigger from '~/components/platform/search/PlatformCommandSearchTrigger.vue'
 import ArticleSidebar from '~/components/blog/ArticleSidebar.vue'
@@ -201,6 +209,28 @@ const articleNav = inject(articleNavKey, null)
 const toggleButton = ref<HTMLButtonElement | null>(null)
 const { acquire: acquireScrollLock, release: releaseScrollLock } = useScrollLock()
 
+// The header's links are the site's stored navigation in the visitor's language, so
+// their width is known only once drawn: when they do not fit beside the wordmark and
+// the account actions, the menu carries them.
+const headerRow = ref<HTMLElement | null>(null)
+const wordmark = ref<ComponentPublicInstance | null>(null)
+const desktopNav = ref<HTMLElement | null>(null)
+const account = ref<ComponentPublicInstance | null>(null)
+const collapsed = ref(false)
+function fitNavigation() {
+  const row = headerRow.value
+  const nav = desktopNav.value
+  // An open menu stays open while its scroll lock widens the page.
+  if (!row || !nav || mobileOpen.value) return
+  const width = nav.getBoundingClientRect().width
+  const style = getComputedStyle(row)
+  const free = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2 * parseFloat(style.columnGap)
+    - (wordmark.value!.$el as HTMLElement).getBoundingClientRect().width - (account.value!.$el as HTMLElement).getBoundingClientRect().width
+  // Below the nav breakpoint the stylesheet already shows the menu.
+  collapsed.value = width > 0 && width > free
+}
+useResizeObserver([headerRow, desktopNav, wordmark, account], fitNavigation)
+
 const sectionSuffix = computed(() => (props.section === 'platform' ? null : props.section))
 // Docs and blog keep their own wider information architecture; the marketing
 // shell uses the approved 1216px wrap.
@@ -232,7 +262,10 @@ function onKeydown(event: KeyboardEvent) {
 
 watch(mobileOpen, (open) => {
   if (open) acquireScrollLock()
-  else releaseScrollLock()
+  else {
+    releaseScrollLock()
+    fitNavigation()
+  }
 })
 
 // A route change from anywhere (a child disclosure, the search modal, the
@@ -247,6 +280,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.kc-nav-collapsed {
+  position: absolute;
+  inset-inline-start: 0;
+  visibility: hidden;
+}
 @media (max-width: 359px) {
   .kc-platform-home-header > div { gap: 4px; }
   .kc-platform-home-header > div > div { gap: 4px; }

@@ -286,7 +286,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   // A leading tablist and the chips beside it can share a single scroll view.
   const chips = node.kind === 'row' && node.children?.length && (s.scroll_x ?? node.children.every(child => child.kind === 'text' && child.action && child.selected !== undefined))
   if (chips) return <ChipRow {...aria} {...keys} gap={s.gap}
-    style={{ width: frame.width, maxWidth: frame.maxWidth, ...(s.grow && { flex: 1, minWidth: 0 }) }}>{children}</ChipRow>
+    style={{ width: frame.width, maxWidth: frame.maxWidth, ...(s.grow && { flexGrow: 1, flexBasis: 0, minWidth: 0 }) }}>{children}</ChipRow>
   // A failed change stays under its item's content; a row's content keeps its row above it.
   if (failure) return <View {...aria} {...keys} style={[frame, { flexDirection: 'column' }]}>
     {node.kind === 'row' ? <View style={{ flexDirection: 'row', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap }}>{children}</View> : children}{note(failure)}</View>

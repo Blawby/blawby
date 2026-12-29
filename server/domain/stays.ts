@@ -2602,9 +2602,13 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
     const minimumGaps = new Map<string, NonNullable<StayNight['minimum_gap']>>()
     const booked = explainMinimumGaps ? [...claims.keys()].sort() : []
     for (let i = 1; i < booked.length; i++) {
-      const start = addLocalDays(booked[i - 1]!, 1), end = booked[i]!
-      const length = days(start, end)
-      if (start < today || start >= to || end <= from || length < 1 || !free(start)) continue
+      const previous = booked[i - 1]!, end = booked[i]!
+      if (previous >= to) break
+      if (end <= from || end <= today) continue
+      const length = days(previous, end) - 1
+      if (length < 1) continue
+      const start = addLocalDays(previous, 1)
+      if (start >= to || !free(start)) continue
       const firstMinimum = policyFor(start, saved.get(start)).min_stay_arrival
       if (firstMinimum <= length) continue
       const gapDates = nightDates([[start, end]])

@@ -1,6 +1,6 @@
-import englishManifest from '../i18n/locales/en'
 import { PLATFORM_CATALOG_LOCALES, loadPlatformCatalog, readPlatformCatalog } from '#platform-catalogs'
-import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
+import { readPlatformEnglishCatalog } from '#platform-english-catalog'
+import { validateLocaleCatalog } from './platform-locale-catalog'
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from './notification-categories'
 import { effectScope } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -33,7 +33,7 @@ function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>
 // A language is supported when it is English, the source every catalog is checked against, or has a complete catalog in
 // shared/platform-catalogs.ts. The label is the language's own name for itself.
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
-  lazyLocale('en', () => Object.freeze(flattenLocaleManifest(englishManifest))),
+  lazyLocale('en', () => Object.freeze(readPlatformEnglishCatalog())),
   ...PLATFORM_CATALOG_LOCALES.map(locale => lazyLocale(locale, () => {
     const catalog = readPlatformCatalog(locale)
     if (catalog === undefined) throw new Error(`The ${locale} platform locale catalog is not loaded`)

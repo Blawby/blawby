@@ -8,7 +8,6 @@ import { businessCalendarDefaultLink, businessCalendarLink } from '../../../shar
 import { calendarHomesOperation } from '../../../shared/dashboard-first-paint'
 import { paintedLevels, resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
-import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
 import { api, send } from './api'
@@ -173,7 +172,7 @@ function choose(kind: Parameters<Platform['pick']>[0] | 'csv', limit: UploadLimi
 
 /** The page's language's platform messages: English from its manifest, another language from its catalog chunk. */
 async function messages(locale: string): Promise<Readonly<Record<string, string>>> {
-  if (locale === 'en') return flattenLocaleManifest((await import('../../../i18n/locales/en')).default)
+  if (locale === 'en') return (await import('../../../shared/platform-english-catalog')).readPlatformEnglishCatalog()
   await loadPlatformCatalog(locale)
   return readPlatformCatalog(locale) as Record<string, string>
 }

@@ -111,13 +111,13 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
     { query: `SELECT * FROM (
         SELECT p.id, p.name, p.kind, NULL AS slug, 'product' AS owner_type, 'photo' AS missing FROM products p
         WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay') ${productAt}
-          -- A membership, whose active prices are all recurring, has no gallery; an offering also sold for a one-time price does.
-          AND NOT (EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
-              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type = 'recurring')
-            AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
-              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type <> 'recurring'))
           AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
             AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
+          -- A membership, whose active prices are all recurring, has no gallery; an offering also sold for a one-time price does.
+          AND NOT (EXISTS (SELECT 1 FROM product_variants v CROSS JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type = 'recurring')
+            AND NOT EXISTS (SELECT 1 FROM product_variants v CROSS JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type <> 'recurring'))
         UNION ALL SELECT p.id, p.name, p.kind, NULL, 'product', 'description' FROM products p
         WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay', 'service') ${productAt}
           AND COALESCE(trim(p.description), '') = ''
@@ -255,7 +255,7 @@ function welcomeMessage(row: WelcomeRow, locale: string): string | null {
  * conversation named: any record whose offering has host-authored preparation.
  * `bookingWelcomes` keeps the ones still upcoming.
  */
-export function bookingWelcomesQuery(organization: { sql: string; params?: unknown[] }, input: { now: Date; requestId?: string; locationId?: string }): BatchQuery {
+export function bookingWelcomesQuery(organization: { sql: string; params?: unknown[] }, input: { now: Date; requestId?: string; locationId?: string; latestStart?: string }): BatchQuery {
   const until = new Date(input.now.getTime() + UPCOMING_RESERVATION_DAYS * 86_400_000).toISOString()
   // A stay is kept through its home's last local day of the window, which can end up to a day after `until`.
   const stayUntil = new Date(input.now.getTime() + (UPCOMING_RESERVATION_DAYS + 2) * 86_400_000).toISOString()
@@ -270,6 +270,7 @@ export function bookingWelcomesQuery(organization: { sql: string; params?: unkno
     JOIN products p ON p.id = br.product_id AND p.organization_id = br.organization_id
     LEFT JOIN product_stay_configs c ON br.unit = 'nights' AND c.organization_id = br.organization_id AND c.product_id = br.product_id
     WHERE br.organization_id = ${organization.sql} AND br.status = 'confirmed' AND br.starts_at >= ? AND br.starts_at <= CASE WHEN br.unit = 'nights' THEN ? ELSE ? END
+      ${input.latestStart === undefined ? '' : 'AND br.starts_at <= ?'}
       AND (json_extract(p.details_json, '$.preparation') IS NOT NULL OR json_array_length(p.details_json, '$.what_to_bring') > 0
         OR COALESCE(c.directions, c.wifi_network, c.wifi_password, c.house_manual) IS NOT NULL)
       AND r.blocked_at IS NULL
@@ -277,7 +278,7 @@ export function bookingWelcomesQuery(organization: { sql: string; params?: unkno
       AND NOT EXISTS (SELECT 1 FROM messages e WHERE e.conversation_id = r.id AND e.author_kind = 'member' AND e.occurred_at >= br.created_at)
       ${only('r.id', input.requestId)} ${only('br.location_id', input.locationId)}
     ORDER BY br.starts_at, br.id`,
-    params: [...organization.params ?? [], new Date(input.now.getTime() - 2 * 86_400_000).toISOString(), stayUntil, until, ...[input.requestId, input.locationId].filter((value): value is string => value !== undefined)],
+    params: [...organization.params ?? [], new Date(input.now.getTime() - 2 * 86_400_000).toISOString(), stayUntil, until, ...[input.latestStart, input.requestId, input.locationId].filter((value): value is string => value !== undefined)],
   }
 }
 

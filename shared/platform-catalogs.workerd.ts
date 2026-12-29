@@ -1,3 +1,4 @@
+import englishBytes from '../.nuxt-generated/i18n/catalogs/en.json'
 import germanBytes from '../i18n/catalogs/de.json'
 import spanishBytes from '../i18n/catalogs/es.json'
 import frenchBytes from '../i18n/catalogs/fr.json'
@@ -29,7 +30,14 @@ export const PLATFORM_CATALOG_LOCALES = Object.keys(CATALOGS)
 
 export function readPlatformCatalog(locale: string): unknown {
   if (!Object.hasOwn(CATALOGS, locale)) return undefined
-  const bytes = CATALOGS[locale]
+  return decodePlatformCatalog(locale, CATALOGS[locale])
+}
+
+export function readPlatformEnglishCatalog(): Record<string, string> {
+  return decodePlatformCatalog('en', englishBytes)
+}
+
+function decodePlatformCatalog(locale: string, bytes: unknown): Record<string, string> {
   if (!(bytes instanceof ArrayBuffer)) throw new Error(`The ${locale} platform locale catalog was bundled as script instead of uploaded as data`)
   return JSON.parse(new TextDecoder().decode(bytes))
 }

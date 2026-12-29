@@ -2,20 +2,10 @@ import { execute, queryAll, queryFirst } from '~/server/db'
 import { isPlatformSite } from '~/utils/site-routing'
 import type { DomainEnv } from '~/server/utils/domains'
 import { NATIVE_PAGEVIEW_ZARAZ_EVENT, ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME } from '~/utils/zaraz-consent'
-import english from '~/i18n/locales/en'
+import { platformText } from '~/shared/platform-locales'
 import { linkedAccountAccessToken, type CloudflareEnv } from '~/server/utils/auth'
 import { ensureGoogleAdsConversionTags, type GoogleAdsConversionTag } from '~/server/utils/google-ads'
 import { CONVERSION_EVENT_CATALOG, GOOGLE_ADS_CONVERSIONS } from '~/utils/organization-conversion-events'
-
-const ZARAZ_ANALYTICS_PURPOSE = {
-  name: 'Google Analytics',
-  description: `${english.legal.analytics_notice} ${english.legal.analytics_notice_link}.`,
-}
-
-function zarazConsentModalIntroHtml(platformOrigin: string) {
-  const privacyUrl = new URL('/policies/privacy', platformOrigin)
-  return `${english.legal.analytics_notice} <a href="${privacyUrl.href}">${english.legal.analytics_notice_link}</a>.`
-}
 
 export interface ZarazEnv extends DomainEnv, CloudflareEnv {
   CLOUDFLARE_API_TOKEN?: string
@@ -174,6 +164,10 @@ export function tenantPageLocationRegex(hostnames: string[]): string {
 }
 
 function configureZarazConsentManagement(config: ZarazConfig, platformOrigin: string) {
+  const notice = platformText('en', 'legal.analytics_notice')
+  const link = platformText('en', 'legal.analytics_notice_link')
+  const privacyUrl = new URL('/policies/privacy', platformOrigin)
+  const purpose = { name: 'Google Analytics', description: `${notice} ${link}.` }
   config.consent ||= {}
   config.consent.enabled = true
   // The site notice asks for a choice on first visit. Cookie preferences opens
@@ -182,7 +176,7 @@ function configureZarazConsentManagement(config: ZarazConfig, platformOrigin: st
   config.consent.cookieName = ZARAZ_CONSENT_COOKIE_NAME
   config.consent.defaultLanguage = 'en'
   config.consent.tcfCompliant = false
-  const intro = zarazConsentModalIntroHtml(platformOrigin)
+  const intro = `${notice} <a href="${privacyUrl.href}">${link}</a>.`
   config.consent.consentModalIntroHTML = intro
   config.consent.consentModalIntroHTMLWithTranslations = { en: intro }
   config.consent.customCSS = ''
@@ -192,12 +186,12 @@ function configureZarazConsentManagement(config: ZarazConfig, platformOrigin: st
     reject_all: { en: 'Reject' },
   }
   config.consent.purposes ||= {}
-  config.consent.purposes[ZARAZ_ANALYTICS_PURPOSE_ID] = ZARAZ_ANALYTICS_PURPOSE
+  config.consent.purposes[ZARAZ_ANALYTICS_PURPOSE_ID] = purpose
   config.consent.purposesWithTranslations = {
     ...config.consent.purposesWithTranslations,
     [ZARAZ_ANALYTICS_PURPOSE_ID]: {
-      name: { en: ZARAZ_ANALYTICS_PURPOSE.name },
-      description: { en: ZARAZ_ANALYTICS_PURPOSE.description },
+      name: { en: purpose.name },
+      description: { en: purpose.description },
       order: 0,
     },
   }

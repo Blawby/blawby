@@ -264,7 +264,8 @@ export function bookingWelcomesQuery(organization: { sql: string; params?: unkno
     query: `
     SELECT br.unit, br.product_kind, br.id AS record_id, r.id AS request_id, br.status, br.starts_at, br.ends_at, br.timezone,
       br.product_id, br.product_name, br.location_id, json_extract(r.payload_json, '$.guest.name') AS guest_name,
-      p.details_json, c.directions, c.wifi_network, c.wifi_password, c.house_manual
+      CASE WHEN br.unit = 'slot' THEN p.details_json END AS details_json,
+      c.directions, c.wifi_network, c.wifi_password, c.house_manual
     FROM ${BOOKING_RECORDS_SQL} br
     JOIN conversations r ON r.booking_id = br.id AND r.kind = 'booking' AND r.organization_id = br.organization_id
     JOIN products p ON p.id = br.product_id AND p.organization_id = br.organization_id

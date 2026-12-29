@@ -812,16 +812,17 @@ export function prepareStayHomeCore(productId: string) {
   } }
 }
 
-/** The viewer's homes and their stored booking-channel observations for Today. */
-export function stayHomesPresenceQuery(): BatchQuery {
+/** Whether the viewer has any homes, with stored booking-channel observations when Today draws them. */
+export function stayHomesPresenceQuery(includeListings: boolean): BatchQuery {
   const scope = viewerHomes()
-  return { query: `SELECT c.product_id, ${homeDisplayNameSql} AS name, l.timezone, ${PUBLIC_STAY_SQL} AS website,
-    ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
+  return { query: `SELECT ${includeListings ? `c.product_id, ${homeDisplayNameSql} AS name, l.timezone, ${PUBLIC_STAY_SQL} AS website,
+    ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels` : '1 AS present'}
     FROM product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
     JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}`, params: scope.params }
+    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}
+    ${includeListings ? '' : 'LIMIT 1'}`, params: scope.params }
 }
 
 export function prepareStayHomeDocument(productId: string) {

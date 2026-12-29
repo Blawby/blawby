@@ -86,13 +86,13 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const category = params?.get('category')
   const taskCount = params && isTodayCategory(category) ? taskCountScope(category, range, params) : undefined
   const homes = input.document ? null : prepareStayHomesDocument(null)
-  // The task-count controls replace Add stay. These pages still read listing status.
+  // The task-count controls replace Add stay, including its installed editor payload.
   const editorHomes = input.document && input.stayEditorHomes && !taskCount ? prepareStayEditorHomes() : null
-  const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery() : null
+  const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery(isToday) : null
   const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en') : null
   const calendar = category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request'
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null
-  const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: 'summary', includeStaySegments: isToday,
+  const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: isToday ? 'timed-summary' : 'summary', includeStaySegments: isToday,
     includeStayTurnover: isToday ? 'both' : 'before' })
   const paymentQueries = isToday ? [
     unpaidQuery(management, {
@@ -146,18 +146,21 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   if (taskMatches) queries.push(withViewer(membership, taskMatches))
   return { queries, read: (results: D1Result[]) => {
     const homeRows = results.slice(tasksEnd, taskMatchIndex)
-    const presence = homePresence
+    const listingHomes = homePresence && isToday
       ? (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
           .map(home => ({ ...home, listing_status: listingStatus(home.website === 1, home.listing_channels) }))
       : []
+    const fullHomes = homes ? homes.read(homeRows) : null
+    const stayEditorHomes = editorHomes ? editorHomes.read(homeRows) : null
     return presentToday(results.slice(0, count), input, {
       payments: results.slice(count, paymentsEnd),
       tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(paymentsEnd, tasksEnd), viewer) : null,
       taskCount,
       matchedTaskCards: taskMatches ? new Set((results[taskMatchIndex]!.results as Array<{ id: string }>).map(({ id }) => `task:${id}`)) : null,
-      homes: homes ? homes.read(homeRows) : null,
-      editorHomes: editorHomes ? editorHomes.read(homeRows) : null,
-      listingHomes: presence,
+      homes: fullHomes,
+      editorHomes: stayEditorHomes,
+      hasHomes: homePresence ? homeRows[0]!.results.length > 0 : Boolean((fullHomes ?? stayEditorHomes)?.length),
+      listingHomes,
       calendar: calendar && results[1]!.results.length ? calendar.read(results[1]!) : null,
     })
   } }
@@ -168,7 +171,7 @@ async function presentToday(
   input: TodayReadInput,
   context: { payments: D1Result[]; tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     taskCount: ReturnType<typeof taskCountScope>; matchedTaskCards: Set<string> | null;
-    homes: StayHome[] | null; editorHomes: StayHomeCore[] | null;
+    homes: StayHome[] | null; editorHomes: StayHomeCore[] | null; hasHomes: boolean;
     listingHomes: Array<{ product_id: string; name: string; timezone: string; listing_status: ListingStatus }>;
     calendar: CalendarCapabilities | null },
 ) {
@@ -599,7 +602,9 @@ async function presentToday(
     }
   }
   // The operator's name for each home, whichever read supplied it.
-  const listingHomes = (context.homes ?? context.editorHomes)?.map(({ product_id, internal_name: name, timezone, listing_status }) => ({ product_id, name, timezone, listing_status })) ?? context.listingHomes
+  const listingHomes = range === 'today'
+    ? (context.homes ?? context.editorHomes)?.map(({ product_id, internal_name: name, timezone, listing_status }) => ({ product_id, name, timezone, listing_status })) ?? context.listingHomes
+    : []
   // A home Airbnb is not taking bookings for is the owner's work until Channex or Airbnb says otherwise; it has no skip, because skipping it would hide the very listing that stopped selling.
   const unlistedHomes = range === 'today' && administration
     ? listingHomes.filter(home => home.listing_status.channels.some(channel => channel.channel === 'airbnb' && channel.status === 'unlisted')) : []
@@ -678,7 +683,7 @@ async function presentToday(
     ...(context.homes ? { home_context: { homes: context.homes, manage: canUpdateOperations } } : {}),
     actions: {
       add_task: await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['create'] } }),
-      add_stay: listingHomes.length > 0 && canUpdateOperations,
+      add_stay: context.hasHomes && canUpdateOperations,
     },
   }
   // Installed TodayWork clients still read task sections. Their canonical task plan shares this batch.

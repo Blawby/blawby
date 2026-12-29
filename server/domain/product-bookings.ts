@@ -845,8 +845,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
 ) & {
   pending?: boolean; cancelled?: boolean; guest?: boolean;
   includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includeOverbooking?: boolean;
-  /** Include payment amounts and the rent ledger. Only the full read also includes deposit dues inputs. */
-  includePayments?: boolean | 'summary';
+  /** Include amounts paid and the ledger. The timed summary reads these only for non-pending timed bookings. Only the full read includes deposit dues inputs. */
+  includePayments?: boolean | 'summary' | 'timed-summary';
   includeStaySegments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
   calendarHomes?: BatchQuery & { includeTimed?: boolean; paged?: boolean };
@@ -943,13 +943,15 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
       params: [...homes.params ?? [], earliest, wideTo, wideFrom, ...homes.params ?? [], wideFrom, range.to],
     }
   }
-  const paid = management ? `CASE WHEN ${management} THEN
+  const readsMoney = management && range.includePayments === 'timed-summary'
+    ? `${management} AND b.product_session_id IS NOT NULL AND b.status <> 'pending'` : management
+  const paid = readsMoney ? `CASE WHEN ${readsMoney} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
       + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
     ELSE 0 END` : '0'
   const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
     CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''
-  const ledger = management ? `, ${stayMoneyColumns('b', management)}` : ''
+  const ledger = readsMoney ? `, ${stayMoneyColumns('b', readsMoney)}` : ''
   const { turnover, ...when } = range.search ? { ...bookingSearchSql(range.search.q, { sql: viewer.organization }), turnover: null } : (() => {
     const { wideFrom, wideTo } = bookingReadWindow(range.from, range.to)
     const confirmedStay = "b.product_session_id IS NULL AND b.status = 'confirmed'"

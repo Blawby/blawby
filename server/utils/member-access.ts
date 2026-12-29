@@ -9,7 +9,7 @@ import { oncePerRequest } from '~/server/utils/request-scope'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publishAccessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
-import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql } from '~/server/domain/conversations'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import type { CloudflareEnv, organizationOptions } from '~/server/utils/auth'
 import type { OrganizationPermissions } from '~/utils/organization-access'
@@ -147,6 +147,18 @@ export async function roleAllows(
     options,
     permissions: input.permissions,
   }, undefined as never)
+}
+
+export async function canManageGroups(access: Pick<MemberAccessPrincipal, 'organizationId' | 'role'>): Promise<boolean> {
+  return await roleAllows({ ...access, permissions: { member: ['update'] } })
+}
+
+export async function conversationGroupCapabilities(access: Pick<MemberAccessPrincipal, 'organizationId' | 'role' | 'userId'> | null, thread: ConversationRow) {
+  const mutableGroup = access !== null && thread.kind === 'team' && thread.is_group === 1 && !thread.booking_id && !thread.location_id
+  return {
+    can_manage_participants: mutableGroup && (thread.created_by_user_id === access.userId || await canManageGroups(access)),
+    can_leave: mutableGroup,
+  }
 }
 
 export async function assertRoleAllows(

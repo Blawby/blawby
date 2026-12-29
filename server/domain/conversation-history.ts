@@ -16,14 +16,13 @@ import type { ProductKind } from '~/shared/product-details'
 import { dateTimeFormat, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
-import { conversationBookingDetailsSql, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
+import { conversationBookingDetailsSql, conversationGroupCapabilities, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,
   channelSenderName, MIRRORED_EVENT, OPENING_EVENT, parseMessagePayload, participantGuard, SCHEDULED_MESSAGE_EVENT, SUBMISSION_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL,
   isHelpFormCase, type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
 } from './conversations'
 import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
-import { conversationGroupCapabilities } from './team-messages'
 import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen } from './guest-threads/presentation'
 import { conversationHistorySql, conversationMessage, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
 import { ONGOING_RENT_SQL } from './payments'

@@ -1758,6 +1758,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   expect(Object.values(jobPage.job_actions!)).toContain(jobId)
   const conversation = page.locator('#dashboard-panel-organization-messages-thread')
   await expect(conversation.getByTestId('conversation-job-done')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('today-linked-job-375.png') })
   await conversation.getByRole('link', { name: 'Back', exact: true }).click()
   await expect(page).toHaveURL(url => url.pathname + url.search === searchedCountPath)
   await expect(search).toHaveValue(query)
@@ -1765,6 +1766,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(cleans).toHaveAttribute('aria-selected', 'true')
   await expect(results).toHaveCount(1)
   await expect(result).toBeVisible()
+  await page.screenshot({ path: info.outputPath('today-clean-search-return-375.png') })
 
   await page.goto(conversationPath)
   await expect(page).toHaveURL(url => url.pathname + url.search === conversationPath)

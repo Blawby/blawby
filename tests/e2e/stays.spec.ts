@@ -1687,8 +1687,9 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   expect((await result.boundingBox())!.y).toBe(beforeSearchY + openStripY - beforeStripY)
   await page.screenshot({ path: info.outputPath('today-tasks-empty-search-375.png') })
   await search.fill(query)
-  const filteredTasks = (url: URL) => url.pathname === tasksPath && url.searchParams.get('range') === 'upcoming'
-    && url.searchParams.get('kind') === 'turnover' && url.searchParams.get('q') === query && url.searchParams.get('search') === '1'
+  const searchParams = new URLSearchParams({ q: query, search: '1' })
+  const taskSearch = `range=upcoming&kind=turnover&${searchParams}`
+  const filteredTasks = (url: URL) => url.pathname + url.search === `${tasksPath}?${taskSearch}`
   await expect(page).toHaveURL(filteredTasks)
   await expect(results).toHaveCount(1)
   await expect(result.getByTestId(`title:task:${jobId}`)).toHaveText(title)
@@ -1696,7 +1697,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
 
   // Nobody accepts their own home's clean: its page has Mark as done.
   await result.click()
-  await expect(page).toHaveURL(url => url.pathname === `${tasksPath}/${jobId}`)
+  await expect(page).toHaveURL(url => url.pathname + url.search === `${tasksPath}/${jobId}?${taskSearch}`)
   const own = page.locator('#dashboard-panel-organization-task')
   await expect(own.getByText('Mark as done', { exact: true })).toBeVisible()
   await expect(own).not.toContainText(/Accept|Can’t do it|Not confirmed yet/)
@@ -1736,7 +1737,37 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await expect(page).toHaveURL(url => url.pathname + url.search === upcomingPath)
   await expect(page.getByTestId('today-range-upcoming')).toHaveAttribute('aria-selected', 'true')
 
-  await page.goto(((await jobCard()) as { to: string }).to)
+  const cleanCountPath = `${upcomingPath}&category=clean`
+  await page.locator(`a[href="${cleanCountPath}"]`).click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === cleanCountPath)
+  await openSearch.click()
+  await search.fill(query)
+  const searchedCountPath = `${cleanCountPath}&${searchParams}`
+  await expect(page).toHaveURL(url => url.pathname + url.search === searchedCountPath)
+  await expect(header.getByRole('link', { name: 'View all', exact: true })).toHaveAttribute('href', `${tasksPath}?${taskSearch}`)
+  await expect(results).toHaveCount(1)
+
+  const { to: conversationPath } = (await jobCard()) as { to: string }
+  await result.click()
+  await expect(page).toHaveURL(url => url.pathname === conversationPath)
+  const conversationId = conversationPath.split('/').at(-1)
+  const thread = await request.get(`/api/messages/${conversationId}/screen`, { params: { org: slug } })
+  await expectStatus(thread, 200)
+  const { page: jobPage } = (await thread.json() as CatalogScreenDocument).thread!
+  expect(jobPage.conversation.kind).toBe('team')
+  expect(Object.values(jobPage.job_actions!)).toContain(jobId)
+  const conversation = page.locator('#dashboard-panel-organization-messages-thread')
+  await expect(conversation.getByTestId('conversation-job-done')).toBeVisible()
+  await conversation.getByRole('link', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname + url.search === searchedCountPath)
+  await expect(search).toHaveValue(query)
+  await expect(upcoming).toHaveAttribute('aria-selected', 'true')
+  await expect(cleans).toHaveAttribute('aria-selected', 'true')
+  await expect(results).toHaveCount(1)
+  await expect(result).toBeVisible()
+
+  await page.goto(conversationPath)
+  await expect(page).toHaveURL(url => url.pathname + url.search === conversationPath)
   await expect(page.getByTestId('conversation-job-done')).toBeVisible()
   await captureWholePage(page, info.outputPath('today-job-conversation-375.png'))
   await page.getByTestId('conversation-job-done').click()

@@ -112,7 +112,7 @@ interface PaneProps {
   addressed: boolean
   foreground: boolean
   interactive: boolean
-  /** Whether Back is drawn: on the first pane on screen, and on every pane below the pane width. A pane beside it is reached from that one. */
+  /** Whether Back is drawn: on the first visible pane, below the pane width, or on a conversation with its own return address. */
   backShown: ViewStyle['display']
   /** Where Back leads, and where dismissing this level leads. */
   up: string | null
@@ -513,6 +513,8 @@ const overPlace = (at: ReturnType<typeof useAt>): ViewStyle => ({ top: 0, margin
 const stepOf = (head: Head | undefined, exit: string | null) =>
   !head?.stale && head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
 
+const conversationBackOf = (level: DashboardLevel | undefined) => level?.id === CONVERSATION_LEVEL_ID ? level.over : undefined
+
 /**
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
  * grandchild owns both columns. Below the pane width a pair is one screen at a time, and a leaf is a sheet over its index.
@@ -608,6 +610,9 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     return upOf(at)
   }
   const end = levels.length - 1
+  const last = levels[end]
+  const conversationBack = conversationBackOf(last)
+  const backdrop = conversationBack === undefined ? last?.over : undefined
   const active = levels[foreground]
   const activeHead = active && headFor(active)
   const scope = active?.org ? organizationName : undefined
@@ -665,9 +670,9 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const content = <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
       frame={native ? inside : frameOf(index)} addressed={index === end} foreground={index === foreground}
       interactive={!hidden && shown && (dialog ? index === arrangement.sheet : arrangement.inline.includes(index))}
-      backShown={modal ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
+      backShown={modal || conversationBackOf(level) !== undefined || (firsts[1] && firsts[2]) ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
-      besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? levels[end]!.over ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
+      besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? backdrop ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}
       revalidate={served === undefined && (earlier !== undefined || pending !== undefined)} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} openSearch={openSearch} />
     if (!native) return content
@@ -705,10 +710,11 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   useLayoutEffect(() => { retained.current = mounted }, [mounted])
 
   const exit = lastLeaf ? exitOf(end) : null
-  const hardwareBack = native && !hidden && (dialog || levels[end]?.aside || native.initial)
-    ? sheetHead?.stale ? exit : stepOf(sheetHead, exit) ?? exit : null
+  const hardwareBack = native && !hidden
+    ? conversationBack ?? (dialog || last?.aside || native.initial ? stepOf(sheetHead, exit) ?? exit : null)
+    : null
   useEffect(() => {
-    // A sheet's step or exit comes from its document and levels, even when the preceding visit is somewhere else.
+    // A linked conversation or sheet can name a return address different from the preceding visit.
     if (Platform.OS !== 'android' || !hardwareBack) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       leave(hardwareBack)

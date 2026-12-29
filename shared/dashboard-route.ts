@@ -442,7 +442,8 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     const { under: parent, ...flags } = found.entry.flags
     const under = typeof parent === 'function' ? parent(here.query) : parent
     const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
-    return route && { route, flags: { ...flags, id }, ...under !== undefined && { under } }
+    const over = id === CONVERSATION_LEVEL_ID && segments.length === 2 ? workspaceTodayBack(slug, here.query.back) : undefined
+    return route && { route, flags: { ...flags, id }, ...under !== undefined && { under }, ...over !== undefined && { over } }
   }
   return table(found.entry.screen, context, slug, found.params)
 }

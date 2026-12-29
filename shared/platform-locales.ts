@@ -2,8 +2,7 @@ import { PLATFORM_CATALOG_LOCALES, loadPlatformCatalog, readPlatformCatalog } fr
 import { readPlatformEnglishCatalog } from '#platform-english-catalog'
 import { validateLocaleCatalog } from './platform-locale-catalog'
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from './notification-categories'
-import { effectScope } from 'vue'
-import { createI18n } from 'vue-i18n'
+import { compile, createCoreContext, registerMessageCompiler, resolveWithKeyValue, translate, type CoreContext } from '@intlify/core-base'
 
 export interface PlatformLocale {
   locale: string
@@ -80,38 +79,28 @@ export function negotiatePlatformLocale(acceptLanguage: string | null | undefine
   return 'en'
 }
 
-/** One provider configuration for component and shared-domain wording. Each instance owns its locale. */
-export function createPlatformI18n(locale: string) {
-  const catalog = platformLocale(locale)
-  if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
-  return createI18n({
-    legacy: false,
-    globalInjection: true,
-    // Catalogs are flat: a key is read as it is rather than unflattening every message into a tree first.
-    messageResolver: (messages, key) => Object.hasOwn(messages as object, key) ? (messages as Record<string, string>)[key]! : null,
-    locale,
-    fallbackLocale: false,
-    messages: { [locale]: { ...catalog.messages } },
-  })
-}
+// Read dotted keys directly from the same flat catalogs in Nuxt and in the Worker.
+export const platformMessageOptions = { messageResolver: resolveWithKeyValue, fallbackLocale: false } as const
 
-// These shared composers outlive the Vue component that first asks for a translation.
-const translatorScope = effectScope(true)
-const translators = new Map<string, ReturnType<typeof createPlatformI18n>['global']['t']>()
+// Use the same compiler as vue-i18n without creating a Vue app composer for every language in the Worker.
+registerMessageCompiler(compile)
+const translators = new Map<string, CoreContext>()
 
-export function platformText(locale: string, key: string, values: Record<string, string | number> = {}): string {
+export function platformText(locale: string, key: string, values?: Record<string, string | number>): string {
   const catalog = platformLocale(locale)
   if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
   if (!Object.hasOwn(catalog.messages, key)) throw new Error(`Platform locale ${locale} is missing ${key}`)
   const message = catalog.messages[key]!
   // A message with no placeholders, escapes, links or plural forms is its own text.
-  if (Object.keys(values).length === 0 && !/[{}@|]/.test(message)) return message
-  let translate = translators.get(locale)
-  if (!translate) {
-    translate = translatorScope.run(() => createPlatformI18n(locale).global.t)!
-    translators.set(locale, translate)
+  if (!values && !/[{}@|]/.test(message)) return message
+  let context = translators.get(locale)
+  if (!context) {
+    context = createCoreContext({ ...platformMessageOptions, locale, messages: { [locale]: catalog.messages }, unresolving: true })
+    translators.set(locale, context)
   }
-  return translate(key, values)
+  const text = values ? translate(context, key, values) : translate(context, key)
+  if (typeof text !== 'string') throw new Error(`Cannot format platform locale ${locale} message ${key}`)
+  return text
 }
 
 /** A phone field's country picker, in the reader's language, starting on `country` where the number names none. */

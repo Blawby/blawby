@@ -5300,7 +5300,7 @@ async function publishStayChange(
 }
 
 /** Respond to the committed stay using the current booking and inventory. */
-export async function reactToStayChange(env: CloudflareEnv, event: Extract<DomainEvent, { type: 'stay.changed' }>): Promise<void> {
+export async function reactToStayChange(env: CloudflareEnv, event: Extract<DomainEvent, { type: 'stay.changed' }>, deferAlertFailure: (failure: AggregateError) => void): Promise<void> {
   const db = env.DB
   const { organization_id, location_id, product_id, booking_id, conversation_id, version, push_ranges } = event
   // A stay that moved homes frees the same nights at the home it left; the outcome reported is the worst of them.
@@ -5313,7 +5313,7 @@ export async function reactToStayChange(env: CloudflareEnv, event: Extract<Domai
     }
   }
   if (event.checkout_saved) {
-    await completeStayFromCheckout(db, env, organization_id, booking_id)
+    await completeStayFromCheckout(db, env, organization_id, booking_id, deferAlertFailure)
   } else {
     await planSourceMessages(db, organization_id, booking_id)
   }
@@ -5988,7 +5988,7 @@ export function stayFromCheckoutQueries(input: { organizationId: string; stayId:
 }
 
 /** Schedule turnover and cache updates after the checkout saves its booking. */
-async function completeStayFromCheckout(db: DbClient, env: CloudflareEnv, organizationId: string, stayId: string): Promise<void> {
+async function completeStayFromCheckout(db: DbClient, env: CloudflareEnv, organizationId: string, stayId: string, deferAlertFailure: (failure: AggregateError) => void): Promise<void> {
   const stay = await storedStay(db, organizationId, stayId)
   const change = { organizationId, before: null, after: stay }
   const homes = await readTurnoverHomes(db, change)
@@ -6002,7 +6002,7 @@ async function completeStayFromCheckout(db: DbClient, env: CloudflareEnv, organi
   const taskIds = changedTaskIds(results)
   if (taskIds.length) {
     const { postJobs } = await import('~/server/domain/cleaner-jobs')
-    await postJobs(env, db, organizationId, taskIds, false, null)
+    await postJobs(env, db, organizationId, taskIds, false, null, deferAlertFailure)
   }
 }
 

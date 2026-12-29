@@ -226,22 +226,31 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
     await scheduleBusinessWake(env, event.organization_id, 'checkout', Date.parse(event.checkout_expires_at))
   }
   if (event.type === 'stay.changed' || event.type === 'jobs.changed') {
-    if (event.task_ids.length) {
-      const { postJobs } = await import('~/server/domain/cleaner-jobs')
-      await postJobs(env, env.DB, event.organization_id, event.task_ids, event.quiet === true, event.actor_user_id ?? null)
+    const alertFailures: AggregateError[] = []
+    const deferAlertFailure = (failure: AggregateError) => { alertFailures.push(failure) }
+    try {
+      if (event.task_ids.length) {
+        const { postJobs } = await import('~/server/domain/cleaner-jobs')
+        await postJobs(env, env.DB, event.organization_id, event.task_ids, event.quiet === true, event.actor_user_id ?? null, deferAlertFailure)
+      }
+      if (event.type === 'jobs.changed') {
+        const { publishBusinessInvalidation } = await import('~/server/cloudflare/guest-inbox-events')
+        await publishBusinessInvalidation(env, event.organization_id)
+      } else {
+        if (event.review_due_at != null) {
+          const { scheduleBusinessWake } = await import('~/server/cloudflare/guest-inbox-events')
+          await scheduleBusinessWake(env, event.organization_id, 'reviews', event.review_due_at)
+        }
+        await publishEvent(env, { type: 'calendar.changed', organization_id: event.organization_id, booking_id: event.booking_id })
+        const { reactToStayChange } = await import('~/server/domain/stays')
+        await reactToStayChange(env, event, deferAlertFailure)
+      }
+    } catch (error) {
+      if (!alertFailures.length) throw error
+      throw new AggregateError([...alertFailures, error], 'The assignment alerts and event completion failed', { cause: error })
     }
-    if (event.type === 'jobs.changed') {
-      const { publishBusinessInvalidation } = await import('~/server/cloudflare/guest-inbox-events')
-      await publishBusinessInvalidation(env, event.organization_id)
-      return
-    }
-    if (event.review_due_at != null) {
-      const { scheduleBusinessWake } = await import('~/server/cloudflare/guest-inbox-events')
-      await scheduleBusinessWake(env, event.organization_id, 'reviews', event.review_due_at)
-    }
-    await publishEvent(env, { type: 'calendar.changed', organization_id: event.organization_id, booking_id: event.booking_id })
-    const { reactToStayChange } = await import('~/server/domain/stays')
-    await reactToStayChange(env, event)
+    if (alertFailures.length === 1) throw alertFailures[0]
+    if (alertFailures.length > 1) throw new AggregateError(alertFailures, 'Assignment alerts failed')
     return
   }
   throw new Error(`Unknown event ${JSON.stringify(event)}`)

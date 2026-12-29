@@ -5,7 +5,7 @@ import { MAX_BODY, jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessag
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
 import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
-import { notifyTaskStarting, notifyTeamMessage } from '~/server/utils/notifications'
+import { notifyTaskStarting, resumeTeamAssignmentNotification } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -124,7 +124,7 @@ function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'time
 }
 
 /** Post and schedule only the tasks recorded by the write. */
-export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null): Promise<void> {
+export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null, deferAlertFailure?: (failure: AggregateError) => void): Promise<void> {
   const now = new Date()
   // A repair reported by a guest carries the active photos of their message, read with the task.
   const tasks = await queryAll<TaskRow & { job_booking_id: string | null; report_photo_ids: string; home: string; guest: string | null; party: number | null; checkout: string | null; checkout_day: string | null; stay_timezone: string | null }>(db, `SELECT t.*, ${jobBookingIdSql('t')} AS job_booking_id,
@@ -145,7 +145,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   const subjectIds = [...new Set(tasks.flatMap(task => task.job_booking_id && isJobTask(task) ? [task.job_booking_id] : []))]
   // A repair's conversation is its place's.
   const placeIds = [...new Set(tasks.flatMap(task => task.kind === 'maintenance' && task.location_id ? [task.location_id] : []))]
-  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; pending_email_id: string | null; idempotency_key: string; member_id: string | null; job: string | null; body: string }>(db, `
+  const posted = subjectIds.length || placeIds.length ? await queryAll<{ message_id: string; thread_id: string; subject_id: string; participants_key: string; pending_email_id: string | null; pending_non_email: number; idempotency_key: string; member_id: string | null; job: string | null; body: string }>(db, `
     WITH relevant_threads AS (
       SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' AND booking_id IN (SELECT value FROM json_each(?))
       UNION
@@ -154,6 +154,8 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     SELECT m.id AS message_id, m.conversation_id AS thread_id, COALESCE(t.booking_id, t.location_id) AS subject_id, t.participants_key,
       (SELECT d.id FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status = 'pending'
         AND d.channel = 'email' AND d.purpose = 'owner_alert' AND d.provider_message_id IS NULL) AS pending_email_id,
+      EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status = 'pending'
+        AND d.channel IN ('push', 'whatsapp') AND d.purpose = 'owner_alert') AS pending_non_email,
       json_extract(m.payload_json, '$.key') AS idempotency_key, json_extract(m.payload_json, '$.member_id') AS member_id, json_extract(m.payload_json, '$.job') AS job, m.body
     FROM relevant_threads r JOIN conversations t ON t.id = r.id JOIN messages m ON m.conversation_id = t.id
     WHERE m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND json_type(m.payload_json, '$.key') = 'text' ORDER BY m.conversation_id, m.sequence`,
@@ -182,6 +184,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
     return result
   }
   const failures: unknown[] = []
+  const alertFailures: unknown[] = []
   const stamp = now.toISOString()
   /** The start alert of a task with no conversation, stored for the morning of its day. */
   const startAlert = (task: TaskRow): PlannedSend[] => {
@@ -277,19 +280,27 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       // A newer release ends an assignment. A later reactivation is a new post
       // keyed by that message, so retries still announce it once.
       const postedForAssignment = last && (last[0] === baseKey || last[0].startsWith(`${baseKey}:after:`))
+      let replay: { threadId: string; messageId: string; body: string } | undefined
       if (!postedForAssignment) {
-        const result = await post(task, facts, subject, roster.seats, jobKey(task, last?.[1].id), lines(view, roster.acceptance), roster.cleaners, heldIn ?? undefined, {
+        const body = lines(view, roster.acceptance).trim()
+        const result = await post(task, facts, subject, roster.seats, jobKey(task, last?.[1].id), body, roster.cleaners, heldIn ?? undefined, {
           photoAssetIds: JSON.parse(task.report_photo_ids) as string[], memberId: task.assigned_member_id,
         })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })
         heldIn = result.threadId
-      } else if (!quiet) {
+        if (result.alertFailure) alertFailures.push(result.alertFailure.error)
+        if (!result.created) replay = { threadId: result.threadId, messageId: result.messageId, body }
+      } else {
         const assignment = postedById.get(last[1].id)
-        if (assignment?.pending_email_id && assignment.member_id === task.assigned_member_id) {
-          await notifyTeamMessage(env, db, { organizationId, threadId: assignment.thread_id, messageId: assignment.message_id,
-            category: 'tasks', senderName: organization.name, messagePreview: assignment.body, pendingEmailId: assignment.pending_email_id,
-            recipientUserIds: roster.cleaners.filter(userId => userId !== actorUserId && seatUsers.get(assignment.thread_id)?.includes(userId)) })
+        if (assignment?.member_id === task.assigned_member_id && (assignment.pending_non_email || (!quiet && assignment.pending_email_id))) {
+          replay = { threadId: assignment.thread_id, messageId: assignment.message_id, body: assignment.body }
         }
+      }
+      if (replay) {
+        await resumeTeamAssignmentNotification(env, db, {
+          organizationId, threadId: replay.threadId, messageId: replay.messageId, category: 'tasks',
+          senderName: organization.name, messagePreview: replay.body, recipientUserIds: roster.cleaners.filter(userId => userId !== actorUserId),
+        }, quiet).catch((error: unknown) => { alertFailures.push(error) })
       }
       for (const reminder of reminders(task)) {
         if (now >= reminder.until) continue
@@ -308,7 +319,12 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       failures.push(error)
     }
   }
-  if (failures.length) throw new AggregateError(failures, `${failures.length} jobs of ${organizationId} could not be posted in their conversations: ${failures.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
+  const errors = [...failures, ...alertFailures]
+  if (!errors.length) return
+  const label = failures.length ? `${failures.length} jobs of ${organizationId} could not be posted in their conversations` : `Assignment alerts for ${organizationId} failed`
+  const error = new AggregateError(errors, `${label}: ${errors.map(error => error instanceof Error ? error.message : String(error)).join('; ')}`)
+  if (!failures.length && deferAlertFailure) return deferAlertFailure(error)
+  throw error
 }
 
 /**

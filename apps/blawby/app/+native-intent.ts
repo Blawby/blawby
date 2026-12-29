@@ -68,8 +68,8 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     const opened = followWarmDashboardLink(destination)
     if (opened) return opened.then(() => null)
     // The landing route is protected until sign-in. Keep the link through auth callbacks and leave invitation navigation to Expo Router.
-    if (linked && !authClient.$store.atoms.session?.get().data) {
-      launchDashboardPath = linked
+    if (!authClient.$store.atoms.session?.get().data) {
+      launchDashboardPath = linked ?? undefined
       return null
     }
     return destination

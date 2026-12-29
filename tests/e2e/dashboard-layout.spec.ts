@@ -1941,7 +1941,11 @@ test('Insights displays an imported Airbnb review without adding D1 round trips'
     await page.getByRole('group', { name: 'Performance date range', exact: true }).getByRole('button', { name: 'Reset', exact: true }).click()
     await expect(page).toHaveURL(`/dashboard/${tenant.slug}${path}?days=365`)
     await expect(page.getByTestId('insights-date-range-pill')).toBeVisible()
-    await expect(imported).toHaveCount(0)
+    if (!(await imported.isVisible())) {
+      await page.getByTestId('insights-reviews').getByRole('button', { name: /^Show .+ reviews$/ }).click()
+    }
+    await expect(imported).toBeVisible()
+    await expect(imported).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await page.goBack()
     await named()
     await page.setViewportSize({ ...EVIDENCE_PHONE, height: 1300 })

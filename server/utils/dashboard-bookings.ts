@@ -404,7 +404,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
   })
   // Each result carries the cover photo of what was booked, so its card shows the home; never the business's logo in its place.
   const pictures = mediaPlacementsJsonSql({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product',
-    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')}` } })
+    owners: { placementIds: `SELECT ${productCoverPlacementIdSql(BATCH_VIEWER.organization, 'searched.product_id')} AS id`, driveFromIds: true } })
   const statement = { query: `SELECT searched.*, ${pictures.query} AS product_pictures FROM (${found.query}) searched ORDER BY searched.starts_at DESC, searched.id`,
     params: [...pictures.params ?? [], ...found.params ?? []] }
   return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string; organizationId: string; native?: boolean }) {

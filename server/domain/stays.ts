@@ -2183,10 +2183,10 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
     params: [...products.params, ...locationId ? [locationId] : [], ...match?.params ?? [], ...page?.after ?? [], ...page?.size ? [page.size] : []] }
 }
 
-/** A home's cover, or its first active gallery photo, by the placement index. */
-function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery, driveFromIds = false) {
-  return { placementIds: `SELECT ${productCoverPlacementIdSql(organization.query, 'home.product_id')}${driveFromIds ? ' AS id' : ''} FROM (${homes.query}) home`,
-    driveFromIds, params: [...organization.params ?? [], ...organization.params ?? [], ...homes.params ?? []] }
+/** Look up each distinct home's cover, or its first active gallery photo, by placement ID. */
+function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery) {
+  return { placementIds: `SELECT ${productCoverPlacementIdSql(organization.query, 'home.product_id')} AS id FROM (${homes.query}) home`,
+    driveFromIds: true, params: [...organization.params ?? [], ...organization.params ?? [], ...homes.params ?? []] }
 }
 
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
@@ -2214,7 +2214,7 @@ export function prepareStayCalendar<Stays extends false | undefined = undefined>
   const asked: BatchQuery = input.productIds ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(input.productIds)] }
     : input.productId ? { query: 'SELECT ?', params: [input.productId] } : homes
   const nightQueries = homeNightsQueries(input.page ? organization : { query: BATCH_VIEWER.organization, params: [] }, input.page ? shown : asked, input.from, input.to, { channel: true, visiblePage: Boolean(input.page), explainMinimumGaps: input.explainMinimumGaps, viewer: input.page ? viewer : BATCH_VIEWER })
-  const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown, Boolean(input.page)) : { sql: shown.query, params: shown.params }
+  const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown) : { sql: shown.query, params: shown.params }
   const [homeRows, homePrices] = stayHomeQueries(organization, shown, { sql: '1', params: [] }, input.stays === false ? 'night-editor' : 'calendar', Boolean(input.page), undefined, viewer)
   const homeQueries = [
     { ...homeRows, order: 'internal_name, product_id' }, homePrices,

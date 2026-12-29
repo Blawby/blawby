@@ -1,5 +1,4 @@
 import { clearInitialURL, unwrapDevLaunchURL } from 'expo-linking'
-import { Platform } from 'react-native'
 import { isTeamNotificationReference } from '../../../shared/auth/invitation'
 import { isDashboardAppPath } from '../../../shared/auth/return-target'
 import { selectedNightsEntryAddress } from '../../../shared/business-calendar'
@@ -41,6 +40,10 @@ export function nativeInvitationRoute(id: string) {
   return '/invitation?id=' + encodeURIComponent(id)
 }
 
+function teamNotificationRoute(reference: unknown) {
+  return isTeamNotificationReference(reference) ? '/invitation?delivery_ref=' + reference : '/invitation'
+}
+
 /** Resolve dashboard links for this build. A bare dashboard entry uses the session landing (null). */
 function linkedDashboardPath(url: string) {
   const match = url.match(dashboardLink)
@@ -80,13 +83,12 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     }
     return destination
   }
-  if (Platform.OS === 'android') {
-    const emailLink = /^(https:\/\/[^/?#]+)\/accept-invitation(?=[/?#]|$)/.exec(path)
-    if (emailLink) {
-      if (emailLink[1] !== apiOrigin) return initial ? '/' : null
-      const id = /^\/([^/?#]+)(?:\?[^#]*)?$/.exec(path.slice(emailLink[0].length))?.[1]
-      return validInvitationId(id) ? nativeInvitationRoute(id) : '/invitation'
-    }
+  const emailLink = /^(https:\/\/[^/?#]+)\/(accept-invitation|auth\/team-notification)(?=[/?#]|$)/.exec(path)
+  if (emailLink) {
+    if (emailLink[1] !== apiOrigin) return initial ? '/' : null
+    const id = /^\/([^/?#]+)(?:\?[^#]*)?$/.exec(path.slice(emailLink[0].length))?.[1]
+    if (emailLink[2] === 'auth/team-notification') return teamNotificationRoute(id)
+    return validInvitationId(id) ? nativeInvitationRoute(id) : '/invitation'
   }
   const prefix = /^(?:blawby|krabiclaw):\/\/invitation(?=[/?#]|$)/.exec(path)
   if (prefix) {
@@ -94,9 +96,7 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     const params = new URLSearchParams(query?.[1])
     const [id, repeated] = params.getAll('id')
     const delivery = params.get('delivery_ref')
-    if (params.size === 1 && isTeamNotificationReference(delivery)) {
-      return '/invitation?delivery_ref=' + delivery
-    }
+    if (params.size === 1 && delivery !== null) return teamNotificationRoute(delivery)
     if (repeated === undefined && validInvitationId(id)) return nativeInvitationRoute(id)
     return '/invitation'
   }

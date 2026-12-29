@@ -1,7 +1,14 @@
 {
   "applinks": {
     "details": [
-      { "appIDs": ["AUX79W8H33.com.krabiclaw.app"], "components": [{ "/": "/dashboard/*" }] }
+      {
+        "appIDs": ["AUX79W8H33.com.krabiclaw.app"],
+        "components": [
+          { "/": "/dashboard/*" },
+          { "/": "/accept-invitation/*" },
+          { "/": "/auth/team-notification/*" }
+        ]
+      }
     ]
   }
 }

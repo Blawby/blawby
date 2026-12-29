@@ -81,7 +81,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
   let path: string | null = null
   let sessionId: string | undefined
   let status: RealtimeStatus = 'closed'
-  let opens = 0
+  let opened = false
   let reconnectEpoch = 0
   let missedEvents = deferred()
   let receivedAccessChange = false
@@ -123,6 +123,8 @@ export function createRealtime(organizationId: () => string | null, device: Real
       }, delay)
     }
     setStatus('failed', cause)
+    // A failed first handshake still owes the refresh deferred on return.
+    if (!opened && reconnectTimer) reconcile()
   }
 
   function endAccess() {
@@ -208,7 +210,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
   function reconcile() {
     if (!missedEvents || deferred()) return false
     missedEvents = false
-    reconnectEpoch = opens
+    reconnectEpoch += 1
     emit({ kind: 'reconnect', epoch: reconnectEpoch })
     return true
   }
@@ -223,8 +225,9 @@ export function createRealtime(organizationId: () => string | null, device: Real
     nextSocket.addEventListener('open', () => {
       if (socket !== nextSocket) return
       reconnectAttempt = 0
-      opens += 1
-      if (opens > 1 || deferred()) missedEvents = true
+      // A refresh after a failed handshake cannot cover changes during the retry.
+      if (opened || reconnectEpoch > 0 || deferred()) missedEvents = true
+      opened = true
       setStatus('open')
       scheduleHeartbeat(nextSocket)
       reconcile()
@@ -305,7 +308,7 @@ export function createRealtime(organizationId: () => string | null, device: Real
     if (device.hidden()) {
       if (device.deferWhileHidden) {
         clearReconnectTimer()
-        if (opens === 0) missedEvents = true
+        if (!opened) missedEvents = true
       }
       return false
     }
@@ -317,8 +320,8 @@ export function createRealtime(organizationId: () => string | null, device: Real
       const activeSocket = socket
       healthTimer = setTimeout(() => failConnection(activeSocket), CONNECT_TIMEOUT_MS)
     } else connect()
-    // A first handshake deferred while hidden reconciles as soon as it opens.
-    return opens === 0 && missedEvents && (opening !== null || socket?.readyState === WebSocket.CONNECTING)
+    // The first handshake takes responsibility for the deferred return refresh.
+    return !opened && missedEvents && (opening !== null || socket?.readyState === WebSocket.CONNECTING)
   }
 
   const unwatch = device.watch({ online: handleOnline, offline: handleOffline, visibility: handleVisibilityChange })

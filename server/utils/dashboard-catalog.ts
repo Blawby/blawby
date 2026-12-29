@@ -485,7 +485,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   })
   const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   const resume = listings?.resume_home_setup
-  const draftRow: CatalogRow | null = resume || (listings && lodging?.removeOnlyDraft) ? {
+  const draftRow: CatalogRow | null = resume || (!isMenu && (kind === 'all' || kind === 'stay') && lodging?.removeOnlyDraft) ? {
     ...(resume ? { ...addHome, label: resume.label, summary: resume.detail, to: resume.to } : { id: addHome.id, label: t('draft') }),
     menu_label: t('more_options'), menu: [{ id: 'remove-listing', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: removeUnfinishedListing(locale, slug) }],
   } : null

@@ -48,7 +48,7 @@ const realtime = createRealtime(() => organizationId, {
     const online = () => {
       leave()
       on.online()
-      resume(false)
+      if (!document.hidden) visibility()
     }
     window.addEventListener('blur', leave)
     window.addEventListener('focus', focus)

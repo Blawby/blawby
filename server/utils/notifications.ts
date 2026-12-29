@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } from '~/utils/timezone'
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
-import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import { getEmailDeliveryMode, hashEmail, isLogOnlyEmailProviderId, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
 import { sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
@@ -2120,12 +2120,7 @@ export async function resumeTeamAssignmentNotification(env: NotificationEnv, db:
     ORDER BY d.id`, [input.messageId, input.organizationId, input.threadId, quiet ? 0 : 1])
   const outcomes = await Promise.allSettled(pending.map(async receipt => {
     if (receipt.channel !== 'email') throw new Error(`Assignment ${receipt.channel} delivery (${receipt.provider}) is still pending for message ${input.messageId}`)
-    const seated = await queryAll<{ user_id: string }>(db, `SELECT user_id FROM conversation_participants
-      WHERE conversation_id = ? AND organization_id = ? AND role = 'member'`, [input.threadId, input.organizationId])
-    await notifyTeamMessage(env, db, {
-      ...input, pendingEmailId: receipt.id,
-      recipientUserIds: input.recipientUserIds.filter(userId => seated.some(seat => seat.user_id === userId)),
-    })
+    await notifyTeamMessage(env, db, { ...input, pendingEmailId: receipt.id })
   }))
   raiseFailures('resumeTeamAssignmentNotification', `team thread ${input.threadId}`, outcomes.map((result, index) => ({ result, task: pending[index]!.channel })))
 }
@@ -2133,9 +2128,13 @@ export async function resumeTeamAssignmentNotification(env: NotificationEnv, db:
 /** Resolve the recipients before making a new assignment actionable. */
 export async function prepareTeamMessageNotification(env: NotificationEnv, db: DbClient, input: TeamMessageNotificationInput, kind: 'assignment' | 'message') {
   if (input.recipientUserIds.length === 0) return
-  const recipientIds = new Set(input.recipientUserIds)
-  const members = await queryAll<{ id: string; userId: string }>(db,
-    'SELECT id, userId FROM member WHERE organizationId = ?', [input.organizationId])
+  const members = await queryAll<{ id: string; userId: string }>(db, `SELECT m.id, m.userId FROM member m
+    WHERE m.organizationId = ? AND m.userId IN (SELECT value FROM json_each(?))${input.pendingEmailId ? ` AND EXISTS (
+      SELECT 1 FROM conversation_participants s WHERE s.conversation_id = ? AND s.organization_id = m.organizationId
+        AND s.user_id = m.userId AND s.role = 'member'
+    )` : ''}`, [input.organizationId, d1JsonStringSet(input.recipientUserIds), ...(input.pendingEmailId ? [input.threadId] : [])])
+  const recipientIds = new Set(input.pendingEmailId ? members.map(member => member.userId) : input.recipientUserIds)
+  if (!recipientIds.size) return
   const organization = await queryFirst<{ name: string }>(db,
     'SELECT name FROM organization WHERE id = ?', [input.organizationId])
   if (!organization) throw new HTTPError({ statusCode: 500, message: 'The team conversation organization is missing', data: { code: 'TEAM_ORGANIZATION_MISSING', field: 'organization_id' } })
@@ -2145,7 +2144,7 @@ export async function prepareTeamMessageNotification(env: NotificationEnv, db: D
     organizationLogoUrl: await organizationLogo(db, input.organizationId) }
   let recipients = (await resolveOwnerRecipients(env, db, {
     organizationId: input.organizationId, category: input.category ?? message.category, emailPurpose: message.emailPurpose,
-    memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
+    memberIds: members.map(member => member.id),
     messageConversationId: input.threadId,
   })).filter(recipient => recipientIds.has(recipient.userId))
   const tasksUrl = `${dashboardOrigin(env, slugs)}/tasks`

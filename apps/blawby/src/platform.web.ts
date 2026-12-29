@@ -23,18 +23,47 @@ import * as services from './web/services'
 
 const page = readDashboardPage()
 let organizationId: string | null = null
+const returned = new Set<() => void>()
 const realtime = createRealtime(() => organizationId, {
   open: async path => new WebSocket(window.location.origin.replace(/^http/, 'ws') + path),
   online: () => navigator.onLine,
   hidden: () => document.hidden,
+  deferWhileHidden: true,
   watch(on) {
+    // The initial focus of a visible page is not a return.
+    let away = document.hidden
+    const leave = () => { away = true }
+    const resume = (epoch: number) => {
+      if (!away || document.hidden || !navigator.onLine) return
+      away = false
+      // An already open socket can reconcile during this event and refresh the same screens.
+      if (epoch === realtime.reconnectEpoch()) {
+        for (const refresh of returned) refresh()
+      }
+    }
+    const visibility = () => {
+      if (document.hidden) leave()
+      const epoch = realtime.reconnectEpoch()
+      on.visibility()
+      resume(epoch)
+    }
+    const focus = () => { if (away && !document.hidden) visibility() }
+    const online = () => {
+      leave()
+      on.online()
+      resume(realtime.reconnectEpoch())
+    }
+    window.addEventListener('blur', leave)
+    window.addEventListener('focus', focus)
     window.addEventListener('offline', on.offline)
-    window.addEventListener('online', on.online)
-    document.addEventListener('visibilitychange', on.visibility)
+    window.addEventListener('online', online)
+    document.addEventListener('visibilitychange', visibility)
     return () => {
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('focus', focus)
       window.removeEventListener('offline', on.offline)
-      window.removeEventListener('online', on.online)
-      document.removeEventListener('visibilitychange', on.visibility)
+      window.removeEventListener('online', online)
+      document.removeEventListener('visibilitychange', visibility)
     }
   },
 })
@@ -43,23 +72,9 @@ realtime.subscribe((signal) => {
   if (signal.kind === 'access_ended' || signal.kind === 'event' && signal.event.type === 'access.changed' && signal.event.organization_id === organizationId) documents = undefined
 })
 const live = createLive(realtime, (fn) => {
-  // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
-  let away = document.visibilityState === 'hidden'
-  const leave = () => { away = true }
-  const resume = () => { if (away && document.visibilityState === 'visible') { away = false; fn() } }
-  const visibility = () => { if (document.visibilityState === 'hidden') leave(); else resume() }
-  // Back online, the screen reads again rather than keeping the failure it met offline.
-  const online = () => fn()
-  window.addEventListener('blur', leave)
-  window.addEventListener('focus', resume)
-  window.addEventListener('online', online)
-  document.addEventListener('visibilitychange', visibility)
-  return () => {
-    window.removeEventListener('blur', leave)
-    window.removeEventListener('focus', resume)
-    window.removeEventListener('online', online)
-    document.removeEventListener('visibilitychange', visibility)
-  }
+  const refresh = () => fn()
+  returned.add(refresh)
+  return () => { returned.delete(refresh) }
 })
 const unread = createUnread(realtime, path => api(path), page)
 

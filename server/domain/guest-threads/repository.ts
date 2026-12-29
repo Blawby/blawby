@@ -7,7 +7,7 @@ import { HTTPError } from 'nitro'
 import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
   MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL, SUPPORT_CONVERSATION_SQL,
-  archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
+  archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestConversationMemberSql, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
 import { conversationGuestName } from './inbox'
@@ -683,20 +683,36 @@ function previewFrom(message: LatestMessage, context: { guestName: string; viewe
   return isPlatformMessageAuthor(message.authorKind) ? 'Blawby' : platformText(context.locale, 'cms_metadata.messages.deleted_account')
 }
 
-/**
- * Whether the reader's whole Current mailbox holds an unread conversation, for
- * the nav's dot: the list's access scope and the one unread statement, without
- * the page's filters.
- */
-function currentUnreadScope(organizationId: string | { sql: string } | null | undefined, userId: string | { sql: string }, now: Date) {
-  const scope = inboxScope(organizationId === undefined ? { sql: 'gt.organization_id' } : organizationId, { userId, buyerAudience: organizationId === null, mailbox: 'current' }, now.toISOString())
+function guestUnreadScope(userId: string | { sql: string }, now: Date) {
+  const scope = inboxScope(null, { userId, buyerAudience: true, mailbox: 'current' }, now.toISOString())
   const unread = unreadSql('gt', userId)
   return { from: scope.from, where: `${scope.where} AND ${unread.sql}`, params: [...scope.params, ...unread.params] }
 }
 
+/** Read the sequence range before opening the occurrence and archive records. An unread message also proves the session was written in. */
+function workspaceUnreadScope(now: Date) {
+  const unread = unreadSql('gt', { sql: 'mailbox_member.userId' })
+  const past = pastSql(now.toISOString())
+  return { from: 'conversations gt', where: `gt.organization_id = mailbox_member.organizationId AND gt.blocked_at IS NULL AND ${HAS_CONVERSATION_SQL}
+    AND CASE WHEN ${unread.sql} THEN EXISTS (
+      SELECT 1 FROM (SELECT 1)${operationalRecordSql()}
+      LEFT JOIN conversation_participants me ON me.conversation_id = gt.id AND me.organization_id = gt.organization_id AND me.user_id = mailbox_member.userId
+      WHERE NOT ${past.sql}
+        AND CASE WHEN gt.kind = 'team' THEN me.role = 'member' ELSE ${guestConversationMemberSql('gt', 'mailbox_member')} END
+    ) END`, params: [...unread.params, ...past.params] }
+}
+
 export function hasUnreadQuery(organizationId: string | { sql: string } | null, userId: string | { sql: string }, now: Date): BatchQuery {
-  const scope = currentUnreadScope(organizationId, userId, now)
-  return { query: `SELECT EXISTS (SELECT 1 FROM ${scope.from} WHERE ${scope.where}) AS has_unread`, params: scope.params }
+  if (organizationId === null) {
+    const scope = guestUnreadScope(userId, now)
+    return { query: `SELECT EXISTS (SELECT 1 FROM ${scope.from} WHERE ${scope.where}) AS has_unread`, params: scope.params }
+  }
+  const scope = workspaceUnreadScope(now)
+  return { query: `SELECT EXISTS (SELECT 1 FROM member mailbox_member CROSS JOIN ${scope.from}
+    WHERE mailbox_member.userId = ${typeof userId === 'string' ? '?' : userId.sql}
+      AND mailbox_member.organizationId = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+      AND ${scope.where}) AS has_unread`,
+  params: [...typeof userId === 'string' ? [userId] : [], ...typeof organizationId === 'string' ? [organizationId] : [], ...scope.params] }
 }
 
 export function presentHasUnread(result: D1Result | undefined): boolean {
@@ -748,11 +764,12 @@ export async function readGuestInbox(db: DbClient, opts: ListGuestThreadsOptions
 
 /** The unread count used by notifications and the app's cross-workspace badge. */
 export function unreadBadgeQuery(userId: string | { sql: string }, now = new Date()): BatchQuery {
-  const guest = currentUnreadScope(null, userId, now)
-  const members = currentUnreadScope(undefined, userId, now)
+  const guest = guestUnreadScope(userId, now)
+  const workspace = workspaceUnreadScope(now)
   return { query: `SELECT (SELECT COUNT(*) FROM ${guest.from} WHERE ${guest.where})
-      + (SELECT COUNT(*) FROM ${members.from} WHERE ${members.where}) AS count`,
-    params: [...guest.params, ...members.params] }
+      + (SELECT COUNT(*) FROM member mailbox_member CROSS JOIN ${workspace.from}
+        WHERE mailbox_member.userId = ${typeof userId === 'string' ? '?' : userId.sql} AND ${workspace.where}) AS count`,
+    params: [...guest.params, ...typeof userId === 'string' ? [userId] : [], ...workspace.params] }
 }
 
 function unreadBadgeFrom(result: D1Result | undefined): number {
@@ -769,8 +786,8 @@ export async function unreadBadge(db: DbClient, userId: string): Promise<number>
 /** The account and every current membership use the same unread scope, with no per-workspace requests. */
 export function prepareUnreadMailboxes(now = new Date()) {
   const userId = { sql: 'badge_viewer.user_id' }
-  const guest = currentUnreadScope(null, userId, now)
-  const workspace = currentUnreadScope({ sql: 'mailbox_member.organizationId' }, userId, now)
+  const guest = guestUnreadScope(userId, now)
+  const workspace = workspaceUnreadScope(now)
   // Start with the guest's distinct organizations, including booking seats for shared sessions.
   // The inbox still checks each conversation inside those organizations.
   return { queries: [{

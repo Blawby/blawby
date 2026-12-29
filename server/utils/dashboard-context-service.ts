@@ -16,6 +16,7 @@ import { oncePerRequest, requestNow } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
 import { applicationLocale } from '~/server/utils/localization'
 import { describeWorkspace, personalWorkspace, type WorkspaceDescription } from '~/server/utils/workspace-description'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
 
 /** A workspace the account belongs to, with its mark (`logo` placement) for the switcher (null when it has none) and what it is, for the shell's tabs. */
 /** `has_today_work`: this person has work there overdue or due today, the dot on its Today tab. */
@@ -31,7 +32,7 @@ export function localizedCalendarPresentation(locale: string) {
 }
 
 /** Calendar applicability is read from the same accessible homes and sessions as its views. */
-export function prepareCalendarCapabilities(organization: BatchQuery, userId: string | { sql: string }, locale: string) {
+export function prepareCalendarCapabilities(organization: BatchQuery, userId: string | { sql: string }, locale: string | (() => string)) {
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
   const places = placesPresenceSql('workspace.id', 'membership')
   const manages = roleMatchesSql('membership.role', rolesAllowing({ operations: ['update'] }))
@@ -66,7 +67,8 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
     const default_mode = defaultMode(row)
     const modes: CalendarCapabilities['modes'] = []
     if (default_mode) {
-      const text = (key: string) => platformText(locale, key)
+      const language = typeof locale === 'string' ? locale : locale()
+      const text = (key: string) => platformText(language, key)
       modes.push({ id: 'bookings', label: text('cms_metadata.stay.bookings'), symbol: 'calendar', search_prompt: text('cms.search_bookings') })
       if (row.has_sessions === 1) modes.push({ id: 'availability', label: text('cms.availability'), symbol: 'calendar.badge.clock', search_prompt: text('cms.search_bookings') })
       if (default_mode === 'all_homes') modes.push(
@@ -102,7 +104,7 @@ const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN
  * What the shell draws for a workspace: the Messages and Today dots, the workspace switcher and the Calendar tab's view. `full` adds what only
  * `/api/dashboard/context` answers with: the plan, the features and the locations with their pictures.
  */
-export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, full: boolean, locale: string, now: Date) {
+export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, full: boolean, locale: string | (() => string), now: Date) {
   const user = typeof userId === 'string' ? '?' : userId.sql
   const plan = full ? prepareOrganizationPlan(organizationId) : null
   const locations = full ? prepareDashboardLocations(organizationId, undefined, false, true) : null
@@ -119,18 +121,19 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
       ...(plan && locations ? [plan.query, organizationFeaturesQuery(organizationId), ...locations.queries] : []),
     ],
     read([unread, workspaceRows, workRows, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string) {
+      const language = typeof locale === 'string' ? locale : locale()
       const working = work.read(workRows!)
       const rows = workspaceRows!.results as Array<Omit<DashboardWorkspaceLink, 'workspace' | 'has_today_work'> & { vertical: string | null; role: string; calendar_json: string }>
       const active = rows.find(row => row.id === resolvedId)
       const calendar = capabilities.decode(active?.calendar_json)
-      const workspace = describeWorkspace(active!, locale, calendar.default_mode)
+      const workspace = describeWorkspace(active!, language, calendar.default_mode)
       return {
         calendar,
         workspace,
         has_unread: presentHasUnread(unread!),
         workspaces: rows.map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({
           ...link, has_today_work: working.has(link.id),
-          workspace: link.id === resolvedId ? workspace : describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale, capabilities.readDefaultMode(calendar_json)),
+          workspace: link.id === resolvedId ? workspace : describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, language, capabilities.readDefaultMode(calendar_json)),
         })),
         full: plan && locations ? {
           effective_plan: plan.read(subscription!, resolvedId),
@@ -142,25 +145,21 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
   }
 }
 
-// The scope is the route's `org` query param. No organization is a 400 and one
-// this session cannot see is a 404 (getDashboardContext). Neither is a payload
-// with nulls in it: the dashboard rendered that payload as "not found" on the
-// client while the server had logged a 200.
-//
-// There is no second `site` scope beside the organization any more, so there is
-// no switcher to draw and no list to load: the organization is the tenant.
 export async function loadDashboardContext(
   event: H3Event,
   scope: { orgSlug: string | null } = { orgSlug: dashboardOrgQueryParam(event) },
   full = false,
 ) {
   const contextStartedAt = performance.now()
-  const context = await readDashboardMemberResources(event, { slug: scope.orgSlug })
+  // Resolve the language when presenting an authorized workspace, after session and membership errors.
+  const plan = full ? prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.user },
+    full, () => applicationLocale(event), requestNow(event)) : null
+  const context = await readDashboardMemberResources(event, { slug: scope.orgSlug }, plan?.queries)
   const { organization } = context
   recordRequestPhase(event, 'context', contextStartedAt)
 
   const resourcesStartedAt = performance.now()
-  const access = await readDashboardWorkspaceAccess(event, context, full)
+  const access = plan ? plan.read(context.rows, organization.id) : await readDashboardWorkspaceAccess(event, context, full)
   recordRequestPhase(event, 'resources', resourcesStartedAt)
   return presentDashboardContext(organization, access, applicationLocale(event))
 }

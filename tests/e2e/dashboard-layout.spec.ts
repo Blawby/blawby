@@ -5605,6 +5605,9 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page.locator('#dashboard-panel-organization-page')).toContainText(name)
     } catch (error) { failures.push(error) }
     finally {
+      // Leave the editor before deleting its page through the independent cleanup client.
+      try { await page.close() }
+      catch (error) { failures.push(error) }
       try {
         if (pageId) {
           const read = await cleanupRequest.get(`${editor}/pages/${pageId}`)

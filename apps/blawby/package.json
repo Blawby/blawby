@@ -3,6 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "main": "expo-router/entry",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-notifications"
+        ]
+      }
+    }
+  },
   "dependencies": {
     "@better-auth/expo": "1.7.15",
     "@better-auth/stripe": "1.7.15",

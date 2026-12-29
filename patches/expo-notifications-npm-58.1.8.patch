@@ -74,3 +74,31 @@ diff --git a/ios/ExpoNotifications/Notifications/Handler/SingleNotificationHandl
    }
 
    public func processNotificationWithOptions(_ options: UNNotificationPresentationOptions) -> Bool {
+diff --git a/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt b/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt
+--- a/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt
++++ b/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt
+@@ -3,7 +3,8 @@
+ import com.google.firebase.messaging.FirebaseMessaging
++import com.google.firebase.installations.FirebaseInstallations
+ import expo.modules.kotlin.Promise
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
+ import expo.modules.notifications.service.delegates.FirebaseMessagingDelegate.Companion.addTokenListener
+ import expo.modules.notifications.service.delegates.FirebaseMessagingDelegate.Companion.removeTokenListener
+ import expo.modules.notifications.tokens.interfaces.FirebaseTokenListener
+@@ -82,4 +83,15 @@ class PushTokenModule : Module(), FirebaseTokenListener {
+           promise.resolve(null)
+         }
+     }
++
++    AsyncFunction("getFirebaseInstallationIdAsync") { promise: Promise ->
++      FirebaseInstallations.getInstance().id.addOnCompleteListener { task ->
++        if (task.isSuccessful) {
++          promise.resolve(task.result)
++        } else {
++          val exception = task.exception
++          promise.reject("E_FIREBASE_INSTALLATION_ID", exception?.message, exception)
++        }
++      }
++    }
+   }

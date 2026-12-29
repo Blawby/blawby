@@ -1499,7 +1499,10 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       window.print = () => { void (window as unknown as { captureItinerary(body: string): Promise<void> }).captureItinerary(document.body.innerText) }
     })
     await dismissPreviewToolbar(trip)
-    await open(trip, `/dashboard/account/activity/stay/${conversation}`)
+    const activity = '/dashboard/account/activity'
+    const reservation = `${activity}/stay/${conversation}`
+    await open(trip, reservation)
+    await expect(trip).toHaveURL(new URL(reservation, baseURL).href)
     await expect(trip.getByRole('heading', { name: 'Getting there', exact: true })).toBeVisible()
     await expect(trip.getByText('Directions from your host', { exact: true })).toBeVisible()
     await expect(trip.getByText('House manual', { exact: true })).toBeVisible()
@@ -1527,6 +1530,19 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect.poll(() => printedItinerary).toContain('Travel itinerary')
     expect(printedItinerary).toContain('Cabin 05')
     await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-trip-375.png') })
+
+    const upcoming = new URL(`${activity}/upcoming`, baseURL).href
+    await open(trip, activity)
+    await trip.getByRole('tab', { name: 'Upcoming', exact: true }).click()
+    await expect(trip).toHaveURL(upcoming)
+    const list = trip.locator('#dashboard-panel-account-activity-upcoming')
+    const row = list.getByTestId(`catalog-stay-${conversation}`)
+    await row.click()
+    await expect(trip).toHaveURL(url => url.pathname === reservation)
+    await trip.locator('#dashboard-panel-account-booking-details').getByTestId('dashboard-record-close').click()
+    await expect(trip).toHaveURL(upcoming)
+    await expect(list.getByRole('tab', { name: 'Upcoming', exact: true, selected: true })).toBeVisible()
+    await expect(row).toBeVisible()
   } finally {
     await picture(null)
     await guest.close()

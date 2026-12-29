@@ -1,4 +1,5 @@
 import '@blawby/dashboard/intl'
+import { requireNativeModule } from 'expo'
 import * as Location from 'expo-location'
 import { useEffect, useSyncExternalStore } from 'react'
 import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
@@ -73,8 +74,7 @@ async function register() {
     await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { token: token.data }, session_id: await sessionId() } satisfies Registration))
     return
   }
-  // An FCM registration token is `<Firebase installation ID>:<secret>`; the installation ID is what the server addresses the device by.
-  const fid = String(token.data).split(':')[0]!
+  const fid = await requireNativeModule<{ getFirebaseInstallationIdAsync(): Promise<string> }>('ExpoPushTokenManager').getFirebaseInstallationIdAsync()
   await api('/api/dashboard/devices', 'POST', { kind: 'fcm', fid })
   await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { kind: 'fcm', fid }, session_id: await sessionId() } satisfies Registration))
 }

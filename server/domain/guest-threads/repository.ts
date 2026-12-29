@@ -760,6 +760,16 @@ export function prepareWorkspaceInboxRead(organizationId: string, options: Omit<
   }
 }
 
+export function prepareWorkspaceUnreadRead(organizationId: string, user: string | { sql: string }, now = new Date()) {
+  return {
+    queries: [workspaceMembershipQuery(organizationId, user), hasUnreadQuery(organizationId, user, now)],
+    read([membership, unread]: D1Result[]) {
+      requireInboxMembership(membership)
+      return { has_unread: presentHasUnread(unread) }
+    },
+  }
+}
+
 export async function readWorkspaceInbox(db: DbClient, organizationId: string, opts: ListGuestThreadsOptions, now = new Date()) {
   const plan = prepareWorkspaceInboxRead(organizationId, opts, opts.userId, now)
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read workspace inbox' }), opts.userId)

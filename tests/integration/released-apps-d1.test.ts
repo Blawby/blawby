@@ -905,12 +905,16 @@ test('Swift InboxRowView: a clean’s row, drawn from its dates, home and previe
 })
 
 test('Swift InboxRowView and ConversationHeader: a help-page case is its sender’s, in the words of Blawby’s own workspace', { timeout: 120_000 }, async (t) => {
-  const { db, env, run, call, send } = await boot(t)
+  const { db, env, run, call, send, browserCookie } = await boot(t)
   bindDatabaseEvents(db, env)
   // Blawby's own workspace as production stored it, then as the migration leaves it.
   await run(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
     VALUES ('blawby', 'Blawby', 'platform', 'blawby', '{}', 'blawby-theme-v1', 'USD', 'active', 'active', 'flat', 'service', ?, 'America/Los_Angeles')`, NOW)
   await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('blawby-en', 'blawby', 'en', 1, 'published')")
+  const nonmember = await call('GET', '/api/messages?view=unread&organization_id=blawby', undefined, 404, 'dashboard')
+  assert.equal(nonmember.data.code, 'ORGANIZATION_NOT_FOUND')
+  const emptyId = await call('GET', '/api/messages?view=unread&organization_id=', undefined, 400, 'dashboard')
+  assert.equal(emptyId.data.code, 'INVALID_ORGANIZATION')
   await run("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('m-blawby', 'blawby', ?, 'owner', 0)", OWNER)
   await run(readFileSync(new URL('../../migrations/0029_platform_workspace_vertical.sql', import.meta.url), 'utf8'))
   const sent = await send('POST', '/api/public/help/contact', {}, { name: 'Hana Host', email: 'hana@proof.example', topic: 'Calendar', message: 'My calendar is not connecting.' })
@@ -924,8 +928,19 @@ test('Swift InboxRowView and ConversationHeader: a help-page case is its sender�
   assert.deepEqual(heading(await call('GET', `/api/messages/${id}?view=thread`, undefined, 200, 'dashboard')), ['support', 'Hana Host', [['Hana Host', 'Support']]])
   const { title, thread } = await call('GET', `/api/messages/${id}/screen`, undefined, 200, 'dashboard')
   assert.deepEqual([title, heading(thread.page), thread.party, thread.party_label, thread.labels['cms.block_this_guest']], ['Hana Host', ['support', 'Hana Host', [['Hana Host', 'Support']]], 'guests', 'people', 'Block person'])
-  const { screen } = await call('GET', '/api/messages?view=screen&org=platform', undefined, 200, 'dashboard')
+  const { screen, has_unread: platformHasUnread } = await call('GET', '/api/messages?view=screen&org=platform', undefined, 200, 'dashboard')
   assert.deepEqual(screen.layout.header.children.find((node: { id: string }) => node.id === 'inbox-filters').children.map((node: { text: string }) => node.text), ['All', 'Unread', 'People', 'Support', 'Team', 'Jobs'])
+  const { has_unread: innHasUnread } = await call('GET', `/api/messages?organization_id=${ORG}`, undefined, 200, 'dashboard')
+  assert.deepEqual([platformHasUnread, innHasUnread], [true, false])
+  const browserBadge = await send('GET', '/api/messages?view=unread&organization_id=blawby', { cookie: browserCookie })
+  assert.equal(browserBadge.status, 200, await browserBadge.clone().text())
+  assert.deepEqual(await browserBadge.json(), { has_unread: platformHasUnread })
+  assert.deepEqual(await call('GET', `/api/messages?view=unread&organization_id=${ORG}`, undefined, 200, 'dashboard'), { has_unread: innHasUnread })
+  assert.deepEqual(await call('GET', '/api/messages?view=unread'), {
+    account_has_unread: false,
+    organizations: [{ organization_id: 'blawby', has_unread: platformHasUnread }, { organization_id: ORG, has_unread: innHasUnread }],
+    badge_count: 1,
+  })
   assert.deepEqual((await readWorkspaceInbox(db, 'blawby', { locale: 'en', userId: OWNER, kind: 'support', limit: 10, offset: 0 })).threads.map(row => [row.id, row.kind, row.title]), [[id, 'support', 'Hana Host']])
   const searchPath = (slug: string) => `/api/dashboard/search?${new URLSearchParams({ org: slug, q: 'My calendar is not connecting' })}`
   const search = async (slug: string) => {

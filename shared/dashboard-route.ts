@@ -390,6 +390,8 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
     const query = new URLSearchParams(context.query as Record<string, string>)
+    // The conversation owns its return to Today. Its reservation uses the same document as Show reservation.
+    if (entry.meta?.thirdPane) query.delete('back')
     // Today opens these two itself and is where they return.
     const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(context.path.replace(/\/[^/]+$/, ''), query, entry.query)
     const documentPath = params.booking_type === 'payment'

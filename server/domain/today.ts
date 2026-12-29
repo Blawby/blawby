@@ -220,7 +220,7 @@ async function presentToday(
   }
   const taskBack = input.document ? new URLSearchParams({ back: taskCount ? taskCountPath(viewer.slug, taskCount) : workspaceTodayPath(viewer.slug, range, category) }).toString() : null
   const taskDetail = (id: string) => taskBack === null ? null : webEditor(`${tasksPath(viewer.slug)}/${encodeURIComponent(id)}?${taskBack}`, true)
-  const jobConversation = (id: string) => guestConversationPath(viewer.slug, id) + (!released && taskBack !== null ? `?${taskBack}` : '')
+  const conversation = (id: string) => guestConversationPath(viewer.slug, id) + (!released && taskBack !== null ? `?${taskBack}` : '')
   const today = localDatesAt(now)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
   const time = viewerClock(event, locale)
@@ -234,9 +234,12 @@ async function presentToday(
   }
   // Installed Android sends only a bearer session and opens a reservation URL in its booking screen, which has no composer.
   const legacy = native || released || bearerOnly
-  const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => seated && conversationId && (legacy || !readable)
-    ? guestConversationPath(viewer.slug, conversationId)
-    : readable ? bookingConversationOrRecordPath(viewer.slug, bookingId, seated ? conversationId : null) : null
+  const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => {
+    if (!seated || !conversationId) return readable ? bookingEditorPath(viewer.slug, bookingId) : null
+    if (legacy || !readable) return conversation(conversationId)
+    const reservation = bookingConversationOrRecordPath(viewer.slug, bookingId, conversationId)
+    return taskBack === null ? reservation : `${reservation}&${taskBack}`
+  }
   const first = (name: string | null) => name?.trim().split(/\s+/)[0] || null
   // Who booked, in the business's word: a home's guests, a law firm's client or clients.
   // A law firm's cards are about a client and a consultation, everyone else's about a guest and a reservation.
@@ -442,7 +445,7 @@ async function presentToday(
         // The job's conversation is where its note and photos go; the card's strip closes it.
         action: input.document && !team && !facts.assignee
           ? { ...action, title: platformText(locale, 'cms.details'), icon: 'i-lucide-wrench' } : action,
-        to: team ? jobConversation(team) : taskDetail(work.id), draft: null,
+        to: team ? conversation(team) : taskDetail(work.id), draft: null,
         done: work.assigned_to_viewer ? { path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
       continue
     }
@@ -521,7 +524,7 @@ async function presentToday(
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,
       action: clean(false, !input.document || Boolean(team)),
-      to: team ? jobConversation(team) : taskDetail(work.id), draft: null,
+      to: team ? conversation(team) : taskDetail(work.id), draft: null,
     })
   }
 

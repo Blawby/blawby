@@ -36,7 +36,7 @@ import { prepareToday } from '../../server/domain/today.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
 import { bookingScreenEndpoint, teamScreenEndpoint } from '../../shared/catalog-routes.ts'
-import { CONVERSATION_LEVEL_ID, resolveDashboardRoute } from '../../shared/dashboard-route.ts'
+import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute } from '../../shared/dashboard-route.ts'
 import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
@@ -443,10 +443,11 @@ test('Today shows every booking type as one card for its own business, with the 
     }
     const upcomingDocument = await readDocument(upcomingPath, { cookie })
     const upcomingLayout = todayScreenResponseSchema.parse(upcomingDocument).screen.layout
-    assert.equal(reservationLink(upcomingLayout).to, inn.cards[0]!.to)
+    const upcomingBack = '/dashboard/inn?range=upcoming'
+    const reservationPath = `/dashboard/inn/messages/${stay.conversation_id}/reservation/${stay.id}?pane=beside`
+    assert.equal(reservationLink(upcomingLayout).to, `${reservationPath}&${new URLSearchParams({ back: upcomingBack })}`)
     const turnoverAction = upcomingItem(upcomingLayout, `task:${turnover}`)?.action
     assert.ok(turnoverAction?.kind === 'route')
-    const upcomingBack = '/dashboard/inn?range=upcoming'
     assert.equal(turnoverAction.to, `${turnoverPath}?${new URLSearchParams({ back: upcomingBack })}`)
     assert.equal(resolveDashboardRoute(turnoverAction.to)?.over, upcomingBack)
     const upcomingHeading = upcomingLayout.body.children?.find(node => node.id === 'today-title')
@@ -475,7 +476,10 @@ test('Today shows every booking type as one card for its own business, with the 
         assert.equal(open.to, `${turnoverPath}?${new URLSearchParams({ back })}`)
         assert.equal(destination?.over, back)
       } else {
-        assert.equal(open.to, inn.cards[index]!.to)
+        const back = '/dashboard/inn?range=upcoming&category=reservation'
+        assert.equal(open.to, `${reservationPath}&${new URLSearchParams({ back })}`)
+        assert.equal(resolveDashboardLevels(open.to).find(level => level.id === CONVERSATION_LEVEL_ID)?.over, back)
+        assert.equal(destination?.documentPath, resolveDashboardRoute(reservationPath)?.documentPath)
       }
       assert.equal(destination?.org, 'inn')
     }
@@ -975,18 +979,14 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       assert.ok(destination?.id === CONVERSATION_LEVEL_ID)
       assert.equal(destination.org, org)
       const unfiltered = allCards?.[0]?.action
-      if (category === 'clean') {
-        assert.ok(unfiltered?.kind === 'route')
-        const conversationPath = `/dashboard/inn/messages/${conversationId}`
-        const back = '/dashboard/inn?range=upcoming'
-        const filteredBack = '/dashboard/inn?range=upcoming&category=clean'
-        assert.equal(unfiltered.to, `${conversationPath}?${new URLSearchParams({ back })}`)
-        assert.equal(resolveDashboardRoute(unfiltered.to)?.over, back)
-        assert.deepEqual(open, { ...unfiltered, to: `${conversationPath}?${new URLSearchParams({ back: filteredBack })}` })
-        assert.equal(destination.over, filteredBack)
-      } else {
-        assert.deepEqual(open, unfiltered)
-      }
+      assert.ok(unfiltered?.kind === 'route')
+      const conversationPath = `/dashboard/${org}/messages/${conversationId}`
+      const back = `/dashboard/${org}?range=upcoming`
+      const filteredBack = `${back}&category=${category}`
+      assert.equal(unfiltered.to, `${conversationPath}?${new URLSearchParams({ back })}`)
+      assert.equal(resolveDashboardRoute(unfiltered.to)?.over, back)
+      assert.deepEqual(open, { ...unfiltered, to: `${conversationPath}?${new URLSearchParams({ back: filteredBack })}` })
+      assert.equal(destination.over, filteredBack)
       const path = new URL(destination.documentPath, 'https://proof.example')
       assert.equal(path.pathname, `/api/messages/${encodeURIComponent(conversationId)}/screen`)
       return loadConversationPage(db, env, { organizationId: org, userId, conversationId }, { before: null, limit: 40 })
@@ -1069,8 +1069,16 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     assert.deepEqual(await today('mia', noon(6)), [clean])
     // The guest staying the night before is a reservation the day lists, and its heading counts it.
     const midstay = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: noon(5), document: true })
-    const { title, cards: staying } = await midstay.read(await db.batch(midstay.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+    const { title, cards: staying, document } = await midstay.read(await db.batch(midstay.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
     assert.deepEqual([title, staying.map(card => card.id)], ['You have 1 reservation', [`staying:${stay.id}`]])
+    const { screen } = todayScreenResponseSchema.parse(document)
+    const openStay = screen.layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
+      ?.find(node => node.id === `today-item:staying:${stay.id}`)?.action
+    assert.ok(openStay?.kind === 'route')
+    const conversationPath = `/dashboard/inn/messages/${stay.conversation_id}`
+    assert.equal(openStay.to, `${conversationPath}/reservation/${stay.id}?pane=beside&back=%2Fdashboard%2Finn`)
+    const conversation = resolveDashboardLevels(openStay.to).find(level => level.id === CONVERSATION_LEVEL_ID)
+    assert.deepEqual([conversation?.path, conversation?.over], [conversationPath, '/dashboard/inn'])
     // The host sees the guest leave, which is information; the clean is Mia's task, so the host has no dot.
     assert.deepEqual(await today(OWNER, noon(6), false), [`departure:${stay.id}`])
     // At 18:00 in Los Angeles, UTC is already on the next date and Today still shows the all-day departure.

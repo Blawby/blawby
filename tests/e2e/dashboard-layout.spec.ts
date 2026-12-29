@@ -1346,7 +1346,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await staying.scrollIntoViewIfNeeded()
     await captureWholePage(page, testInfo.outputPath(`stay-host-parity-today-${width}.png`))
     const address = await staying.getAttribute('href')
-    expect(address).toMatch(new RegExp(`^${root}/messages/[^/?]+/reservation/[^/?]+\\?pane=beside$`))
+    expect(address).toMatch(new RegExp(`^${root}/messages/[^/?]+/reservation/[^/?]+\\?pane=beside&back=${encodeURIComponent(root)}$`))
     const [thread, booking] = address!.split('?')[0]!.split('/reservation/')
     if (!thread || !booking) throw new Error('Today must name both the conversation and its reservation')
     const reservationPath = `${thread}/reservation/${booking}`
@@ -1490,6 +1490,20 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.bringToFront()
     await expectDashboardFont(record.getByText(left, { exact: true }))
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
+
+    if (width === 375) {
+      await open(page, root)
+      await expect(staying).toHaveAttribute('href', address!)
+      await staying.click()
+      await expect(page).toHaveURL(address!)
+      const back = page.locator('#dashboard-panel-organization-messages-thread').getByRole('link', { name: 'Back', exact: true })
+      await expect(back).toBeVisible()
+      await expect(back).toHaveAttribute('href', root)
+      await back.click()
+      await expect(page).toHaveURL(new URL(root, baseURL).href)
+      await expect(staying).toBeVisible()
+      await expect(staying).toHaveAttribute('href', address!)
+    }
   }
 
   try {

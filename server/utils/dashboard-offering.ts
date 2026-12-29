@@ -115,7 +115,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const field_documents: Record<string, CatalogScreenDocument> = {
       name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: { counted: true, ...airbnbMapped ? { counter_limit: 50 } : {} } }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
-    const definitions = productDetailFields(product.kind, locale).filter(definition => !['pricing_note'].includes(definition.key) && !isStayFocusedDetail(definition.key))
+    const details = productDetailFields(product.kind, locale)
+    const definitions = details.filter(definition => definition.key !== 'pricing_note' && !isStayFocusedDetail(definition.key))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
     for (const definition of definitions) {
       const value = product.details[definition.key]
@@ -288,7 +289,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     // A detail shows its value once the business has given one; until then it waits under Add detail, so a dish is never shown a blank card for a fact it has not been given.
     const detailSummary = (definition: (typeof definitions)[number]) => definition.key === 'featured'
       ? detail('featured') === true ? definition.description : t('not_featured') : text(detail(definition.key))
-    const localizable = productDetailFields(product.kind, locale).filter(definition => definition.localizable).map(definition => {
+    const localizable = details.filter(definition => definition.localizable).map(definition => {
       const value = product.details[definition.key]
       return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
         ...(definition.value_type === 'list.single_line_text' ? { kind: 'string-list' as const } : {}), ...(definition.value_type === 'multi_line_text' ? { multiline: true } : {}) }

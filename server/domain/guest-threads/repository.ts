@@ -355,7 +355,7 @@ type ListRow = {
   latest_actor_name: string | null
   latest_event_name: string | null
   latest_body: string | null
-  latest_payload_json: string
+  latest_payload_json: string | null
   latest_dedupe_key: string | null
   latest_provider_inserted_at: string | null
   latest_occurred_at: string | null
@@ -482,7 +482,10 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       COALESCE(CASE WHEN listed.kind = 'session' AND e.author_kind = 'guest' THEN (${SESSION_AUTHOR_NAME_SQL('listed', 'e')}) END,
         u.name, CASE WHEN e.event_name = '${MIRRORED_EVENT}' AND json_type(e.payload_json, '$.meta.name') = 'text'
         THEN NULLIF(trim(json_extract(e.payload_json, '$.meta.name')), '') END) AS latest_actor_name,
-      e.event_name AS latest_event_name, e.body AS latest_body, e.payload_json AS latest_payload_json, e.dedupe_key AS latest_dedupe_key,
+      e.event_name AS latest_event_name, e.body AS latest_body,
+      CASE WHEN listed.kind = 'team' OR e.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) OR e.event_name = '${MIRRORED_EVENT}'
+        THEN e.payload_json END AS latest_payload_json,
+      CASE WHEN listed.kind = 'team' THEN e.dedupe_key END AS latest_dedupe_key,
       json_extract(e.payload_json, '$.provider_inserted_at') AS latest_provider_inserted_at, e.occurred_at AS latest_occurred_at,
       (SELECT COUNT(*) FROM media_placements mp WHERE mp.owner_type = 'message' AND mp.owner_id = e.id AND mp.slot = 'attachments' AND mp.status = 'active') AS latest_photos,
       CASE WHEN listed.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', person.user_id, 'name', person.name))
@@ -522,7 +525,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     if (message && isEventMessage({ author_kind: message.authorKind, event_name: message.eventName })) {
       const mine = message.actorUserId === opts.userId
       const actor = conversationEventActor({ author_kind: message.authorKind, author_user_id: message.actorUserId, event_name: message.eventName }, { userId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), name: message.actorName, guestName, organizationName: row.organization_name })
-      message.text = conversationEventText({ id: row.latest_message_id!, event_name: message.eventName, body: row.latest_body, payload_json: row.latest_payload_json }, actor, guestName, Boolean(opts.buyerAudience), row.reply_channel === 'airbnb', locale, row.product_kind, row.vertical, row.order_number, mine ? undefined : { userId: opts.userId, booker: Boolean(opts.buyerAudience) && row.user_id === opts.userId })
+      message.text = conversationEventText({ id: row.latest_message_id!, event_name: message.eventName, body: row.latest_body, payload_json: row.latest_payload_json! }, actor, guestName, Boolean(opts.buyerAudience), row.reply_channel === 'airbnb', locale, row.product_kind, row.vertical, row.order_number, mine ? undefined : { userId: opts.userId, booker: Boolean(opts.buyerAudience) && row.user_id === opts.userId })
     }
     // Someone who no longer has the job reads it as they had it, not its stay's dates since.
     const told = row.told_job === null ? null : JSON.parse(row.told_job) as JobFacts
@@ -624,7 +627,7 @@ function jobRow(row: ListRow, told: JobFacts | null, text: string | null, untitl
   const own = about === (told?.task_id ?? row.job_id)
   const say = (line: string) => ({ ...words, preview: untitled && line ? `${title} · ${line}` : line })
   if (left) {
-    const { job } = JSON.parse(row.latest_payload_json) as { job?: JobFacts }
+    const { job } = JSON.parse(row.latest_payload_json!) as { job?: JobFacts }
     return !job ? words : own ? say(jobNotice(job, true, locale)) : { ...words, preview: jobNotice(job, false, locale) }
   }
   if (told) return words

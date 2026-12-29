@@ -1,6 +1,6 @@
 import { parseDate } from '@internationalized/date'
 import { calendarMonthCells } from './account-calendar'
-import { addLocalDays } from '../utils/timezone'
+import { addLocalDays, dateTimeFormat } from '../utils/timezone'
 
 /**
  * A year is twelve mini-months, three to a row on a phone as Airbnb's and four on a desktop window. Each day is its number; a night held
@@ -48,7 +48,7 @@ export function yearDayAddress(template: string, date: string) {
 
 /** What a reader hears on a day: its date, then whether it is booked, has something scheduled, or is blocked. */
 export function yearDayLabel(date: string, locale: string, day: { booked: boolean; scheduled: boolean; unavailable: boolean }, labels: { booked: string; scheduled: string; blocked: string }) {
-  const name = new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z'))
+  const name = dateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z'))
   return [name, day.booked && labels.booked, day.scheduled && labels.scheduled, day.unavailable && labels.blocked].filter(Boolean).join(', ')
 }
 

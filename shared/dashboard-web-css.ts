@@ -38,7 +38,8 @@ export const DASHBOARD_INK_STYLE = 'dashboard-ink'
 
 export const dashboardInkCss = ({ light: lightInk, dark: darkInk }: Pick<DashboardPresentation, 'light' | 'dark'>) => {
   const light = colours(lightInk), dark = colours(darkInk)
-  return `:root{${declarations(light)}}@media (prefers-color-scheme:dark){:root:not(.light){${declarations(dark)}}}:root.dark{${declarations(dark)}}`
+  const darkDeclarations = declarations(dark)
+  return `:root{${declarations(light)}}@media (prefers-color-scheme:dark){:root:not(.light){${darkDeclarations}}}:root.dark{${darkDeclarations}}`
     + `html,body{background:var(${dashboardInkVariable('background')})}`
 }
 

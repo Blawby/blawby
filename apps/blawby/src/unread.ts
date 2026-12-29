@@ -103,7 +103,7 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
           }
           if (started === revision) setError(null)
         } catch (cause) {
-          if (started === revision && !inboxReadsBadge()) setError(cause)
+          if (started === revision) setError(cause)
         }
       } while (started !== revision)
     } finally {

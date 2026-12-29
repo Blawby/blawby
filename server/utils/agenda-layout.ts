@@ -208,6 +208,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     body: { fill_width: true, max_width: 1200, align: 'center', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
     grid: { fill_width: true, gap: p.gap, min_column_width: 300, max_column_width: 380, single_column_below: 768, justify: 'center', align: 'start' },
     card: { ...surface, gap: p.gap / 2, align: 'center' },
+    route_card: { ...surface, align: 'stretch' },
     card_lead: { fill_width: true, gap: p.gap / 2, align: 'center' },
     // A card's picture is a small square: the home's photo, or its artwork where it has none.
     thumbnail: { width: 72, height: 72, image_fit: 'cover', radius: p.corner_radius },
@@ -362,8 +363,12 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
         : glyph('action-icon:' + card.id, card.action.icon, ACTION_SYMBOLS[card.action.icon])])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
-  return { ...group('column', 'today-item:' + card.id, 'card', children), role: 'listitem',
-    ...(!update && navigate ? { action: navigate, accessibility_label: card.headline } : {}) }
+  const id = 'today-item:' + card.id
+  if (!update && navigate) {
+    return { ...group('column', id, 'route_card', [group('column', 'card-content:' + card.id, 'card_lead', children)]),
+      role: 'listitem', action: navigate, accessibility_label: card.headline }
+  }
+  return { ...group('column', id, 'card', children), role: 'listitem' }
 }
 
 /** Upcoming and Today use the same controls as the workspace, with personal visit cards. */

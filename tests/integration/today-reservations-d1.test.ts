@@ -23,13 +23,14 @@ import { resolveOrganizationMembership } from '../../server/utils/member-access.
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { layoutDocumentSchema, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
+import { layoutDocumentSchema, type DashboardLayout, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
 import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayCategory, TodayItem, TodayRange } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import appVersion from '../../server/middleware/00.app-version.ts'
 import accountOrganizationsRoute from '../../server/api/account/organizations.get.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
@@ -292,6 +293,7 @@ const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source:
 test('Today shows every booking type as one card for its own business, with the welcome as its action only where it applies', { timeout: 180_000 }, async () => {
   const { runtime, db, env, events, app, token, cookie, event, metrics, today } = await boot()
   try {
+    app.use(appVersion)
     const nativeToday = await today('bistro', 'today', true)
     assert.ok(nativeToday.website)
     assert.equal(nativeToday.website.address, 'https://bistro.proof.example/')
@@ -415,18 +417,39 @@ test('Today shows every booking type as one card for its own business, with the 
       return await response.json()
     }
     const upcomingPath = '/api/dashboard/today?org=inn&range=upcoming&document=true'
-    const upcomingItem = (document: unknown, id: string) => todayScreenResponseSchema.parse(document).screen.layout.body.children
+    const upcomingItem = (layout: DashboardLayout, id: string) => layout.body.children
       ?.find(node => node.id === 'today-list')?.children?.find(node => node.id === `today-item:${id}`)
+    const reservationId = `booking:${stay.id}`
+    const reservationLink = (layout: DashboardLayout) => {
+      const card = upcomingItem(layout, reservationId)
+      assert.ok(card?.style && card.children && card.action?.kind === 'route')
+      assert.equal(card.role, 'listitem')
+      assert.equal(card.accessibility_label, inn.cards[0]!.headline)
+      assert.equal(card.action.presentation, 'page')
+      assert.equal(layout.styles[card.style]?.align, 'stretch')
+      assert.equal(card.children.length, 1)
+      const [lead] = card.children
+      assert.ok(lead?.children)
+      assert.equal(lead.kind, 'column')
+      assert.equal(lead.style, 'card_lead')
+      assert.equal(lead.action, undefined)
+      assert.equal(lead.role, undefined)
+      assert.equal(lead.accessibility_label, undefined)
+      assert.equal(layout.styles[lead.style]?.align, 'center')
+      assert.equal(layout.styles[lead.style]?.fill_width, true)
+      assert.deepEqual(lead.children.map(node => node.id), ['when', 'guest-initial', 'title', 'line', 'divider', 'action'].map(part => `${part}:${reservationId}`))
+      assert.equal(lead.children.at(-1)?.action, undefined)
+      return card.action
+    }
     const upcomingDocument = await readDocument(upcomingPath, { cookie })
-    const upcomingCard = upcomingItem(upcomingDocument, `booking:${stay.id}`)
-    assert.deepEqual(upcomingCard?.children?.map(node => node.id.split(':')[0]), ['when', 'guest-initial', 'title', 'line', 'divider', 'action'])
-    assert.equal(upcomingCard?.action?.kind === 'route' && upcomingCard.action.to, inn.cards[0]!.to)
-    const turnoverAction = upcomingItem(upcomingDocument, `task:${turnover}`)?.action
+    const upcomingLayout = todayScreenResponseSchema.parse(upcomingDocument).screen.layout
+    assert.equal(reservationLink(upcomingLayout).to, inn.cards[0]!.to)
+    const turnoverAction = upcomingItem(upcomingLayout, `task:${turnover}`)?.action
     assert.ok(turnoverAction?.kind === 'route')
     const upcomingBack = '/dashboard/inn?range=upcoming'
     assert.equal(turnoverAction.to, `${turnoverPath}?${new URLSearchParams({ back: upcomingBack })}`)
     assert.equal(resolveDashboardRoute(turnoverAction.to)?.over, upcomingBack)
-    const upcomingHeading = todayScreenResponseSchema.parse(upcomingDocument).screen.layout.body.children?.find(node => node.id === 'today-title')
+    const upcomingHeading = upcomingLayout.body.children?.find(node => node.id === 'today-title')
     assert.ok(upcomingHeading?.children)
     assert.equal(upcomingHeading?.role, 'heading')
     assert.deepEqual(upcomingHeading.children.map(part => part.text), ['You have ', '1 upcoming reservation', ' and ', '1 upcoming home to clean'])
@@ -457,14 +480,19 @@ test('Today shows every booking type as one card for its own business, with the 
       assert.equal(destination?.org, 'inn')
     }
     const androidDocument = await readDocument(upcomingPath, { authorization: `Bearer ${token}` })
-    const androidAction = upcomingItem(androidDocument, `booking:${stay.id}`)?.action
+    const androidLayout = todayScreenResponseSchema.parse(androidDocument).screen.layout
+    const androidAction = upcomingItem(androidLayout, reservationId)?.action
     assert.equal(androidAction?.kind, 'route')
     assert.equal(androidAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.ok(androidAction.draft?.includes(directions))
-    const tasksEntry = (document: unknown) => todayScreenResponseSchema.parse(document).screen.layout.header.children
+    const swiftDocument = await readDocument(upcomingPath, { authorization: `Bearer ${token}`, 'x-blawby-app-version': '1.9.8 (76)' })
+    const swiftAction = reservationLink(todayScreenResponseSchema.parse(swiftDocument).screen.layout)
+    assert.equal(swiftAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
+    assert.ok(swiftAction.draft?.includes(directions))
+    const tasksEntry = (layout: DashboardLayout) => layout.header.children
       ?.find(node => node.id === 'today-views')?.children?.find(node => node.id === 'today-tasks')?.action
-    const upcomingTasks = tasksEntry(upcomingDocument)
-    const installedTasks = tasksEntry(androidDocument)
+    const upcomingTasks = tasksEntry(upcomingLayout)
+    const installedTasks = tasksEntry(androidLayout)
     assert.ok(upcomingTasks?.kind === 'route' && upcomingTasks.presentation === 'page')
     assert.equal(upcomingTasks.to, '/dashboard/inn/tasks?range=upcoming')
     const upcomingList = resolveDashboardRoute(upcomingTasks.to)

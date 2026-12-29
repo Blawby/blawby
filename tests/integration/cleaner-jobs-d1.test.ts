@@ -12,6 +12,7 @@ import { type MemberAccessPrincipal, memberAccessPrincipal, membershipBySlugQuer
 import { cancelStay, createStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { postJobs } from '../../server/domain/cleaner-jobs.ts'
 import { getNotificationPreferences, setNotificationPreference } from '../../server/domain/notification-preferences.ts'
+import { registerDevice, unregisterDevice } from '../../server/domain/devices.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
@@ -261,11 +262,52 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert(report?.type === 'message')
     assert.equal(report.photos[0]?.id, reported.outcome?.photos[0]?.id)
 
-    // A cancelled stay cancels its job in the conversation at once.
+    // Missing APNs configuration fails locally while leaving the new job actionable.
     const may = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'may', check_in_date: day(6), check_out_date: day(8), adults: 1, guest_name: 'May', guest_email: 'may@example.test', total_minor: 30_000 })
-    await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:00'))
+    const mayTask = await taskRow(`turnover:${may.id}`)
+    assert.ok(mayTask)
+    const mayWakeIndex = queue.pending.findIndex(({ body }) => body.type === 'stay.changed' && body.booking_id === may.id)
+    assert.notEqual(mayWakeIndex, -1)
+    const [mayWake] = queue.pending.splice(mayWakeIndex, 1)
+    assert.ok(mayWake?.body.type === 'stay.changed' && mayWake.body.task_ids.includes(mayTask.id))
+    const sessionId = await db.prepare('SELECT id FROM session WHERE userId = ?').bind(cook.userId).first<string>('id')
+    assert.ok(sessionId)
+    const device = { kind: 'apns', token: 'ab'.repeat(32), environment: 'sandbox' } as const
+    const deviceOwner = { userId: cook.userId, sessionId }
+    const { tasks: cookAlerts } = await getNotificationPreferences(db, cook.userId)
+    await registerDevice(db, { ...device, ...deviceOwner })
+    await setNotificationPreference(db, env, cook.userId, 'tasks', { email: false, whatsapp: false, push: true })
+    const [firstMayDelivery] = await Promise.allSettled([queue.deliver(env, mayWake)])
     const mayThread = (await teamThreads(cook)).find(item => item.booking_id === may.id)!
-    assert.equal((await automatic(mayThread.id)).length, 1)
+    const mayPosts = await automatic(mayThread.id)
+    assert.equal(mayPosts.length, 1)
+    assert.equal(mayPosts[0]!.key, jobKey(mayTask))
+    const mayPage = await conversationPageFor(db, env, cook, mayThread.id)
+    const mayPost = mayPage.entries.find(entry => entry.type === 'message' && entry.job)
+    assert.ok(mayPost?.type === 'message')
+    assert.equal(mayPage.job_actions?.[mayPost.id], mayTask.id)
+    assert.deepEqual(mayPost.deliveries.map(({ channel, status }) => [channel, status]), [['push', 'failed']])
+    const mayAlerts = db.prepare(`SELECT id, channel, provider, status, error, provider_message_id, updated_at
+      FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' ORDER BY id`).bind(mayPost.id)
+    const mayReceipts = (await mayAlerts.all()).results
+    const apnsFailure = 'APNS_CONFIG_REQUIRED: APNS_KEY_ID is not configured for APNs delivery'
+    assert.deepEqual(mayReceipts.map(({ channel, provider, status, error, provider_message_id }) => ({ channel, provider, status, error, provider_message_id })), [{
+      channel: 'push', provider: 'apns', status: 'failed', error: apnsFailure, provider_message_id: null,
+    }])
+    assert.ok(firstMayDelivery.status === 'rejected', 'the queue must reject the first delivery after the assignment push fails')
+    assert.ok(firstMayDelivery.reason instanceof AggregateError)
+    const [mayNotificationFailure] = firstMayDelivery.reason.errors
+    assert.ok(mayNotificationFailure instanceof AggregateError && mayNotificationFailure.cause instanceof Error)
+    assert.equal(mayNotificationFailure.cause.message, `Push delivery failed: ${apnsFailure}`)
+    assert.ok(queue.pending.includes(mayWake))
+    await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:00'))
+    assert.deepEqual(await automatic(mayThread.id), mayPosts)
+    assert.deepEqual((await conversationPageFor(db, env, cook, mayThread.id)).job_actions, mayPage.job_actions)
+    assert.deepEqual((await mayAlerts.all()).results, mayReceipts, 'redelivery leaves the original failed alert untouched')
+    await unregisterDevice(db, device, deviceOwner)
+    await setNotificationPreference(db, env, cook.userId, 'tasks', cookAlerts)
+
+    // A cancelled stay cancels its job in the conversation at once.
     await cancelStay(db, env, manager, may.id, { version: may.version, reason: 'Guest asked', financial_writes_allowed: false })
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:05'))
     assert.deepEqual((await automatic(mayThread.id)).map(message => message.key), [jobKey({ id: (await taskRow(`turnover:${may.id}`))!.id, product_id: cabin.id }), `cancelled:${(await taskRow(`turnover:${may.id}`))!.id}`])

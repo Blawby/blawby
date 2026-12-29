@@ -1935,7 +1935,7 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
     })
     return checkAssignmentEmailOutcome(outcome)
   }
-  await notification?.send(input.pendingEmailId)
+  await notification?.send(input.pendingEmailId ? 'assignment' : 'message', input.pendingEmailId)
 }
 
 /** Resolve the recipients before making a new assignment actionable. */
@@ -1967,14 +1967,14 @@ export async function prepareTeamMessageNotification(env: NotificationEnv, db: D
       id: threadDelivery(context, 'owner_alert', 'email', 'team_message', email).idempotencyKey,
       channel: 'email', provider: emailProvider(env), purpose: 'owner_alert',
     } as const : undefined,
-    send: async (pendingEmailId?: string) => {
+    send: async (kind: 'assignment' | 'message', pendingEmailId?: string) => {
       const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
         organizationId: input.organizationId, organizationName: organization.name, pendingEmailId,
         context, template: 'team_message', pushTemplate: 'team_message',
         whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId }, message,
         target: { kind: 'team', conversation_id: input.threadId },
       })))
-      const reportFailures = pendingEmailId ? raiseFailures : raiseUnrecordedOwnerAlertFailures
+      const reportFailures = kind === 'assignment' ? raiseFailures : raiseUnrecordedOwnerAlertFailures
       reportFailures('notifyTeamMessage', `team thread ${input.threadId}`, results.map(result => ({ result, task: 'teamMessage' })))
     },
   }

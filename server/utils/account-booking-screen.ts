@@ -98,9 +98,10 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (messages) add({ id: 'message', group: 'support', label: isStay ? tx('stay.message_host') : t('message'), icon: 'i-lucide-message-circle', to: messages })
     if (phone) add({ id: 'call', group: 'support', label: isStay ? t('call_value_1', { value_1: tx('vertical.host_noun') }) : t('call'), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
     const hostName = rows.find(row => row.id === 'host')?.label
-    if (hostName) labels.host = isStay ? t('hosted_by_value_1', { value_1: hostName }) : hostName
+    const hostSummary = hostName && (isStay ? t('hosted_by_value_1', { value_1: hostName }) : hostName)
+    if (isStay && hostSummary) labels.host = hostSummary
     const summary = rows.find(row => row.id === 'summary')
-    if (summary && labels.host) summary.summary = [labels.host, summary.summary].filter(Boolean).join('\n')
+    if (summary && hostSummary) summary.summary = [hostSummary, summary.summary].filter(Boolean).join('\n')
     const guest = rows.find(row => row.id === 'guest')
     if (summary && guest) Object.assign(summary, { avatars: [{ label: guest.label, image: guest.image ?? null }], ...(party && party.count > 1 ? { avatars_more: { label: `+${party.count - 1}`, spoken: party.label } } : {}) })
     // Shortcuts under the dates to each section the reservation has, as Vue's: each scrolls to its section.

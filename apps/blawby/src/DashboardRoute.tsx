@@ -79,7 +79,7 @@ function NativeRoute() {
   const url = dashboardAddress(name, useLocalSearchParams())
   const activeScope = usePathname().split('/')[2]
   const covered = !useIsFocused()
-  const state = useNavigationState(state => state)
+  const state = useNavigationState((state: NavigationState<Record<string, { scope: string }>>) => state)
   const { width } = useWindowDimensions()
   const [openedCompact] = useState(width < dashboardWidths.lg)
   const [writing] = useState(createWriting)
@@ -92,8 +92,13 @@ function NativeRoute() {
     if (revealPair) router.dismiss()
   }, [revealPair])
   const scope = url.split('?')[0]?.split('/')[2]
+  const visitIndex = state.routes.findIndex(route => route.key === key)
+  const visitScope = state.routes[visitIndex]?.params.scope
+  // A new push into a workspace keeps only the contiguous visits beneath it mounted.
+  const inActiveWorkspace = scope === activeScope
+    && state.routes.slice(visitIndex + 1, state.index + 1).every(route => route.params.scope === visitScope)
   // A covered workspace's dialog gets its dismissal callback before the workspace unmounts.
-  const showVisit = !covered || scope === activeScope || modalShown
+  const showVisit = !covered || inActiveWorkspace || modalShown
     || (activeScope === 'account' && state.routes[accountMenuOpener(state)]?.key === key)
   const [linkFailure, setLinkFailure] = useState<{ cause: unknown }>()
   useLayoutEffect(() => {

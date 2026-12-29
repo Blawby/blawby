@@ -24,7 +24,8 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, STAY_AVAILABILITY_FIELDS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
-import { d1JsonStringSet, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, selectedColumnNames, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { payments as paymentsTable } from '~/server/db/schema'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
@@ -4043,11 +4044,12 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
   const owned = ownedDirectStayQuery(organization, boundTerm(stayId), buyerUserId, true)
   const queries: BatchQuery[] = [
     { query: `WITH owned_stay AS (${owned.query})
-        SELECT owned_stay.*, config.product_id IS NOT NULL AS has_cancellation_home, config.check_in_time
+        SELECT ${selectedColumnNames(owned.query).map(column => `owned_stay.${column}`).join(', ')},
+          config.product_id IS NOT NULL AS has_cancellation_home, config.check_in_time
         FROM owned_stay LEFT JOIN product_booking_configs config
           ON config.organization_id = ${organization.sql} AND config.product_id = owned_stay.product_id`, params: [...owned.params, ...organization.params] },
     { query: `WITH owned_stay AS (${owned.query})
-        SELECT * FROM payments WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
+        SELECT ${tableColumnsSql(paymentsTable, 'p')} FROM payments p WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
           AND subject_id IN (SELECT id FROM owned_stay) AND captured_amount > 0 ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
   ]
   return { queries, read }
@@ -4244,33 +4246,37 @@ export interface GuestStay {
 export function prepareGuestStay(account: string | BatchQuery, activityId: string) {
   const now = new Date()
   const buyer = typeof account === 'string' ? { sql: '?', params: [account] } : { sql: account.query, params: account.params ?? [] }
-  // The conversation's current guest is the account, as ownedBuyerRequest holds it, in every statement.
-  const ownership = `FROM conversations r JOIN bookings s ON s.id = r.booking_id AND s.organization_id = r.organization_id
-     WHERE r.id = ? AND r.kind = 'booking' AND s.user_id = ${buyer.sql} AND r.user_id = s.user_id AND ${CURRENT_GUEST_SQL('r')} AND s.owner = 'app' AND s.product_session_id IS NULL`
-  const guestStay = { query: `SELECT s.id, s.organization_id, s.product_id ${ownership}`, params: [activityId, ...buyer.params] }
   const organization = '(SELECT organization_id FROM guest_stay)'
   const stayId = '(SELECT id FROM guest_stay)'
   const home = prepareStayReservationHome({ organizationId: { sql: organization }, productId: { sql: '(SELECT product_id FROM guest_stay)' } })
   const paid = prepareOwnedPaidStay({ sql: organization, params: [] }, { sql: stayId, params: [] }, buyer)
   const agreement = agreementQueries({ booking: { sql: stayId, params: [] }, organization: { sql: organization, params: [] } }, true)
-  const queries: BatchQuery[] = [{
-    query: `SELECT s.id, r.id AS conversation_id, s.organization_id, s.product_id,
+  // An empty owned-stay selection produces no outer row, so a timed booking never evaluates the stay facts.
+  const merged = mergeStatements(null, [
+    { query: 'SELECT organization_id, paid_online, payment_processing FROM guest_stay' },
+    stayDetailSelection({ query: organization }, { query: stayId }, true),
+    ...home.queries, ...paid.queries, ...agreement,
+  ], [{
+    query: `guest_stay AS MATERIALIZED (
+      SELECT s.id, s.organization_id, s.product_id,
            EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND captured_amount > 0
              AND json_extract(price_snapshot_json, '$.rent_link') IS NOT 1) AS paid_online,
            CASE WHEN s.status='pending' AND ${stayRequestRespondBySql('s')} IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql('r.id')}) ELSE 0 END AS payment_processing
-      ${ownership}`,
+      FROM conversations r JOIN bookings s ON s.id = r.booking_id AND s.organization_id = r.organization_id
+      WHERE r.id = ? AND r.kind = 'booking' AND s.user_id = ${buyer.sql} AND r.user_id = s.user_id AND ${CURRENT_GUEST_SQL('r')}
+        AND s.owner = 'app' AND s.product_session_id IS NULL)`,
     params: [now.toISOString(), activityId, ...buyer.params],
-  }, ...[stayDetailSelection({ query: organization }, { query: stayId }, true), ...home.queries, ...paid.queries, ...agreement]
-    .map(query => withCte('guest_stay', guestStay, query))]
-  return { queries, read }
+  }], ['guest_stay'])
+  return { queries: [merged.query], read }
 
-  async function read(env: CloudflareEnv, [ownedRows, detailRows, ...rows]: Awaited<ReturnType<typeof executeBatch>>, viewer: { userId: string; verifiedEmail: string | null }): Promise<GuestStay> {
+  async function read(env: CloudflareEnv, [snapshot]: D1Result[], viewer: { userId: string; verifiedEmail: string | null }): Promise<GuestStay> {
+    if (!snapshot!.results.length) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
+    const [ownedRows, detailRows, ...rows] = merged.read(snapshot!)
     const buyerUserId = viewer.userId
     const homeRows = rows.slice(0, home.queries.length)
     const paidRows = rows.slice(home.queries.length, home.queries.length + paid.queries.length)
     const agreementRows = rows.slice(home.queries.length + paid.queries.length)
-    const owned = ownedRows!.results[0] as { id: string; conversation_id: string; organization_id: string; product_id: string; paid_online: number; payment_processing: number } | undefined
-    if (!owned) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
+    const owned = ownedRows!.results[0] as { organization_id: string; paid_online: number; payment_processing: number }
     // Whether the home is cleaned is the team's, never the guest's.
     const { readiness: _readiness, ...stay } = stayDetailFrom({ organizationId: owned.organization_id, actorId: buyerUserId, manage: true }, detailRows!.results[0])
     if (stay.user_id !== buyerUserId || isChannelManagedStay(stay)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')

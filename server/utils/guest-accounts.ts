@@ -1,4 +1,4 @@
-import { linkGuestConversationSeats, transferBookingGuestSeat } from '~/server/domain/conversation-participants'
+import { bookingGuestSeat, linkGuestConversationSeats } from '~/server/domain/conversation-participants'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 
 /**
@@ -60,7 +60,7 @@ function claimUnownedBookingsQueries({ user, email }: AccountTerm, now: string):
     params: [...user.params ?? [], ...scope.params],
   })
   return [
-    ...transferBookingGuestSeat(scope, user, now),
+    bookingGuestSeat(scope, user, now),
     claim('messages', 'author_user_id', 'conversation_id', 'id', "AND author_kind = 'guest'"),
     claim('review_requests', 'user_id', 'booking_id', 'booking_id'),
     claim('reviews', 'user_id', 'booking_id', 'booking_id', "AND source = 'direct'"),

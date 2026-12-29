@@ -1,7 +1,7 @@
 import { canGrantListingAccess, listingLevelSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import type { StoredListingAccess } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishAccessInvalidation, publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { conversationAccessDenied, conversationMemberSql, conversationProductSql, CURRENT_GUEST_SQL, guestConversationSql } from '~/server/domain/conversations'
 import { hashIdentifier } from '~/server/utils/hourly-rate-limit'
@@ -52,24 +52,26 @@ export function sessionConversationQueries(organizationId: string, bookingId: st
   }, initialConversationParticipants(id, organizationId), initialListingParticipants(organizationId, id)]
 }
 
-/** Attach a booking account and remove any former guest seat in the same write batch. */
-export function transferBookingGuestSeat(scope: BatchQuery, userId: string | BatchQuery, now: string): BatchQuery[] {
-  const where = `${GUEST_THREAD} AND (${scope.query})`
-  const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
-  return [{
+export function bookingGuestSeat(scope: BatchQuery, userId: string | BatchQuery, now: string): BatchQuery {
+  const user = bound(userId)
+  return {
     query: `INSERT INTO conversation_participants (conversation_id, organization_id, user_id, role, last_read_message_id, created_at)
       SELECT c.id, c.organization_id, ${user.query}, 'guest', former.last_read_message_id, ? FROM conversations c
       LEFT JOIN conversation_participants former ON former.conversation_id = c.id AND former.user_id = c.user_id AND former.role = 'guest'
-      WHERE ${where}
+      WHERE ${GUEST_THREAD} AND (${scope.query})
       ON CONFLICT (conversation_id, user_id) DO UPDATE SET role = 'guest', host_listing_id = NULL,
         last_read_message_id = CASE WHEN conversation_participants.role = 'guest' THEN conversation_participants.last_read_message_id ELSE excluded.last_read_message_id END,
         archived_at = CASE WHEN conversation_participants.role = 'guest' THEN conversation_participants.archived_at ELSE NULL END`,
-    params: [...user.params ?? [], now, ...(scope.params ?? [])],
-  }, {
-    query: `DELETE FROM conversation_participants WHERE role = 'guest' AND user_id <> ${user.query}
-      AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = conversation_participants.conversation_id
-        AND c.user_id = conversation_participants.user_id AND ${where})`,
-    params: [...user.params ?? [], ...(scope.params ?? [])],
+    params: [...user.params, now, ...(scope.params ?? [])],
+  }
+}
+
+/** A checkout transfer also removes the former guest from the same conversation. */
+export function transferBookingGuestSeat(scope: BatchQuery, userId: string, now: string): BatchQuery[] {
+  return [bookingGuestSeat(scope, userId, now), {
+    query: `DELETE FROM conversation_participants WHERE role = 'guest' AND user_id <> ?
+      AND (conversation_id, user_id) IN (SELECT c.id, c.user_id FROM conversations c WHERE ${GUEST_THREAD} AND (${scope.query}))`,
+    params: [userId, ...(scope.params ?? [])],
   }]
 }
 

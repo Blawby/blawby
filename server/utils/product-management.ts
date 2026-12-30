@@ -1075,6 +1075,13 @@ export function organizationProductFactsFrom(organizationId: string, row: { defa
   return { currency: checkedOrganizationCurrency(organizationId, row.default_currency), kinds: VERTICAL_PRODUCT_KINDS[normalizeVertical(row.vertical) as OrganizationVertical] }
 }
 
+/** A business offers the kinds its vertical sells: a restaurant has no practice areas, a law firm no dishes. */
+export function requireOfferedKind(organization: OrganizationProductFacts, kind: ProductKind, locale = 'en') {
+  if (organization.kinds.includes(kind)) return
+  throw new HTTPError({ statusCode: 400, statusMessage: platformText(locale, 'cms.kind_outside_vertical', { value_1: productKindLabels(locale)[kind] }),
+    data: { code: 'PRODUCT_KIND_OUTSIDE_VERTICAL', field: 'kind', kinds: organization.kinds } })
+}
+
 export async function organizationProductFacts(db: DbClient, organizationId: string): Promise<OrganizationProductFacts> {
   return organizationProductFactsFrom(organizationId, await queryFirst<{ default_currency: string; vertical: string }>(db, ORGANIZATION_PRODUCT_FACTS_SQL, [organizationId]) ?? undefined)
 }
@@ -1438,11 +1445,7 @@ async function planProduct(
   try { kind = assertProductKind(input.kind); validateProductDetails(kind, input.details ?? {}) }
   catch (error) { if (!(error instanceof ProductDetailError)) throw error; invalid(error.message) }
   const organization = context.organization ?? await organizationProductFacts(db, organizationId)
-  // A business offers the kinds its vertical sells: a restaurant has no practice areas, a law firm no dishes.
-  if (!organization.kinds.includes(kind)) {
-    throw new HTTPError({ statusCode: 400, statusMessage: platformText(context.locale ?? 'en', 'cms.kind_outside_vertical', { value_1: productKindLabels(context.locale ?? 'en')[kind] }),
-      data: { code: 'PRODUCT_KIND_OUTSIDE_VERTICAL', field: 'kind', kinds: organization.kinds } })
-  }
+  requireOfferedKind(organization, kind, context.locale)
   const name = requireTrimmedProductString(input.name, 'name', PRODUCT_LIMITS.name)
   const variants = input.variants === undefined
     ? [{ name, sku: null, active: true, sort_order: 0, ...validateVariantGoods({}, 'variants[0]') } satisfies NormalizedProductVariant]

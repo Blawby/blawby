@@ -1177,7 +1177,13 @@ test('every workspace adds and retypes only the kinds its vertical sells, and an
       await retypes(typeOffers)
       await wholePicture(page, info, `offering-kind-${key}`)
     } finally {
-      if (added) expect((await page.request.delete(`${api}/${added}`)).status()).toBe(200)
+      if (added) {
+        expect((await page.request.delete(`${api}/${added}`)).status()).toBe(200)
+        // Read back through the workspace's catalog: the product added for this check is gone.
+        const listed = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_products', args: { organization_id: tenant.organizationId, kind: retyped } })
+        expect(listed.status()).toBe(200)
+        expect(JSON.stringify(await listed.json())).not.toContain(added)
+      }
     }
   }
 

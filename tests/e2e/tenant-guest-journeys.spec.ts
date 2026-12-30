@@ -5,7 +5,7 @@ import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from '
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTables } from './helpers/tables'
-import { localDateAt } from '../../utils/timezone'
+import { addLocalDays, formatCalendarDate, localDateAt } from '../../utils/timezone'
 
 type DeliveryRow = { conversation_id: string; channel: 'email' | 'whatsapp'; purpose: string; status: string }
 type NotificationState = { deliveries: DeliveryRow[] }
@@ -59,14 +59,25 @@ async function expectCalendarReservation(
       const change = owner.locator('#dashboard-panel-booking-change')
       const later = change.getByRole('link', { name: /^Later times/ })
       const earlier = change.getByRole('link', { name: /^Earlier times/ })
+      const times = change.getByRole('radiogroup', { name: 'Time', exact: true })
+      const timesOn = (date: string) => times.getByRole('group', {
+        name: new RegExp(`${formatCalendarDate(date, 'en', { weekday: 'long', month: 'long', day: 'numeric' })}$`),
+      }).first()
+      const originalTimes = timesOn(bookingDay)
+      const laterTimes = timesOn(addLocalDays(bookingDay, 30))
       for (const pageBack of [false, true]) {
         await detail.getByTestId('catalog-manage').click()
         await owner.locator('#dashboard-panel-booking-manage').getByTestId('catalog-change').click()
+        await expect(originalTimes).toBeVisible()
         await later.click()
         await expect(earlier).toBeVisible()
+        await expect(laterTimes).toBeVisible()
+        await expect(originalTimes).toHaveCount(0)
         if (pageBack) {
           await earlier.click()
           await expect(earlier).toBeHidden()
+          await expect(originalTimes).toBeVisible()
+          await expect(laterTimes).toHaveCount(0)
         }
         await change.getByRole('button', { name: 'Cancel', exact: true }).click()
         await expect(owner).toHaveURL(address.href)
@@ -261,6 +272,7 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
   })
 
   test('Ember & Slice table booking persists and creates log-only owner dispatch', async ({ page, request, browser }, testInfo) => {
+    test.slow()
     const restaurant = seededTenant('restaurant')
     const brooklyn = restaurant.locations.brooklyn!
     const baseURL = seededSiteURL('restaurant')

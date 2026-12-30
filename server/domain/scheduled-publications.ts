@@ -85,16 +85,15 @@ export function publicationInProgress(): never {
 }
 
 export async function schedulePostPublication(env: CloudflareEnv, organizationId: string, id: string, updatedAt: string, publishedAt: string, targets: PublishTarget[], actorId: string | null) {
-  const now = Date.now()
-  requireFuturePublication(publishedAt, now)
+  requireFuturePublication(publishedAt)
   const [saved] = await executeBatch(env.DB, [{
     query: `UPDATE content_documents SET metadata_json = json_set(metadata_json, '${schedulePath}', json(?)), updated_by = ?,
         updated_at = MAX(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
       WHERE organization_id = ? AND id = ? AND kind = 'social_post' AND row_role = 'root' AND updated_at = ?
-        AND (${statusSql} IS NOT 'scheduled' OR ${instantSql} > ?)
+        AND (${statusSql} IS NOT 'scheduled' OR ${instantSql} > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       RETURNING updated_at`,
     params: [JSON.stringify({ status: 'scheduled', published_at: publishedAt, targets, actor_user_id: actorId }), actorId,
-      organizationId, id, updatedAt, new Date(now).toISOString()],
+      organizationId, id, updatedAt],
   }, discardInstagramPreparation(organizationId, id)])
   const row = saved!.results[0] as { updated_at: string } | undefined
   if (!row) throw new HTTPError({ statusCode: 409, message: 'The post changed or has already started publishing' })
@@ -108,15 +107,15 @@ function discardInstagramPreparation(organizationId: string, id: string): BatchQ
 }
 
 export async function cancelScheduledPublication(env: CloudflareEnv, organizationId: string, id: string, updatedAt: string, kind?: Document['kind']) {
-  const now = new Date().toISOString()
   const [saved] = await executeBatch(env.DB, [{ query: `
     UPDATE content_documents
     SET metadata_json = json_set(metadata_json, '${schedulePath}.status', 'cancelled',
       '${schedulePath}.published_at', ${instantSql}),
       published_at = CASE kind WHEN 'article' THEN NULL ELSE published_at END,
       updated_at = MAX(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
-    WHERE organization_id = ? AND id = ? AND (? IS NULL OR kind = ?) AND ${scheduledPublicationSql} AND updated_at = ? AND ${instantSql} > ?
-    RETURNING id, updated_at`, params: [organizationId, id, kind ?? null, kind ?? null, updatedAt, now] }, discardInstagramPreparation(organizationId, id)])
+    WHERE organization_id = ? AND id = ? AND (? IS NULL OR kind = ?) AND ${scheduledPublicationSql} AND updated_at = ?
+      AND ${instantSql} > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    RETURNING id, updated_at`, params: [organizationId, id, kind ?? null, kind ?? null, updatedAt] }, discardInstagramPreparation(organizationId, id)])
   const cancelled = saved!.results[0] as { id: string; updated_at: string } | undefined
   if (!cancelled) throw new HTTPError({ statusCode: 409, message: 'The publication changed or has already started' })
   await refreshPublicationWake(env, organizationId)

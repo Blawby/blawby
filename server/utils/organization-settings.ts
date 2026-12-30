@@ -35,7 +35,8 @@ import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/cont
 import { recentPostCardsQuery } from '~/server/utils/post-management'
 import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
-import { newsletterOrganizationQuery, newsletterIndexCount, type NewsletterOrganization } from '~/server/domain/newsletter'
+import { newsletterOrganizationQuery, type NewsletterOrganization } from '~/server/domain/newsletter'
+import { readNewsletterSettings } from '~/shared/newsletter'
 import { isEmailAddress } from '~/shared/email-address'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
@@ -146,13 +147,14 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
     : { query: `SELECT status, COUNT(*) AS count FROM career_jobs WHERE organization_id = ${organizationId.sql} GROUP BY status` }
   return {
     queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId), careersQuery],
-    async read(rows: D1Result[], slug: string, locale: string, newsletterSummary?: { contacts: number | null }) {
+    read(rows: D1Result[], slug: string, locale: string) {
       const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
       const saved = settings.read(rows.slice(0, settings.queries.length))
       const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -4), saved.id)
       const articles = recentArticleCards(rows.at(-4)!.results)
       const posts = rows.at(-3)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
-      const newsletter = newsletterSummary ?? { contacts: await newsletterIndexCount(env, rows.at(-2)!.results[0] as NewsletterOrganization) }
+      // The sending address the business saved; its contacts and consent stay in Resend and are not read on this screen.
+      const newsletter = readNewsletterSettings((rows.at(-2)!.results[0] as NewsletterOrganization).newsletter_json)
       const careerCounts = rows.at(-1)!.results as Array<{ status: string; count: number }>
       const openCount = careerCounts.find(row => row.status === 'published')?.count ?? 0
       const totalCount = careerCounts.reduce((total, row) => total + row.count, 0)
@@ -163,7 +165,7 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
         pages: titles(pageRows) || t('no_pages_yet'),
         blog: titles(articles) || t('no_articles_published_yet'),
         careers: totalCount ? t('open_positions_value_1_listings_value_2', { value_1: openCount, value_2: totalCount }) : t('no_job_listings_yet'),
-        newsletter: newsletter.contacts === null ? t('newsletter_not_set_up') : t('newsletter_contacts_value_1', { value_1: newsletter.contacts }),
+        newsletter: newsletter?.from_email ?? t('newsletter_not_set_up'),
         posts: titles(posts) || (posts[0] ? t('social_posts_value_1', { value_1: posts[0].total }) : t('no_social_posts_published_yet')),
         qa: t('questions_and_answers_on_your_website'),
       }
@@ -172,7 +174,7 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
         success: true, settings: saved,
         pages: pageRows,
         source_locale,
-        articles, posts, newsletter,
+        articles, posts,
         content_editors: websiteContentEditors.map(({ id, route }) => ({
           id, label: labels[id], summary: summaries[id], to: `/dashboard/${encodeURIComponent(slug)}/website/${route}`,
         })),

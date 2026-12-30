@@ -6,7 +6,7 @@ import Svg, { Path } from 'react-native-svg'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import type { Href } from 'expo-router'
-import { router } from 'expo-router/build/imperative-api'
+import { useRouter } from 'expo-router/build/hooks/useRouter'
 import type { InvitationScreen } from '../../../shared/auth/invitation'
 import { authClient } from '../src/auth'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -169,6 +169,7 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
 
 /** The link remains open when Better Auth replaces a different account's session. */
 export function InvitationSignIn({ id, deliveryRef, screen, refresh }: { id?: string; deliveryRef?: string; screen: InvitationScreen; refresh: () => Promise<void> }) {
+  const router = useRouter()
   const dark = useColorScheme() === 'dark'
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

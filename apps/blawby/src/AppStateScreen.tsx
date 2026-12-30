@@ -3,7 +3,7 @@ import { ActivityIndicator, Linking, Platform, Pressable, useColorScheme, useWin
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
-import { router } from 'expo-router/build/imperative-api'
+import { useRouter } from 'expo-router/build/hooks/useRouter'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, ShellNav } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
@@ -33,13 +33,18 @@ export function OfflineScreen({ retry }: { retry(): void }) {
   </SafeAreaView>
 }
 
-function StateScreen({ title, detail, label, action, back, testID }: { title: string; detail?: string; label: string; action(): void; back?: string; testID: string }) {
+function StateScreen({ title, detail, label, action, back, testID }: { title: string; detail?: string; label: string; action: 'back' | (() => void); back?: string; testID: string }) {
+  const router = useRouter()
+  const goBack = () => {
+    if (router.canGoBack()) router.back()
+    else void platform.land(Platform.OS === 'web' ? buildPostLoginUrl() : '/', router)
+  }
   const ink = useInk()
   return <View testID={testID} style={{ flex: 1, gap: 16, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: ink.background }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
     {detail ? <Text style={{ color: ink.secondary, textAlign: 'center' }}>{detail}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
-      <Pressable accessibilityRole="button" onPress={action} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
+      <Pressable accessibilityRole="button" onPress={action === 'back' ? goBack : action} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
         <Text style={{ color: ink.background, fontWeight: '600' }}>{label}</Text>
       </Pressable>
       {back ? <Pressable accessibilityRole="button" testID="app-state-back" onPress={goBack} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
@@ -55,14 +60,8 @@ export function UpdateRequiredScreen() {
   return <StateScreen testID="app-update-required" title={title} detail={detail} label={action} action={() => void Linking.openURL('https://apps.apple.com/app/id6823834381')} />
 }
 
-/** Where the person came from, else where their session opens: the app's start (app/index.tsx) and the browser's post-login route each open the business the session belongs in. */
-function goBack() {
-  if (router.canGoBack()) router.back()
-  else void platform.land(Platform.OS === 'web' ? buildPostLoginUrl() : '/')
-}
-
 export function InvitationUnavailableScreen({ title }: { title: string }) {
-  return <StateScreen testID="invitation-unavailable" title={title} label={appWords().back} action={goBack} />
+  return <StateScreen testID="invitation-unavailable" title={title} label={appWords().back} action="back" />
 }
 
 /**
@@ -131,6 +130,7 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo, detail }
   const session = authClient.useSession()
   const { workspace, ready, failure } = useWorkspace(businessMissing || scope === 'account' ? null : scope ?? null, session.data?.session && { ...session.data.session, ...businessMissing && { activeOrganizationId: null } })
   const ink = useInk()
+  const router = useRouter()
   const [switchFailure, setSwitchFailure] = useState(false)
   if (failure) throw failure.cause
   const to = returnTo ?? (businessMissing ? '/dashboard/select-organization' : scope && scope !== 'account' ? `/dashboard/${scope}` : workspace?.sections[0]?.to ?? '/dashboard/account')
@@ -147,7 +147,7 @@ export function NotFoundScreen({ businessMissing = false, to: returnTo, detail }
     {ready && workspace ? <View><ShellNav workspace={workspace} tabs={businessMissing ? [] : workspace.sections} ink={ink} origin={apiBaseUrl} go={go} intent={() => {}} /></View> : null}
     {ready ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <NotFound ink={ink} origin={apiBaseUrl} title={words.notFound} detail={detail ?? words.notFoundDetail}
-        back={{ label: businessMissing ? words.businessUnavailable.action : words.back, go: () => { if (to === pathname) void platform.land(to); else go(to) } }} />
+        back={{ label: businessMissing ? words.businessUnavailable.action : words.back, go: () => { if (to === pathname) void platform.land(to, router); else go(to) } }} />
       {switchAccount && <Pressable accessibilityRole="link" style={{ padding: 12 }} onPress={() => {
         if (Platform.OS === 'web') window.location.assign(teamThreadAccountSwitchUrl(window.location.pathname + window.location.search) ?? switchAccount)
         else void switchOnWeb(new URL(switchAccount, apiBaseUrl).href)

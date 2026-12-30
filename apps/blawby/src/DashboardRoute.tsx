@@ -5,7 +5,7 @@ import { SafeAreaInsetsContext, SafeAreaView, useSafeAreaInsets } from 'react-na
 import type { Href, NavigationState } from 'expo-router'
 import { useLocalSearchParams } from 'expo-router/build/hooks/useLocalSearchParams'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
-import { router } from 'expo-router/build/imperative-api'
+import { useRouter } from 'expo-router/build/hooks/useRouter'
 import { useNavigationState } from 'expo-router/build/react-navigation/core/useNavigationState'
 import { usePreventRemove } from 'expo-router/build/react-navigation/core/usePreventRemove'
 import { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
@@ -42,6 +42,7 @@ function leavingFor(state: NavigationState, action: { type: string; payload?: ob
 
 /** The focused route attaches the layout's pending edits to Expo Router's removal and browser unload handling. */
 function HeldWriting({ state, writing, covered }: { state: NavigationState; writing: ReturnType<typeof createWriting>; covered?: boolean }) {
+  const router = useRouter()
   const held = useSyncExternalStore(writing.subscribe, writing.held, () => false)
   const release = usePreventRemove(held && !covered, ({ data, repeat }) => {
     const target = leavingFor(state, data.action)
@@ -75,6 +76,7 @@ function WebRoute() {
 }
 
 function NativeRoute() {
+  const router = useRouter()
   const { key, name } = useRoute()
   const url = dashboardAddress(name, useLocalSearchParams())
   const activeScope = usePathname().split('/')[2]
@@ -90,7 +92,7 @@ function NativeRoute() {
     && !modalShown && !writing.held() && reservationOpener(state) !== undefined
   useLayoutEffect(() => {
     if (revealPair) router.dismiss()
-  }, [revealPair])
+  }, [revealPair, router])
   const scope = url.split('?')[0]?.split('/')[2]
   const visitIndex = state.routes.findIndex(route => route.key === key)
   const visitScope = state.routes[visitIndex]?.params.scope
@@ -118,7 +120,7 @@ function NativeRoute() {
       }
     })
     return () => { focused = false; unlisten() }
-  }, [covered, url, writing])
+  }, [covered, url, writing, router])
   if (linkFailure) throw linkFailure.cause
   return <>
     <HeldWriting state={state} writing={writing} covered={covered} />
@@ -144,6 +146,7 @@ export function DashboardRoute(props: DashboardRouteProps) {
 }
 
 function DashboardContent({ url, covered = false, state, writing, visit }: DashboardRouteProps) {
+  const router = useRouter()
   const [pathname, search] = url.split('?') as [string, string?]
   const query = Object.fromEntries(new URLSearchParams(search))
   const session = authClient.useSession()
@@ -162,16 +165,16 @@ function DashboardContent({ url, covered = false, state, writing, visit }: Dashb
   }, [pushUserId, visibleBusinessId])
   const stack = useRef(state)
   stack.current = state
-  const leave = useCallback((to: string) => dismiss(stack.current, to), [])
+  const leave = useCallback((to: string) => dismiss(router, stack.current, to), [router])
   const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, workspaceReady: ready, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
   const org = levels.at(-1)?.org ?? null
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
-  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here, stack, writing }), loaded: (document: Parameters<typeof shell.loaded>[0]) => {
+  const host = useMemo(() => ({ ...createHost(router, { org, organizationId: routed?.id ?? null, userId: user?.id, here, stack, writing }), loaded: (document: Parameters<typeof shell.loaded>[0]) => {
     shell.loaded(document)
     if (routed && typeof document.has_today_work === 'boolean') readTodayWork(routed.id, document.has_today_work)
-  } }), [org, routed?.id, user?.id, writing])
+  } }), [org, routed?.id, user?.id, writing, router])
   const insets = useSafeAreaInsets()
   const words = useMemo(appWords, [])
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])

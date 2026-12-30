@@ -21,7 +21,7 @@
           </span>
           <div>
             <h3 class="text-lg font-bold text-default mb-1">{{ item.question }}</h3>
-            <p class="text-[10px] text-muted font-bold uppercase tracking-widest">
+            <p v-if="isGuestQuestion(item)" class="text-[10px] text-muted font-bold uppercase tracking-widest">
               {{ $t('site.qa.asked_by', { author: item.question_author || $t('site.qa.guest'), date: formatDate(item.question_date || item.created_at) }) }}
             </p>
           </div>
@@ -63,6 +63,7 @@
 
 <script setup>
 import AppSection from '~/components/ui/AppSection.vue'
+import { isGuestQuestion } from '~/utils/public-resource-contracts'
 
 const { localePath } = useI18n()
 

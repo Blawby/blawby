@@ -51,15 +51,37 @@ export type TextCommand = 'bold' | 'italic' | 'link' | 'paragraph' | 'heading_2'
 export interface TextMarks { bold: boolean; italic: boolean; link: boolean }
 const MENU_WIDTH = 216, MENU_HEIGHT = 276
 
+// These tags have the same representation in the editor's Markdown. Keep embeds,
+// tables and attributes that Markdown cannot represent in the source field.
+const TEXT_TAG = /^<\/?(?:p|strong|b|em|i|s|del|code|h[23]|blockquote|ul|ol|li|br|hr|a)\s*\/?>$/i
+const LINK_TAG = /^<a(?:\s+(?:href|title)=(?:"[^"]*"|'[^']*'))+\s*>$/i
+
+function canEditFormatted(editor: Editor, value: string, formatHtml: boolean | undefined): boolean {
+  if (editor.getMarkdown() === value) return true
+  if (!formatHtml) return false
+  const parser = editor.markdown!.instance
+  let hasHtml = false
+  let unsupported = false
+  parser.walkTokens(parser.lexer(value), token => {
+    if (token.type === 'table') unsupported = true
+    if (token.type !== 'html') return
+    hasHtml = true
+    if (token.raw.match(/<[^>]*>/g)?.some(tag => !TEXT_TAG.test(tag) && !LINK_TAG.test(tag))) unsupported = true
+  })
+  return hasHtml && !unsupported
+}
+
 /**
  * Markdown written as formatted text. TipTap with the extensions in rich-text-extensions, stored as the same Markdown, so a value opened and saved untouched is the value
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, canvas, run, onMarks, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, onCaret }: {
+export default function RichText({ label, canvas, formatHtml, run, onMarks, onBlockKey, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, sectionBoundaries, onChange, onFocusChange, onSplit, onSource, onFailure, onCaret }: {
   label: string
   /** Drawn as the text it is, with no frame or toolbar: "/" on an empty line lists `inserts`, and the formatting is run from outside. */
   canvas?: boolean
+  /** Display stored HTML using the editor schema. Only a user edit writes the serialized Markdown. */
+  formatHtml?: boolean
   /** The last command from outside, run once for each `n`; `caret` puts the cursor `at` a place in the text, counted from its end where it is negative. */
   run?: { n: number; command: TextCommand | 'caret'; at?: number }
   /** The formatting at the cursor, as it changes. */
@@ -82,7 +104,7 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
   onFocusChange?(active: boolean): Promise<void>
   /** Opens the section form with a draft split at the end of the selected top-level block. */
   onSplit(block: ArticleInsert, before: string, after: string): Promise<void>
-  /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
+  /** The stored Markdown holds what this editor cannot keep: it is edited as its source instead. */
   onSource(): Promise<void>
   /** The editor could not start: the field says so and cannot be saved. */
   onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
@@ -162,7 +184,7 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
       void onFailure(errorChainForTelemetry(cause, 'expo'))
       return
     }
-    if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }
+    if (!canEditFormatted(created, value, formatHtml)) { created.destroy(); void onSource(); return }
     setEditor(created)
     const unfollow = onCaret && followCaret(created, caret => { void onCaret(caret) })
     return () => { unfollow?.(); created.destroy() }
@@ -173,9 +195,9 @@ export default function RichText({ label, canvas, run, onMarks, onBlockKey, inva
     const echoed = reported.current.lastIndexOf(value)
     if (echoed >= 0) { reported.current = reported.current.slice(echoed); return }
     editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false })
-    if (editor.getMarkdown() !== value) { void onSource(); return }
+    if (!canEditFormatted(editor, value, formatHtml)) { void onSource(); return }
     reported.current = [value]
-  }, [editor, value])
+  }, [editor, value, formatHtml])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
   useEffect(() => { editor?.setOptions({ editorProps: editorProps() }) }, [editor, label, invalid, required, editable, describedBy, option])
   // The cursor stays in the writing while the arrows move down the menu.

@@ -763,15 +763,8 @@ export async function updateOrganizationSettingsFields(
     if (format !== undefined && format !== null && format !== 'modal' && format !== 'banner') {
       return { status: 400, data: { error: "Announcement format must be 'modal' or 'banner'" } }
     }
-    // A disabled announcement may be saved with a blank headline — the owner is turning it off,
-    // not necessarily deleting draft text they intend to re-enable later. It still has to be a
-    // string within the length limit either way: attemptOrganizationUpdate trims it unconditionally,
-    // and a missing/null headline would throw there rather than fail this validation cleanly.
     if (typeof headline !== 'string' || headline.trim().length > 120) {
       return { status: 400, data: { error: 'Announcement headline must be a string of 120 characters or fewer' } }
-    }
-    if (enabled !== false && !headline.trim()) {
-      return { status: 400, data: { error: 'Announcement headline is required' } }
     }
     if (description !== undefined && description !== null && (typeof description !== 'string' || description.trim().length > 500)) {
       return { status: 400, data: { error: 'Announcement description must be 500 characters or fewer' } }

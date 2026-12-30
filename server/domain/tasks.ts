@@ -273,14 +273,17 @@ type TurnoverChange = {
   before: Pick<StayWindow, 'product_id' | 'check_out_date'> & { actual_check_out_date?: string | null } | null
   after: StayWindow
   now: string
+  move_date?: string
 }
 
-export type TurnoverHomeClock = TurnoverHome & { arrival_days: string }
+export type TurnoverHomeClock = TurnoverHome & { arrival_days: string; previous_arrivals: string }
 
 const previousNightSql = `LEFT JOIN stay_nights prior ON prior.booking_id = n.booking_id AND prior.date = date(n.date, '-1 day')`
 const firstNightAtHomeSql = `prior.product_id IS NOT n.product_id`
 
-export function turnoverHomeClockProjection(now: string, checkout?: string): BatchQuery {
+const confirmedBookingNightSql = `CROSS JOIN bookings b ON b.id = n.booking_id AND b.organization_id = n.organization_id AND b.status = 'confirmed'`
+
+export function turnoverHomeClockProjection(now: string, checkout?: string, previous = { query: 'NULL', params: [] as unknown[] }): BatchQuery {
   // A new move-out can start today in any home timezone.
   const earliestMove = addLocalDays(now.slice(0, 10), -1)
   const earliestNewClean = checkout !== undefined && checkout < earliestMove ? checkout : earliestMove
@@ -290,12 +293,16 @@ export function turnoverHomeClockProjection(now: string, checkout?: string): Bat
       FROM stay_nights n INDEXED BY stay_nights_home_date_idx ${previousNightSql}
       WHERE n.organization_id = c.organization_id AND n.product_id = c.product_id AND ${firstNightAtHomeSql}
         AND n.date >= min(?, COALESCE((SELECT MIN(${turnoverDepartureSql('t')}) FROM tasks t
-          WHERE t.organization_id = c.organization_id AND t.product_id = c.product_id AND t.kind = 'turnover' AND t.status = 'open'), ?))) AS arrival_days`,
-    params: [earliestNewClean, earliestNewClean] }
+          WHERE t.organization_id = c.organization_id AND t.product_id = c.product_id AND t.kind = 'turnover' AND t.status = 'open'), ?))) AS arrival_days,
+    (SELECT json_group_array(n.date) FROM stay_nights n INDEXED BY sqlite_autoindex_stay_nights_1
+      ${confirmedBookingNightSql} ${previousNightSql}
+      WHERE n.organization_id = c.organization_id AND n.product_id = c.product_id AND n.booking_id = ${previous.query}
+        AND ${firstNightAtHomeSql}) AS previous_arrivals`,
+    params: [earliestNewClean, earliestNewClean, ...previous.params] }
 }
 
 function readTurnoverHomes(db: DbClient, { before, after, now, organizationId }: TurnoverChange): Promise<TurnoverHomeClock[]> {
-  const clock = turnoverHomeClockProjection(now, after.check_out_date)
+  const clock = turnoverHomeClockProjection(now, after.check_out_date, { query: '?', params: [before ? after.id : null] })
   return queryAll<TurnoverHomeClock>(db, `SELECT ${clock.query} FROM ${TURNOVER_HOME_FROM}
     WHERE c.organization_id = ? AND c.product_id IN (
       SELECT ? UNION SELECT ? UNION SELECT product_id FROM stay_nights WHERE booking_id = ? AND organization_id = ?
@@ -365,7 +372,7 @@ const turnoverDepartureSql = (task: string) => `CASE WHEN ${ordinaryTurnoverSql(
   ELSE substr(${task}.dedupe_key, -10) END`
 
 const arrivalNightsSql = `stay_nights n INDEXED BY stay_nights_home_date_idx
-  CROSS JOIN bookings b ON b.id = n.booking_id AND b.organization_id = n.organization_id AND b.status = 'confirmed'
+  ${confirmedBookingNightSql}
   ${previousNightSql}`
 
 /** A home needs one reverse seek, even when several cleans have no next arrival. */
@@ -375,20 +382,34 @@ function latestHomeArrivalSql(organization: string, product: string) {
     ORDER BY n.date DESC, n.booking_id DESC LIMIT 1)`
 }
 
-function turnoverArrivalSql(task: string, projection: string, latest: string) {
+const turnoverCanFollowSql = (task: string, booking: string) => `(NOT (${ordinaryTurnoverSql(task)}) OR ${booking} <> ${task}.subject_id)`
+
+function turnoverArrivalSql(task: string, projection: string, latest: string, departure = turnoverDepartureSql(task)) {
   return `(SELECT ${projection} FROM ${arrivalNightsSql}
-    WHERE n.organization_id = ${task}.organization_id AND n.product_id = ${task}.product_id AND n.booking_id <> ${task}.subject_id
-      AND n.date BETWEEN ${turnoverDepartureSql(task)} AND ${latest} AND ${firstNightAtHomeSql}
+    WHERE n.organization_id = ${task}.organization_id AND n.product_id = ${task}.product_id AND ${turnoverCanFollowSql(task, 'n.booking_id')}
+      AND n.date BETWEEN ${departure} AND ${latest} AND ${firstNightAtHomeSql}
     ORDER BY n.date, n.booking_id LIMIT 1)`
 }
 
+// Task edits record the before and after values in the same batch as the task.
+const manualTurnoverDeadlineSql = (task: string) => `EXISTS (
+  SELECT 1 FROM activity_entries a WHERE a.organization_id = ${task}.organization_id AND a.created_at >= ${task}.created_at
+    AND a.event_name IN ('task.updated', 'task.assigned') AND json_extract(a.payload_json, '$.entityType') = 'task'
+    AND json_extract(a.payload_json, '$.entityId') = ${task}.id
+    AND json_extract(a.payload_json, '$.beforeState.due_at') IS NOT json_extract(a.payload_json, '$.afterState.due_at')
+)`
+
 export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, preparedHomes?: TurnoverHomeClock[]) {
-  const { organizationId, after, now } = input
+  const { organizationId, before, after, now, move_date } = input
   const homes = preparedHomes ?? await readTurnoverHomes(db, input)
   const afterHome = homes.find(home => home.product_id === after.product_id)
   if (!afterHome) throw new Error(`Home ${after.product_id} has no stay settings`)
   const guard = stayIs(organizationId, after, afterHome.timezone)
   const key = `turnover:${after.id}`
+  const taskId = crypto.randomUUID()
+  const checkoutChanged = before !== null
+    && (before.product_id !== after.product_id || (before.actual_check_out_date ?? before.check_out_date) !== after.check_out_date)
+  const moveKey = move_date && before ? `${key}:${before.product_id}:${move_date}` : null
   const queries: TurnoverBatchQuery[] = []
   if (after.status === 'confirmed') {
     const startsAt = turnoverTimes(afterHome, after.check_out_date, 'check_out_time')
@@ -398,18 +419,19 @@ export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, p
             starts_at, timezone, status, dedupe_key, version, created_at, updated_at)
           SELECT ?, ?, 'turnover', 'booking', ?, ?, ?, ${jobAssigneeSql('?', '?')}, ?, ?, ?, 'open', ?, 1, ?, ? WHERE (${guard.query})
           ON CONFLICT (dedupe_key) DO NOTHING RETURNING id AS changed_task_id`,
-        params: [crypto.randomUUID(), organizationId, after.id, afterHome.product_id, afterHome.location_id, afterHome.assigned_member_id, organizationId,
+        params: [taskId, organizationId, after.id, afterHome.product_id, afterHome.location_id, afterHome.assigned_member_id, organizationId,
           afterHome.claim_role, startsAt, afterHome.timezone, key, now, now, ...guard.params!],
       })
     }
-    queries.push({
-      query: `UPDATE tasks SET product_id = ?, location_id = ?, timezone = ?, starts_at = ?, due_at = NULL,
+    if (checkoutChanged) queries.push({
+      // Keep the manager's scheduled window if the new checkout is after its deadline.
+      query: `UPDATE tasks SET product_id = ?, location_id = ?, timezone = ?,
+          starts_at = CASE WHEN ? > due_at AND ${manualTurnoverDeadlineSql('tasks')} THEN starts_at ELSE ? END,
+          due_at = CASE WHEN ${manualTurnoverDeadlineSql('tasks')} THEN due_at END,
           assigned_member_id = CASE WHEN product_id IS ? AND assigned_member_id IS NOT NULL THEN assigned_member_id ELSE ${jobAssigneeSql('organization_id', '?')} END,
           version = version + 1, updated_at = ?
-        WHERE dedupe_key = ? AND status = 'open' AND (${guard.query})
-          AND (product_id IS NOT ? OR starts_at IS NOT ?) RETURNING id AS changed_task_id`,
-      params: [afterHome.product_id, afterHome.location_id, afterHome.timezone, startsAt, afterHome.product_id, afterHome.assigned_member_id, now, key,
-        ...guard.params!, afterHome.product_id, startsAt],
+        WHERE dedupe_key = ? AND status = 'open' AND (${guard.query}) RETURNING id AS changed_task_id`,
+      params: [afterHome.product_id, afterHome.location_id, afterHome.timezone, startsAt, startsAt, afterHome.product_id, afterHome.assigned_member_id, now, key, ...guard.params!],
     })
   } else {
     queries.push({
@@ -429,44 +451,75 @@ export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, p
     params: [now, now, organizationId, `turnover:${after.id}:`, `turnover:${after.id};`, ...guard.params!],
   })
 
-  const refreshTurnoverDeadline = async () => turnoverDeadlineQuery(input, await readTurnoverHomes(db, input), guard)
-  queries.push({ ...turnoverDeadlineQuery(input, homes, guard), refreshTurnoverDeadline })
+  const own = { query: `(t.id = ? OR t.dedupe_key = ? OR (t.dedupe_key = ? AND t.updated_at = ?))`,
+    params: [taskId, checkoutChanged ? key : null, moveKey, now] }
+  const refreshTurnoverDeadline = async () => turnoverDeadlineQuery(input, await readTurnoverHomes(db, input), guard, own)
+  queries.push({ ...turnoverDeadlineQuery(input, homes, guard, own), refreshTurnoverDeadline })
   return { queries, homes }
 }
 
-function turnoverDeadlineQuery({ organizationId, before, after, now }: TurnoverChange, homes: TurnoverHomeClock[], guard: BatchQuery): BatchQuery {
+function turnoverDeadlineQuery({ organizationId, before, after, now }: TurnoverChange, homes: TurnoverHomeClock[], guard: BatchQuery, own: BatchQuery): BatchQuery {
   // D1 has no IANA timezone conversion. Convert these civil dates in the home’s
   // clock, then select the real arrival against committed nights inside the write batch.
   const todayAtAffectedHomes = homes.map(home => localDateAt(new Date(now), home.timezone))
-  const clocks = Object.fromEntries(homes.map(home => {
-    if (home.check_in_time === null) return [home.product_id, null]
+  const clocks = homes.map(home => {
+    const previous = JSON.parse(home.previous_arrivals) as string[]
+    if (home.check_in_time === null) return { product_id: home.product_id, previous, clock: null }
     const days = new Set(JSON.parse(home.arrival_days) as string[])
     // A move can start today, and a late extension can fill the first night after an earlier checkout.
     days.add(after.check_in_date)
     if (before) days.add(before.actual_check_out_date ?? before.check_out_date)
     for (const day of todayAtAffectedHomes) days.add(day)
-    return [home.product_id, Object.fromEntries([...days].map(day => [day, turnoverTimes(home, day, 'check_in_time')]))]
-  }))
+    return { product_id: home.product_id, previous, clock: Object.fromEntries([...days].map(day => [day, turnoverTimes(home, day, 'check_in_time')])) }
+  })
+  // Compare only the changed booking's arrival boundaries. Other bookings may have committed since preparation;
+  // the new timeline, including the first arrival after each departure, is read inside this batch.
   return {
-    query: `WITH homes AS MATERIALIZED (
-      SELECT scope.organization_id, home.key AS product_id, home.value AS clock,
-        ${latestHomeArrivalSql('scope.organization_id', 'home.key')} AS latest_arrival
-      FROM (SELECT ? AS organization_id) scope CROSS JOIN json_each(?) home
-    ), arrivals AS MATERIALIZED (
-      SELECT t.id, t.starts_at, ${turnoverArrivalSql('t', 'n.date', 'home.latest_arrival')} AS arrival_day, home.clock
+    query: `WITH scope(organization_id, booking_id) AS (VALUES (?, ?)),
+    home_clocks AS MATERIALIZED (
+      SELECT scope.*, home.value ->> 'product_id' AS product_id, home.value -> 'previous' AS previous,
+        home.value ->> 'clock' AS clock
+      FROM scope CROSS JOIN json_each(?) home
+    ), previous_arrivals AS MATERIALIZED (
+      SELECT home.product_id, day.value AS date FROM home_clocks home CROSS JOIN json_each(home.previous) day
+    ), current_arrivals AS MATERIALIZED (
+      SELECT n.product_id, n.date FROM scope
+      CROSS JOIN stay_nights n INDEXED BY sqlite_autoindex_stay_nights_1 ON n.booking_id = scope.booking_id AND n.organization_id = scope.organization_id
+      ${confirmedBookingNightSql} ${previousNightSql}
+      WHERE ${firstNightAtHomeSql}
+    ), changes AS MATERIALIZED (
+      SELECT p.product_id, p.date FROM previous_arrivals p
+      WHERE NOT EXISTS (SELECT 1 FROM current_arrivals c WHERE c.product_id = p.product_id AND c.date = p.date)
+      UNION ALL
+      SELECT c.product_id, c.date FROM current_arrivals c
+      WHERE NOT EXISTS (SELECT 1 FROM previous_arrivals p WHERE p.product_id = c.product_id AND p.date = c.date)
+    ), homes AS MATERIALIZED (
+      SELECT home.*, ${latestHomeArrivalSql('home.organization_id', 'home.product_id')} AS latest_arrival
+      FROM home_clocks home
+    ), cleans AS MATERIALIZED (
+      SELECT t.id, t.organization_id, t.product_id, t.subject_id, t.dedupe_key, t.starts_at, t.created_at,
+        home.clock, home.latest_arrival, home.booking_id AS changed_booking,
+        ${turnoverDepartureSql('t')} AS departure_day, ${own.query} AS own_window
       FROM homes home JOIN tasks t ON t.organization_id = home.organization_id AND t.product_id = home.product_id
       WHERE t.status = 'open' AND t.kind = 'turnover' AND (${guard.query})
+    ), arrivals AS MATERIALIZED (
+      SELECT t.*, ${turnoverArrivalSql('t', 'json_array(n.date, n.booking_id)', 't.latest_arrival', 't.departure_day')} AS arrival
+      FROM cleans t WHERE t.own_window OR (${turnoverCanFollowSql('t', 't.changed_booking')}
+        AND EXISTS (SELECT 1 FROM changes c WHERE c.product_id = t.product_id AND c.date >= t.departure_day))
     ), deadlines AS MATERIALIZED (
-      SELECT id, starts_at, CASE WHEN arrival_day IS NOT NULL AND clock IS NOT NULL THEN
-        COALESCE(json_extract(clock, '$."' || arrival_day || '"'), json_extract('{}', 'TURNOVER_ARRIVAL_CHANGED'))
-      END AS due_at FROM arrivals
+      SELECT t.id, t.starts_at, CASE WHEN t.arrival IS NOT NULL AND t.clock IS NOT NULL THEN
+        COALESCE(json_extract(t.clock, '$."' || (t.arrival ->> 0) || '"'), json_extract('{}', 'TURNOVER_ARRIVAL_CHANGED'))
+      END AS due_at FROM arrivals t
+      WHERE (t.own_window OR EXISTS (SELECT 1 FROM changes c WHERE c.product_id = t.product_id AND c.date >= t.departure_day
+        AND (t.arrival IS NULL OR (c.date, t.changed_booking) <= (t.arrival ->> 0, t.arrival ->> 1))))
+        AND NOT ${manualTurnoverDeadlineSql('t')}
     ), windows AS (
       SELECT id, CASE WHEN due_at < starts_at THEN starts_at ELSE due_at END AS due_at FROM deadlines
     )
     UPDATE tasks SET due_at = windows.due_at, version = tasks.version + 1, updated_at = ?
       FROM windows WHERE tasks.id = windows.id AND tasks.due_at IS NOT windows.due_at
       RETURNING id AS changed_task_id`,
-    params: [organizationId, JSON.stringify(clocks), ...guard.params!, now],
+    params: [organizationId, after.id, JSON.stringify(clocks), ...own.params!, ...guard.params!, now],
   }
 }
 
@@ -502,7 +555,9 @@ export function moveOutTurnoverQueries(input: { organizationId: string; stayId: 
         move.starts_at, NULL, ?, 'open', move.dedupe_key, 1, ?, ? FROM move WHERE (${guard.query})
         -- Only a home the guest slept at the night before: the nights are written earlier in the batch.
         AND EXISTS (SELECT 1 FROM stay_nights WHERE booking_id = ? AND product_id = ? AND date = date(?, '-1 day'))
-      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, starts_at = excluded.starts_at, due_at = excluded.due_at,
+      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL,
+        starts_at = CASE WHEN excluded.starts_at > tasks.due_at AND ${manualTurnoverDeadlineSql('tasks')} THEN tasks.starts_at ELSE excluded.starts_at END,
+        due_at = CASE WHEN ${manualTurnoverDeadlineSql('tasks')} THEN tasks.due_at END,
         version = tasks.version + 1, updated_at = excluded.updated_at
       WHERE tasks.status = 'cancelled'
       RETURNING id AS changed_task_id`,

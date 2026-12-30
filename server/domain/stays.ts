@@ -3477,7 +3477,7 @@ export function assertStayRequestEditable(stay: Pick<Stay, 'status' | 'respond_b
 }
 
 function stayTurnoverHomesQuery(organization: BatchQuery, stayId: string, checkout?: string): BatchQuery {
-  const clock = turnoverHomeClockProjection(new Date().toISOString(), checkout)
+  const clock = turnoverHomeClockProjection(new Date().toISOString(), checkout, { query: 's.id', params: [] })
   return {
     query: `SELECT ${clock.query}, b.default_capacity AS max_guests FROM ${TURNOVER_HOME_FROM}
       JOIN bookings s ON s.organization_id = c.organization_id AND s.id = ? AND s.product_session_id IS NULL
@@ -3785,12 +3785,12 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
   const moved = { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ? AND product_id = ?)', params: [access.organizationId, stayId, next, now, to.product_id] }
   const after = { ...current, product_id: to.product_id, check_out_date: occupiedCheckout }
   const affected = { organizationId: access.organizationId, before: { ...current, check_out_date: occupiedCheckout }, after }
-  const turnovers = await turnoverTaskQueries(db, { ...affected, now })
+  // The nights before the move stay where they were slept.
+  const moveDate = stayMoveDate(current, new Date(now))
+  const turnovers = await turnoverTaskQueries(db, { ...affected, now, move_date: moveDate })
   const { homes } = turnovers
   const readyHome = homes.find(home => home.product_id === to.product_id)
   if (!readyHome) throw new Error(`Home ${to.product_id} has no stay settings`)
-  // One date for the move: the nights before it stay where they were slept, and the home left turns over on it.
-  const moveDate = stayMoveDate(current, new Date(now))
   const leftHome = homes.find(home => home.product_id === from.product_id)
   if (!leftHome) throw new Error(`Home ${from.product_id} has no stay settings`)
   const moveOut = moveOutTurnoverQueries({ organizationId: access.organizationId, stayId, home: leftHome, moveDate, now, guard: moved })

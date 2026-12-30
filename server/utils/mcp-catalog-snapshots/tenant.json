@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:a2ce4205c073618cd6c94e0024b9d3b26c04341bef6856ba607f0eec04e3c64f",
-  "documentationFingerprint": "sha256:c8914138102f42e8a89f335a231f0b83d05353bfc8d93157e6bc5fc83e2ea186",
+  "documentationFingerprint": "sha256:d32a7a410879e18d00e72206e35fb2d862210ecdb6d84f4395a7d7d44067231c",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -2202,7 +2202,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"
@@ -29740,7 +29740,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"
@@ -69846,7 +69846,7 @@
                         "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
                       },
                       "overdue": {
-                        "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                        "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                         "type": [
                           "string",
                           "null"
@@ -93514,7 +93514,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"
@@ -123377,7 +123377,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"

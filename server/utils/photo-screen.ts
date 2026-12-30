@@ -93,7 +93,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     }
     if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, omit_empty: true, submit: { key: 'asset_ids.0', format: 'text' }, upload: { ...photoUpload(locale, organization.id), tile: true, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
       placements, 'PUT', { placement: { owner_type: 'product', owner_id: productId, slot: 'image' }, asset_ids: [] }, index, {
-        lead: t('the_picture_guests_recognise_this_by_in_the_list_and_on_your'), back_to: base,
+        back_to: base,
         ...(manage ? { primary_action: { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${index}/gallery/add`, document: link('photo/gallery/add') } } : {}),
         // Each photo is its picture in the grid; its ••• moves it one place or removes it, as the stay's photos.
         row_style: 'grid', rows: items.map((photo, at): CatalogRow => {
@@ -232,7 +232,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     }
     if (leaf) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
     return form(photoLabel(id), [{ key: 'alt_text', label: t('visual_description'), kind: 'textarea', value: photo.alt_text ?? '', optional: true, empty_as_null: true, trim: true, max_length: 500, text_editor: { counted: true },
-      hint: t('describe_what_s_in_this_photo_for_guests_using_a_screen_reader'), ...(photoUrl ? { display_url: photoUrl } : {}) }],
+      placeholder: t('visual_description'), ...(photoUrl ? { display_url: photoUrl } : {}) }],
     `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, gallery, { back_to: gallery, ...order[0] === id ? { lead: t('cover_photo') } : {}, ...photoUrl ? { gallery: { label: photoLabel(id), urls: [photoUrl], image_ratio: 1.5, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}, intro: { rows: [
       { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: childAddress(detail, 'room'), document: link(`photo/photos/${id}/room`, opener ? from : undefined) }] }, rows: [
       // Production's photo screen makes any photo but the cover the cover in one move to the front.

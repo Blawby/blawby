@@ -2192,7 +2192,7 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
 
 /**
  * The line a job's answer writes into the conversation that carries the job now, for the batch that
- * changes the task. Direct answers require a posted assignment. An offer claimed before its
+ * changes the task, addressed to everyone else in it. Direct answers require a posted assignment. An offer claimed before its
  * assignment is posted is announced by that first post.
  */
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
@@ -2208,9 +2208,15 @@ async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, 
     if (!thread?.id) jobConversationPending(viewer)
     conversationId = thread.id
   }
-  return messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
+  const entry = messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
-    payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } }).queries
+    payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } })
+  // Addressed in the same batch: an offer's conversation is only named once the batch runs.
+  return [...entry.queries, {
+    query: `UPDATE messages SET payload_json = json_set(payload_json, '$.to', json((SELECT json_group_array(seat.user_id) FROM conversation_participants seat
+      WHERE seat.conversation_id = messages.conversation_id AND seat.role = 'member' AND seat.user_id IS NOT ?))) WHERE id = ?`,
+    params: [userId, entry.id],
+  }]
 }
 
 /** Accept a clean given to you, or take one offered to the home's cleaners. */

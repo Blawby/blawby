@@ -6,7 +6,7 @@ import type { InboxRow } from '../../server/domain/guest-threads/types.ts'
 
 const row = (id: string, kind: InboxRow['kind'], title: string): InboxRow => ({
   id, kind, title, avatar_initial: title[0]!, image_url: null, channel: 'direct', home: 'Harbour Loft', when: 'Oct 16 – Oct 23',
-  preview: 'See you soon', preview_from: 'Ana', preview_notice: false, time: '2:33 PM', sent_at: '2026-10-14T07:33:00.000Z', unread: false,
+  preview: 'See you soon', preview_from: 'Ana', preview_notice: false, time: '2:33 PM', sent_at: '2026-10-14T07:33:00.000Z', unread: false, markable: true,
 })
 
 function find(node: DashboardLayoutNode, id: string): DashboardLayoutNode | undefined {

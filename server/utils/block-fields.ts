@@ -1,6 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
-import { tenantPageBlockRegistry, type TenantPageField } from '~/utils/tenant-page-blocks'
+import { tenantPageBlockRegistry, tenantPageFieldAvailable, type TenantPageField, type TenantPageFieldContext } from '~/utils/tenant-page-blocks'
 import { tenantFeatureIcon, tenantFeatureIconChoices } from '~/shared/tenant-feature-icons'
 import type { CatalogField } from '~/shared/catalog-screen'
 import { SPLIT_BLOCK_TYPES, type SplitBlockType } from '~/shared/catalog-routes'
@@ -24,7 +24,7 @@ export interface BlockFieldOptions {
 /** The heading over each group of a section's fields, by the registry's `section`. A group without one joins the group before it. */
 const GROUP_HEADINGS: Record<string, string> = {
   headline: 'cms.headline', copy: 'cms_metadata.registry.page_copy_section', content: 'cms_metadata.registry.content_47bd29', image: 'cms.image',
-  featured: 'cms_metadata.registry.product_image_1d9518', video: 'cms_metadata.registry.video_d534be', button: 'cms.button', second_button: 'cms.second_button',
+  video: 'cms_metadata.registry.video_d534be', button: 'cms.button', second_button: 'cms.second_button',
   buttons: 'cms_metadata.registry.buttons_d45258', materials: 'cms_metadata.registry.tools_and_supplies_d12e05', calculator: 'cms_metadata.registry.calculator_668b80',
   link: 'cms.link', icon: 'cms.icon', search: 'cms_metadata.registry.search_results_e978b0', settings: 'cms.settings',
 }
@@ -59,13 +59,7 @@ export function requestBlock(block: EditorBlock, own: (slot: string) => boolean 
   return { ...block, media: (block.media ?? []).filter(item => !own(item.slot)).map(item => ({ asset_id: item.asset_id, slot: item.slot, ...(item.sort_order === undefined ? {} : { sort_order: item.sort_order }) })) }
 }
 
-/** The slots a block's own form fills: its top-level media fields it draws, so a picture in a field it does not draw is sent back as it was. */
-export function blockMediaSlots(locale: string, type: string, platform: boolean): Set<string> {
-  const definition = tenantPageBlockRegistry(locale)[type as keyof ReturnType<typeof tenantPageBlockRegistry>]
-  return new Set(Object.values(definition?.fields ?? {}).flatMap(field => field.kind === 'media' && field.slot && (platform || !field.platformOnly) ? [field.slot] : []))
-}
-
-export function blockFields(locale: string, block: EditorBlock, prefix: string, upload: NonNullable<CatalogField['upload']>, platform: boolean, options: BlockFieldOptions): CatalogField[] {
+export function blockFields(locale: string, block: EditorBlock, prefix: string, upload: NonNullable<CatalogField['upload']>, page: TenantPageFieldContext, options: BlockFieldOptions): CatalogField[] {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const definition = tenantPageBlockRegistry(locale)[block.type as keyof ReturnType<typeof tenantPageBlockRegistry>]
   if (!definition) throw new Error(`Block type ${block.type} is not registered.`)
@@ -86,7 +80,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
 
   // A record's parts are controls of their own kinds, under the record's key; unset, they take no default and are not sent.
   function control(name: string, field: TenantPageField, stored: unknown = block.data[name], defaults = true): CatalogField[] {
-    if (field.platformOnly && !platform) return []
+    if (!tenantPageFieldAvailable(field, page)) return []
     const optional = !field.required
     const visible = field.availableWhen ? { visible_when: [{ field: key(field.availableWhen.field), values: [...field.availableWhen.equals] }] } : {}
     const hint = field.description
@@ -133,7 +127,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     }
     if (field.kind === 'enum') {
       return [{ key: key(name), label: field.label, kind: 'select', value: String(stored ?? (defaults ? field.default : undefined) ?? ''), placeholder: t('not_set'), optional, ...omitWhenUnset(stored),
-        choices: (field.options ?? []).filter(option => platform || !option.platformOnly).map(option => ({ value: option.value, label: option.label })), ...(hint ? { hint } : {}), ...visible }]
+        choices: (field.options ?? []).filter(option => page.platform || !option.platformOnly).map(option => ({ value: option.value, label: option.label })), ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'number') {
       return [{ key: key(name), label: field.label, kind: 'number', value: String(stored ?? (defaults ? field.default : undefined) ?? ''), optional, min: field.min, max: field.max, ...(defaults ? {} : omitWhenUnset(stored)), ...(hint ? { hint } : {}), ...visible }]

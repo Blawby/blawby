@@ -13,7 +13,7 @@
       <img :src="mediaStillUrl(pluginImage)!" :alt="pluginImage.alt_text || ''" :width="pluginImage.width ?? undefined" :height="pluginImage.height ?? undefined" fetchpriority="high" decoding="async">
     </figure>
   </section>
-  <PlatformCoastalScene v-else-if="page.recipe === 'products'" :block="block" :page="page" :illustration="solutionIllustration" />
+  <PlatformCoastalScene v-else-if="isPlatformProductsHero(page)" :block="block" :page="page" :illustration="solutionIllustration" />
   <template v-else-if="page.path === '/'">
     <section
       ref="homeHero"
@@ -112,7 +112,7 @@
 import PlatformCoastalScene from '~/components/platform/marketing/PlatformCoastalScene.vue'
 import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
-import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
+import { isPlatformProductsHero, type TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockMedia, blockStrings, blockText, blockTextOrNull } from '~/utils/tenant-page-block-data'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 

@@ -364,9 +364,10 @@ while its Product is published.
 
 Page presentation (hero captures, image focus, story layouts, feature columns)
 belongs to the blocks declared in `utils/tenant-page-blocks.ts`; the Pages
-section screen draws each field the registry declares (`server/utils/block-fields.ts`). A hero's product image
-uses its own `featured` placement, separate from its background `media`. Crops
-change presentation only and keep the original upload.
+section screen draws the fields the registry declares for the page
+(`server/utils/block-fields.ts`). On Blawby's products heroes, Pages stores
+product images in the ordered `gallery` slot and the background in `media`.
+The hero shows the first usable gallery picture on pages that use CMS artwork.
 
 ### Places to stay
 

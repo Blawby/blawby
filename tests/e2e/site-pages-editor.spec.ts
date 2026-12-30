@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test'
 import { captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
-import { seededTenant } from './seed/manifest'
+import { readFile } from 'node:fs/promises'
+import { seed, seededTenant } from './seed/manifest'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { LogoPresentation } from '../../shared/media-placement-contract'
 
@@ -258,6 +259,72 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await shot('page-photo')
   } finally {
     if (pageId) await call('delete_site_page', { variant_id: pageId, updated_at: mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.updated_at })
+  }
+})
+
+test('Pages saves the product image a Blawby products hero shows, and the public page draws that picture', async ({ page, browser, baseURL }, testInfo) => {
+  const organizationId = seed().platformOrganizationId
+  await loginAs(page.request, baseURL!, undefined, organizationId)
+  const call = async <T>(toolName: string, args: Record<string, unknown>) => {
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: organizationId, ...args } })
+    expect(response.status()).toBe(200)
+    return mcpData<T>(await response.json())
+  }
+  type HeroPage = { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number; blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media: Array<{ asset_id: string; slot: string }> }> }
+  const read = async (variantId: string) => (await call<{ page: HeroPage }>('get_site_page', { variant_id: variantId })).page
+  const api = `/api/editor/organizations/${organizationId}`
+  const release = await acquireTenantMutationLock(testInfo, organizationId)
+  let saved: { pageId: string; hero: HeroPage['blocks'][number] } | null = null
+  try {
+    const { pages } = await call<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
+    const pageId = pages.find(entry => entry.path === '/products')!.id
+    const before = await read(pageId)
+    expect(before.recipe).toBe('products')
+    saved = { pageId, hero: before.blocks.find(block => block.type === 'hero')! }
+    const organizations = await page.request.get('/api/auth/organization/list')
+    expect(organizations.status()).toBe(200)
+    const slug = ((await organizations.json()) as Array<{ id: string; slug: string }>).find(row => row.id === organizationId)!.slug
+    const uploaded = await page.request.post(`${api}/media/upload`, { headers: { origin: new URL(baseURL!).origin }, multipart: { image: { name: 'products-hero.avif', mimeType: 'image/avif', buffer: await readFile('tests/e2e/seed/media/office.avif') } } })
+    expect(uploaded.status(), await uploaded.text()).toBe(200)
+    const asset = await uploaded.json() as { asset_id: string; public_url: string }
+    const library = await page.request.get(`${api}/media?kind=image`)
+    expect(library.status()).toBe(200)
+    const picked = ((await library.json()).media as Array<{ id: string; alt_text?: string; file_name?: string }>).find(item => item.id === asset.asset_id)!
+
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(`/dashboard/${slug}/website/pages/${pageId}/sections/${saved.hero.id}`)
+    const field = page.getByRole('group', { name: 'Product image', exact: true })
+    await field.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+    await page.getByRole('button', { name: picked.alt_text || picked.file_name || picked.id, exact: true }).click()
+    const [patched] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `${api}/pages/${pageId}`),
+      page.getByRole('button', { name: 'Save', exact: true }).click(),
+    ])
+    expect(patched.status(), await patched.text()).toBe(200)
+    await page.reload()
+    await expect(field.getByRole('button', { name: 'Remove photo', exact: true })).toBeVisible()
+    await field.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('website-products-hero-picture-375.png'), animations: 'disabled' })
+
+    // A visitor's page, not the save, shows which picture the hero draws.
+    const anonymous = await browser.newContext({ viewport: { width: 375, height: 812 } })
+    try {
+      const visitor = await anonymous.newPage()
+      expect((await visitor.goto(new URL('/products', baseURL!).toString()))?.status()).toBe(200)
+      const featured = visitor.locator('.kc-product-scene__featured img')
+      await expect(featured).toHaveAttribute('src', asset.public_url)
+      await featured.scrollIntoViewIfNeeded()
+      await visitor.screenshot({ path: testInfo.outputPath('website-products-hero-public-375.png'), animations: 'disabled' })
+    } finally { await anonymous.close() }
+  } finally {
+    try {
+      if (saved) {
+        const { pageId, hero } = saved
+        const current = await read(pageId)
+        await call('update_site_page', { variant_id: current.id, updated_at: current.updated_at, path: current.path, title: current.title, page_type: current.page_type, recipe: current.recipe, sort_order: current.sort_order,
+          blocks: current.blocks.map(block => block.id === hero.id ? { ...block, media: hero.media } : block) })
+      }
+    } finally { await release() }
   }
 })
 

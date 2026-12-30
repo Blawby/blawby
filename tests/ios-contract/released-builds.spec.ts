@@ -140,7 +140,12 @@ async function bundledDashboards() {
     const directory = await source(build.sha), pin = `${directory}/ios/dashboard-revision`
     if (!existsSync(pin)) continue
     const project = readFileSync(`${directory}/ios/project.yml`, 'utf8')
-    const setting = (name: string) => new RegExp(`^ +${name}: "(.+)"$`, 'm').exec(project)![1]
+    // XcodeGen takes a build setting quoted or bare: build 78 writes `CURRENT_PROJECT_VERSION: 78`.
+    const setting = (name: string) => {
+      const value = new RegExp(`^ +${name}: "?([^"\\s]+)"?$`, 'm').exec(project)?.[1]
+      if (!value) throw new Error(`iOS ${build.label} ios/project.yml has no ${name}`)
+      return value
+    }
     bundled.push({ label: build.label, version: `${setting('MARKETING_VERSION')} (${setting('CURRENT_PROJECT_VERSION')})`, revision: readFileSync(pin, 'utf8').trim() })
   }
   return bundled

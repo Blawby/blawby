@@ -572,8 +572,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const postedRepair = await readTaskDetail(repairDetail.documentPath)
     assert.equal(postedRepair.some(row => row.id === 'job-conversation-unavailable' || row.label === unavailableLabel), false)
     const conversationTo = `/dashboard/${ORG}/messages/${repairThread!.id}`
-    assert.deepEqual(postedRepair.find(row => row.to === conversationTo),
-      { id: 'conversation', group: 'links', label: platformText('en', 'cms.open_conversation'), to: conversationTo, pill_action: true, icon: 'i-lucide-message-circle' })
+    const repairConversation = `${conversationTo}?${new URLSearchParams({ back: repairDetailAction.to })}`
+    assert.deepEqual(postedRepair.find(row => row.to === repairConversation),
+      { id: 'conversation', group: 'links', label: platformText('en', 'cms.open_conversation'), to: repairConversation, pill_action: true, icon: 'i-lucide-message-circle' })
     assert.equal((await db.prepare('SELECT location_id FROM conversations WHERE id = ?').bind(repairThread!.id).first<string>('location_id')), 'cabin-site')
     const repairPage = await conversationPageFor(db, env, fixer, repairThread!.id)
     const post = repairPage.entries.find(entry => entry.type === 'message' && entry.job)
@@ -824,7 +825,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const closedDetail = resolveDashboardRoute(`/dashboard/${ORG}/tasks/${annTurnover.id}`)
     assert.ok(closedDetail?.id === 'organization-task')
     assert.equal((await readTaskDetail(closedDetail.documentPath)).find(row => row.id === 'conversation')?.to,
-      `/dashboard/${ORG}/messages/${annThread.id}`)
+      `/dashboard/${ORG}/messages/${annThread.id}?${new URLSearchParams({ back: closedDetail.path })}`)
 
     // Section 8: the home's cleaners, first first. A clean goes to the first; Can't do it hands it to the next, then to the host.
     for (const [id, name] of [['cara', 'Cara Clean'], ['dot', 'Dot Dust']]) {

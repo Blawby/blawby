@@ -38,7 +38,7 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
       item.type === 'confirm' ? t('done_or_not') : item.per_guest ? `${item.minimum} ${t('per_guest')} · ${item.baseline} ${t('when_no_arrival_is_booked')}` : `${t('at_least')} ${item.minimum}`,
       item.photo_required ? t('photo_required') : null].filter(Boolean).join(' · ')
 
-    if (!leaf) return { title: t('turnover_checklist'), lead: t('what_a_clean_must_leave_done_asks_the_cleaner_for_each_item'), presentation: dashboardPresentation, fields: [], back_to: base,
+    if (!leaf) return { title: t('turnover_checklist'), presentation: dashboardPresentation, fields: [], back_to: base,
       ...(checklist.items.length ? {} : { empty_title: t('no_checklist_yet_done_stays_one_tap_until_you_add_an_item'), empty_illustration: '/images/empty-states/tasks.webp' }),
       ...(access.manage && checklist.items.length < CHECKLIST_LIMITS.items ? { primary_action: { id: 'add', label: t('add_item'), icon: 'i-lucide-plus', to: `${index}/add`, document: link('turnover-checklist/add') } } : {}),
       rows: [...checklist.items.map((item): CatalogRow => ({ id: item.id, label: item.title, summary: summary(item), to: `${index}/${encodeURIComponent(item.id)}`, document: link(`turnover-checklist/${item.id}`),
@@ -74,7 +74,7 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
       { key: key('per_guest'), label: t('per_arriving_guest'), kind: 'toggle', value: String(item.per_guest), hint: t('counted_against_the_guests_arriving_next'), visible_when: [count] },
       { key: key('minimum'), label: t('at_least'), kind: 'number', value: item.minimum === null ? '' : String(item.minimum), min: 0, max: CHECKLIST_LIMITS.count, visible_when: [count] },
       { key: key('baseline'), label: t('when_no_arrival_is_booked'), kind: 'number', value: item.baseline === null ? '' : String(item.baseline), min: 0, max: CHECKLIST_LIMITS.count, visible_when: [count, { field: key('per_guest'), values: ['true'] }] },
-      { key: key('photo_required'), label: t('photo_required'), kind: 'toggle', value: String(item.photo_required), hint: t('done_waits_for_a_photo_of_this_item') },
+      { key: key('photo_required'), label: t('photo_required'), kind: 'toggle', value: String(item.photo_required) },
       { key: key('reference_photo_id'), label: t('reference_photo'), kind: 'upload', value: item.reference_photo?.id ?? '', display_url: item.reference_photo?.thumbnail_url ?? null, optional: true, empty_as_null: true, hint: t('how_it_should_look_only_your_team_sees_it'),
         upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload?checklist_product_id=${encodeURIComponent(productId)}`, field: 'image', accept: 'image', ...uploadLimit(locale, MAX_IMAGE_BYTES),
           choose_label: t('add_photo'), replace_label: t('replace'), remove_label: t('remove') } },

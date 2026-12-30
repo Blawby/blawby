@@ -80,7 +80,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       }
       const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
       const amount = (index: number, extra: Partial<CatalogField> = {}): CatalogField =>
-        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, figure: { money: { currency, locale, caption: place ? t('price_at_value_1', { value_1: place.title }) : variant.name } }, ...extra })
+        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, figure: { money: { currency, locale, ...(!place && { caption: variant.name }) } }, ...extra })
       const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
       const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
       const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
@@ -92,7 +92,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
         : { [`variants.0.prices.${at}.type`]: 'one_time' }
       return {
         title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
-        lead: place ? t('set_the_price_at_value_1', { value_1: place.title }) : wording ? t('set_an_amount_or_use_price_wording_such_as_value_1_leave', { value_1: example }) : undefined,
+        lead: !place && wording ? t('set_an_amount_or_use_price_wording_such_as_value_1_leave', { value_1: example }) : undefined,
         save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, back_to: returnTo,
         fields: [
           ...(choices.length > 1 ? [
@@ -144,7 +144,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       if (!await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { content: ['read'] } })) throw new HTTPError({ statusCode: 404, statusMessage: t('page_not_found') })
       const back = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
       if (product.page) return { title: t('page_content'), presentation: dashboardPresentation, fields: [], back_to: back,
-        rows: [{ id: 'page', label: product.page.title, summary: t('edit_page_content'), icon: 'i-lucide-file-text', to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}` }] }
+        rows: [{ id: 'page', label: product.page.title, icon: 'i-lucide-file-text', to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}` }] }
       // A service with no page gets one, bound to it in the same write: its name as the first title and its slug under /services/.
       return { title: t('page_content'), presentation: dashboardPresentation, rows: [], fields: [], allow_unchanged: true, save_label: t('create_page'), cancel_label: t('cancel'), desktop_cancel: true, empty_title: t('no_page'), empty_illustration: '/images/empty-states/pages.webp',
         commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/pages`, method: 'POST', return_to: `${back}/page`,

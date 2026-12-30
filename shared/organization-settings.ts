@@ -1,5 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import { memoize } from './memoize'
+import { hasCompletedWebsiteSetup, isPublicWebsite } from './onboarding-flow'
 import { organizationFontOptions, type OrganizationFontPreset } from './organization-fonts'
 import { getVerticalLabel } from '~/utils/vertical-copy'
 import type { CatalogRow } from './catalog-screen'
@@ -129,6 +130,7 @@ export interface WebsiteSettingsDisplay {
 
 export function websitePreferencesRows(slug: string, settings: {
   status: string
+  onboarding_status: string
   display: WebsiteSettingsDisplay
   default_currency?: string | null
   public_url?: string | null
@@ -140,12 +142,15 @@ export function websitePreferencesRows(slug: string, settings: {
   const currencyIcon = currency === 'EUR' ? 'i-lucide-euro'
     : currency === 'GBP' ? 'i-lucide-pound-sterling'
       : currency === 'JPY' || currency === 'CNY' ? 'i-lucide-japanese-yen' : 'i-lucide-dollar-sign'
+  const address = isPublicWebsite(settings)
+    ? settings.public_url ?? platformText(locale, 'cms_metadata.registry.not_connected_0303e1')
+    : settings.display.status_label
   return [
     { ...row('status', 'website-status', platformText(locale, 'cms.status'), 'i-lucide-eye', settings.display.status_label),
       ...(settings.status === 'suspended' ? { native: undefined } : {}) },
     row('localization', 'languages', platformText(locale, 'cms.languages'), 'i-lucide-languages', platformText(locale, 'cms_metadata.registry.languages_the_site_is_published_in_fe8fbc')),
-    row('domains', 'website-domains', platformText(locale, 'cms.domains'), 'i-lucide-globe-2', settings.public_url ?? platformText(locale, 'cms_metadata.registry.not_connected_0303e1')),
-    { id: 'redirects', label: platformText(locale, 'cms.redirects'), icon: 'i-lucide-signpost', summary: platformText(locale, 'cms_metadata.registry.send_old_addresses_to_new_pages_3f52dc'), to: `${website}/preferences/redirects` },
+    row('domains', 'website-domains', platformText(locale, 'cms.domains'), 'i-lucide-globe-2', address),
+    { id: 'redirects', label: platformText(locale, 'cms.redirects'), icon: 'i-lucide-signpost', to: `${website}/preferences/redirects` },
     row('currency', 'website-currency', platformText(locale, 'cms_metadata.registry.currency_3ac1a9'), currencyIcon, currency),
     row('booking', 'website-booking', settings.display.booking_title,
       'i-lucide-calendar-check', settings.display.booking_summary,
@@ -163,18 +168,20 @@ export const consultationChoiceDefinitions = memoize((locale: string = 'en') => 
 
 /** Labels derived from the saved settings, shared by native/API reads and the CMS. */
 export function websiteSettingsDisplay(settings: {
-  status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
+  status: string; onboarding_status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
   stay_booking_summary?: 'instant' | 'review' | 'mixed' | null; inquiry_questions: readonly unknown[];
 }, locale = 'en'): WebsiteSettingsDisplay {
-  const status_label = ({ active: platformText(locale, 'cms.published'), inactive: platformText(locale, 'cms.draft'), suspended: platformText(locale, 'cms.suspended') } as Record<string, string>)[settings.status]
   const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label
-  if (!status_label || !font_label) throw new Error('Website display settings are invalid')
+  if (!font_label || !['active', 'inactive', 'suspended'].includes(settings.status)) throw new Error('Website display settings are invalid')
+  const statusKey = settings.status === 'suspended' ? 'suspended'
+    : isPublicWebsite(settings) ? 'published'
+    : hasCompletedWebsiteSetup(settings) ? 'draft' : 'setup_not_finished'
   const consultationMode = settings.consultation_choices?.find(choice => choice.value === settings.consultation_mode)?.value
   const consultation = consultationMode
     ? ({ native: platformText(locale, 'cms_metadata.registry.accepting_consultation_requests_online_61abcd'), native_disabled: platformText(locale, 'cms_metadata.registry.inquiries_only_offline_scheduling_9ee2c3'), external_url: platformText(locale, 'cms_metadata.registry.scheduling_through_an_external_website_9c3497') } as Record<string, string>)[consultationMode] : null
   if (settings.consultation_choices !== null && !consultation) throw new Error('Website booking display settings are invalid')
   return {
-    status_label, font_label, vertical_label: getVerticalLabel(settings.vertical, locale),
+    status_label: platformText(locale, `cms.${statusKey}`), font_label, vertical_label: getVerticalLabel(settings.vertical, locale),
     booking_title: settings.vertical === 'agency' ? platformText(locale, 'cms_metadata.registry.contact_form_2520a0') : consultation ? platformText(locale, 'cms_metadata.registry.consultation_settings_2d8c0c') : settings.vertical === 'restaurant' ? platformText(locale, 'cms_metadata.registry.reservation_settings_11679d') : platformText(locale, 'cms_metadata.registry.booking_settings_f06170'),
     booking_summary: consultation || (settings.stay_booking_summary
       ? platformText(locale, ({ instant: 'cms.all_homes_instant_book', review: 'cms.all_homes_require_approval', mixed: 'cms.homes_use_both_booking_methods' } as const)[settings.stay_booking_summary])

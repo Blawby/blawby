@@ -74,7 +74,7 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
   const notes: CatalogField = { key: 'notes', kind: 'textarea', label: text('instructions'), value: '', optional: true,
     trim: true, empty_as_null: true, max_length: report ? JOB_NOTES_MAX : TASK_NOTES_MAX, submit: { key: 'notes', format: 'text' } }
   const fields: CatalogField[] = [
-    { key: 'title', kind: 'text', label: text('what_needs_doing'), placeholder: text('describe_the_task'), value: '', optional: false, max_length: 200,
+    { key: 'title', kind: 'text', label: text('what_needs_doing'), value: '', optional: false, max_length: 200,
       trim: true, submit: { key: 'title', format: 'text' } },
     ...(!report ? [{ key: 'repair', kind: 'toggle', label: text('this_task_is_a_repair'), value: 'false', optional: true,
       choices: [{ value: 'false', label: text('no'), body: { kind: 'custom' } }, { value: 'true', label: text('yes'), body: { kind: 'maintenance' } }] } as CatalogField] : []),

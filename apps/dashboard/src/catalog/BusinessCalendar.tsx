@@ -266,7 +266,7 @@ function SelectionFooter({ picking, selection, ink, button, write }: {
   return <View testID="calendar-selection" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
     <View style={{ flexShrink: 1, minWidth: 0 }}>
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{title}</Text>
-      <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{range ? labels.selected_days.replace('{value_1}', count) : labels.start_hint}</Text>
+      {range ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{labels.selected_days.replace('{value_1}', count)}</Text> : null}
     </View>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {button(labels.cancel, () => selection.stop())}

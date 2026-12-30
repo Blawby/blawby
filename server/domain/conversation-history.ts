@@ -2,7 +2,7 @@ import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath, conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
-import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, queryFirst, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole, type MessageLink } from '~/shared/messages-contract'
 import { taskReportAction } from '~/server/utils/task-form'
 import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, scheduledGuestMessageText, type GuestMessageBooking } from './guest-message-variables'
@@ -263,15 +263,15 @@ export async function loadConversationPage(
   return page.read(db, env, await executeBatch(db, page.queries, { operation: 'Read conversation' }), viewer.userId)
 }
 
-/** A conversation page's two statements, and how their rows read for the reader. */
+/** A conversation page's one statement: the authorized conversation with its window of messages, and how its row reads for the reader. */
 export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', installedApp }: BatchedViewer, window: ConversationWindow, now = new Date()) {
   const head = window.before === null
   const user = bound(userId)
   const access = conversationAccessQuery(userId, conversationId, organizationId)
   const historyQuery = conversationHistorySql(window, {
-    query: `(a.viewer_role = 'member' OR ${guestVisibleSql('m', `a.user_id = ${user.query}`)})`,
+    query: `(c.viewer_role = 'member' OR ${guestVisibleSql('m', `c.user_id = ${user.query}`)})`,
     params: user.params,
-  }, true)
+  }, 'c')
   const header: BatchQuery = {
     query: `WITH authorized AS MATERIALIZED (${access.query})
       SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
@@ -379,25 +379,25 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ${head ? `(SELECT json_group_array(json_object('locale', source.locale, 'status', source.status)) FROM (${sourceLocaleQuery({ sql: 'c.organization_id' }).query}) source)` : 'NULL'} AS source_locales,
         -- Where a guest's report of something broken is: the booked listing and its location, else the conversation's location.
         ${head ? 'b.product_id' : 'NULL'} AS place_product_id,
-        ${head ? `COALESCE(b.location_id, (SELECT sc.location_id FROM product_stay_configs sc WHERE sc.organization_id = b.organization_id AND sc.product_id = b.product_id), c.location_id)` : 'NULL'} AS place_location_id
+        ${head ? `COALESCE(b.location_id, (SELECT sc.location_id FROM product_stay_configs sc WHERE sc.organization_id = b.organization_id AND sc.product_id = b.product_id), c.location_id)` : 'NULL'} AS place_location_id,
+        -- The window of messages, read beside the conversation it is authorized for.
+        (${rowsJson({ ...historyQuery, order: 'sequence' })}) AS history_rows
       FROM authorized c
       JOIN organization o ON o.id = c.organization_id
       LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id
       LEFT JOIN bookings b ON c.kind IN ('booking', 'team') AND b.id = c.booking_id AND b.organization_id = c.organization_id`,
-    params: [...(access.params ?? []), ...Array.from({ length: head ? 8 : 1 }, () => user.params).flat()],
+    params: [...(access.params ?? []), ...Array.from({ length: head ? 8 : 1 }, () => user.params).flat(), ...(historyQuery.params ?? [])],
   }
   // The first page reads its owed work against one clock.
-  const queries: BatchQuery[] = [head ? withClock(now, header) : header, {
-    query: `WITH authorized AS MATERIALIZED (${access.query}), ${historyQuery.query.slice('WITH '.length)}`,
-    params: [...(access.params ?? []), ...(historyQuery.params ?? [])],
-  }]
+  const queries: BatchQuery[] = [head ? withClock(now, header) : header]
   return { queries, read }
 
-  async function read(db: DbClient, env: MediaLinkEnv, [headerRows, messageRows]: D1Result[], userId: string): Promise<ConversationPage | ConversationEntriesPage> {
-    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
+  async function read(db: DbClient, env: MediaLinkEnv, [headerRows]: D1Result[], userId: string): Promise<ConversationPage | ConversationEntriesPage> {
+    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext & { history_rows: string }) | undefined
     if (!context) conversationAccessDenied()
     const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
-    const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
+    const messageRows = JSON.parse(context.history_rows) as HistoryRow[]
+    const history = await projectConversationHistory(env, messageRows, window.limit)
     const helpCase = !installedApp && role === 'member' && conversation.kind === 'contact' && isHelpFormCase(conversation.payload_json)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
     const owed = context.owed === null ? null : JSON.parse(context.owed) as OwedTask
@@ -418,7 +418,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ...thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: platformText(locale, 'cms.yes'), no: platformText(locale, 'cms.no') })}`),
       ] : []
     // A submitted checklist's reference photos are linked for this reader as the page is read.
-    const references = await submittedReferencePhotos(env, (messageRows!.results as HistoryRow[]).map(row => row.reference_assets))
+    const references = await submittedReferencePhotos(env, messageRows.map(row => row.reference_assets))
     // Office repairs can come from contact messages. Consultation threads are for client intake and booking activity.
     const reportsMaintenance = role === 'member' && membership && !context.social && !consultation && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })

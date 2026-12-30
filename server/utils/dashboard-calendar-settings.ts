@@ -285,9 +285,9 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       } : {} })
     })
     const discountCard = (id: string, type: StayPricingRuleType): CatalogRow => {
-      const { lead, entries } = stayDiscountRows(type, pricingRules, locale, text, type === 'STAYED_AT_LEAST_X_DAYS')
-      return card(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), { summary: lead,
-        ...entries.length ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 } : {} })
+      const entries = stayDiscountRows(type, pricingRules, locale, text, type === 'STAYED_AT_LEAST_X_DAYS')
+      return card(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), entries.length
+        ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 } : {})
     }
     const weekend = rules.weekend_adjustment_percent
     const weekendPrice = weekend === undefined ? null : stayWeekendPrice(home.base_price_minor, weekend, home.currency)

@@ -129,7 +129,7 @@ export function accountAvailabilityScreen(
     const timezone = schedule?.timezone
     const date = timezone ? addLocalDays(localDateAt(new Date(), timezone), 1) : undefined
     return control(t('time_off'), 'time_off', { start: t('starts'), end: t('ends'), time: t('time'), add: t('add_time_off'), remove: t('remove') }, {
-      lead: timezone ? t('block_dates_when_you_re_away') : t('choose_your_timezone_in_hours_before_adding_time_off'),
+      lead: timezone ? undefined : t('choose_your_timezone_in_hours_before_adding_time_off'),
       ...(date && timezone ? {
         today: localDateAt(new Date(), timezone),
         default_start: localDateTimeToInstant(date, '09:00', timezone).toISOString(),
@@ -144,14 +144,14 @@ export function accountAvailabilityScreen(
       name: profileLabels.name, bio: profileLabels.bio, photo: profileLabels.photo, published: profileLabels.published,
       use_account: t('use_your_account_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: t('this_device_cannot_choose_a_file_here'), failed: t('the_photo_could_not_be_uploaded'), not_ready: t('this_photo_is_not_ready_yet'),
-    }, { ...accountName, lead: t('profile_introduction_guidance'), account_photo: organization.own ? true : undefined, media_upload: {
+    }, { ...accountName, account_photo: organization.own ? true : undefined, media_upload: {
       path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
     } })
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
       characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
       too_long: platformText(locale, 'cms.text_is_too_long'),
-    }, { ...concern === 'name' ? accountName : {}, lead: concern === 'bio' ? t('profile_introduction_guidance') : lead, max_length: concern === 'name' ? 100 : 2000 })
+    }, { ...concern === 'name' ? { ...accountName, lead } : {}, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: platformText(locale, 'cms.this_device_cannot_choose_a_file_here'),
@@ -598,7 +598,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     return { queries: workspaces.queries, async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       const { organizations } = await workspaces.read(results)
       return {
-        title: text('your_businesses'), lead: text('you_work_on_more_than_one_pick_the_one_to_open'), presentation: dashboardPresentation, fields: [],
+        title: text('your_businesses'), presentation: dashboardPresentation, fields: [],
         groups: [{ id: 'organizations', label: '' }], image_size: 48, empty_group: 'organizations', empty_title: text('this_account_belongs_to_no_organization_yet'),
         empty_illustration: '/images/empty-states/homes.webp', empty_image_size: 112,
         rows: organizations.map((organization): CatalogRow => ({
@@ -638,7 +638,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const user = session.user as typeof session.user & { phoneNumber?: string | null; phoneNumberVerified?: boolean }
     const phone = user.phoneNumber ?? ''
     return { title: text('personal_information'), presentation: dashboardPresentation, rows: [], image_size: 96, fields: [
-      { key: 'image', kind: 'photo', label: text('photo'), value: user.image ?? '', hint: text('a_familiar_face_for_your_account'),
+      { key: 'image', kind: 'photo', label: text('photo'), value: user.image ?? '',
         edit: { kind: 'upload_avatar', label: text('edit'), cancel_label: text('cancel'), method: 'POST', path: '/api/user/avatar',
           field: 'file', ...uploadLimit(locale, ACCOUNT_AVATAR_MAX_BYTES),
           ...(user.image ? { remove: { label: text('remove_photo'), path: '/api/auth/update-user', field: 'image' } } : {}) } },
@@ -658,7 +658,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
   if (view === 'account-appearance') return { queries: [], async read(): Promise<CatalogScreenDocument> {
     return { title: platformText(locale, 'cms_metadata.account.appearance'), presentation: dashboardPresentation, fields: [], selection: 'single', selection_label: text('theme'),
       save_label: text('save'), cancel_label: text('cancel'), close_on_save: true,
-      rows: getThemeOptions(locale).map(choice => ({ id: choice.value, label: choice.label, summary: choice.description,
+      rows: getThemeOptions(locale).map(choice => ({ id: choice.value, label: choice.label,
         action: { kind: 'set_device_appearance', label: choice.label, value: choice.value } })) }
   } }
   if (view === 'account-notifications' || view.startsWith('notification:')) {

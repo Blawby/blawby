@@ -1650,7 +1650,7 @@ test('dashboard document 404s render the existing Expo states and return actions
   await page.setViewportSize(EVIDENCE_PHONE)
   await page.emulateMedia({ colorScheme: 'light' })
   const unknown = '/dashboard/missing-e2e-workspace'
-  for (const path of [unknown, unknown + '/calendar', unknown + '/website/domains']) {
+  for (const path of [unknown, unknown + '/calendar', unknown + '/website/preferences/domains']) {
     expect((await page.goto(path))?.status()).toBe(404)
     await expect(page).toHaveURL(new URL(path, baseURL).href)
     await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
@@ -1661,6 +1661,13 @@ test('dashboard document 404s render the existing Expo states and return actions
   await saveDashboardFixesEvidence(page, testInfo, 'dashboard-missing-business.png')
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
+
+  const preferences = `/dashboard/${tenant.slug}/website/preferences`
+  await page.goto(preferences)
+  await page.getByTestId('catalog-domains').click()
+  await expect(page).toHaveURL(new URL(`${preferences}/domains`, baseURL).href)
+  await expect(page.getByRole('heading', { name: 'Domains', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('website-preferences-domains-375.png') })
 
   const direct = await page.context().newPage()
   await direct.setViewportSize(EVIDENCE_PHONE)
@@ -1694,8 +1701,11 @@ test('dashboard document 404s render the existing Expo states and return actions
   expect((await response).status()).toBe(200)
   const form = page.locator('#dashboard-panel-calendar-session')
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
-  await expect(form.getByText('Choose the office for this consultation.', { exact: true })).toBeVisible()
   await expect(page).toHaveURL(url => url.pathname === `${calendar}/sessions/new` && !url.searchParams.has('location_id'))
+  const office = form.getByRole('combobox', { name: 'Office', exact: true })
+  await expect(office).toBeVisible()
+  await expect(office).toBeEnabled()
+  await expect(office).toHaveText('Raleigh Office')
   await form.screenshot({ path: testInfo.outputPath('consultation-stale-office-form-375.png'), animations: 'disabled' })
   await form.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page).toHaveURL(new URL(returnTo, baseURL).href)
@@ -4901,19 +4911,23 @@ test.describe('dashboard pane hierarchy', () => {
     const quickList = await quickDocument.json()
     expect(JSON.stringify(quickList)).toContain(title)
     await expect(page.getByTestId(`quick-reply-schedule:${created.id}`)).toHaveText('1 home · Scheduled · 1 day before check-in at 10:00 AM')
-    await expect(page.getByText('Customize and schedule replies to frequently asked questions.', { exact: true })).toBeVisible()
+    const createReply = page.getByTestId('quick-reply-new')
+    await expect(createReply).toBeInViewport({ ratio: 1 })
+    await expect(createReply).toHaveAccessibleName('Create')
     await expect(page.getByText('Your quick replies', { exact: true })).toHaveCount(0)
     await captureWholePage(page, testInfo.outputPath('messages-quick-replies-list-375.png'))
-    // On a wide screen the list is a column beside what to do with it, and the reply it opens is written beside its review.
+    // The list sits beside an empty editor until a reply opens with its review.
     await page.setViewportSize({ width: 1280, height: 900 })
     // Create floats over the middle of the list's column, inside the window.
-    await expect(page.getByTestId('quick-reply-new')).toBeInViewport({ ratio: 1 })
-    const createButton = (await page.getByTestId('quick-reply-new').boundingBox())!
+    await expect(createReply).toBeInViewport({ ratio: 1 })
+    const createButton = (await createReply.boundingBox())!
     expect(Math.abs(createButton.x + createButton.width / 2 - 240)).toBeLessThanOrEqual(1)
     await expect(page.getByTestId(`quick-reply-name:${created.id}`)).toHaveCSS('font-size', '17px')
     await expect(page.getByTestId(`quick-reply-body:${created.id}`)).toHaveCSS('font-size', '16px')
-    await expect(page.getByText('Your quick replies', { exact: true })).toBeInViewport({ ratio: 1 })
-    await expect(page.getByText('Edit or create a new message template.', { exact: true })).toBeInViewport({ ratio: 1 })
+    const emptyEditor = page.getByTestId('quick-replies-beside')
+    await expect(emptyEditor.getByText('Your quick replies', { exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(emptyEditor.getByTestId('quick-replies-beside-image')).toBeInViewport({ ratio: 1 })
+    await expect(page.getByTestId('step-edit')).toBeHidden()
     const listed = (await page.getByTestId(`quick-reply:${created.id}`).boundingBox())!
     expect(listed.x + listed.width).toBeLessThanOrEqual(480)
     await captureWholePage(page, testInfo.outputPath('messages-quick-replies-list-1280.png'))
@@ -5622,10 +5636,13 @@ test.describe('dashboard pane hierarchy', () => {
     await open(page, `/dashboard/${tenant.slug}/messages/new`)
     const conversation = page.locator('#dashboard-panel-new-team-conversation')
     await expect(conversation.getByRole('heading', { name: 'Message your team', exact: true })).toBeVisible()
-    await expect(conversation.getByText('Start a conversation with someone already on your team. Guest messages appear with their enquiries and bookings.', { exact: true })).toBeVisible()
+    const teammate = conversation.getByRole('checkbox', { name: 'E2E Demo Owner', exact: true })
     const start = conversation.getByRole('button', { name: 'Start', exact: true })
     await expect(start).toBeDisabled()
-    await conversation.getByRole('checkbox', { name: 'E2E Demo Owner', exact: true }).click()
+    await expect(teammate).toBeVisible()
+    await expect(teammate).not.toBeChecked()
+    await teammate.click()
+    await expect(teammate).toBeChecked()
     await expect(start).toBeEnabled()
   })
 

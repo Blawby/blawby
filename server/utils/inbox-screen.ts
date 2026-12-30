@@ -181,7 +181,6 @@ const styles: DashboardLayout['styles'] = {
     preview_line: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, max_lines: 1, from_lg: wideText },
     about_page: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, from_lg: wideText },
     coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, from_lg: { font_size: p.body_size, line_height: 20 } },
-    besideDetail: { foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: wideText.font_size, line_height: wideText.line_height },
     create: { background: 'text', height: 56, padding_x: 24, gap: 8, justify: 'center', align: 'center', radius: 28, shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } },
     createIcon: { width: 18, height: 18, foreground: 'background' }, createLabel: { foreground: 'background', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24 },
   }
@@ -449,8 +448,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
       draft === null ? label('quick-reply-unavailable:' + template.id, t('quick_reply_variables_unavailable'), 'detail') : label('quick-reply-body:' + template.id, draft),
     ]), role: 'listitem', ...draft === null ? {} : { action: { ...link(conversationPath(slug, conversationId!, mailbox), 'conversation'), draft, replace: true } } }
   }
-  // What the page is for, as Airbnb's; a business with nothing to book has no schedule to speak of.
-  const body: Node[] = [...!conversationId && offered ? [label('quick-replies-about', t('customize_and_schedule_replies'), 'about_page')] : [], { ...group('column', 'quick-replies-list', conversationId ? 'list' : 'cards', templates.map(conversationId ? choice : card)), role: 'list' }]
+  const body: Node[] = [{ ...group('column', 'quick-replies-list', conversationId ? 'list' : 'cards', templates.map(conversationId ? choice : card)), role: 'list' }]
   if (!templates.length) body.push(group('column', 'quick-replies-empty', 'center', [
     { kind: 'image', id: 'quick-replies-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
     label('quick-replies-empty-title', t('no_quick_replies_yet'), 'bold'),
@@ -464,7 +462,6 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
     ...!conversationId && { beside: group('column', 'quick-replies-beside', 'center', [
       { kind: 'image', id: 'quick-replies-beside-image', style: 'empty', url: '/images/empty-states/messages.webp' },
       label('quick-replies-beside-title', t('your_quick_replies'), 'besideTitle'),
-      ...access.manage ? [label('quick-replies-beside-detail', t('edit_or_create_a_new_message_template'), 'besideDetail')] : [],
     ]) },
     layout: { styles, header: group('row', 'quick-replies-header', 'headerLine', heading), body: group('column', 'quick-replies-body', 'body', body) } } }
 }

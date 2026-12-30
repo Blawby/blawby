@@ -47,7 +47,6 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
       hint: t('bookings_already_made_keep_the_version_they_signed'),
       upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'file', accept: 'pdf', ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: product.agreement ? t('replace_pdf') : t('upload_a_pdf'), replace_label: t('replace_pdf'), remove_label: t('remove_the_agreement'), ...(product.agreement?.file_name ? { file_name: product.agreement.file_name } : {}) } }], presentation.agreement_template_intro)
     if (leaf === 'template') return form(t('write_your_template'), [{ key: 'text', label: t('write_your_template'), kind: 'textarea', value: (await stored.read(env, rows[0]!)) ?? '', max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
-      placeholder: t('write_your_wording_here_add_details_to_fill_it_in'),
       insertions: { groups: ([
         [product.kind === 'service' ? 'client_information' : product.kind === 'stay' ? 'tenant_information' : 'guest_information', AGREEMENT_TEMPLATE_FIELD_GROUPS.guest],
         [product.kind === 'service' ? 'consultation_information' : 'booking_information', AGREEMENT_TEMPLATE_FIELD_GROUPS.booking],

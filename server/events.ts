@@ -34,7 +34,6 @@ export type DomainEvent =
       booking_id: string
       product_id: string
       location_id: string
-      conversation_id: string
       version: number
       nights_changed: boolean
       review_due_at?: number | null

@@ -7,8 +7,14 @@ approval signal.
 ## Release flow
 
 A pull request deploys nothing, a push to `staging` deploys the staging Worker,
-and a push to `main` deploys production. Each environment gets one ordinary
-Cloudflare Worker deployment. GitHub workflow runs and Cloudflare's deployment
+and a push to `main` deploys production. Each deploy first redeploys the code
+already live with the new build's files, then deploys the new code, so a page
+from either version finds its scripts in both
+([version skew](https://developers.cloudflare.com/workers/versions-and-deployments/version-skew/)).
+When a release changes a binding, the placement, the compatibility settings or
+a Durable Object migration, the first deploy is skipped with a warning in the
+job, and pages loaded while that release reaches every location (about 40 s)
+can fail to load their scripts. GitHub workflow runs and Cloudflare's deployment
 history are the release record; do not add release manifests, server release headers,
 release locks or rollback scripts.
 
@@ -369,7 +375,11 @@ export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
    In Workers Observability, check that the old version has stopped receiving
    traffic and that its outstanding HTTP and cron invocation traces have
    completed. If the deployment fails or you cannot confirm the drain, keep
-   queues held and stop before the final apply.
+   queues held and stop before the final apply. Because this merge repoints
+   `DB`, the deploy job does not redeploy the old code with the new files first
+   and says so in a warning: pages loaded in the following ~40 s can fail to
+   load their scripts
+   ([version skew](https://developers.cloudflare.com/workers/versions-and-deployments/version-skew/)).
 
 7. **Apply final inserts.** With the old invocations drained and the queues
    held, run:

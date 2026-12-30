@@ -70,7 +70,9 @@ const escapeNonAscii = source => source.replace(/(\\*)([\u0080-\uffff])/g, (_mat
 // Wrangler discovers modules in the upload root without walking the chunks' imports.
 // Copy each external asset there and make the importing chunk reference its uploaded path.
 const moduleRoot = resolve('.output/server');
-const catalogSources = [resolve('i18n/catalogs'), resolve('.nuxt-generated/i18n/catalogs')];
+const catalogDirectory = resolve(moduleRoot, 'i18n/catalogs');
+fs.cpSync('i18n/catalogs', catalogDirectory, { recursive: true });
+fs.copyFileSync('.nuxt-generated/i18n/catalogs/en.json', resolve(catalogDirectory, 'en.json'), fs.constants.COPYFILE_EXCL);
 const referenceSource = resolve('.nuxt-generated/mcp-tool-reference.txt');
 const copiedAssets = new Map();
 
@@ -88,8 +90,6 @@ for (const file of fs.readdirSync(moduleRoot, { recursive: true })) {
     let target;
     if (asset === referenceSource) {
       target = resolve(moduleRoot, 'mcp-tool-reference.txt');
-    } else if (catalogSources.includes(dirname(asset)) && asset.endsWith('.json')) {
-      target = resolve(moduleRoot, 'i18n/catalogs', basename(asset));
     } else if (asset.endsWith('.wasm')) {
       if (!specifier.startsWith('.') && !isAbsolute(specifier)) {
         asset = require.resolve(specifier, { paths: [directory] });

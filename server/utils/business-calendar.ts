@@ -23,10 +23,9 @@ import { resolveAggregateBookingPresentation, resolveBookingPresentation } from 
 import { agendaStaff, prepareAgenda, prepareAgendaDays, type AgendaItem, type AgendaKind } from './dashboard-agenda'
 import { requestNow } from './request-scope'
 import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
-import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
-import { applicationLocale } from './localization'
+import { applicationLocale } from './application-locale'
 import { assignedOfferingCondition, BATCH_VIEWER, bookingOperationsScope, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
 import { scheduleSessions, sessionBlocked, slotCalendars, slotReadQueries } from './availability'
 import { prepareEditorCatalog } from './product-management'
@@ -117,6 +116,7 @@ type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | '
 export async function readCalendarDocument(event: H3Event, query: Record<string, unknown>): Promise<CatalogScreenDocument | undefined> {
   if (query.view === 'settings' || typeof query.path === 'string' && query.path.includes('/calendar/settings')) {
     if (typeof query.path !== 'string') throw new HTTPError({ statusCode: 400, message: 'A calendar settings path is required' })
+    const { readDashboardCalendarSettings } = await import('./dashboard-calendar-settings')
     return (await readDashboardCalendarSettings(event, query.path, query.org)).document
   }
   return query.view === 'screen' ? readMemberPane(event, businessCalendarPane(event, query.path, query.org, query.pagination === 'grid')) : undefined

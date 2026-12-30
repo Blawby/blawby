@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { HTTPError } from 'nitro'
-import { getResendClient } from '~/server/utils/resend'
 import type { NotificationEmailPurpose } from '~/server/notifications/messages'
 import { isEmailAddress } from '~/shared/email-address'
 
@@ -165,6 +164,7 @@ export async function sendEmail(
   if (!env.EMAIL_FROM?.trim()) return failed('EMAIL_FROM_REQUIRED', 'EMAIL_FROM is not configured')
 
   const from = emailSender(env, input.fromName)
+  const { getResendClient } = await import('~/server/utils/resend')
   const resend = getResendClient(env)
   const headers: Record<string, string> = {
     ...(input.inReplyTo ? { 'In-Reply-To': input.inReplyTo } : {}),

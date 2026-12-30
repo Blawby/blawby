@@ -25,7 +25,6 @@ import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isEndOfLocalDay, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
 import { localDatesAt, viewerClock } from '~/server/utils/request-scope'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayEditorHomes, prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom, type StayHome, type StayHomeCore } from '~/server/domain/stays'
@@ -536,59 +535,62 @@ async function presentToday(
       if (work.booking_id) payments.set(work.booking_id, [...payments.get(work.booking_id) ?? [], work])
     }
   }
-  const [unpaidResult, sellerResult] = context.payments
-  const paymentsEnv = (input.presentation ?? native)?.env
-  const seller = payments.size ? checkoutSellerFromRows(sellerResult!.results) : null
-  const setup = paymentsEnv && seller ? await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller) : null
-  const takesPayments = setup?.missing.length === 0
-  // The payments action is available to businesses whose kind can take payments.
-  const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
-  const paymentStep = paymentsNextStep(setup, locale, viewer.slug, 'today')
-  const owing = new Map((payments.size ? unpaidResult!.results as TodayUnpaidRow[] : []).map(row => [row.id, row]))
-  for (const [bookingId, tasks] of payments) {
-    const row = owing.get(bookingId)
-    const fallen = tasks.filter(task => isTodaysWork(task, now))
-    const dues = row ? bookingDues(row, row, now) : []
-    const due = dues.filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
-      .sort((left, right) => left.due_at.localeCompare(right.due_at))
-    if (!due.length || !row) continue
-    const zone = row.timezone
-    const guest = first(row.guest_name)
-    if (!row.currency) throw new Error(`Booking ${bookingId} owes money and has no currency`)
-    const oldest = due[0]!
-    const late = oldest.due_on < today(zone)
-    const debtor = guest ?? platformText(locale, legal ? 'cms_metadata.today.this_consultation' : 'cms_metadata.today.this_booking')
-    const headline = oldest.reason === 'rent'
-      ? late ? platformText(locale, 'cms_metadata.today.guest_s_rent_is_overdue', { guest: debtor }) : platformText(locale, 'cms_metadata.today.guest_s_rent_is_due_today', { guest: debtor })
-      : oldest.reason === 'balance' ? platformText(locale, 'cms_metadata.today.guest_s_stay_balance_is_unpaid', { guest: debtor })
-        : row.product_kind === 'service' ? platformText(locale, 'cms_metadata.today.guest_s_retainer_in_trust_hasn_t_been_received', { guest: debtor }) : platformText(locale, 'cms_metadata.today.guest_s_security_deposit_hasn_t_been_received', { guest: debtor })
-    const total = due.reduce((sum, entry) => sum + entry.owed_minor, 0)
-    const shown = (minor: number) => formatMinorAmount(minor, row.currency as CurrencyCode, locale, minor % (10 ** currencyFractionDigits(row.currency!)) === 0 ? 0 : undefined)
-    const amount = shown(total)
-    const place = [row.product_name, row.unit === 'nights' ? null : row.location_id === null ? platformText(locale, 'cms.online') : row.location_title].filter(Boolean).join(' · ')
-    const opens = Boolean(row.conversation_id && row.viewer_seated)
-    const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
-    // A stay the business entered is paid through Stripe on request: the card opens the request, or what it waits for, then says it was sent.
-    const { ask, refusal } = moneyRequest(row, takesPayments, paymentsEnv!, now, dues)
-    const asked = moneyRequested(row, now)
-    const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
-    // Rent's line is its period; every other card's line already ends in the amount.
-    const toCollect = (money: string) => platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: money })
-    const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to: webEditor(to) })
-    const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor) : amount) : ''
-    // A deposit is not paid through a request, so a card about nothing else does not offer one.
-    const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
-      : !ask && refusal !== 'guest_email' ? null
-        : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), `${rentScreen}?rent_action=history`)
-          : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
-              to: webEditor(`${bookingEditorPath(viewer.slug, bookingId)}/guest?${new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range, category) })}`, true) }
-            : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
-    add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
-      when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
-      image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, row.guest_image_url), icon: 'i-lucide-credit-card', headline,
-      line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, due.findLast(entry => entry.reason === 'rent')!.period_end!, locale) : amount].filter(Boolean).join(' · '),
-      action: { ...opens && guest ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : opened, ...(rentPeriod ? { detail: toCollect(amount) } : {}) },
-      to: recordPath(bookingId, row.conversation_id, row.viewer_seated, row.viewer_can_read_booking), draft: null, ...collect })
+  if (payments.size > 0) {
+    const { paymentsNextStep, readStripeCheckoutSetup } = await import('~/server/utils/stripe-connect')
+    const [unpaidResult, sellerResult] = context.payments
+    const paymentsEnv = (input.presentation ?? native)?.env
+    const seller = checkoutSellerFromRows(sellerResult!.results)
+    const setup = paymentsEnv && seller ? await readStripeCheckoutSetup(paymentsEnv.DB, viewer.organization_id, paymentsEnv, seller) : null
+    const takesPayments = setup?.missing.length === 0
+    // The payments action is available to businesses whose kind can take payments.
+    const setUpPayments = !takesPayments && offersPayments(normalizeVertical(viewer.vertical) as OrganizationVertical)
+    const paymentStep = paymentsNextStep(setup, locale, viewer.slug, 'today')
+    const owing = new Map((unpaidResult!.results as TodayUnpaidRow[]).map(row => [row.id, row]))
+    for (const [bookingId, tasks] of payments) {
+      const row = owing.get(bookingId)
+      const fallen = tasks.filter(task => isTodaysWork(task, now))
+      const dues = row ? bookingDues(row, row, now) : []
+      const due = dues.filter(entry => fallen.some(task => task.dedupe_key === `payment:${bookingId}:${entry.key}`))
+        .sort((left, right) => left.due_at.localeCompare(right.due_at))
+      if (!due.length || !row) continue
+      const zone = row.timezone
+      const guest = first(row.guest_name)
+      if (!row.currency) throw new Error(`Booking ${bookingId} owes money and has no currency`)
+      const oldest = due[0]!
+      const late = oldest.due_on < today(zone)
+      const debtor = guest ?? platformText(locale, legal ? 'cms_metadata.today.this_consultation' : 'cms_metadata.today.this_booking')
+      const headline = oldest.reason === 'rent'
+        ? late ? platformText(locale, 'cms_metadata.today.guest_s_rent_is_overdue', { guest: debtor }) : platformText(locale, 'cms_metadata.today.guest_s_rent_is_due_today', { guest: debtor })
+        : oldest.reason === 'balance' ? platformText(locale, 'cms_metadata.today.guest_s_stay_balance_is_unpaid', { guest: debtor })
+          : row.product_kind === 'service' ? platformText(locale, 'cms_metadata.today.guest_s_retainer_in_trust_hasn_t_been_received', { guest: debtor }) : platformText(locale, 'cms_metadata.today.guest_s_security_deposit_hasn_t_been_received', { guest: debtor })
+      const total = due.reduce((sum, entry) => sum + entry.owed_minor, 0)
+      const shown = (minor: number) => formatMinorAmount(minor, row.currency as CurrencyCode, locale, minor % (10 ** currencyFractionDigits(row.currency!)) === 0 ? 0 : undefined)
+      const amount = shown(total)
+      const place = [row.product_name, row.unit === 'nights' ? null : row.location_id === null ? platformText(locale, 'cms.online') : row.location_title].filter(Boolean).join(' · ')
+      const opens = Boolean(row.conversation_id && row.viewer_seated)
+      const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
+      // A stay the business entered is paid through Stripe on request: the card opens the request, or what it waits for, then says it was sent.
+      const { ask, refusal } = moneyRequest(row, takesPayments, paymentsEnv!, now, dues)
+      const asked = moneyRequested(row, now)
+      const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
+      // Rent's line is its period; every other card's line already ends in the amount.
+      const toCollect = (money: string) => platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: money })
+      const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to: webEditor(to) })
+      const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor) : amount) : ''
+      // A deposit is not paid through a request, so a card about nothing else does not offer one.
+      const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
+        : !ask && refusal !== 'guest_email' ? null
+          : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), `${rentScreen}?rent_action=history`)
+            : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
+                to: webEditor(`${bookingEditorPath(viewer.slug, bookingId)}/guest?${new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range, category) })}`, true) }
+              : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
+      add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
+        when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
+        image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, row.guest_image_url), icon: 'i-lucide-credit-card', headline,
+        line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, due.findLast(entry => entry.reason === 'rent')!.period_end!, locale) : amount].filter(Boolean).join(' · '),
+        action: { ...opens && guest ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : opened, ...(rentPeriod ? { detail: toCollect(amount) } : {}) },
+        to: recordPath(bookingId, row.conversation_id, row.viewer_seated, row.viewer_can_read_booking), draft: null, ...collect })
+    }
   }
 
   let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS

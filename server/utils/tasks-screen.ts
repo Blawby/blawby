@@ -4,7 +4,7 @@ import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, pre
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { tasksAgendaScreen, workspaceAgendaTarget, type TaskAgendaControls } from '~/server/utils/agenda-layout'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale } from '~/server/utils/application-locale'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import type { DashboardLayoutNode, LayoutDocument, LayoutScreen } from '~/shared/dashboard-layout'

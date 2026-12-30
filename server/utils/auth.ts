@@ -12,7 +12,6 @@ import { generateRandomString } from 'better-auth/crypto'
 import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
 import { loginMethodForPath } from '~/shared/auth/login-method'
 import { admin, anonymous, bearer, emailOTP, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
-import { teamNotificationRecipient } from '~/server/utils/team-notification-link'
 import { invitationSender, pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
@@ -29,9 +28,8 @@ import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-reso
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { isCurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
-import { getPlatformOrganization } from '~/server/utils/platform-organization'
 import { validatePassword } from '~/utils/password-validation'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale } from '~/server/utils/application-locale'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
 import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
@@ -40,7 +38,6 @@ import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { isTracingTranscript, recordRequestExternalCall, timeTranscriptPhase, unwrapInstrumentedD1 } from '~/server/utils/request-metrics'
 import { timingSafeEqualText } from '~/server/utils/dev-route-auth'
-import { PRODUCT_NEWS_ELIGIBILITY_FIELDS } from '~/server/domain/product-news-contacts'
 import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, appleDeletionClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
@@ -56,6 +53,7 @@ const loadConversationParticipants = () => import('~/server/domain/conversation-
 const loadNotifications = () => import('~/server/utils/notifications')
 const loadGuestAccounts = () => import('~/server/utils/guest-accounts')
 const loadProductNewsContacts = () => import('~/server/domain/product-news-contacts')
+const loadTeamNotificationLink = () => import('~/server/utils/team-notification-link')
 const loadBillingCustomer = () => import('~/server/utils/billing-customer')
 const loadOrganizationConversions = () => import('~/server/utils/organization-conversions')
 const loadAuthEmail = () => import('~/server/utils/auth-email')
@@ -646,7 +644,7 @@ function buildAuth(env: CloudflareEnv) {
           if (Object.keys(ctx.body ?? {}).some(field => !fields.includes(field))) {
             throw new APIError('BAD_REQUEST', { code: 'INVALID_LINK_VERIFICATION', message: 'Open the link from your email to request a code.' })
           }
-          const recipient = recovery ? await teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET)
+          const recipient = recovery ? await (await loadTeamNotificationLink()).teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET)
             : await pendingInvitationRecipient(getOrgAdapter(ctx.context, configuredOrganizationOptions), ctx.body?.invitation_id)
           const email = recipient?.email
           if (!email) {
@@ -793,6 +791,7 @@ function buildAuth(env: CloudflareEnv) {
           // used session that is still a member's (Better Auth's own record). With none, post-login offers the chooser.
           before: async (session, context) => {
             if (context?.path === '/sign-in/email-otp' && context.body?.delivery_ref !== undefined) {
+              const { teamNotificationRecipient } = await loadTeamNotificationLink()
               const recipient = await teamNotificationRecipient(db, context.body.delivery_ref, env.BETTER_AUTH_SECRET)
               if (recipient?.user_id !== session.userId) throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
               return { data: { ...session, activeOrganizationId: recipient.organization_id } }
@@ -850,7 +849,7 @@ function buildAuth(env: CloudflareEnv) {
         },
         update: {
           before: async (data, context) => {
-            if (context && PRODUCT_NEWS_ELIGIBILITY_FIELDS.some(field => field in data)) productNewsEligibilityChanged.add(context)
+            if (context && (await loadProductNewsContacts()).PRODUCT_NEWS_ELIGIBILITY_FIELDS.some(field => field in data)) productNewsEligibilityChanged.add(context)
           },
           after: async (user, context) => {
             // Verification, ban, unban and an email change, whichever route made them.
@@ -887,6 +886,7 @@ function buildAuth(env: CloudflareEnv) {
             // browser session.
             if (context?.path === '/admin/create-user') return
             const [result] = await Promise.allSettled([(async () => {
+              const { getPlatformOrganization } = await import('~/server/utils/platform-organization')
               await (await loadOrganizationConversions()).recordAndDeliverConversion(env, db, context?.request ?? null, {
                 organizationId: (await getPlatformOrganization(db)).id,
                 eventName: 'sign_up', stage: 'completed', surface: 'auth',

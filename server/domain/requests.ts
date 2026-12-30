@@ -5,12 +5,7 @@ import { bookingStatusQuery } from '~/server/domain/bookings'
 import { SUBMISSION_EVENT, messageQueries, type ConversationRow } from '~/server/domain/conversations'
 import { z } from 'zod'
 import { HTTPError } from 'nitro'
-import { guestVisitRefundQueries, guestVisitRefundKey } from '~/server/domain/payments/visit-refund'
-import { executeRefund, requirePayment } from '~/server/domain/payments'
-import { paymentsStripe } from '~/server/utils/stripe-connect'
-import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { recordBookingCancelled } from '~/server/domain/booking-analytics'
 import { executeBatch, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
@@ -506,6 +501,7 @@ export async function cancelGuestBooking(db: DbClient, input: GuestCancellation 
 )): Promise<{ kind: 'booking' } | { kind: 'stay'; refund_minor: number } | null> {
   let target: Parameters<typeof cancelBookingRequest>[1]
   if ('bookingId' in input) {
+    const { ownedBuyerRequest } = await import('~/server/domain/payments/buyer')
     const owned = await ownedBuyerRequest(db, input.buyerUserId, input.bookingId, 'booking')
     if (input.organizationId && owned.organization_id !== input.organizationId) return null
     if (owned.unit === 'nights') {
@@ -535,6 +531,7 @@ export async function cancelBookingRequest(db: DbClient, input: GuestCancellatio
     return capability.token_hash === input.tokenHash && capability.expires_at !== null && capability.expires_at > input.now
   }
   if (!authorized(current, record)) return null
+  const { guestVisitRefundQueries, guestVisitRefundKey } = await import('~/server/domain/payments/visit-refund')
   async function readCancelled(changed = false) {
     const request = await getGuestRequest(db, input.id, input.organizationId, input.kind)
     const cancelled = await getThreadOperationalRecord(db, input.id)
@@ -544,13 +541,16 @@ export async function cancelBookingRequest(db: DbClient, input: GuestCancellatio
     if (!entry) return null
     const before = JSON.parse(entry.payload_json).beforeStatus
     if (!['pending', 'confirmed'].includes(before)) throw new Error('Cancellation audit has no valid prior status')
+    const { recordBookingCancelled } = await import('~/server/domain/booking-analytics')
     await recordBookingCancelled(db, { organizationId: input.organizationId, bookingId: cancelled.id, cancelledBy: 'guest', actorUserId: input.buyerUserId ?? null })
     // A cancelled visit sends none of its pending automatic messages.
     await (await import('~/server/domain/scheduled-guest-messages')).planSourceMessages(db, input.organizationId, cancelled.id)
     const refund = await queryFirst<{ payment_id: string; idempotency_key: string }>(db, `SELECT r.payment_id,r.idempotency_key FROM payment_refunds r
       JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=? AND p.subject_type='booking' AND p.subject_id=? AND r.idempotency_key=?`, [input.organizationId, cancelled.id, guestVisitRefundKey(cancelled.id)])
     if (refund) {
+      const { executeRefund, requirePayment } = await import('~/server/domain/payments')
       const payment = await requirePayment(db, input.organizationId, refund.payment_id)
+      const { paymentsStripe } = await import('~/server/utils/stripe-connect')
       await executeRefund(db, paymentsStripe(input.env, Boolean(payment.livemode)), payment, null, refund.idempotency_key, 'requested_by_customer', input.buyerUserId ?? null, input.env)
     }
     return { request, record: cancelled, wasConfirmed: before === 'confirmed', changed }

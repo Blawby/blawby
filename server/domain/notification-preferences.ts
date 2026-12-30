@@ -10,7 +10,7 @@ import {
   type NotificationChannel,
 } from '~/shared/notification-categories'
 import { notificationCategoryLabels } from '~/shared/platform-locales'
-import { syncProductNewsContact, type ProductNewsEnv } from '~/server/domain/product-news-contacts'
+import type { ProductNewsEnv } from '~/server/domain/product-news-contacts'
 
 interface PreferenceRow {
   category: string
@@ -126,6 +126,7 @@ export async function setNotificationPreference(
     [userId, category, setting.email ? 1 : 0, setting.whatsapp ? 1 : 0, setting.push ? 1 : 0],
   )
   if (category === 'product_news') {
+    const { syncProductNewsContact } = await import('~/server/domain/product-news-contacts')
     await syncProductNewsContact(db, env, userId, setting.email ? 'user_opt_in' : 'user_opt_out')
   }
 }
@@ -159,6 +160,7 @@ export async function setCategoryEmail(
     [userId, category, enabled ? 1 : 0, NOTIFICATION_CATEGORY_DEFAULTS[category].whatsapp ? 1 : 0, NOTIFICATION_CATEGORY_DEFAULTS[category].push ? 1 : 0],
   )
   if (category === 'product_news' && change.origin === 'user') {
+    const { syncProductNewsContact } = await import('~/server/domain/product-news-contacts')
     await syncProductNewsContact(db, change.env, userId, enabled ? 'user_opt_in' : 'user_opt_out')
   }
 }

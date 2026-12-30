@@ -63,8 +63,6 @@ import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/serv
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { BusinessWakeFailure, publishAccessInvalidation, publishBusinessInvalidation, publishConversationEvent, publishStayInvalidation, scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
-import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-guest-messages'
-import { listingCalendar, minorUnits, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
 import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
@@ -1063,8 +1061,11 @@ export async function airbnbUnsynced(env: ChannexEnv, home: StayHome, fields: re
   const changed = [...new Set(fields.flatMap(field => AIRBNB_FIELD_OF[field] ? [AIRBNB_FIELD_OF[field]] : []))]
   if (!changed.length) return []
   const listings = home.airbnb_listings.filter(listing => listing.enabled)
-  const locks = changed.some(field => AIRBNB_ONLY_FIELDS[field].locks.length)
-    ? await Promise.all(listings.map(listing => lockedListingAttributes(env, listing.channel_id, listing.listing_id))) : null
+  let locks: string[][] | null = null
+  if (changed.some(field => AIRBNB_ONLY_FIELDS[field].locks.length)) {
+    const { lockedListingAttributes } = await import('~/server/integrations/channex/airbnb-listing')
+    locks = await Promise.all(listings.map(listing => lockedListingAttributes(env, listing.channel_id, listing.listing_id)))
+  }
   return listings.flatMap((listing, index) => changed.map((field) => {
     const locked = locks?.[index]?.some(attribute => AIRBNB_ONLY_FIELDS[field].locks.some(lock => attribute === lock || attribute.startsWith(`${lock}.`))) ?? false
     return { field, airbnb_url: airbnbEditorUrl(listing.listing_id, locked ? 'preferences' : AIRBNB_ONLY_FIELDS[field].page), locked, help_url: airbnbHelpUrl(field) }
@@ -1658,7 +1659,10 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   const channelPush = product ? await pushStayHomeChannel(db, env, access, product, { nights: sendNights, settings }, alreadyQueued) : null
   return completeChannelPush(channelPush, { product_id: productId, ...(product ? { updated_at: product.updated_at } : {}) }, async () => {
     const updated = await readStayHome(db, access, productId)
-    if (zone !== null && zone !== home.timezone) await planHomeMessages(db, access.organizationId, home.location_id)
+    if (zone !== null && zone !== home.timezone) {
+      const { planHomeMessages } = await import('~/server/domain/scheduled-guest-messages')
+      await planHomeMessages(db, access.organizationId, home.location_id)
+    }
     if (product && sendNights && channelPush !== null) {
       await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, product_id: productId, location_id: updated.location_id, booking_id: null }, { updated_at: product.updated_at })
     }
@@ -2738,6 +2742,7 @@ export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv
         detail: mapped.length ? 'Finish connecting this home before verifying Airbnb availability.' : 'Airbnb is not connected for this home. Its channel availability has not been verified.' })
       continue
     }
+    const { listingCalendar } = await import('~/server/integrations/channex/airbnb-listing')
     const actual = await Promise.all(active.map(mapping => listingCalendar(env, mapping.channel_id, mapping.listing_id, home.timezone)))
     const actualByDate = actual.map(calendar => new Map(calendar.map(night => [night.date, night])))
     const unverified = sorted.filter(value => value < from || value >= to)
@@ -2804,6 +2809,7 @@ async function reconcileNextCalendar(env: CloudflareEnv, organizationId: string,
 }
 
 async function reconcileCalendar(env: CloudflareEnv, organizationId: string, mapping: CalendarReadback, now: number, identity: string[], record: (detail: string) => BatchQuery) {
+  const { minorUnits } = await import('~/server/integrations/channex/airbnb-listing')
   const db = env.DB
   const { product_id: productId, timezone } = mapping
   const previous = mapping.status === 'applied' ? mapping.previous : null
@@ -5326,6 +5332,7 @@ export async function reactToStayChange(env: CloudflareEnv, event: Extract<Domai
   if (event.checkout_saved) {
     await completeStayFromCheckout(db, env, organization_id, booking_id, deferAlertFailure)
   } else {
+    const { planSourceMessages } = await import('~/server/domain/scheduled-guest-messages')
     await planSourceMessages(db, organization_id, booking_id)
   }
   await completeChannelPush(outcome, { product_id, booking_id, version, ranges: push_ranges }, async () => {

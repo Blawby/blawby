@@ -1,5 +1,5 @@
 import { releasedApp } from '~/server/utils/app-version'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale } from '~/server/utils/application-locale'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { cloudflareEnv } from '~/server/utils/api-response'

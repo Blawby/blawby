@@ -1,26 +1,26 @@
 import { HTTPError, defineHandler } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { getSessionCookie } from 'better-auth/cookies'
 import { guestInboxTarget } from '~/server/cloudflare/guest-inbox-events'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { createAuth } from '~/server/utils/auth'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
-import { membershipBySlugQuery } from '~/server/utils/member-access'
 import { queryFirst } from '~/server/db'
-import { readDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
 
 const unauthorized = () => new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
 
 export default defineHandler(async (event) => {
-  // Without Better Auth's session cookie or the apps' bearer there is no session to read: refuse
-  // before building the Better Auth instance, which a fresh isolate would otherwise build for it.
-  if (!getSessionCookie(event.req.headers) && !event.req.headers.has('authorization')) throw unauthorized()
+  const requestHeaders = event.req.headers
+  // Reject a reconnect with no credentials before importing the session reader and its dependencies.
+  if (!requestHeaders.has('authorization')) {
+    if (!requestHeaders.has('cookie')) throw unauthorized()
+    const { getSessionCookie } = await import('better-auth/cookies')
+    if (!getSessionCookie(requestHeaders)) throw unauthorized()
+  }
   const env = cloudflareEnv(event)
   const { org, scope } = getQuery(event)
   const personal = scope === 'account' && org === undefined
   const slug = scope === undefined && typeof org === 'string' && org.length > 0 ? org : null
-  const startup = slug ? await readDashboardSocketScope(event, env, slug) : null
-  const session = startup?.session ?? await createAuth(env).api.getSession({ headers: event.req.headers, query: { disableCookieCache: true, disableRefresh: true } })
+  const startup = slug ? await (await import('~/server/utils/dashboard-socket-scope')).readDashboardSocketScope(event, env, slug) : null
+  const session = startup?.session ?? await (await import('~/server/utils/auth')).createAuth(env).api.getSession({ headers: requestHeaders, query: { disableCookieCache: true, disableRefresh: true } })
   if (!session) throw unauthorized()
   requireFinancialBrowserOrAppRequest(event)
   if (event.req.headers.get('upgrade')?.toLowerCase() !== 'websocket') throw new HTTPError({ statusCode: 426, message: 'Expected WebSocket upgrade' })
@@ -29,6 +29,7 @@ export default defineHandler(async (event) => {
   if (!personal && !slug) throw new HTTPError({ statusCode: 400, message: 'A workspace or account scope is required' })
   let organizationId = startup?.organizationId ?? null
   if (slug && !organizationId) {
+    const { membershipBySlugQuery } = await import('~/server/utils/member-access')
     const { query, params } = membershipBySlugQuery(slug, session.user.id)
     const membership = await queryFirst<{ organization_id: string }>(env.DB, query, params)
     if (!membership) {

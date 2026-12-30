@@ -233,8 +233,7 @@ export const platform: Platform = {
   }),
   // A full load: nothing of the signed-out account's screens, sockets or push subscription stays in the page.
   async ended(destination) {
-    await device.forget()
-    window.location.assign(destination)
+    try { await device.forget() } finally { window.location.assign(destination) }
   },
   // The server reads the page again for the session that now holds it.
   async land(to) { window.location.assign(to) },

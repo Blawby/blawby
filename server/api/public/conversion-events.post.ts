@@ -10,6 +10,7 @@ import { BROWSER_INTERACTION_EVENT_NAMES, CONVERSION_EVENT_CATALOG, type Organiz
 import { normalizeVertical } from '~/utils/vertical-copy'
 import { dialsSameNumber } from '~/utils/phone'
 import { PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
+import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { defineHandler } from 'nitro'
 import { isInsightsClick } from '~/shared/insights'
 
@@ -44,7 +45,7 @@ export default defineHandler(async (event) => {
   if (pageEventId !== null && !isCanonicalEventId(pageEventId)) return jsonResponse({ error: 'page_event_id must be a UUID' }, { status: 400 })
   if (!VALID_EVENTS.has(eventName)) return jsonResponse({ error: 'Invalid event_name' }, { status: 400 })
   const organization = await queryFirst<{ id: string; vertical: string | null; timezone: string }>(db,
-    `SELECT id, vertical, timezone FROM organization WHERE id = ? AND status = 'active' AND onboarding_status = 'active' LIMIT 1`, [organizationId])
+    `SELECT o.id, o.vertical, o.timezone FROM organization o WHERE o.id = ? AND ${publicTenantVisibilitySql('o', false)} LIMIT 1`, [organizationId])
   if (!organization || !normalizeVertical(organization.vertical)) return jsonResponse({ error: 'Organization not found' }, { status: 404 })
 
   const ipHash = await hashClientIp(getClientIp(event))

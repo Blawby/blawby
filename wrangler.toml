@@ -13,10 +13,12 @@ minify = true
 # failed. Minification keeps function names, which is what stack traces read.
 upload_source_maps = false
 
-# The locale catalogs are uploaded beside the script as bytes (shared/platform-catalogs.workerd.ts).
+# The locale catalogs are uploaded beside the script as bytes (shared/platform-catalogs.workerd.ts), the only JSON the
+# bundle leaves as an import. The live version's modules, downloaded for a deploy (scripts/download-live-worker.mjs), carry
+# wrangler's upload names, `<hash>-<locale>.json`.
 [[rules]]
 type = "Data"
-globs = ["**/i18n/catalogs/*.json"]
+globs = ["**/*.json"]
 fallthrough = false
 
 # Every D1 batch is a round trip to the database's primary, so the Worker runs beside it.

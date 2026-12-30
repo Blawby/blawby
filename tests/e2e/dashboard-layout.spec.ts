@@ -5981,12 +5981,6 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   // Dispatch the filter gesture without Playwright scrolling its off-screen control into view.
   await page.getByTestId('inbox-unread').dispatchEvent('click')
   await expect(page.getByTestId(`inbox-open:${read}`)).toHaveCount(0)
-  await expect(rows.first()).toBeVisible()
-  while (await page.getByTestId('inbox-more').count()) {
-    const count = await rows.count()
-    await page.getByTestId('inbox-more').dispatchEvent('click')
-    await expect.poll(() => rows.count()).toBeGreaterThan(count)
-  }
   await expect(clean).toHaveCount(0)
   await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })

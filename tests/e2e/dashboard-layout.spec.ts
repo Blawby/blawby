@@ -2656,7 +2656,7 @@ test('a host can change the amount requested from the reservation’s security d
   await amount.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page).toHaveURL(url => url.pathname === `${fromCalendar}/deposit`)
   await expect(litTab).toHaveAttribute('href', new RegExp(`^/dashboard/${tenant.slug}/calendar(\\?|$)`))
-  // The agreement prepared from that reservation stays under Calendar too: its deposit opens there and it closes back to the reservation.
+  // The agreement prepared from that reservation stays under Calendar too: its deposit opens there and Cancel returns to the reservation.
   await open(page, fromCalendar)
   await page.locator('#dashboard-panel-booking-details').getByTestId('catalog-agreement').click()
   await expect(page).toHaveURL(url => url.pathname === `${fromCalendar}/agreement/prepare`)
@@ -2666,9 +2666,9 @@ test('a host can change the amount requested from the reservation’s security d
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-agreement-prepare-from-calendar-1280.png') })
   await prepare.getByTestId('card-deposit').click()
   await expect(page).toHaveURL(url => url.pathname === `${fromCalendar}/deposit`)
-  await page.goBack()
-  await expect(page).toHaveURL(url => url.pathname === `${fromCalendar}/agreement/prepare`)
-  await prepare.getByTestId('dashboard-navbar-back').click()
+  // Beside the reservation the prepare pane has no close of its own; adding a signed copy is its step with a Cancel, which returns to the reservation.
+  await open(page, `${fromCalendar}/agreement/prepare?intent=store`)
+  await prepare.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(page).toHaveURL(url => url.pathname === fromCalendar)
   await expect(litTab).toHaveAttribute('href', new RegExp(`^/dashboard/${tenant.slug}/calendar(\\?|$)`))
   await page.setViewportSize(EVIDENCE_PHONE)

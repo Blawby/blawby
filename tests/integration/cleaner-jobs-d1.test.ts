@@ -1375,6 +1375,13 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const afterCancellation = await getTask(db, ownerViewer, moveOut.id)
     assert.deepEqual([afterCancellation.due_at, afterCancellation.sheet.checkin?.guest], [arriving.starts_at, 'Ari · 1 guest'])
     assert.deepEqual(await pendingWarnings(), [at(day(44), '13:00').toISOString()])
+
+    const incomingMove = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'move-into-studio', check_in_date: day(42), check_out_date: day(44), adults: 1, guest_name: 'Jo', guest_email: 'jo@example.test', total_minor: 30_000 })
+    const moveInAt = at(day(43), '12:00')
+    t.mock.timers.setTime(moveInAt.getTime())
+    await moveStay(db, env, manager, incomingMove.id, { version: incomingMove.version, product_id: studio.id }, 'en')
+    const afterMoveIn = await getTask(db, ownerViewer, moveOut.id)
+    assert.deepEqual([afterMoveIn.due_at, afterMoveIn.sheet.checkin?.guest], [moveInAt.toISOString(), 'Jo · 1 guest'])
   } finally {
     await runtime.dispose()
   }

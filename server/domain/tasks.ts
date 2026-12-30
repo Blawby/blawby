@@ -357,18 +357,26 @@ export function turnoverCarryover(dueAt: string | null, now: Date, date: string,
 
 const isMoveOutSql = (task: string) => `${task}.kind = 'turnover' AND ${task}.dedupe_key <> 'turnover:' || ${task}.subject_id`
 
-/** The first booking that checks into the home the guest left. Its first night gives the local date even when check-in is untimed. */
-function moveOutArrivalSql(task: string) {
-  return `(SELECT b.id FROM stay_nights n
+/** The next guest's first night in this home, including a guest who moved here after check-in. */
+function moveOutArrivalSql(task: string, projection = 'b.id') {
+  return `(SELECT ${projection} FROM stay_nights n
     CROSS JOIN bookings b ON b.id = n.booking_id AND b.organization_id = n.organization_id AND b.status = 'confirmed'
+    LEFT JOIN stay_nights prior ON prior.booking_id = n.booking_id AND prior.date = date(n.date, '-1 day')
     WHERE n.organization_id = ${task}.organization_id AND n.product_id = ${task}.product_id AND n.booking_id <> ${task}.subject_id
       AND n.date >= substr(${task}.dedupe_key, -10)
-      AND n.date = (SELECT min(first.date) FROM stay_nights first WHERE first.booking_id = n.booking_id)
+      AND prior.product_id IS NOT n.product_id
     ORDER BY n.date, n.booking_id LIMIT 1)`
 }
 
-const moveOutDeadlineSql = (task: string) => `(SELECT max(${task}.starts_at, CASE WHEN length(b.starts_at) > 10 THEN b.starts_at END)
-  FROM bookings b WHERE b.id = ${moveOutArrivalSql(task)})`
+const moveOutDeadlineSql = (task: string) => moveOutArrivalSql(task, `max(${task}.starts_at, CASE WHEN prior.booking_id IS NULL
+    THEN CASE WHEN length(b.starts_at) > 10 THEN b.starts_at END
+    ELSE (SELECT moved.occurred_at FROM activity_entries moved
+      WHERE moved.organization_id = n.organization_id AND moved.event_name = 'stay.moved'
+        AND moved.created_at >= date(n.date, '-1 day') AND moved.created_at < date(n.date, '+2 days')
+        AND json_extract(moved.payload_json, '$.entityId') = n.booking_id
+        AND json_extract(moved.payload_json, '$.metadata.to_product_id') = n.product_id
+      ORDER BY moved.created_at DESC, moved.id DESC LIMIT 1)
+    END)`)
 
 /**
  * The turnover tasks one stay write changes: the stay's own (opened when it is
@@ -871,7 +879,7 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
     { query: `listed_set AS MATERIALIZED (SELECT ${organization.sql} AS organization_id, ${user.sql} AS user_id, ${ids(`SELECT id FROM (${listedTasks.sql})`)} AS tasks)`,
       params: [...organization.params, ...user.params, ...listedTasks.params] },
     { query: `booking_set AS MATERIALIZED (SELECT listed_set.*, ${ids(contextIdSets('listed_set').bookings)} AS bookings,
-      (SELECT json_group_object(task.id, ${moveOutArrivalSql('task')}) FROM ${listedTasksOf('listed_set')} task WHERE ${isMoveOutSql('task')}) AS move_out_arrivals
+      (SELECT json_group_object(task.id, json(${moveOutArrivalSql('task', 'json_array(b.id, n.date)')})) FROM ${listedTasksOf('listed_set')} task WHERE ${isMoveOutSql('task')}) AS move_out_arrivals
       FROM listed_set)` },
     { query: `stay_set AS MATERIALIZED (SELECT booking_set.*, ${ids(contextIdSets('booking_set').stays)} AS stays FROM booking_set)` },
     { query: `context AS MATERIALIZED (SELECT stay_set.*, ${ids(contextIdSets('stay_set').products)} AS products FROM stay_set)` },
@@ -905,7 +913,7 @@ function contextIdSets(row: string) {
     ORDER BY first.starts_at LIMIT 1), '+3 days'), date(${departure}, '+3 days'))`
   const stays = `SELECT subject_id AS id FROM ${listed} WHERE kind = 'turnover'
     UNION SELECT value FROM json_each(${row}.bookings)
-    UNION SELECT value FROM json_each(${row}.move_out_arrivals) WHERE value IS NOT NULL
+    UNION SELECT value ->> 0 FROM json_each(${row}.move_out_arrivals) WHERE value IS NOT NULL
     UNION SELECT incoming.id FROM ${listed} task
       CROSS JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
       CROSS JOIN bookings incoming INDEXED BY bookings_product_window_idx ON ${incoming('incoming')}
@@ -1004,7 +1012,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
   const checklists = new Map(await Promise.all(products.filter(product => product.turnover_checklist != null)
     .map(async product => [product.id, await checklistOf(env, { turnover_checklist: product.turnover_checklist!, turnover_references: product.turnover_references! }, product.id)] as const)))
   const stays = new Map(stayRows.map(stay => [stay.id, stay]))
-  const moveOutArrivals = JSON.parse(organization.move_out_arrivals) as Record<string, string | null>
+  const moveOutArrivals = JSON.parse(organization.move_out_arrivals) as Record<string, [id: string, date: string] | null>
   const stay = (id: string) => { const row = stays.get(id); return row ? stayFacts(row) : null }
   const arrivals = new Map<string, Array<StayRow & { check_in_date: string }>>()
   for (const row of stayRows) {
@@ -1032,9 +1040,14 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
     stay,
     arrival: (taskId, outgoing) => {
       const arrival = moveOutArrivals[taskId]
-      const next = arrival === undefined ? nextTurnoverArrival(outgoing, arrivals.get(outgoing.product_id) ?? []) : arrival === null ? null : stays.get(arrival)
-      if (next === undefined) throw new Error(`Turnover ${taskId} has no arriving stay ${arrival}`)
-      return next ? stayFacts(next) : null
+      if (arrival === undefined) {
+        const next = nextTurnoverArrival(outgoing, arrivals.get(outgoing.product_id) ?? [])
+        return next && stayFacts(next)
+      }
+      if (arrival === null) return null
+      const next = stay(arrival[0])
+      if (!next) throw new Error(`Turnover ${taskId} has no arriving stay ${arrival[0]}`)
+      return { ...next, check_in_date: arrival[1] }
     },
     requests: new Map(requests.map(request => [request.id, request])),
     messages: new Map(messages.map(message => [message.id, message])),

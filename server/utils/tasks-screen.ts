@@ -13,12 +13,14 @@ import { isTodayCategory, workspaceTodayPath, type TodayCategory, type TodayItem
 import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { GUEST_REVIEW_FEEDBACK_LIMIT, guestReviewFeedbackQuery } from '~/server/utils/review-management'
+import { isDemoOrganization } from '~/shared/demo'
 import { requestNow } from '~/server/utils/request-scope'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { localDateAt } from '~/utils/timezone'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
-const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit'] as const
+const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit', 'guest-review-feedback'] as const
 type TaskLeaf = typeof LEAVES[number]
 type TaskFilters = TaskListQuery & { search?: '1' }
 const COUNT_KINDS = {
@@ -143,9 +145,13 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   const detailQuery = { ...listParams(filters), ...(agenda || back ? { back: backTo } : {}) }
   // Only someone who can assign work reads who it can go to.
   const assigners = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] }))} THEN ${BATCH_VIEWER.organization} END` }
-  return { slug, statements: [...plan.queries, ...leaf === 'edit' ? [taskAssigneesQuery(assigners)] : []], read: async resources => {
+  const feedback = leaf === 'task' || leaf === 'guest-review-feedback' ? [guestReviewFeedbackQuery(requestNow(event), query.task_id)] : []
+  return { slug, statements: [...plan.queries, ...leaf === 'edit' ? [taskAssigneesQuery(assigners)] : feedback], read: async resources => {
     const task = await plan.read(resources.rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(resources.organization, { env: resources.env, event })))
-    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [], detailQuery, backTo, plan.jobConversation(resources.rows))
+    const note = feedback.length && !isDemoOrganization(resources.organization)
+      ? resources.rows[plan.queries.length]!.results[0] as { guest_review_feedback: string | null } | undefined : undefined
+    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [],
+      detailQuery, backTo, plan.jobConversation(resources.rows), note)
   } }
 }
 
@@ -234,7 +240,7 @@ function taskList(event: H3Event, slug: string, organizationId: string, list: Ta
   }
 }
 
-async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], detailQuery: Record<string, string>, backTo: string, { outcomeConversationId, awaitingFirstPost }: JobConversation): Promise<CatalogScreenDocument> {
+async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], detailQuery: Record<string, string>, backTo: string, { outcomeConversationId, awaitingFirstPost }: JobConversation, feedback?: { guest_review_feedback: string | null }): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const api = `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}`
@@ -250,6 +256,12 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const dismissLabel = task.dismiss?.label === 'Dismiss' ? t('dismiss') : t('skip')
   const outcomeConversation = outcomeConversationId ? guestConversationPath(slug, outcomeConversationId) : null
 
+  if (leaf === 'guest-review-feedback') {
+    if (!feedback) throw unavailable()
+    const label = t('guest_review_feedback')
+    return form(label, t('save'), [{ key: 'guest_review_feedback', kind: 'textarea', label, value: feedback.guest_review_feedback ?? '',
+      rows: 4, max_length: GUEST_REVIEW_FEEDBACK_LIMIT, trim: true }], 'PATCH', `${api}/guest-review-feedback`)
+  }
   if (leaf === 'complete' || leaf === 'skip') {
     if (!task.can[leaf]) throw unavailable()
     if (leaf === 'complete' && task.checklist) {
@@ -341,6 +353,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
     if (!task.checklist) leafRow('complete', label, place)
     else if (outcomeConversation) act('complete', label, { ...place, to: openThread(outcomeConversation) })
   }
+  if (feedback) leafRow('guest-review-feedback', t('guest_review_feedback'), { summary: feedback.guest_review_feedback ?? undefined })
   if (task.can.edit || task.can.assign) leafRow('edit', t('edit_task'))
   if (task.can.decline) leafRow('decline', t('can_t_do_it'))
   if (task.can.skip) leafRow('skip', dismissLabel)

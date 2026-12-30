@@ -377,6 +377,7 @@ async function resolveOwnerRecipients(
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
     memberIds?: string[]
+    recipientUserIds?: string[]
     formerAssigneeMemberId?: string
     requestId?: string
     guestMessage?: boolean
@@ -396,7 +397,7 @@ async function resolveOwnerRecipients(
       [opts.messageConversationId, opts.organizationId]) : Promise.resolve([]),
   ])
   const silenced = new Set(muted.map(row => row.user_id))
-  const members = listed.filter(member => !silenced.has(member.userId))
+  const members = listed.filter(member => !silenced.has(member.userId) && (opts.recipientUserIds?.includes(member.userId) ?? true))
   const recipients = await Promise.all(members.map(async (member) => {
     const setting = await resolveNotificationPreference(db, member.userId, opts.category)
     const requiredBillingEmail = opts.category === 'organization_and_billing' && opts.requiredBillingEmail === true
@@ -929,6 +930,8 @@ export async function notifyOwner(
     surfaceDeliveryFailures?: boolean
     /** Explicit assignment audience from the event snapshot. When supplied, no later assignee is inferred. */
     memberIds?: string[]
+    /** The members whose current record access admits this alert. */
+    recipientUserIds?: string[]
     /** The former assignee from an accepted change's snapshot. */
     formerAssigneeMemberId?: string
     /** A conversation whose responsible members are recipients, without the event being a fact on it. */
@@ -976,6 +979,7 @@ export async function notifyOwner(
     requiredBillingEmail: opts.requiredBillingEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
+    recipientUserIds: opts.recipientUserIds,
     formerAssigneeMemberId: opts.formerAssigneeMemberId,
     requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
     guestMessage: opts.message.category === 'messages',

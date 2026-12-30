@@ -297,6 +297,7 @@ const catalogFieldSchema = z.object({
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
     /** How the choice reads inside the field summary's sentence, where its label's casing would be wrong ("check-in" for "Check-in"). */
     sentence_label: z.optional(z.string()),
+    visible_when: z.optional(z.object({ field: z.string(), values: z.array(z.string()) })),
     /** A choice shown for what it is but not chosen here: its description says why. */
     disabled: z.optional(z.literal(true)),
     /** A plan card’s price and included features. */
@@ -507,7 +508,8 @@ const catalogFieldSchema = z.object({
     fields: z.optional(z.array(z.string())),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),
   edit: z.optional(catalogFieldEditSchema), media_kind: z.optional(z.enum(['image', 'video', 'any', 'document'])),
-}).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
+}).check(z.refine(field => !field.choices?.some(choice => choice.visible_when) || (field.kind === 'tags' && field.choice_style === 'chips'),
+  { path: ['choices'], message: 'Only tag chips support conditional choices' })).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }

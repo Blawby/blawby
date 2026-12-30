@@ -93,11 +93,13 @@ export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv 
  */
 export class ChannexError extends HTTPError<{ code: string; field: string; resource?: string; provider_status: number }> {
   readonly providerStatus: number
+  readonly providerMessage?: string
   declare readonly data: { code: string; field: string; resource?: string; provider_status: number }
-  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }) {
+  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }, providerMessage?: string) {
     const coded = context ?? { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response' }
     super({ status: coded.code === 'CHANNEX_NOT_CONFIGURED' ? 500 : 502, message, data: { ...coded, provider_status: providerStatus } })
     this.providerStatus = providerStatus
+    this.providerMessage = providerMessage
   }
 }
 
@@ -124,8 +126,18 @@ export async function channexRequest(env: ChannexEnv, path: string, method: 'GET
     if (error instanceof ChannexError) throw error
     throw new ChannexError(`Channex could not be reached for ${label}: ${error instanceof Error ? error.message : String(error)}`, 502)
   }
-  if (!response.ok) throw new ChannexError(`Channex answered ${response.status} to ${label}: ${text.slice(0, 500)}`, response.status)
   if (text.length > MAX_RESPONSE_BYTES) throw new ChannexError(`Channex's answer to ${label} exceeds 10 MB`, 502)
+  if (!response.ok) {
+    const message = `Channex answered ${response.status} to ${label}: ${text.slice(0, 500)}`
+    let details: { errors?: { title?: unknown } } | null
+    try {
+      details = JSON.parse(text)
+    } catch {
+      throw new ChannexError(message, response.status)
+    }
+    const title = details?.errors?.title
+    throw new ChannexError(message, response.status, undefined, typeof title === 'string' ? title : undefined)
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(text)

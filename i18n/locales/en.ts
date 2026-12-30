@@ -3067,6 +3067,7 @@ export default {
     "scheduled_missing_check_in_instructions": "The home has no check-in instructions.",
     "scheduled_missing_guest_conversation": "The stay has no guest conversation to send through.",
     "scheduled_job_changed": "The job changed",
+    "scheduled_job_reminder_passed": "Its time passed before it could be sent.",
     "agreement_template_client_email": "Client email",
     "agreement_template_consultation_ends": "Consultation ends",
     "agreement_template_experience": "Experience",

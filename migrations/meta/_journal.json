@@ -232,6 +232,13 @@
       "when": 1798245263698,
       "tag": "0032_booking-channel-observations",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798597251367,
+      "tag": "0033_task_send_cancellation_codes",
+      "breakpoints": true
     }
   ]
 }

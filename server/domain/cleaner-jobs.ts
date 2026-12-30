@@ -115,7 +115,7 @@ function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'time
       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
       ON CONFLICT (id) DO UPDATE SET conversation_id = excluded.conversation_id, body = excluded.body, due_at = excluded.due_at,
         timezone = excluded.timezone, status = 'pending', reason = NULL, error_code = NULL, started_at = NULL, updated_at = excluded.updated_at
-        WHERE (scheduled_guest_messages.status = 'cancelled' AND (scheduled_guest_messages.error_code IS NULL OR scheduled_guest_messages.error_code = 'job_changed'))
+        WHERE (scheduled_guest_messages.status = 'cancelled' AND scheduled_guest_messages.error_code = 'job_changed')
           OR (scheduled_guest_messages.status = 'pending'
           AND (scheduled_guest_messages.conversation_id IS NOT excluded.conversation_id OR scheduled_guest_messages.body <> excluded.body
             OR scheduled_guest_messages.due_at <> excluded.due_at OR scheduled_guest_messages.timezone <> excluded.timezone))`,
@@ -342,13 +342,17 @@ export async function sendTaskSend(env: CloudflareEnv, db: DbClient, row: { id: 
       WHERE m.id = ? AND m.organization_id = ? AND m.status = 'pending' AND m.due_at <= ?`, [row.id, row.organization_id, now])
   if (!send) return 'not_due'
   if (send.status === null) throw new Error(`Scheduled task send ${row.id} has no task`)
-  const finish = (status: 'sent' | 'cancelled', messageId: string | null) => execute(db,
-    "UPDATE scheduled_guest_messages SET status = ?, message_id = ?, sent_at = ?, started_at = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND due_at <= ?",
-    [status, messageId, status === 'sent' ? now : null, now, now, row.id, now])
-  if (send.status !== 'open') { await finish('cancelled', null); return 'not_due' }
+  const finish = (status: 'sent' | 'cancelled', messageId: string | null, code: 'job_changed' | 'job_reminder_passed' | null = null) => execute(db,
+    "UPDATE scheduled_guest_messages SET status = ?, error_code = ?, reason = NULL, message_id = ?, sent_at = ?, started_at = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND due_at <= ?",
+    [status, code, messageId, status === 'sent' ? now : null, now, now, row.id, now])
+  if (send.status !== 'open') { await finish('cancelled', null, 'job_changed'); return 'not_due' }
   const reminder = send.conversation_id === null ? startReminder(send) : reminders(send).find(item => item.key === row.id)
-  if (!reminder || reminder.key !== row.id || now >= reminder.until.toISOString() || now < reminder.at.toISOString()) {
-    await finish('cancelled', null)
+  if (!reminder || reminder.key !== row.id || now < reminder.at.toISOString()) {
+    await finish('cancelled', null, 'job_changed')
+    return 'not_due'
+  }
+  if (now >= reminder.until.toISOString()) {
+    await finish('cancelled', null, 'job_reminder_passed')
     return 'not_due'
   }
   const [organization, members] = await Promise.all([

@@ -53,8 +53,9 @@ export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: str
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
 }
 
-export function agreementScreenEndpoint(slug: string, bookingId: string, mode: AgreementScreen['mode'], intent?: unknown) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'agreement', booking: bookingId, mode, ...(intent === 'store' ? { intent } : {}) })
+/** One reservation's agreement screen; `back` is the reservation it was opened from, where it closes and its deposit opens. */
+export function agreementScreenEndpoint(slug: string, bookingId: string, mode: AgreementScreen['mode'], back: string, intent?: unknown) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'agreement', booking: bookingId, mode, back, ...(intent === 'store' ? { intent } : {}) })
 }
 
 /** A purchase the business received (a payment's page): its detail, or one of its small forms. */

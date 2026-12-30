@@ -94,6 +94,9 @@ export function bookingScreenBase(event: H3Event, slug: string, bookingId: strin
   return requested === today || typeof requested === 'string' && requested.startsWith(today + '/') && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
 }
 
+/** A reservation screen's address as `?from=` names the screen a sheet stands over: its path under the business's dashboard, `today` for Today. */
+const openerOf = (slug: string, base: string) => base === `/dashboard/${encodeURIComponent(slug)}` ? 'today' : base.slice(`/dashboard/${encodeURIComponent(slug)}/`.length)
+
 /** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */
 export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; bookingId: string; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
 
@@ -117,7 +120,7 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
-      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, `bookings/${encodeURIComponent(bookingId)}`) } : null
+      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, openerOf(slug, base)) } : null
   return { row, ask, asked, refusal, action }
 }
 

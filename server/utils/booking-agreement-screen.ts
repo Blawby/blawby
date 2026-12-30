@@ -1,10 +1,9 @@
 import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { bookingPane, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
-import { bookingEditorPath } from '~/shared/messages-contract'
 import { MAX_AGREEMENT_BYTES } from '~/server/domain/agreements'
 import { agreementLabel, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
@@ -12,6 +11,7 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatCalendarDate, formatTime } from '~/utils/timezone'
 import type { AgreementScreen } from '~/shared/booking-agreement-screen'
+import { childAddress } from '~/shared/dashboard-route'
 
 const PREPARE_LABELS = [
   'document_open_failed', 'agreement_sign_last', 'agreement_document_status', 'from_your_template_filled_in_from_this_booking', 'review', 'filling', 'or_upload_a_pdf', 'choose_the_pdf_to_sign',
@@ -61,7 +61,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const record = read.booking
-  const back = bookingEditorPath(slug, bookingId)
+  const back = bookingScreenBase(event, slug, bookingId)
   const conversation = 'conversation_id' in record && typeof record.conversation_id === 'string' ? record.conversation_id : null
   if (!conversation || !('agreement' in record) || record.agreement === undefined) throw new HTTPError({ statusCode: 404, message: t('this_booking_has_no_agreement_you_can_manage') })
   const night = record.unit === 'nights' && 'check_in_date' in record ? record : null
@@ -86,7 +86,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints, prepare: {
     signers, template: 'agreement_template' in record && record.agreement_template === true, term,
     deposit: deposit && isCurrencyCode(deposit.currency)
-      ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: `${back}/deposit` } : null,
+      ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: childAddress(back, 'deposit') } : null,
     field_sizes: { signature: { width: 0.36, height: 0.05 }, date: { width: 0.18, height: 0.05 } },
   } }
 }

@@ -385,8 +385,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     return { screen: 'insights', org: slug, documentPath: `/api/dashboard/insights/${page}?${query}` }
   }
   if (entry.component === 'agreement-sign') return { screen: 'agreement_sign', org: slug, documentPath: '/api/account/screen?' + new URLSearchParams({ path: context.path }) }
-  if (entry.component === 'agreement') return { screen: entry.leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, params.record_id!, entry.leaf as 'prepare' | 'sign', entry.leaf === 'prepare' ? context.query.intent : undefined) }
-  if (entry.component === 'booking') {
+  if (entry.component === 'booking' || entry.component === 'agreement') {
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
     const query = new URLSearchParams(context.query as Record<string, string>)
@@ -397,6 +396,9 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     const depth = entry.path.split('/').length - entry.path.split('/').indexOf(':record_id') - 1
     const reservation = context.path.split('/').slice(0, -depth).join('/')
     const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(reservation, query, entry.query)
+    if (entry.component === 'agreement') {
+      return { screen: leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, bookingId, leaf as 'prepare' | 'sign', back, leaf === 'prepare' ? context.query.intent : undefined) }
+    }
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
       : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query, ['pane']) } : { ...context.query, back })

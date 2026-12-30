@@ -44,9 +44,13 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
   const [failure, setFailure] = useState<{ host: DashboardHost; path: string; revision: number; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(n => n + 1), [])
-  useEffect(() => host.subscribeRefresh(retry), [host, retry])
+  // A refresh that arrives during a read is read once, when that read ends.
+  const reading = useRef(false)
+  const stale = useRef(false)
+  useEffect(() => host.subscribeRefresh(() => { if (reading.current) stale.current = true; else retry() }), [host, retry])
   useEffect(() => {
     const controller = new AbortController()
+    reading.current = true
     async function load() {
       try {
         const raw = initialDocument !== undefined && attempt === 0 ? initialDocument : await host.request(documentPath, 'GET', undefined, controller.signal)
@@ -57,6 +61,9 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
           setFailure({ host, path: documentPath, revision: attempt, message: cause instanceof Error ? cause.message : String(cause) })
         }
       }
+      if (controller.signal.aborted) return
+      reading.current = false
+      if (stale.current) { stale.current = false; retry() }
     }
     void load()
     return () => controller.abort()
@@ -68,8 +75,8 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
   }
   const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])
   const webRoute = Platform.OS === 'web' ? route : undefined
-  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities} revision={attempt}
-    refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
+  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities} revision={document.revision}
+    scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
 }
 
 function Control({ label, icon: Icon, action, colors, size = 44, round = false, selected, disabled = false }: {
@@ -196,8 +203,8 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, documentPath, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
-  host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; revision: number; refreshing: boolean;
+function Calendar({ host, document, capabilities, scope, documentPath, revision, scopeError, retryScope, colorScheme, webRoute }: {
+  host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; revision: number;
   scopeError?: string; retryScope: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string
 }) {
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
@@ -320,7 +327,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
   const readWindow = useMemo(() => ({ from: addLocalDays(origin, page - dayCount), to: addLocalDays(origin, page + 3 * dayCount) }),
     [origin, page, dayCount])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
-  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: readWindow, read, revision })
+  const data = useHomeCalendar({ scope, operation: viewport, viewport: window, prefetch: readWindow, read, revision })
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
     return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
@@ -561,8 +568,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     ...(Platform.OS === 'android' && capabilities.has_places ? [{ id: 'places' as const, label: labels.places }] : []),
   ]
   const hasViewPicker = Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
-  const addStay = !refreshing && document.add_stay_to
-  const searchingBookings = Boolean(searchQuery && !refreshing)
+  const addStay = document.add_stay_to
+  const searchingBookings = Boolean(searchQuery)
   const bookingOnly = searchingBookings && !rows.length
   const updateSearch = (text: string) => {
     if (text.trim() !== searchQuery) setSearchWriteError(undefined)
@@ -595,7 +602,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
   }
   async function pickMode(mode: ModeID) {
     dismissPicker()
-    if (refreshing || mode === 'all_homes' || !host.selectCalendarMode) return
+    if (mode === 'all_homes' || !host.selectCalendarMode) return
     setActionError('')
     try {
       await host.selectCalendarMode(mode, firstDay)
@@ -628,9 +635,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
           </View>
           <View style={[styles.headerActions, !wide && styles.compactActions]}>
             {hasViewPicker && <Control round label={labels.view} icon={List} colors={colors} size={controlSize}
-              disabled={refreshing} action={() => setPicker('view')} />}
+              action={() => setPicker('view')} />}
             {wide && addStay && <Control label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
-            {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
+            {document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
             {wide ? searchField : <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} action={() => setShowSearch(true)} />}
           </View>
         </View>
@@ -665,7 +672,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
                 })}
               </View>
               {dateControls}
-            </> : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize} disabled={refreshing}
+            </> : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize}
               selected={mode.id === 'all_homes'} action={() => { void pickMode(mode.id) }} />)}
             {!wide && addStay && (picker === 'view' || !hasViewPicker) && <Control label={labels.add_stay} colors={colors}
               size={controlSize} action={() => { dismissPicker(); void open(addStay) }} />}
@@ -721,11 +728,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
         </View>
       </Animated.ScrollView>}
       {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
-        {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} /> : <Text style={{color: colors.secondary}}>{labels.empty}</Text>}
-        {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
+        {data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} /> : <Text style={{color: colors.secondary}}>{labels.empty}</Text>}
+        {!search && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>
-    {selected && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+    {selected && (!window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
       <Text style={{color: colors.text}}>{selected.start} – {selected.end}</Text>
       <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length} action={() => {
         const first = selectedRows[0]!

@@ -29,6 +29,8 @@ interface CalendarData {
 
 interface CalendarCache extends CalendarData {
   key: string
+  // The calendar these dates belong to, whichever revision read them.
+  basis: string
   windows: CalendarWindow[]
   failure?: Error
 }
@@ -98,7 +100,7 @@ function readCalendarPayload(input: unknown, window: CalendarWindow, root: strin
   return payload
 }
 
-function extendCache(key: string, previous: CalendarCache | undefined, payload: HomeCalendarWindow, limit: CalendarWindow): CalendarCache {
+function extendCache(key: string, previous: CalendarCache | undefined, payload: HomeCalendarWindow, limit: CalendarWindow): Omit<CalendarCache, 'basis'> {
   // The latest response owns row order and access. Permission changes retire older dates.
   const trusted = previous?.manage === payload.manage ? previous : undefined
   const previousRows = new Map(trusted?.rows.map(row => [row.home.product_id, row.nights]))
@@ -198,8 +200,11 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const reload = useCallback(() => setAttempt(previous => previous + 1), [])
   const { endpoint, max_days: maxDays } = operation
   const { root, product } = useMemo(() => inventoryScope(endpoint), [endpoint])
-  const key = JSON.stringify([scope, endpoint, revision, attempt])
+  const basis = JSON.stringify([scope, endpoint])
+  const key = JSON.stringify([basis, revision, attempt])
   const active = cache?.key === key ? cache : undefined
+  // The previous revision stays drawn until this one's dates arrive.
+  const drawn = active ?? (cache?.basis === basis && !cache.failure ? cache : undefined)
   const from = viewport?.from
   const to = viewport?.to
   const aheadFrom = prefetch?.from
@@ -235,19 +240,19 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
         if (controller.signal.aborted) return
         const payload = readCalendarPayload(response, window, root, product)
         pending.current = null
-        setCache(previous => extendCache(key, previous?.key === key ? previous : undefined, payload, limit))
+        setCache(previous => ({ ...extendCache(key, previous?.key === key ? previous : undefined, payload, limit), basis }))
       } catch (error) {
         if (controller.signal.aborted) return
         pending.current = null
         const failure = error instanceof Error ? error : new Error(String(error))
-        setCache(previous => ({ ...(previous?.key === key ? previous : { ...emptyData, windows: [] }), key, failure }))
+        setCache(previous => ({ ...(previous?.key === key ? previous : { ...emptyData, windows: [] }), key, basis, failure }))
       }
     }
     void load(missing)
-  }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, root, to])
+  }, [active, aheadFrom, aheadTo, basis, endpoint, from, key, maxDays, product, read, root, to])
 
   const error = viewport && active?.failure ? active.failure : null
-  const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData
+  const { rows, bookings, manage, can_create_stay, presentation } = drawn ?? emptyData
   return { rows, bookings, manage, can_create_stay, presentation, error,
-    loading: !!viewport && !error && !!firstMissingWindow(viewport, active?.windows ?? [], maxDays), reload }
+    loading: !!viewport && !error && !!firstMissingWindow(viewport, drawn?.windows ?? [], maxDays), reload }
 }

@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   # Checks runs in three parts on their own runners: the static checks, and
-  # the D1 suite split in two by Node's test runner (--test-shard).
+  # the D1 suite split in four by Node's test runner (--test-shard).
   checks-static:
     name: Checks (static)
     if: &checks_if >-
@@ -55,13 +55,13 @@ jobs:
       - run: yarn test:migrations
 
   checks-d1:
-    name: Checks (D1 ${{ matrix.shard }}/2)
+    name: Checks (D1 ${{ matrix.shard }}/4)
     if: *checks_if
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - *checks_checkout
       - *checks_setup_node
@@ -72,7 +72,7 @@ jobs:
       # reaches the runner through NODE_OPTIONS.
       - run: yarn test:d1
         env:
-          NODE_OPTIONS: --test-shard=${{ matrix.shard }}/2
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}/4
 
   # The one job named Checks: it passes only when every part passed.
   typecheck:

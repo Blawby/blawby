@@ -22,6 +22,7 @@ logs
 test-results/
 test-results-*/
 playwright-report/
+blob-report/
 .lighthouseci/
 
 # Misc

@@ -1046,6 +1046,11 @@ test('a host adds, describes and moves a home photo', async ({ page, baseURL }, 
   await back.click()
   await expect(page).toHaveURL(new URL(additional, baseURL).href)
   await expect(photo).toBeVisible()
+  const all = `${base}/photo/photos`
+  await page.goto(all)
+  await page.locator('#dashboard-panel-product-all-photos').getByRole('link', { name: 'Photo 2', exact: true }).click()
+  await back.click()
+  await expect(page).toHaveURL(new URL(all, baseURL).href)
 
   await page.setViewportSize({ width: 375, height: 844 })
   await page.goto(`${detail}/room`)

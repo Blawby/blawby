@@ -124,7 +124,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   // in the order, as Vue's grid did: one request places it before or after its neighbour, and the first photo is the cover.
   const placePhoto = (photoId: string) => (placement: Placement) => ({ path: photosPath, method: 'PUT' as const,
     body: { moves: [{ photo_id: photoId, ...('before' in placement ? { before_photo_id: placement.before } : { after_photo_id: placement.after }) }] } })
-  const photoRows = (list: typeof photos, opener?: string, moves = false): CatalogRow[] => list.map(photo => ({ id: photo.asset_id, label: photoLabel(photo.asset_id),
+  const photoRows = (list: typeof photos, opener: string, moves = false): CatalogRow[] => list.map(photo => ({ id: photo.asset_id, label: photoLabel(photo.asset_id),
     ...(product.image?.asset_id === photo.asset_id ? { badge: { label: t('cover_photo'), tone: 'neutral' as const } } : {}),
     image: mediaStillUrl(photo), to: withOpener(`${index}/photos/${encodeURIComponent(photo.asset_id)}`, opener), document: link(`photo/photos/${photo.asset_id}`, opener),
     ...(moves && manage ? { menu_label: t('options_for_value_1', { value_1: photoLabel(photo.asset_id).toLowerCase() }), menu: placeItems(order, photo.asset_id, placePhoto(photo.asset_id), true) } : {}) }))
@@ -164,7 +164,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
       image_fit: room.photo_ids.length ? 'cover' : 'contain', to: `${index}/rooms/${encodeURIComponent(room.id)}`, document: link(`photo/rooms/${room.id}`) })),
     { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', image_fit: additional.length ? 'cover' : 'contain',
       to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }
-  if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...photoGrid('photo/photos', photos, 'photo/add'), rows: photoRows(photos, undefined, true) }
+  if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...photoGrid('photo/photos', photos, 'photo/add'), rows: photoRows(photos, gridOpener('photo/photos'), true) }
   if (area === 'additional-photos') return { title: t('additional_photos'), lead: t('stay_additional_photos_explanation'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...photoGrid('photo/additional-photos', additional, 'photo/add'), rows: photoRows(additional, gridOpener('photo/additional-photos')) }
   if (area === 'add') {
     const add = await addFields(photosPath, {})

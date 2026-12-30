@@ -483,9 +483,9 @@ test('an existing top-level blog category saves a new name and description, read
       expect(html).toContain(description)
     } finally {
       try {
-        await call('update_article_category', { category_id: before.id, name: before.name, description: before.description })
+        mcpData(await call('update_article_category', { category_id: before.id, name: before.name, description: before.description }))
+        expect(await read()).toMatchObject({ name: before.name, description: before.description, parent_id: null })
       } finally { await guest.dispose() }
     }
-    expect(await read()).toMatchObject({ name: before.name, description: before.description, parent_id: null })
   } finally { await release() }
 })

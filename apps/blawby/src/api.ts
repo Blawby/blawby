@@ -3,17 +3,34 @@ import { Platform } from 'react-native'
 import { apiPath, isUnreachable, networkFetch } from '@blawby/dashboard/host'
 import { apiBaseUrl, requestInit } from './auth'
 
-// Cancel outstanding reads when the browser discards this page, including responses still streaming.
-const pageReads = Platform.OS === 'web' && typeof window !== 'undefined' ? new AbortController() : undefined
+/** Why the page's reads were cancelled: nobody is left to answer them, so they are not failures to report. */
+class EndedRead extends Error {}
+
+// The page's reads, cancelled together, responses still streaming included, when the browser discards the page or the reader ends its session.
+let pageReads = Platform.OS === 'web' && typeof window !== 'undefined' ? new AbortController() : undefined
 if (pageReads) {
   window.addEventListener('pagehide', (event) => {
     // A page entering the back-forward cache can resume its reads when restored.
-    if (!event.persisted) pageReads.abort()
+    if (!event.persisted) pageReads?.abort(new EndedRead('The page was discarded'))
   })
 }
 
 export function isDepartedPageRead(cause: unknown): boolean {
-  return pageReads?.signal.aborted === true && cause === pageReads.signal.reason
+  return cause instanceof EndedRead
+}
+
+/**
+ * Ends the session the reader chose to leave (`end`: sign out, delete the account, sign in again). The page's reads end first, so none still in
+ * flight or begun while it ends is answered 401; the browser then loads its next page, and a session that failed to end keeps reading. An app's
+ * screens close with the session they read for (app/_layout.tsx).
+ */
+export async function endSession(end: () => Promise<void>): Promise<void> {
+  if (!pageReads) return end()
+  pageReads.abort(new EndedRead('The session ended'))
+  try { await end() } catch (error) {
+    pageReads = new AbortController()
+    throw error
+  }
 }
 
 /** The events this device's writes announced, until the platform takes them as read (`changed`). */

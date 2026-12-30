@@ -967,9 +967,9 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
     ? `r.user_id = ${viewer.user} AND ${CURRENT_GUEST_SQL('r')} AND (b.product_session_id IS NOT NULL OR (b.owner = 'app' AND b.user_id = r.user_id))`
     : `b.organization_id = ${viewer.organization}`
   const readable = (expression: string) => range.guest ? expression : `CASE WHEN k.viewer_known THEN ${expression} END`
-  const records = `FROM (-- LIMIT keeps SQLite from flattening these records into the query around them, which would copy viewer_known into every place it is read.
+  const records = `FROM ${viewer.join ?? ''}(-- LIMIT keeps SQLite from flattening these records into the query around them, which would copy viewer_known into every place it is read.
         SELECT b.rowid AS booking_rowid, ${range.guest ? '1' : known} AS viewer_known
-          FROM ${range.search ? `(${when.sql}) found CROSS JOIN ` : ''}bookings b
+          FROM ${viewer.join ?? ''}${range.search ? `(${when.sql}) found CROSS JOIN ` : ''}bookings b
           LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
           ${range.guest ? "JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'" : ''}
          WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}

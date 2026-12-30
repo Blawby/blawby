@@ -1,7 +1,7 @@
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql } from '~/server/domain/conversations'
-import { assertRoleAllows, BATCH_VIEWER, conversationBookingDetailsSql } from '~/server/utils/member-access'
+import { assertRoleAllows, conversationBookingDetailsSql, JOINED_VIEWER } from '~/server/utils/member-access'
 import { depositReceivedSql } from '~/server/domain/deposits'
 import { bookingDay, GUEST_ACCOUNT_READABLE_SQL } from '~/server/domain/requests'
 import { guestEmailRefusal, type EmailDeliveryEnv } from '~/server/utils/email-delivery'
@@ -429,8 +429,8 @@ export type TodayUnpaidRow = UnpaidRow & { viewer_seated: number; viewer_can_rea
  * standing booking the business took itself with a deposit asked for, or a
  * stay with a total. `organization` is SQL naming the organization (NULL reads
  * nothing); `bookings` reads a set of booking ids instead, whether or not they
- * have anything to pay. Today supplies its management scope and uses the
- * batch viewer for its card's conversation and booking access.
+ * have anything to pay. Today supplies its management scope and reads its
+ * card's conversation and booking access from the joined viewer row.
  */
 export function unpaidQuery(organization: { sql: string; params?: unknown[] }, bookings?: { sql: string; params?: unknown[] }, viewer?: { user: string } | 'today'): BatchQuery {
   const readableConversation = viewer && viewer !== 'today'
@@ -442,12 +442,12 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
         json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = ${today ? 'r.user_id' : 'b.user_id'}) AS guest_image_url, ${readableConversation} AS conversation_id, b.rent_settings_json,
-        ${today ? `${conversationMemberSql('r', BATCH_VIEWER.user)} AS viewer_seated,
-        ${conversationBookingDetailsSql('b', BATCH_VIEWER.member, BATCH_VIEWER.role)} AS viewer_can_read_booking,` : ''}
+        ${today ? `${conversationMemberSql('r', JOINED_VIEWER.user)} AS viewer_seated,
+        ${conversationBookingDetailsSql('b', JOINED_VIEWER.member, JOINED_VIEWER.role)} AS viewer_can_read_booking,` : ''}
         NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
         pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
-      FROM bookings b
+      FROM ${today ? JOINED_VIEWER.join : ''}bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id

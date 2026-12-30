@@ -5,7 +5,7 @@ import { staffListingsQuery } from '~/server/domain/listing-access'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
-import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
+import { assertRoleAllows, roleAllows, BATCH_VIEWER, JOINED_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
@@ -92,7 +92,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en', { wideFrom, wideTo }) : null
   const calendar = category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request'
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null
-  const booked = bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: isToday, includePayments: isToday ? 'timed-summary' : 'summary', includeStaySegments: isToday,
+  const booked = bookedRecordsInRange(JOINED_VIEWER, { from, to, pending: isToday, includePayments: isToday ? 'timed-summary' : 'summary', includeStaySegments: isToday,
     includeStayTurnover: isToday ? 'both' : 'before' })
   // Upcoming has no payment cards. Its payment statement slot supplies the Today dot for all work.
   const todayWork = isToday ? null : prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
@@ -124,7 +124,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       query: `SELECT booked.*, (${calendar.query.query}) AS calendar_json FROM (${booked.query}) booked`,
       params: [...calendar.query.params ?? [], ...booked.params ?? []],
     } : booked),
-    withViewer(membership, openWorkQuery(BATCH_VIEWER, isToday ? { wideTo } : { wideFrom, wideTo }, now.toISOString())),
+    withViewer(membership, openWorkQuery(JOINED_VIEWER, isToday ? { wideTo } : { wideFrom, wideTo }, now.toISOString())),
     withViewer(membership, todayWork ? todayWork.query : paymentWorkQuery(BATCH_VIEWER, wideTo)),
     withViewer(membership, {
       query: `${pictures.map(placements => `SELECT owner_type, owner_id, slot, sort_order, presentation_json, id, kind, public_url, thumbnail_url, status

@@ -129,10 +129,9 @@ export async function sendSessionGuestEmail(env: CloudflareEnv, input: {
 /** One write callback records the saved message, and one command publishes its send outcome. */
 async function commitChatMessage(env: CloudflareEnv, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'location_id' | 'kind'>,
   deliver: (append: typeof appendChatMessage) => Promise<MessageRow>) {
-  const id = crypto.randomUUID()
   let committed: MessageRow | undefined
   const append: typeof appendChatMessage = async (db, input, send) => {
-    const message = await appendChatMessage(db, { ...input, id }, send)
+    const message = await appendChatMessage(db, input, send)
     committed = message
     if (input.role === 'guest') await publishChatMessage(env, conversation, 'MESSAGE_CREATE', message)
     return message

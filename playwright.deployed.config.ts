@@ -16,6 +16,7 @@ if (!baseURL) throw new Error('PLAYWRIGHT_PREVIEW_URL must name the deployed env
 
 export default defineConfig({
   testDir: './tests/deployed',
+  globalSetup: './tests/deployed/global-setup.ts',
   timeout: 30_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,

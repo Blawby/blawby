@@ -177,7 +177,7 @@ export async function createTeamThread(env: TeamEnv, db: DbClient, access: Membe
     subject = { id: bookingId, unit: booking.nights === 1 ? 'nights' : 'slot' }
     try {
       // A stay is seen by who looks after its home; any other booking by who handles it.
-      if (subject.unit === 'nights') await getStay(db, await stayAccessFor(access), bookingId)
+      if (subject.unit === 'nights') await getStay(db, await stayAccessFor(access, true), bookingId)
       else await assertAssignedBookingAccess(db, { ...access, bookingId })
     } catch (error) {
       if (HTTPError.isError(error) && error.status === 404) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not one you can see', 'booking_id')

@@ -14,7 +14,8 @@ import { backfillChannexMessages, mirrorChannexMessageEvent, mirrorChannexThread
 import { sendGuestThreadReply, sendScheduledGuestReply } from '../../server/domain/guest-threads/operations.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
-import { MEMBER_REPLY_EVENT, appendMessage, assertConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
+import { MEMBER_REPLY_EVENT, appendMessage, assertConversationAccess, resolveConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
+import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { createDeliveryReceipt } from '../../server/domain/guest-threads/deliveries.ts'
 import { getGuestRequest } from '../../server/domain/requests.ts'
@@ -680,6 +681,11 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     await mirrorChannexThread(db, env, 'thread', 'property')
     assert.deepEqual((await hostMessages(db, env, result.conversation_id)).filter(entry => entry.body === instructions).map(entry => [entry.id, entry.author, entry.automatic]),
       [[scheduled.messageId, 'Automatic', true]])
+    // The app's send reaches Channex on its first request.
+    const sendsBeforeApp = provider.sends
+    await sendConversationMessage(env, { ...await resolveConversationAccess(db, OWNER, result.conversation_id), userId: OWNER, senderName: 'Owner', body: 'Sent from the app', photos: [], idempotencyKey: 'app-reply-1' })
+    assert.equal(provider.sends, sendsBeforeApp + 1)
+    assert.equal(await db.prepare("SELECT d.status FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id WHERE m.body = 'Sent from the app'").first('status'), 'accepted')
     await assert.rejects(sendGuestThreadReply(db, { ...input, body: 'Changed text' }), code('IDEMPOTENCY_CONFLICT'))
     await assert.rejects(sendGuestThreadReply(db, { ...input, photos: [{ filename: 'file', bytes: new Uint8Array([1]) }] }), code('CHANNEL_PHOTO_MESSAGE_INVALID'))
 

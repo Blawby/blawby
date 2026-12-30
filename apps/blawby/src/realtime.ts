@@ -370,17 +370,17 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
   return {
     saved() { echoes = new Set(announced.splice(0)) },
     /** Reads a screen again when what it shows may have changed: the business did, the connection came back, or the reader did. An inbox and its open conversation (`messages`) also read again on every message, read position and change of access. */
-    subscribeRefresh(fn: () => void, messages = false) {
+    subscribeRefresh(fn: (reason?: { home: string }) => void, messages = false) {
       let listening = true
       const stop = realtime.subscribe((signal) => {
         // What happened while the connection was down was never announced.
-        if (signal.kind === 'reconnect') return fn()
+        if (signal.kind === 'reconnect') { fn(); return }
         if (signal.kind !== 'event') return
         const event = signal.event
         if (!businessChanged(event) && !(messages && ('conversation_id' in event || event.type === 'access.changed'))) return
-        heard(event.event_id, () => { if (listening) fn() })
+        heard(event.event_id, () => { if (listening) fn(event.type === 'stay.changed' || event.type === 'nights.changed' ? { home: event.product_id } : undefined) })
       })
-      const stay = returned(fn)
+      const stay = returned(() => fn())
       return () => { listening = false; stop(); stay() }
     },
     // The thread already handles reconnects through subscribeRefresh.

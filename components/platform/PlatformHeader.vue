@@ -77,6 +77,7 @@
             <button
               ref="toggleButton"
               type="button"
+              :disabled="!documentOnly && !mounted"
               class="grid size-11 shrink-0 place-items-center rounded-lg border border-default text-default transition-colors hover:bg-muted"
               :aria-label="documentOnly ? $t('cms.site') : mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
               :aria-expanded="documentOnly ? undefined : mobileOpen"
@@ -172,7 +173,7 @@
 </template>
 
 <script setup lang="ts">
-import { useResizeObserver } from '@vueuse/core'
+import { useMounted, useResizeObserver } from '@vueuse/core'
 import PlatformCommandSearchTrigger from '~/components/platform/search/PlatformCommandSearchTrigger.vue'
 import ArticleSidebar from '~/components/blog/ArticleSidebar.vue'
 import { isMcpToolReferencePath } from '~/shared/public-locale-routes'
@@ -202,6 +203,7 @@ const documentOnly = computed(() => isMcpToolReferencePath(route.path))
 const { data: accountData } = usePlatformAccount()
 const user = computed(() => accountData.value?.user ?? null)
 const mobileOpen = ref(false)
+const mounted = useMounted()
 const articleNav = inject(articleNavKey, null)
 const toggleButton = ref<HTMLButtonElement | null>(null)
 const { acquire: acquireScrollLock, release: releaseScrollLock } = useScrollLock()
@@ -214,14 +216,14 @@ function syncNavigationAccessibility() {
   const track = navTrack.value
   const nav = desktopNav.value
   const toggle = toggleButton.value
-  if (!track || !nav || !toggle) return
+  if (!track || !toggle) return
   const { top, bottom } = track.getBoundingClientRect()
-  nav.inert = nav.getBoundingClientRect().top >= bottom
-  toggle.inert = toggle.getBoundingClientRect().bottom <= top
+  if (nav) nav.inert = nav.getBoundingClientRect().top >= bottom
+  toggle.inert = !!nav && toggle.getBoundingClientRect().bottom <= top
 }
 
 useResizeObserver([navTrack, desktopNav], syncNavigationAccessibility)
-watch(mobileOpen, syncNavigationAccessibility, { flush: 'post' })
+watch([mobileOpen, desktopNav], syncNavigationAccessibility, { flush: 'post' })
 
 const sectionSuffix = computed(() => (props.section === 'platform' ? null : props.section))
 // Docs and blog keep their own wider information architecture; the marketing
@@ -288,6 +290,20 @@ onBeforeUnmount(() => {
     justify-content: center;
     height: 4rem;
     overflow: clip;
+  }
+  /* Without scripts, keyboard users need the actual links even if the row wrapped. */
+  .kc-nav-priority:has(.kc-nav-line > button:disabled):focus-within {
+    overflow: visible;
+    & nav {
+      position: absolute;
+      inset: 0.5rem 0 auto;
+      margin-inline: auto;
+      max-width: 100%;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: var(--ui-bg);
+    }
+    & .kc-nav-line > button { visibility: hidden; }
   }
   .kc-nav-priority::before {
     content: '';

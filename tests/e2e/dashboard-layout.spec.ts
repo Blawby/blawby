@@ -2647,13 +2647,16 @@ test('a table reservation opened from a day keeps Calendar active and closes to 
   await cell.getByRole('link').click()
   const day = page.locator('#dashboard-panel-calendar-day')
   await expect(page).toHaveURL(url => url.pathname === `${root}/calendar/${date}`)
-  await day.getByRole('link').filter({ hasText: booking.guest_name }).click()
+  const row = day.getByRole('link').filter({ hasText: booking.guest_name })
+  const conversation = (await row.getAttribute('data-testid'))?.match(/^catalog-booking:(.+)$/)?.[1]
+  if (!conversation) throw new Error('The day row must identify the reservation’s conversation')
+  await row.click()
 
   const reservation = page.locator('#dashboard-panel-booking-details')
   const litTab = page.getByTestId('dashboard-nav').locator('a.dn-tab[aria-current="page"]')
   await expect(page).toHaveURL(`${root}/calendar/reservation/${booking.booking_id}?view=month&month=${month}&date=${date}`)
   await expect(litTab).toHaveAccessibleName('Calendar')
-  await expect(reservation.getByTestId('catalog-message')).toHaveAttribute('href', new RegExp(`^${root}/messages/[^/?]+$`))
+  await expect(reservation.getByTestId('catalog-message')).toHaveAttribute('href', `${root}/messages/${conversation}`)
   await page.screenshot({ path: testInfo.outputPath('calendar-table-reservation-1280.png') })
 
   await reservation.getByTestId('dashboard-record-close').click()

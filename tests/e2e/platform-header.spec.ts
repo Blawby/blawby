@@ -37,8 +37,8 @@ test('Blawby’s header shows its links only while they fit beside the account a
     const { navigation_revision } = await settings()
     await call('update_organization_settings', { navigation, expected_navigation_revision: navigation_revision })
   }
-  const links = (labels: string[]) => ({ header: labels.map(label => ({ label, target: { path: '/pricing' } })) })
-  const short = ['Pricing', 'Products', 'Plugin']
+  const links = (labels: string[]) => ({ header: labels.map(label => ({ label, target: { path: label === 'Docs' ? '/docs' : '/pricing' } })) })
+  const short = ['Pricing', 'Products', 'Docs']
   const english = ['Pricing', 'Features', 'Stays', 'Experiences', 'Restaurants', 'Legal', 'Docs', 'Blog']
   const german = ['Preise und Tarife', 'Funktionen im Überblick', 'Unterkünfte', 'Erlebnisse', 'Restaurants', 'Rechtsberatung', 'Dokumentation', 'Unternehmensblog']
   let original: { navigation: Navigation } | null = null
@@ -101,6 +101,16 @@ test('Blawby’s header shows its links only while they fit beside the account a
       await expect(firstPaint.locator('html')).toHaveAttribute('lang', locale)
       await expectLayout(firstPaint, labels, fits)
       await firstPaint.screenshot({ path: testInfo.outputPath(`platform-header-first-paint-${locale}-${width}.png`) })
+      await expect(toggle(firstPaint)).toBeDisabled()
+      await firstPaint.locator('header a[href$="/signup"]').focus()
+      for (const label of labels) {
+        await firstPaint.keyboard.press('Tab')
+        const link = desktopLinks(firstPaint).getByRole('link', { name: label, exact: true })
+        await expect(link).toBeFocused()
+        await expect(link).toBeInViewport({ ratio: 1 })
+      }
+      await firstPaint.keyboard.press('Tab')
+      await expect(toggle(firstPaint)).not.toBeFocused()
       await view.setViewportSize(viewport)
       await checkFirstPaint(view, url, labels, fits)
     }
@@ -115,6 +125,15 @@ test('Blawby’s header shows its links only while they fit beside the account a
 
     await store(links(short))
     await check(1100, home, 'en', short, true)
+    await desktopLinks(view).getByRole('link', { name: 'Docs', exact: true }).click()
+    await expect(view).toHaveURL(home + 'docs')
+    await expect(view.locator('header .kc-wordmark__suffix')).toHaveText('docs')
+    await expect(toggle(view)).toBeInViewport({ ratio: 1 })
+    await expect(toggle(view)).not.toHaveAttribute('inert', '')
+    await toggle(view).focus()
+    await expect(toggle(view)).toBeFocused()
+    await view.keyboard.press('Enter')
+    await expect(view.locator('#platform-mobile-nav')).toBeVisible()
     await page.setViewportSize({ width: 1100, height: 800 })
     await page.context().route('**/api/auth/get-session**', route => route.abort())
     await checkFirstPaint(page, home, short, true)

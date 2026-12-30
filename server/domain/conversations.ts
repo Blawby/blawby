@@ -186,8 +186,9 @@ function viewerMessageVisibility(message: string, conversation: string, user = '
 /**
  * Unread, the one statement: the conversation `conversation` has a message
  * from someone other than the viewer that is newer than the viewer's read
- * position. Blawby's automatic messages have no actor and count for everyone who can
- * see them. A guest counts only what they can see. Every list row, the Unread filter, the
+ * position. An automatic post in a team conversation (a job, a reminder) counts
+ * for the people it is addressed to; every other message counts for everyone who
+ * can see it. A guest counts only what they can see. Every list row, the Unread filter, the
  * filter counts, the nav count, the app badge and MCP read this.
  */
 export function unreadSql(conversation: string, viewer: string | { sql: string }, readThrough?: number | null): { sql: string; params: (string | number)[] } {
@@ -205,18 +206,29 @@ export function unreadSql(conversation: string, viewer: string | { sql: string }
         AND ${viewerMessageVisibility('unread_message', conversation, user)}
         AND ${newsToViewerSql('unread_message', conversation, user)}
         AND unread_message.sequence > ${sequence.sql})`,
-    params: [...parameters, ...parameters, ...parameters, ...sequence.params],
+    params: [...parameters, ...parameters, ...parameters, ...parameters, ...sequence.params],
   }
 }
 
 /**
  * What the business sent its guest (an automatic message, a review invitation)
  * is never unread to its members, like their own reply. A guest's unread is
- * still what they can see of it. `user` is used once.
+ * still what they can see of it. `user` is used twice.
  */
 const newsToViewerSql = (message: string, conversation: string, user = '?') => `(${message}.event_name IS NULL
   OR ${message}.event_name NOT IN ('${SCHEDULED_MESSAGE_EVENT}', '${REVIEW_REQUESTED_EVENT}')
-  OR EXISTS (SELECT 1 FROM (SELECT ${user} AS user_id) audience WHERE ${guestSeatSql(conversation, 'audience.user_id')}))`
+  OR EXISTS (SELECT 1 FROM (SELECT ${user} AS user_id) audience WHERE ${guestSeatSql(conversation, 'audience.user_id')}))
+  AND ${addressedToSql(message, conversation, user)}`
+
+/**
+ * An automatic post in a team conversation names the people it is for in its
+ * payload's `to`: the cleaner a job is assigned to, the hosts a warning is for.
+ * It is in the conversation for everyone seated, and is news only to them.
+ * `user` is used once.
+ */
+export const addressedToSql = (message: string, conversation: string, user = '?') => `(${conversation}.kind <> 'team'
+  OR ${message}.author_kind NOT IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
+  OR EXISTS (SELECT 1 FROM json_each(${message}.payload_json, '$.to') addressee WHERE addressee.value = ${user}))`
 
 /** The newest message from someone else the viewer can see, and the one before it, for marking unread. */
 async function newestFromSomeoneElse(db: DbClient, conversationId: string, userId: string): Promise<{ id: string; previous_id: string | null } | null> {
@@ -225,7 +237,7 @@ async function newestFromSomeoneElse(db: DbClient, conversationId: string, userI
       AND before.sequence < m.sequence AND ${viewerMessageVisibility('before', 'c')} ORDER BY before.sequence DESC LIMIT 1) AS previous_id
       FROM messages m JOIN conversations c ON c.id = m.conversation_id
      WHERE m.conversation_id = ? AND m.author_user_id IS NOT ? AND ${viewerMessageVisibility('m', 'c')} AND ${newsToViewerSql('m', 'c')}
-     ORDER BY m.sequence DESC LIMIT 1`, [userId, conversationId, userId, userId, userId])
+     ORDER BY m.sequence DESC LIMIT 1`, [userId, conversationId, userId, userId, userId, userId])
 }
 
 export interface ConversationRow {
@@ -522,13 +534,14 @@ function nothingToMark(): never {
  * (`throughMessageId`), whatever it holds; Mark as read reads it through to its
  * newest, and needs a message from someone else, as Mark as unread does.
  */
-export async function markConversationRead(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; throughMessageId?: string | null; guard?: ConversationGuard }): Promise<{ read: true; last_read_message_id: string }> {
+export async function markConversationRead(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; throughMessageId?: string | null; guard?: ConversationGuard }): Promise<{ read: true; last_read_message_id: string; moved: boolean }> {
   if (!input.throughMessageId && !await newestFromSomeoneElse(db, input.conversationId, input.userId)) nothingToMark()
   const through = input.throughMessageId ?? (await queryFirst<{ id: string }>(db, `SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
     WHERE m.conversation_id = ? AND ${viewerMessageVisibility('m', 'c')} ORDER BY m.sequence DESC LIMIT 1`, [input.conversationId, input.userId]))?.id
   if (!through) nothingToMark()
   const [written] = await executeBatch(db, [readThroughQuery({ ...input, messageId: through, now: new Date().toISOString() })], { operation: 'Read conversation' })
-  if (Number(written?.meta?.changes ?? 0) === 0) {
+  const moved = Number(written?.meta?.changes ?? 0) > 0
+  if (!moved) {
     const guard = input.guard ?? participantGuard('c', input.userId)
     const state = await queryFirst<{ message_visible: number }>(db, `SELECT EXISTS (SELECT 1 FROM messages m
         WHERE m.conversation_id = c.id AND m.id = ? AND ${viewerMessageVisibility('m', 'c')}) AS message_visible
@@ -537,7 +550,7 @@ export async function markConversationRead(db: DbClient, input: { organizationId
     if (!state) conversationAccessDenied()
     if (!state.message_visible) throw new HTTPError({ statusCode: 422, message: 'That message is not in this conversation', data: { code: 'INVALID_MESSAGE', field: 'messageId' } })
   }
-  return { read: true, last_read_message_id: through }
+  return { read: true, last_read_message_id: through, moved }
 }
 
 /** Mark as unread: the newest message from someone else is unread again, whoever wrote what after it. */

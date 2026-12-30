@@ -122,14 +122,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const threads = await teamThreads(cleaner)
     assert.deepEqual(threads.map(item => item.booking_id).sort(), [dee.id, lee.id].sort())
     const thread = threads.find(item => item.booking_id === dee.id)!
-    // Blawby's post is a message from someone else: unread until read, for everyone in the conversation.
+    // Blawby's post is addressed to the cleaner: unread to them until read.
     assert.deepEqual([thread.name, thread.booking_id, thread.participants.map(person => person.id).sort(), await isUnread(db, cleaner, thread.id)], [null, dee.id, ['admin', 'cleaner', 'owner'], true])
     const [job] = await automatic(thread.id)
     assert.equal(job!.key, jobKey(turnover))
     const messages = (await conversationPageFor(db, env, cleaner, thread.id)).entries.filter(entry => entry.type === 'message').reverse()
     assert.deepEqual([messages[0]!.automatic, messages[0]!.author_user_id], [true, null])
-    // The hosts read along, and it is unread for them too until they do.
-    assert.equal(await isUnread(db, owner, thread.id), true)
+    // The hosts read along in the conversation; a job addressed to its cleaner is not unread to them.
+    assert.equal(await isUnread(db, owner, thread.id), false)
     // Messages email is on, but the assigned cleaner turned off Tasks email.
     const alerted = async (messageId: string) => (await db.prepare(`SELECT json_extract(email_json, '$.message.to') AS recipient
       FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'

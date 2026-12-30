@@ -146,10 +146,10 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   if (scope) {
     const kinds = [{ label: 'All', value: undefined }, { label: scope.vertical === 'service' ? 'Clients' : 'Guests', value: 'guests' },
       ...(scope.hosts_stays ? [{ label: 'Airbnb Support', value: 'support' }] : []), { label: 'Team', value: 'team' }]
-    header.push(group('row', 'inbox-filters', 'controls', [
-      ...kinds.map(({value, label: name}) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), selected: value === values.kind, action: target({kind:value}) })),
-      { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
-    ]))
+    header.push({ ...group('row', 'inbox-filters', 'controls', [
+      ...kinds.map(({value, label: name}) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), role: 'tab' as const, selected: value === values.kind, action: target({kind:value}) })),
+      { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), role: 'tab' as const, selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
+    ]), role: 'tablist', accessibility_label: 'Filter messages' })
   }
   const threads: Node[] = page.threads.map(thread => {
     const id = thread.id

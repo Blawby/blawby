@@ -1512,18 +1512,20 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
 
 /**
  * The line a job's answer writes into the conversation that carries the job now, for the batch that
- * changes the task. A job whose conversation has not been written yet cannot be answered.
+ * changes the task, addressed to everyone else in it. A job whose conversation has not been written yet cannot be answered.
  */
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string): Promise<BatchQuery[]> {
-  const thread = await queryFirst<{ id: string }>(db, `WITH t(id, product_id) AS (SELECT ?, ?)
-    SELECT c.id FROM t, conversations c JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
+  const thread = await queryFirst<{ id: string; others: string }>(db, `WITH t(id, product_id) AS (SELECT ?, ?)
+    SELECT c.id, (SELECT json_group_array(seat.user_id) FROM conversation_participants seat
+      WHERE seat.conversation_id = c.id AND seat.role = 'member' AND seat.user_id IS NOT ?) AS others
+    FROM t, conversations c JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
     WHERE c.organization_id = ? AND c.kind = 'team' AND ${jobPostMatchSql('t', 'm')}
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
-  [task.id, task.product_id, viewer.principal.organizationId])
+  [task.id, task.product_id, viewer.principal.userId, viewer.principal.organizationId])
   if (!thread) fail(409, 'JOB_CONVERSATION_PENDING', 'This clean is still being posted to its conversation; try again in a moment', 'task_id')
   return messageQueries({ conversationId: thread.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
-    payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } }).queries
+    payload: { key: `response:${task.id}:${task.version + 1}`, to: JSON.parse(thread.others) as string[], task_id: task.id, member_id: viewer.memberId, ...payload } }).queries
 }
 
 /** Accept a clean given to you, or take one offered to the home's cleaners. */

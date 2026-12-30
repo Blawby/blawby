@@ -145,7 +145,7 @@ test('a table booking opens with its own message and the guest note, written onc
 
     const publicMessage = await appendMessage(db, { conversationId: 'shared', authorKind: 'guest', authorUserId: booker.id, channel: 'web', body: 'Meet at the table' })
     assert.equal(await guestUnread(db, traveler.id), 1)
-    assert.deepEqual(await markConversationRead(db, { organizationId: ORG, conversationId: 'shared', userId: traveler.id }), { read: true, last_read_message_id: publicMessage.id })
+    assert.deepEqual(await markConversationRead(db, { organizationId: ORG, conversationId: 'shared', userId: traveler.id }), { read: true, last_read_message_id: publicMessage.id, moved: true })
     assert.equal(await guestUnread(db, traveler.id), 0)
     const travelerMessage = await appendMessage(db, { conversationId: 'shared', authorKind: 'guest', authorUserId: traveler.id, channel: 'web', body: 'I will be there' })
     const latestPayment = await appendMessage(db, { conversationId: 'shared', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: 'Another private payment' })

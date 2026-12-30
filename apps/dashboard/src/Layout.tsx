@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Archive, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -130,6 +130,9 @@ export function Layout(props: Props) {
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+  // A row of filters stays on one line and scrolls sideways when it is wider than the screen.
+  if (node.kind === 'row' && node.role === 'tablist') return <ScrollView {...aria} horizontal showsHorizontalScrollIndicator={false}
+    style={{ flexGrow: 0, width: frame.width, maxWidth: '100%' }} contentContainerStyle={[frame, { flexDirection: 'row', flexWrap: 'nowrap', width: undefined }]}>{children}</ScrollView>
   return <View {...aria} style={layout}>{children}</View>
 }
 

@@ -118,6 +118,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const requestDialog = client.getByRole('dialog', { name: product.name, exact: true })
     await requestDialog.getByRole('button', { name: '2:00 PM Available', exact: true }).first().click()
     await requestDialog.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(requestDialog.getByLabel('Phone number (Optional)', { exact: true })).toHaveValue('')
+    await requestDialog.screenshot({ path: testInfo.outputPath('legal-walk-optional-phone.png') })
     await requestDialog.getByLabel('Full name', { exact: true }).fill(guestName)
     await requestDialog.getByLabel('Email address', { exact: true }).fill(`today-assigned-${Date.now()}@playwright.example`)
     const submitted = client.waitForResponse(response => new URL(response.url()).pathname === `/api/public/products/${product!.slug}/book` && response.request().method() === 'POST')

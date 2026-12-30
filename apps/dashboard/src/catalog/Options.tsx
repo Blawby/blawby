@@ -62,7 +62,7 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
     const fail = (text: string) => { setProblem(text); setValue('invalid') }
     for (const row of next.rows) {
       if (row.price.trim() ? minor(row.price.trim(), control.minor_digits) === null : saved(row.option_values, next.stockLocation).price) return fail(l.valid_price!)
-      if (next.tracked && (!/^-?\d+$/u.test(row.available.trim()) || Number(row.available) < -100000 || Number(row.available) > 1000000)) return fail(l.valid_stock!)
+      if (next.tracked && (!/^\d+$/u.test(row.available.trim()) || Number(row.available) > 1000000)) return fail(l.valid_stock!)
     }
     for (const option of next.options) for (const [value, colors] of Object.entries(option.swatches)) if (valuesOf(option).includes(value) && !colors.every(color => HEX.test(color))) return fail(l.valid_colour!)
     const switched = next.tracked !== opened.tracked || next.madeToOrder !== opened.madeToOrder

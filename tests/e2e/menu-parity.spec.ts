@@ -1093,3 +1093,58 @@ test('released iPhone account, team and invitation requests decode', async ({ pa
   expect(invitation.listings.length).toBeGreaterThan(0)
   for (const listing of invitation.listings) { expect(typeof listing.listing_id).toBe('string'); expect(typeof listing.label).toBe('string') }
 })
+
+test('a dish with allergens becomes a physical item, told before Save which of its details go', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('restaurant')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const api = `/api/editor/organizations/${tenant.organizationId}/products`
+  const created = await page.request.post(api, { data: { kind: 'dish', name: `Kind change ${crypto.randomUUID()}`,
+    details: { allergens: ['Gluten', 'Dairy'], ingredients: ['Mushroom'], tagline: 'Wood-fired' }, variants: [{ name: 'Standard', prices: [{ unit_amount: 20000, currency: 'THB' }] }] } })
+  expect(created.status(), await created.text()).toBe(201)
+  const { product: { id } } = await created.json() as { product: { id: string } }
+  try {
+    await page.goto(`/dashboard/${tenant.slug}/products/${id}/kind`)
+    const item = page.getByRole('radio', { name: 'Physical item', exact: true })
+    await expect(item).toBeVisible()
+    await expect(page.getByText("Removes Allergens and Ingredients, which this type doesn't have.", { exact: true })).toBeVisible()
+    await item.click()
+    await wholePicture(page, info, 'offering-kind-change')
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `${api}/${id}`)
+    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click()
+    expect((await saved).status()).toBe(200)
+    // Read back through the product read: the new kind, with only its own details.
+    const read = await page.request.get(`${api}/${id}`)
+    expect(read.status()).toBe(200)
+    const { product } = await read.json() as { product: { kind: string; details: Record<string, unknown> } }
+    expect(product.kind).toBe('item')
+    expect(product.details).toEqual({ featured: false, tagline: 'Wood-fired' })
+  } finally {
+    expect((await page.request.delete(`${api}/${id}`)).status()).toBe(200)
+  }
+})
+
+test('a room accessibility feature opens the room photo picker from its photos', async ({ page, baseURL }, info) => {
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-64']!
+  const rooms = `/api/dashboard/stay-homes/${home.id}/rooms`
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const release = await acquireTenantMutationLock(info, tenant.organizationId)
+  let roomId: string | undefined
+  try {
+    const created = await page.request.post(`${rooms}?org=${tenant.slug}`, { data: { type: 'bedroom' } })
+    expect(created.status(), await created.text()).toBe(201)
+    roomId = (await created.json() as { room: { id: string } }).room.id
+    const room = `/dashboard/${tenant.slug}/products/${home.id}/photo/rooms/${roomId}`
+    await page.goto(`${room}/accessibility/step_free_access`)
+    await page.getByRole('radio', { name: 'Yes', exact: true }).click()
+    await expect(page.getByText('Photos', { exact: true }).filter({ visible: true })).toBeVisible()
+    const add = page.getByRole('link', { name: 'Add photos', exact: true }).filter({ visible: true })
+    await expect(add).toBeVisible()
+    await wholePicture(page, info, 'room-accessibility-photos')
+    await add.click()
+    await expect(page).toHaveURL(`${room}/add`)
+  } finally {
+    if (roomId) expect((await page.request.delete(`${rooms}/${roomId}?org=${tenant.slug}`)).status()).toBe(200)
+    await release()
+  }
+})

@@ -109,7 +109,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
     // Your own Google Calendar sync lives in your account's availability; another member's is theirs to connect.
     const own = member.userId === userId
     const connect = (row: CatalogRow): CatalogRow => ({ ...row, to: `${accountAvailabilityPath(organization.id)}/google-calendar`, document: undefined })
-    return { ...index, title: name, back_to: base, auto_open: undefined, groups: [...(index.groups ?? []).filter(group => own || group.id !== 'connect'), { id: 'access', label: '' }],
+    return { ...index, title: name, back_to: base, groups: [...(index.groups ?? []).filter(group => own || group.id !== 'connect'), { id: 'access', label: '' }],
       rows: [...(index.rows ?? []).flatMap(row => row.group !== 'connect' ? [row] : own ? [connect(row)] : []), ...access] }
   }
 

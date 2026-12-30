@@ -1552,7 +1552,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const list = trip.locator('#dashboard-panel-account-activity-upcoming')
     const row = list.getByTestId(`catalog-stay-${conversation}`)
     await row.click()
-    await expect(trip).toHaveURL(url => url.pathname === reservation)
+    await expect(trip).toHaveURL(url => url.pathname === `${activity}/upcoming/stay/${conversation}`)
     await trip.locator('#dashboard-panel-account-booking-details').getByTestId('dashboard-record-close').click()
     await expect(trip).toHaveURL(upcoming)
     await expect(list.getByRole('tab', { name: 'Upcoming', exact: true, selected: true })).toBeVisible()

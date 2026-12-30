@@ -43,10 +43,10 @@ const nullableString = (value: unknown) => value === null || typeof value === 's
 export function isAccountActivityKind(value: unknown): value is AccountActivityKind {
   return value === 'booking' || value === 'stay' || value === 'payment'
 }
-/** One account detail route for every owned visit and purchase. */
-export function accountActivityPath(kind: AccountActivityKind, id: string): string {
+/** One account detail route for every owned visit and purchase, under the list it is opened from: Past, or Upcoming or Cancelled. */
+export function accountActivityPath(kind: AccountActivityKind, id: string, list: AccountActivityFilter = 'past'): string {
   if (!isAccountActivityKind(kind) || !id) throw new Error('A valid account activity kind and ID are required')
-  return `${ACCOUNT_ACTIVITY_PATH}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
+  return `${ACCOUNT_ACTIVITY_PATH}${list === 'past' ? '' : '/' + list}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
 }
 
 export function isAccountActivityItem(value: unknown): value is AccountActivityItem {

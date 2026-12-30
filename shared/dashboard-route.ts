@@ -305,8 +305,8 @@ const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'ac
 /** Whether a screen under a product's editor is one of its field documents: an offering's own field, or a home's listing leaf of that name. */
 export const productFieldScreen = (screen: string) => match(tables.products, '/' + screen)?.entry.field === true
 
-/** `under` names the level a screen opens beside, and `over` names its explicit dismiss address and, for a fixed sheet, its backdrop. */
-interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string; over?: string }
+/** `under` names the level a screen opens beside, or with null none, and `over` names its explicit dismiss address and, for a fixed sheet, its backdrop. */
+interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string | null; over?: string }
 
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
 // No location is the whole organization; online is a booking scope, never a location id.
@@ -371,7 +371,10 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   // Guest forms and task details opened from Today return there while keeping their parent pane.
   const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task')
     ? workspaceTodayBack(slug, context.query.back) ?? opener : opener
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under }, ...over !== undefined && { over } }
+  // Profile & availability opened from a workspace's calendar settings returns there (its document's `back_to`), so Account settings is not beside it.
+  const calendarOpened = slug === null && entry.under === 'profile' && context.query.calendar_return !== undefined && context.path.startsWith('/dashboard/account/profile/calendar/')
+  const under = calendarOpened ? null : entry.under
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...under !== undefined && { under }, ...over !== undefined && { over } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {
@@ -510,6 +513,7 @@ function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardL
     levels.unshift({ ...route, ...flags, path, ...beside && { index: true, beside: true as const, query: [...flags.query ?? [], 'pane'] }, ...over !== undefined && { over } })
     if (flags.sheet && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
     // The levels between a screen and the one it names as its parent are not its panes.
+    if (under === null) break
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)
   }
   if (!levels.length) return []
@@ -558,6 +562,19 @@ export function shownLevels(levels: readonly DashboardLevel[], lg: boolean, wide
 export function paintedLevels(levels: readonly DashboardLevel[], wide: boolean): DashboardLevel[] {
   const { inline, sheet } = shownLevels(levels, wide)
   return levels.filter((_, at) => inline.includes(at) || at === sheet)
+}
+
+/**
+ * Where `level` goes when it opens `to` beside itself on a wide screen, or nothing. A conversation's reservation is a third pane: from three panes it
+ * opens with its conversation; below that, a list opens the conversation alone, so the list stays beside it, and a conversation opened from that list
+ * waits for its reservation to be asked for. A conversation followed from elsewhere (a booking from Calendar) opens its reservation at any width.
+ */
+export function besideTarget(level: DashboardLevel, to: string, wide: boolean, fromList: boolean): string | undefined {
+  const chain = resolveDashboardLevels(to)
+  if (wide || !chain.at(-1)?.thirdPane) return to
+  const thread = chain.at(-2)
+  if (thread && chain.at(-3)?.path === level.path) return screenAddress(thread.path, new URL(to, 'https://dashboard.local').searchParams, ['pane'])
+  return fromList ? undefined : to
 }
 
 /** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. */

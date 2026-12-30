@@ -52,7 +52,7 @@ export const ACCOUNT_SCREEN_PATTERNS = [...ownedAccountPatterns, ...[ACCOUNT_CAL
   document: { kind: 'catalog_screen', endpoint: ACCOUNT_CALENDAR_ENDPOINT },
 } as const))]
 const PURCHASE_PATH = new RegExp(`^${ACCOUNT_ACTIVITY_PATH}/payment/([a-zA-Z0-9_-]+)$`)
-const BOOKING_PATH = new RegExp(`^${ACCOUNT_ACTIVITY_PATH}/(?:booking|stay)/([a-zA-Z0-9_-]+)(/agreement/sign)?$`)
+const BOOKING_PATH = new RegExp(`^${ACCOUNT_ACTIVITY_PATH}(?:/upcoming|/cancelled)?/(?:booking|stay)/([a-zA-Z0-9_-]+)(/agreement/sign)?$`)
 const WORKSPACE_DELETION_PATH = new RegExp(`^${ACCOUNT_WORKSPACE_PICKER.to}/([a-zA-Z0-9_-]+)/delete$`)
 const ACCOUNT_AVAILABILITY_WORKSPACE_PATH = new RegExp(`^${ACCOUNT_AVAILABILITY_PATH}/([a-zA-Z0-9_-]+)(/.*)?$`)
 export function accountAvailabilityPath(organizationId: string) {

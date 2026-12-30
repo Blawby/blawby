@@ -88,14 +88,15 @@ function calendarDocument(agenda: AgendaPayload, locale: string, { selectedDay, 
     screen.filters = modes.map(value => ({ value, label: t(value), ...period(value, month) }))
   }
   const weekdays = (weekday: 'short' | 'narrow') => grids[0]!.cells.slice(0, 7).map(cell => formatCalendarDate(cell.key, locale, { weekday }))
+  // A month and a year mark every night of a stay and the day of each timed visit; each day opens by its address.
+  const held = new Set<string>(), scheduled = new Set<string>()
+  const onDay = new Map<string, string[]>()
+  for (const item of agenda.items) {
+    if (item.kind !== 'stay') { scheduled.add(item.day_key); onDay.set(item.day_key, [...onDay.get(item.day_key) ?? [], item.title]); continue }
+    if (!item.check_out_date) throw new Error(`Stay ${item.booking_id} has no check-out date`)
+    for (const night of heldNights(item.day_key, item.check_out_date)) { held.add(night); onDay.set(night, [...onDay.get(night) ?? [], item.title]) }
+  }
   if (grids.length && mode === 'year') {
-    // A year marks every night of a stay and the day of each timed visit; each day opens by its address.
-    const held = new Set<string>(), scheduled = new Set<string>()
-    for (const item of agenda.items) {
-      if (item.kind !== 'stay') scheduled.add(item.day_key)
-      else if (!item.check_out_date) throw new Error(`Stay ${item.booking_id} has no check-out date`)
-      else for (const night of heldNights(item.day_key, item.check_out_date)) held.add(night)
-    }
     screen.year_grid = { title, locale, weekdays: weekdays('narrow'), today,
       labels: { booked: platformText(locale, 'cms_metadata.stay.booked'), scheduled: t('scheduled'), blocked: t('blocked') },
       day_to: dayLink('YYYY-MM-DD').to, months: grids.map(({ date, cells }) => {
@@ -107,7 +108,7 @@ function calendarDocument(agenda: AgendaPayload, locale: string, { selectedDay, 
     screen.date_grid = { title, today, weekdays: weekdays('short'), months: grids.map(({ date, cells }) => ({
       key: date.toString().slice(0, 7), label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...period('month', date.toString().slice(0, 7)),
       days: cells.map(cell => {
-        const entries = (byDay.get(cell.key) ?? []).map(item => item.title)
+        const entries = onDay.get(cell.key) ?? []
         return { date: cell.key, label: String(cell.number), accessibility_label: [fullDay(cell.key), ...entries].join(', '),
           in_month: cell.inMonth, entries, to: dayLink(cell.key).to }
       }),

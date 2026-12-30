@@ -28,7 +28,7 @@ import { d1JsonStringSet, executeBatch, MERGED_SET, mergeStatements, presentProd
 import { payments as paymentsTable } from '~/server/db/schema'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, bookingOperationsScope, JOINED_VIEWER, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { organizationEventQuery, type OrganizationEvent } from '~/server/utils/organization-events'
 import { createLocation, updateLocation, type UpdateLocationInput } from '~/server/utils/location-management'
@@ -693,8 +693,8 @@ function prepareStayHomesRead(organizationId: string | { sql: string }, productI
   } }
 }
 
-const viewerHomes = (locationId?: string) => ({ sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}
-    OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] })
+const viewerHomes = (locationId?: string, viewer: ViewerTerms & { role: string } = BATCH_VIEWER) => ({ sql: `(${roleMatchesSql(viewer.role, rolesAllowing({ operations: ['update'] }))}
+    OR ${stayHomeMemberScope('c', viewer.member, viewer.role)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] })
 
 const homeDisplayNameSql = "COALESCE(NULLIF(c.internal_name, ''), p.name)"
 const homeNameAndAddressMatch = (search: string, country: boolean) => searchFieldsMatchSql(search, [
@@ -815,14 +815,14 @@ export function prepareStayHomeCore(productId: string) {
 
 /** Whether the viewer has any homes, with stored booking-channel observations when Today draws them. */
 export function stayHomesPresenceQuery(includeListings: boolean): BatchQuery {
-  const scope = viewerHomes()
+  const scope = viewerHomes(undefined, JOINED_VIEWER)
   return { query: `SELECT ${includeListings ? `c.product_id, ${homeDisplayNameSql} AS name, l.timezone, ${PUBLIC_STAY_SQL} AS website,
     ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels` : '1 AS present'}
-    FROM product_stay_configs c
+    FROM ${JOINED_VIEWER.join}product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
     JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}
+    WHERE c.organization_id = ${JOINED_VIEWER.organization} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}
     ${includeListings ? '' : 'LIMIT 1'}`, params: scope.params }
 }
 

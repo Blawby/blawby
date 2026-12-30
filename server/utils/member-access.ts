@@ -498,34 +498,44 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
   if (changed) await publishAccessInvalidation(env, { organizationId: input.organizationId })
 }
 
-/** One predicate for a resource's assigned member; user is bound once. */
 /**
  * The viewer as SQL terms a statement reads: an organization, a user, their
  * member row and whether they are an owner or admin (isOrganizationWideRole).
  * BATCH_VIEWER reads them from the `viewer` row `withViewer` puts in front of a
  * statement, so a batch resolves the membership and its data in one round trip.
+ * D1 plans the row's statement again at every `(SELECT … FROM viewer)`, so a
+ * statement that reads the viewer often takes JOINED_VIEWER: `join` goes in
+ * front of the first table of each SELECT whose terms it reads, and the terms,
+ * and every subquery in that SELECT, read the joined row's columns.
  */
-export interface ViewerTerms { organization: string; user: string; member: string; organizationWide: string; role?: string }
+export interface ViewerTerms { organization: string; user: string; member: string; organizationWide: string; role?: string; join?: string }
 export const BATCH_VIEWER = {
   organization: '(SELECT organization_id FROM viewer)', user: '(SELECT user_id FROM viewer)',
   member: '(SELECT member_id FROM viewer)', role: '(SELECT role FROM viewer)', organizationWide: '(SELECT organization_wide FROM viewer)',
 } satisfies ViewerTerms
+export const JOINED_VIEWER = {
+  organization: 'viewer.organization_id', user: 'viewer.user_id', member: 'viewer.member_id', role: 'viewer.role', organizationWide: 'viewer.organization_wide',
+  join: 'viewer CROSS JOIN ',
+} satisfies ViewerTerms
 
-/** A membership as its own statement, and `viewer`: the row a statement beside it reads, without the business's addresses, which no such statement reads. */
+/** A membership as its own statement, and `viewer`: the row a statement beside it reads, with only the columns such statements read. */
 export type MembershipQuery = BatchQuery & { viewer?: BatchQuery }
 
 function membershipQuery(field: 'slug' | 'id', value: string | BatchQuery, userId: string | BatchQuery): MembershipQuery {
   const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
   const target = typeof value === 'string' ? { query: '?', params: [value] } : value
-  const read = (addresses: string): BatchQuery => ({
-    query: `SELECT o.id AS organization_id, o.name, o.slug, m.id AS member_id, m.userId AS user_id, m.role,
-        ${roleMatchesSql('m.role', workspaceOperationsRoles)} AS organization_wide, o.theme_id, o.vertical, o.subdomain, ${addresses}
-        o.status, o.onboarding_status, o.default_currency, o.timezone
+  const read = (columns: string): BatchQuery => ({
+    query: `SELECT ${columns}
       FROM organization o JOIN member m ON m.organizationId = o.id AND m.userId = ${user.query} WHERE o.${field} = ${target.query}`,
     params: [...user.params ?? [], ...target.params ?? []],
   })
-  return { ...read(`(SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS custom_domain,
-        (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url,`), viewer: read('') }
+  const organizationWide = `${roleMatchesSql('m.role', workspaceOperationsRoles)} AS organization_wide`
+  // Each column of `viewer` is planned again wherever a statement reads the row.
+  return { ...read(`o.id AS organization_id, o.name, o.slug, m.id AS member_id, m.userId AS user_id, m.role,
+        ${organizationWide}, o.theme_id, o.vertical, o.subdomain, (SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS custom_domain,
+        (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url,
+        o.status, o.onboarding_status, o.default_currency, o.timezone`),
+  viewer: read(`o.id AS organization_id, m.id AS member_id, m.userId AS user_id, m.role, ${organizationWide}, o.vertical, o.subdomain, o.status, o.default_currency`) }
 }
 
 /** The viewer's current Better Auth membership and the tenant it names. */

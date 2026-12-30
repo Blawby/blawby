@@ -1614,20 +1614,23 @@ export const owedTaskSql = (c: string, visible: string) => `CASE WHEN ${c}.kind 
 /** The clock `owedTaskSql` reads, ahead of `statement`. */
 export const withClock = (now: Date, statement: BatchQuery): BatchQuery => withCte('clock', { query: 'SELECT ? AS now', params: [now.toISOString()] }, statement)
 
-const openTaskSql = (viewer: typeof BATCH_VIEWER) => `t.organization_id = ${viewer.organization} AND t.status = 'open'`
+/** The viewer terms open work is read by; `join` as ViewerTerms describes it. */
+type WorkViewer = ViewerTerms & { role: string }
+
+const openTaskSql = (viewer: WorkViewer) => `t.organization_id = ${viewer.organization} AND t.status = 'open'`
 
 /** What a booking still has to pay is read only by the people who manage the business, as its payments are. */
-const paymentWorkScopeSql = (viewer: typeof BATCH_VIEWER) => `t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}`
+const paymentWorkScopeSql = (viewer: WorkViewer) => `t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}`
 
 /** The other kinds a viewer reads as work, for `now` bound twice. */
-const nonPaymentWorkScopeSql = (viewer: typeof BATCH_VIEWER) => `t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment')
+const nonPaymentWorkScopeSql = (viewer: WorkViewer) => `t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment')
           -- A turnover whose next guests have arrived is no longer open work (Not marked done).
           AND NOT ${lapsedTurnoverSql('t', '?')}
           AND ${answerableReviewSql('t', '?')}
           AND ${taskScopeSql('t', () => viewer)}`
 
 /** Whether open work is the viewer's to do, so Today gives it a card of its own: theirs, theirs to take, or nobody's for a manager. Another person's job is not. */
-const viewerDoesSql = (viewer: typeof BATCH_VIEWER) => `CASE t.kind
+const viewerDoesSql = (viewer: WorkViewer) => `CASE t.kind
   WHEN 'turnover' THEN t.assigned_member_id IS ${viewer.member} OR (t.claim_role IS NOT NULL AND (t.accepted_member_id IS NULL OR t.accepted_member_id IS NOT t.assigned_member_id) AND ${viewerCanClaimSql('t', viewer.user)})
   WHEN 'custom' THEN t.assigned_member_id IS ${viewer.member} OR (t.assigned_member_id IS NULL AND (${viewer.organizationWide} = 1 OR t.claim_role IS NOT NULL))
   WHEN 'maintenance' THEN t.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
@@ -1680,17 +1683,17 @@ export function prepareTodayWork(members: BatchQuery, now: Date) {
 
 export type PaymentWorkRow = WorkTime & { booking_id: string | null; dedupe_key: string }
 
-export function paymentWorkQuery(viewer: typeof BATCH_VIEWER, wideTo: string): BatchQuery {
+export function paymentWorkQuery(viewer: WorkViewer, wideTo: string): BatchQuery {
   return {
     query: `SELECT timezone, work_at, booking_id, dedupe_key FROM (
       SELECT t.timezone, ${WORK_AT_SQL} AS work_at, t.id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id
-      FROM tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)})
+      FROM ${viewer.join ?? ''}tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)})
       WHERE COALESCE(work_at, '') <= ? ORDER BY COALESCE(starts_at, due_at, work_at), id`,
     params: [wideTo],
   }
 }
 
-export function openWorkQuery(viewer: typeof BATCH_VIEWER, { wideFrom, wideTo }: { wideFrom?: string; wideTo: string }, now: string): BatchQuery {
+export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFrom?: string; wideTo: string }, now: string): BatchQuery {
   const guestCard = `x.kind IN ('message_delivery', 'booking_change')`
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
@@ -1706,7 +1709,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, { wideFrom, wideTo }:
           WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
             AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
           ORDER BY c.created_at DESC, c.id LIMIT 1) END AS team_conversation_id
-      FROM (SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
+      FROM ${viewer.join ?? ''}(SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           ${taskCardNotesSql(viewer.member)} AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
@@ -1717,7 +1720,7 @@ export function openWorkQuery(viewer: typeof BATCH_VIEWER, { wideFrom, wideTo }:
           g.template_title AS message_title,
           o.number AS order_number, o.conversation_id AS order_conversation_id, o.delivery_method AS order_delivery_method,
           (SELECT json_extract(oc.payload_json, '$.guest.name') FROM conversations oc WHERE oc.organization_id = o.organization_id AND oc.id = o.conversation_id) AS order_guest_name
-        FROM tasks t
+        FROM ${viewer.join ?? ''}tasks t
         LEFT JOIN scheduled_guest_messages g ON t.kind = 'message_delivery' AND g.organization_id = t.organization_id AND g.id = t.subject_id
         LEFT JOIN orders o ON t.kind = 'order_fulfillment' AND o.organization_id = t.organization_id AND o.id = t.subject_id
         WHERE ${openTaskSql(viewer)} AND ${nonPaymentWorkScopeSql(viewer)}) x

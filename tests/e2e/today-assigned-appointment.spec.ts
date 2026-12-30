@@ -96,8 +96,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(await body(await request.get(`/api/public/products/${product.slug}/quote`, {
       headers, params: { product_session_id: session.id, party_size: 1 },
     }), 409)).toMatchObject({ message: 'Contact the office to request a consultation.' })
-    const bookingPath = `/api/public/products/${product.slug}/book`
-    expect(await body(await request.post(bookingPath, { headers, data: {
+    const publicBookingPath = `/api/public/products/${product.slug}/book`
+    expect(await body(await request.post(publicBookingPath, { headers, data: {
       product_session_id: session.id, party_size: 1, guest_name: guestName,
       guest_email: `inquiries-only-${Date.now()}@playwright.example`, idempotency_key: `inquiries-only-${session.id}`,
     } }), 409)).toEqual({ error: 'Contact the office to request a consultation.' })
@@ -127,7 +127,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await requestDialog.screenshot({ path: testInfo.outputPath('legal-walk-optional-phone.png') })
     await requestDialog.getByLabel('Full name', { exact: true }).fill(guestName)
     await requestDialog.getByLabel('Email address', { exact: true }).fill(`today-assigned-${Date.now()}@playwright.example`)
-    const submitted = client.waitForResponse(response => new URL(response.url()).pathname === bookingPath && response.request().method() === 'POST')
+    const submitted = client.waitForResponse(response => new URL(response.url()).pathname === publicBookingPath && response.request().method() === 'POST')
     await requestDialog.getByRole('button', { name: 'Request Consultation', exact: true }).click()
     const submission = await submitted
     expect(submission.request().postDataJSON()).toMatchObject({ product_session_id: session.id, guest_name: guestName })

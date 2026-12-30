@@ -38,6 +38,7 @@ import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { newsletterOrganizationQuery, type NewsletterOrganization } from '~/server/domain/newsletter'
 import { readNewsletterSettings } from '~/shared/newsletter'
 import { isEmailAddress } from '~/shared/email-address'
+import { isPublicWebsite } from '~/shared/onboarding-flow'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
 
@@ -46,6 +47,7 @@ const MAX_SLUG_ATTEMPTS = 10
 interface OrganizationSettingsRow {
   id: string
   status: string
+  onboarding_status: string
   subdomain: string | null
   name: string | null
   vertical: string
@@ -188,7 +190,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
   const params = typeof organizationId === 'string' ? [organizationId] : []
   const connections = prepareConnectionSummary(organizationId)
   const queries = [{ query: `
-    SELECT o.id, subdomain, o.status,
+    SELECT o.id, subdomain, o.status, o.onboarding_status,
            (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url, COALESCE((SELECT status FROM organization_domains WHERE organization_id = o.id AND type = 'custom' AND status <> 'disabled' ORDER BY role = 'canonical' DESC, created_at, id LIMIT 1), 'none') AS custom_domain_status, default_currency, timezone,
            name, brand_description,
            ${automaticReviewRequestsSql('o')} AS automatic_review_requests,
@@ -233,7 +235,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     if (!['active', 'inactive', 'suspended'].includes(updatedOrganization.status)) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
     const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
-    const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
+    const display = websiteSettingsDisplay({ status: updatedOrganization.status, onboarding_status: updatedOrganization.onboarding_status, vertical: updatedOrganization.vertical,
       font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, stay_booking_summary: updatedOrganization.stay_booking_summary, inquiry_questions: questions })
 
     return {
@@ -241,9 +243,10 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       subdomain: updatedOrganization.subdomain,
       theme: site,
       status: updatedOrganization.status,
+      onboarding_status: updatedOrganization.onboarding_status,
       display,
 
-      public_url: updatedOrganization.public_url ? tenantOrganizationOrigin({
+      public_url: isPublicWebsite(updatedOrganization) && updatedOrganization.public_url ? tenantOrganizationOrigin({
         platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '',
         freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',
         subdomain: updatedOrganization.subdomain ?? '',
@@ -523,6 +526,9 @@ async function attemptOrganizationUpdate(
     if (organization.status === 'suspended') {
       return { status: 409, data: { error: 'This website is suspended. Contact support to restore it.' } }
     }
+    if (canonicalStatus === 'active' && !isPublicWebsite({ ...organization, status: canonicalStatus })) {
+      return { status: 409, data: { error: platformText(locale, 'cms.finish_setting_up_your_website_before_publishing') } }
+    }
     setParts.push('status = ?')
     params.push(canonicalStatus)
     guards.push("status <> 'suspended'")
@@ -577,17 +583,6 @@ async function attemptOrganizationUpdate(
   ]
   if (organizationWrites.length > MAX_D1_BATCH_STATEMENTS) {
     return { status: 422, data: { error: platformText(locale, 'cms.edit_home_booking_methods_individually') } }
-  }
-
-  // A guard that matched nothing means the row no longer answers to this
-  // write — a suspended tenant being told to go Live. Reporting success would
-  // leave the owner believing they published it.
-  if (updates.status !== undefined && setParts.length > 0) {
-    const guarded = await queryFirst<{ status: string }>(db,
-      'SELECT status FROM organization WHERE id = ? LIMIT 1', [organizationId])
-    if (guarded?.status === 'suspended') {
-      return { status: 409, data: { error: 'This website is suspended. Contact support to restore it.' } }
-    }
   }
 
   try {
@@ -664,7 +659,7 @@ export async function updateOrganizationSettingsFields(
   }
 
   const organization = await queryFirst<OrganizationSettingsRow>(db, `
-    SELECT id, status, subdomain, name, vertical, theme_id
+    SELECT id, status, onboarding_status, subdomain, name, vertical, theme_id
     FROM organization
     WHERE id = ?
     LIMIT 1

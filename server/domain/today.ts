@@ -94,7 +94,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const booked = bookedRecordsInRange(JOINED_VIEWER, { from, to, pending: isToday, includePayments: isToday ? 'timed-summary' : 'summary', includeStaySegments: isToday,
     includeStayTurnover: isToday ? 'both' : 'before' })
   // Upcoming has no payment cards. Its payment statement slot supplies the Today dot for all work.
-  const todayWork = isToday ? null : prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, now)
+  const todayWork = isToday ? null : prepareTodayWork({ query: `worker.userId = ${BATCH_VIEWER.user}` }, now)
   const paymentQueries = isToday ? [
     unpaidQuery(management, {
       sql: `SELECT subject_id FROM tasks WHERE organization_id = ${org} AND kind = '${PAYMENT_TASK_KIND}' AND status = 'open' AND due_at <= ?`, params: [wideTo] }, 'today'),

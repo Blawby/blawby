@@ -268,7 +268,26 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const anonymousPreview = await readLocalTenant(request, subdomain, '/')
   expect(anonymousPreview.status()).toBe(404)
 
-  await page.goto('/dashboard/onboarding')
+  const pendingWebsite = `/dashboard/${subdomain}/website/preferences`
+  const pendingSettings = `/api/dashboard/settings?org=${subdomain}`
+  const refusedPublication = await page.request.patch(pendingSettings, { data: { status: 'active' } })
+  expect(refusedPublication.status()).toBe(409)
+  expect(await refusedPublication.json()).toEqual({ error: 'Finish setting up your website before publishing.' })
+  expect(await (await page.request.get(pendingSettings)).json()).toMatchObject({
+    settings: { public_url: null, display: { status_label: 'Setup isn’t finished' } },
+  })
+  expect((await readLocalTenant(request, subdomain, '/')).status()).toBe(404)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(pendingWebsite)
+  await expect(page.getByTestId('catalog-domains')).toContainText('Setup isn’t finished')
+  await captureWholePage(page, info.outputPath('website-unfinished-preferences-375.png'))
+  await page.goto(`${pendingWebsite}/status`)
+  await expect(page.getByRole('heading', { name: 'Setup isn’t finished', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Make public', exact: true })).toHaveCount(0)
+  await captureWholePage(page, info.outputPath('website-unfinished-status-375.png'))
+  await page.setViewportSize(viewport)
+  await page.getByRole('link', { name: 'Continue website setup', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/dashboard/onboarding' && url.searchParams.get('draft') === initialDraft.draft_id)
   await expect(step(6)).toBeVisible()
   const competingSave = await page.request.post('/api/dashboard/onboarding/drafts/active', {
     data: {

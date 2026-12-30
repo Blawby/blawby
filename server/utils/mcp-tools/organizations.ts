@@ -151,7 +151,8 @@ const ORGANIZATION_SETTINGS_READ_PROPERTIES = {
   subdomain: { type: 'string' },
   theme: { type: 'string' },
   status: { type: 'string' },
-  public_url: { type: ['string', 'null'] },
+  onboarding_status: { type: 'string', description: 'active when website setup is complete.' },
+  public_url: { type: ['string', 'null'], description: 'The address visitors can open while the website is published.' },
   custom_domain_status: { type: ['string', 'null'] },
   name: { type: ['string', 'null'] },
   social_card_refresh: socialCardRefreshSchema,
@@ -305,7 +306,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
           settings: {
             type: 'object',
             properties: ORGANIZATION_SETTINGS_READ_PROPERTIES,
-            required: ['id', 'subdomain', 'default_currency', 'timezone'],
+            required: ['id', 'subdomain', 'default_currency', 'timezone', 'onboarding_status'],
           },
         },
         required: ['settings'],
@@ -336,7 +337,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
         address_visibility: { type: 'string', enum: ['visible', 'hidden'], description: 'Service websites’ office addresses.' },
         default_currency: { ...currencyCodeSchema, description: 'ISO 4217; existing prices are not converted.' },
         timezone: { ...timezoneSchema, description: 'For analytics days; bookings use the location’s.' },
-        status: { type: 'string', enum: ['published', 'draft', 'active', 'inactive'], description: 'published or active: live. draft or inactive: preview only.' },
+        status: { type: 'string', enum: ['published', 'draft', 'active', 'inactive'], description: 'published or active: live once website setup is complete. draft or inactive: preview only.' },
         press_email: { type: 'string' },
         partnerships_email: { type: 'string' },
         catering_email: { type: 'string' },
@@ -458,11 +459,6 @@ export async function handleOrganizationsTools(ctx: McpExecutorContext): Promise
         string,
         unknown
       >;
-      if (updates.status === 'published') {
-        updates.status = 'active';
-      } else if (updates.status === 'draft') {
-        updates.status = 'inactive';
-      }
       if (updates.palette && typeof updates.palette === 'object') updates.palette = resolvePaletteColorNames(updates.palette as SitePalettePatch);
       const result = await updateOrganizationSettingsFields(
         organization.db,

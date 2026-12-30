@@ -2367,6 +2367,8 @@ export default {
       "count_upcoming_change_request_count_upcoming_change_requests": "{count} upcoming change request | {count} upcoming change requests",
       "count_message_that_didn_t_send_count_messages_that_didn_t_send": "{count} message that didn’t send | {count} messages that didn’t send",
       "count_upcoming_message_that_didn_t_send_count_upcoming_messages_that_didn_t_send": "{count} upcoming message that didn’t send | {count} upcoming messages that didn’t send",
+      "count_listing_issue_count_listing_issues": "{count} listing issue | {count} listing issues",
+      "count_upcoming_listing_issue_count_upcoming_listing_issues": "{count} upcoming listing issue | {count} upcoming listing issues",
       "count_task_count_tasks": "{count} task | {count} tasks",
       "count_upcoming_task_count_upcoming_tasks": "{count} upcoming task | {count} upcoming tasks",
       "count_payment_to_collect_count_payments_to_collect": "{count} payment to collect | {count} payments to collect",
@@ -2501,6 +2503,15 @@ export default {
     }
   },
   "cms": {
+    "cleans": "Cleans",
+    "repairs": "Repairs",
+    "messages_that_didn_t_send": "Messages that didn’t send",
+    "change_requests": "Change requests",
+    "other_tasks": "Other tasks",
+    "search_tasks": "Search tasks",
+    "task_search_on_web": "Search tasks on the web",
+    "task_conversation_unavailable": "The job conversation isn’t available.",
+    "task_filter_assigned_to_me": "Assigned to me",
     "offline": {
       "status": "You’re using Blawby offline",
       "title": "No internet connection",

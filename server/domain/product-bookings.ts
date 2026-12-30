@@ -32,7 +32,7 @@ import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads
 import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { searchFieldsMatchSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
+import { guestFirstNameSql, searchFieldsMatchSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { checkoutAttemptQuery, createPaymentCheckout, type CheckoutAttempt } from '~/server/domain/payments/checkout'
 import { paidOnline } from '~/server/domain/payments'
 import { checkoutSellerFromRows, checkoutSellerQuery, prepareOrganizationPlan } from '~/server/utils/billing-access'
@@ -839,7 +839,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
   const guestName = "json_extract(r.payload_json, '$.guest.name')"
   const cleaningMatch = range.search && range.includeCleaningCalendar
-    ? searchFieldsMatchSql(range.search.q, [bookingGuestFirstNameSql(guestName), 'COALESCE(sc.internal_name, p.name)'])
+    ? searchFieldsMatchSql(range.search.q, [guestFirstNameSql(guestName), 'COALESCE(sc.internal_name, p.name)'])
     : null
   const calendarGuestName = range.guest ? guestName : `CASE WHEN ${known} OR ${cleaning} THEN ${guestName} END`
   const privateColumn = (expression: string) => range.guest ? expression : `CASE WHEN ${known} THEN ${expression} END`
@@ -890,15 +890,6 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     params: [...when.params, ...cleaningMatch?.params ?? [], ...homes?.params ?? [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
       ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
-}
-
-/** The first word exposed by stayGuestFirstName, using JavaScript's whitespace code points. */
-function bookingGuestFirstNameSql(name: string): string {
-  const spaces = '9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279'
-  const trimmedName = `ltrim(${name}, char(${spaces}))`
-  return `substr(${trimmedName}, 1, (SELECT min(at) FROM (
-    SELECT instr(${trimmedName} || ' ', char(value)) AS at FROM json_each('[${spaces}]')
-  ) WHERE at > 0) - 1)`
 }
 
 /** A booking search: its words, and the page of matches newest first. */

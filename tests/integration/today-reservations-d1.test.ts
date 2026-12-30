@@ -18,6 +18,8 @@ import { handleTaskTools } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
 import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
+import { platformText } from '../../shared/platform-locales.ts'
+import { todayScreenResponseSchema } from '../../shared/today-screen.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
@@ -80,16 +82,19 @@ async function boot(overrides?: Partial<CloudflareEnv>) {
   const app = new H3()
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
-  const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
+  const readToday = async (path: string, native = false) => {
     const headers = new Headers({ origin: 'https://proof.example' })
     if (native) headers.set('authorization', `Bearer ${token}`)
     else headers.set('cookie', cookie)
-    const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/today?org=${org}&range=${range}`, { headers }),
+    const response = await app.request(Object.assign(new Request(new URL(path, 'https://proof.example'), { headers }),
       { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(response.status, 200, await response.clone().text())
-    return await response.json() as Today
+    return response.json()
   }
-  return { runtime, db, env, events, app, token, cookie, event: () => new H3Event(request()), today }
+  const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> =>
+    await readToday(`/api/dashboard/today?org=${org}&range=${range}`, native) as Today
+  const todayDocument = async (path: string) => todayScreenResponseSchema.parse(await readToday(path)).screen.layout.body
+  return { runtime, db, env, events, app, token, cookie, event: () => new H3Event(request()), today, todayDocument }
 }
 
 test('MCP Ads writes refresh the dashboard without advancing the public site revision', async (t) => {
@@ -219,7 +224,7 @@ async function offering(db: D1Database, env: CloudflareEnv, org: Org, input: { k
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
 
 test('Today shows every booking type as one card for its own business, with the welcome as its action only where it applies', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, events, app, token, event, today } = await boot()
+  const { runtime, db, env, events, app, token, event, today, todayDocument } = await boot()
   try {
     const nativeToday = await today('bistro', 'today', true)
     assert.ok(nativeToday.website)
@@ -293,11 +298,12 @@ test('Today shows every booking type as one card for its own business, with the 
     const shape = (card: TodayItem) => ({ id: card.id, headline: card.headline, line: card.line, action: card.action, to: card.to })
     const visit = (instant: string) => `${new Intl.DateTimeFormat('en', { timeZone: ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(instant))} · ${new Intl.DateTimeFormat('en', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))}`
     const record = async (conversationId: string) => String(await db.prepare('SELECT booking_id FROM conversations WHERE id = ?').bind(conversationId).first('booking_id'))
+    const consultationIds = [`booking:${await record(evaConsultation)}`, `booking:${await record(ianConsultation)}`] as const
 
     // Each business sees its own bookings and nothing of another's, in the business's own word.
     assert.deepEqual(law.cards.map(shape), [
-      { id: `booking:${await record(evaConsultation)}`, headline: 'Eva’s consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: 'Help Eva get ready' }, to: `/dashboard/law/messages/${evaConsultation}` },
-      { id: `booking:${await record(ianConsultation)}`, headline: 'Ian’s consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: 'See if they have any questions' }, to: `/dashboard/law/messages/${ianConsultation}` },
+      { id: consultationIds[0], headline: 'Eva’s consultation', line: 'Estate Planning Consultation · law office', action: { title: 'Share how to prepare', detail: 'Help Eva get ready' }, to: `/dashboard/law/messages/${evaConsultation}` },
+      { id: consultationIds[1], headline: 'Ian’s consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: 'See if they have any questions' }, to: `/dashboard/law/messages/${ianConsultation}` },
     ])
     assert.deepEqual([law.title, law.cards[0]!.when], ['You have 2 upcoming consultations', visit(estate.startsAt)])
     // A class is one card for everyone booked into it, and opens the date's own conversation to write to them all.
@@ -327,6 +333,61 @@ test('Today shows every booking type as one card for its own business, with the 
       { id: `booking:${table.body.booking_id}`, headline: 'Nora’s group of 4', line: 'bistro office', action: { title: 'Say hello to your guests', detail: 'See if they have any questions' }, to: `/dashboard/bistro/messages/${table.body.conversation_id}` },
     ])
     assert.equal(bistro.title, 'You have 1 upcoming reservation')
+
+    const month = inTwoDays.slice(0, 7)
+    const reservationLabel = 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations'
+    for (const [org, counts] of [
+      ['inn', [
+        ['reservation', [`booking:${stay.id}`], reservationLabel,
+          ['today-category-homes-calendar', 'cms.homes', `/dashboard/inn/calendar?view=homes&from=${inTwoDays}`]],
+        ['clean', [`task:${turnover}`], 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean', null],
+      ]],
+      ['law', [
+        ['consultation', consultationIds, 'cms_metadata.today.count_upcoming_consultation_count_upcoming_consultations',
+          ['today-category-calendar', 'cms.open_calendar', `/dashboard/law/calendar?view=list&month=${month}&kinds=booking`]],
+      ]],
+      ['studio', [
+        ['class', [`class:${pottery.session.id}`], 'cms_metadata.today.count_upcoming_class_count_upcoming_classes',
+          ['today-category-calendar', 'cms.open_calendar', `/dashboard/studio/calendar?view=list&month=${month}&kinds=booking`]],
+      ]],
+      ['bistro', [
+        ['reservation', [`booking:${table.body.booking_id}`], reservationLabel,
+          ['today-category-calendar', 'cms.open_calendar', `/dashboard/bistro/calendar?view=list&month=${month}&kinds=booking`]],
+      ]],
+    ] as const) {
+      const agenda = await todayDocument(`/api/dashboard/today?org=${org}&range=upcoming&document=true&locale=en`)
+      const headingLinks = agenda.children?.find(node => node.id === 'today-title')?.children?.filter(node => node.action)
+      assert.deepEqual(headingLinks?.map(node => node.id), counts.map(([category]) => `today-count-${category}`), org)
+      for (const [category, cardIds, labelKey, fullScreen] of counts) {
+        const link = headingLinks?.find(node => node.id === `today-count-${category}`)
+        const label = platformText('en', labelKey, { count: cardIds.length })
+        assert.equal(link?.text, label)
+        assert.ok(link?.action?.kind === 'route' && link.action.document?.kind === 'agenda')
+        const destination = new URL(link.action.to, 'https://proof.example')
+        assert.equal(destination.pathname, `/dashboard/${org}`)
+        assert.deepEqual(Object.fromEntries(destination.searchParams), { range: 'upcoming', category })
+
+        const selected = await todayDocument(link.action.document.endpoint)
+        assert.equal(selected.children?.find(node => node.id === 'today-title')?.text,
+          platformText('en', 'cms_metadata.today.you_have_items', { items: label }))
+        const cardsAndLinks = selected.children?.filter(node => node.id === 'today-list' || node.id.startsWith('today-category-'))
+        assert.deepEqual(cardsAndLinks?.map(node => node.id), fullScreen ? ['today-list', fullScreen[0]] : ['today-list'])
+        assert.deepEqual(cardsAndLinks?.[0]?.children?.map(node => node.id), cardIds.map(id => `today-item:${id}`))
+        if (fullScreen) {
+          const [, textKey, to] = fullScreen
+          assert.equal(cardsAndLinks?.[1]?.text, platformText('en', textKey))
+          assert.deepEqual(cardsAndLinks?.[1]?.action, { kind: 'route', presentation: 'page', native: 'website-content', to })
+        }
+
+        if (category === 'clean') {
+          const filtered = await todayDocument(`${link.action.document.endpoint}&view=tasks&assignee=me&q=no-matching-task`)
+          assert.equal(filtered.children?.find(node => node.id === 'today-title'), undefined)
+          assert.equal(filtered.children?.find(node => node.id === 'today-list'), undefined)
+          assert.equal(filtered.children?.find(node => node.id === 'today-empty')?.children?.find(node => node.id === 'tasks-empty-text')?.text,
+            platformText('en', 'cms.no_results_found'))
+        }
+      }
+    }
     // Upcoming bookings are not today's: Today holds only the setup a business that cannot take payment has left.
     for (const org of Object.keys(ORGS) as Org[]) {
       const { title, cards } = await today(org, 'today')

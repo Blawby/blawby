@@ -12,6 +12,7 @@ import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { homeCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { platformText } from '../../shared/platform-locales'
 import { localDateAt } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -32,6 +33,82 @@ async function open(page: Page, path: string) {
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
   await waitForNuxtHydration(page)
+}
+
+async function expectPhoneTaskStrip(page: Page, view: 'scoped' | 'full' = 'scoped', searchOpen = false) {
+  const header = page.getByTestId('tasks-header')
+  const heading = header.getByTestId('tasks-heading')
+  const strip = header.getByTestId('tasks-controls')
+  const back = heading.getByTestId('tasks-back')
+  const title = heading.getByTestId('tasks-title')
+  const fullTasks = header.getByTestId('today-full-tasks')
+  const toggle = heading.getByTestId('tasks-search-toggle')
+  const search = header.getByTestId('tasks-search')
+  const tasksTitle = platformText('en', 'cms_metadata.notifications.tasks')
+  await expect(heading.getByRole('heading', { name: tasksTitle, exact: true })).toHaveCount(1)
+  await expect(back).toHaveAccessibleName(platformText('en', 'cms.back'))
+  await expect(title).toBeInViewport({ ratio: 1 })
+  await expect(back).toBeInViewport({ ratio: 1 })
+  await expect(toggle).toBeInViewport({ ratio: 1 })
+  await expect(toggle).toHaveAttribute('aria-expanded', String(searchOpen))
+  await expect(toggle).toHaveAccessibleName(platformText('en', searchOpen ? 'cms.close_search' : 'cms.search_tasks'))
+  if (searchOpen) {
+    await expect(search).toBeInViewport({ ratio: 1 })
+    await expect(search).toHaveAccessibleName(platformText('en', 'cms.search_tasks'))
+  } else {
+    await expect(search).toHaveCount(0)
+  }
+  await expect(strip).toBeInViewport({ ratio: 1 })
+  const ranges = strip.getByRole('tablist', { name: platformText('en', 'cms.work_view'), exact: true })
+  const kinds = strip.getByRole('tablist', { name: platformText('en', 'cms.type'), exact: true })
+  await expect(ranges.getByRole('tab')).toHaveCount(3)
+  await expect(kinds.getByRole('tab')).toHaveCount(7)
+  const chips = strip.locator('[role="tab"], [data-testid="tasks-assigned-to-me"]')
+  await expect.poll(() => chips.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))).toEqual([
+    'tasks-today', 'tasks-upcoming', 'tasks-history', 'tasks-kind-all', 'tasks-assigned-to-me', 'tasks-kind-turnover',
+    'tasks-kind-maintenance', 'tasks-kind-booking_change', 'tasks-kind-message_delivery', 'tasks-kind-order_fulfillment', 'tasks-kind-booking_review',
+  ])
+  if (view === 'scoped') {
+    await expect(fullTasks).toHaveText('View all')
+    await expect(heading.getByRole('link', { name: 'View all', exact: true }).and(fullTasks)).toBeInViewport({ ratio: 1 })
+  } else {
+    await expect(fullTasks).toHaveCount(0)
+  }
+  await expect(strip.getByText(tasksTitle, { exact: true })).toHaveCount(0)
+  await expect.poll(() => chips.evaluateAll(elements => {
+    const centers = elements.map(element => {
+      const { top, height } = element.getBoundingClientRect()
+      return top + height / 2
+    })
+    return Math.max(...centers) - Math.min(...centers)
+  })).toBeLessThanOrEqual(1)
+  const [backBox, titleBox, toggleBox, headingBox, stripBox] = await Promise.all([
+    back.boundingBox(), title.boundingBox(), toggle.boundingBox(), heading.boundingBox(), strip.boundingBox(),
+  ])
+  const headingCenters = [backBox!, titleBox!, toggleBox!].map(box => box.y + box.height / 2)
+  expect(titleBox!.height).toBeGreaterThan(1)
+  expect(Math.max(...headingCenters) - Math.min(...headingCenters)).toBeLessThanOrEqual(1)
+  expect(backBox!.x + backBox!.width).toBeLessThanOrEqual(titleBox!.x)
+  if (view === 'scoped') {
+    const linkBox = (await fullTasks.boundingBox())!
+    expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(linkBox.x)
+    expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(toggleBox!.x)
+    expect(Math.abs(linkBox.y + linkBox.height / 2 - headingCenters[2]!)).toBeLessThanOrEqual(1)
+  } else {
+    expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(toggleBox!.x)
+  }
+  const headingBottom = headingBox!.y + headingBox!.height
+  expect(stripBox!.y).toBeGreaterThanOrEqual(headingBottom)
+  expect(Math.abs(stripBox!.x - headingBox!.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(stripBox!.width - headingBox!.width)).toBeLessThanOrEqual(1)
+  if (searchOpen) {
+    const field = (await search.boundingBox())!
+    expect(field.y).toBeGreaterThanOrEqual(headingBottom)
+    expect(field.y + field.height).toBeLessThanOrEqual(stripBox!.y)
+    expect(Math.abs(field.x - stripBox!.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(field.width - stripBox!.width)).toBeLessThanOrEqual(1)
+  }
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width)
 }
 
 test('Today renders daily cleaning assignments from the workspace document', async ({ page, baseURL }, testInfo) => {
@@ -63,6 +140,130 @@ test('Today renders daily cleaning assignments from the workspace document', asy
     await expect(cleaning.getByText(team.host.name, { exact: true })).toBeVisible()
     await expect(cleaning.getByText('Cabin 03', { exact: true })).toBeVisible()
     await cleaning.screenshot({ path: testInfo.outputPath('today-cleaning-assignments.png') })
+
+    const agenda = `/dashboard/${tenant.slug}`
+    const items = page.getByTestId('today-list').locator('[data-testid^="today-item:"]')
+    const itemIds = () => items.evaluateAll(cards => cards.map(card => card.getAttribute('data-testid')!))
+    const params = () => Object.fromEntries(new URL(page.url()).searchParams)
+    const countHeading = page.getByTestId('today-title')
+    const countLinks = countHeading.locator('a[data-testid^="today-count-"]')
+    const expectCountHeading = async () => {
+      await expect(countHeading).toHaveRole('heading')
+      const links = await countLinks.all()
+      const labels = await countLinks.allTextContents()
+      const sentence = `You have ${new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(labels)}`
+      await expect.poll(() => countHeading.textContent()).toBe(sentence)
+      await expect(countHeading.getByRole('link')).toHaveCount(links.length)
+      await expect(countHeading).toHaveCSS('text-decoration-line', 'none')
+      expect(await countHeading.locator('*').evaluateAll(elements => elements
+        .filter(element => getComputedStyle(element).textDecorationLine.includes('underline'))
+        .map(element => element.getAttribute('data-testid')))).toEqual(await countLinks.evaluateAll(anchors =>
+        anchors.map(anchor => anchor.getAttribute('data-testid'))))
+      for (const link of links) {
+        await expect(link).toHaveCSS('display', 'inline')
+        await expect(link).toHaveCSS('padding', '0px')
+        await expect(link).toHaveCSS('border-width', '0px')
+        await expect(link).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      }
+    }
+    await page.setViewportSize(PHONE)
+    const arrivalsAndDepartures = (await itemIds()).filter(id => /^today-item:(arrival|departure):/.test(id))
+    expect(arrivalsAndDepartures).toContain(`today-item:departure:${stay.booking_id}`)
+    const reservations = countLinks.and(countHeading.getByTestId('today-count-reservation'))
+    const reservationLabel = platformText('en', 'cms_metadata.today.count_reservation_count_reservations', { count: arrivalsAndDepartures.length })
+    await expect(reservations).toHaveText(reservationLabel)
+    await expect(reservations).toHaveAccessibleName(reservationLabel)
+    await expect(reservations).toHaveAttribute('href', `${agenda}?category=reservation`)
+    await expectCountHeading()
+    await reservations.click()
+    await expect.poll(params).toEqual({ category: 'reservation' })
+    await expect.poll(itemIds).toEqual(arrivalsAndDepartures)
+
+    await page.getByTestId('today-range-upcoming').click()
+    await expect.poll(params).toEqual({ range: 'upcoming' })
+    const cleans = countLinks.and(countHeading.getByTestId('today-count-clean'))
+    await expect(reservations).toBeVisible()
+    await expect(cleans).toBeVisible()
+    await expectCountHeading()
+    const upcoming = await itemIds()
+    await page.screenshot({ path: testInfo.outputPath('today-upcoming-categories-phone.png') })
+    for (const [category, type, labelKey] of [
+      ['reservation', 'booking', 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations'],
+      ['clean', 'task', 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean'],
+    ] as const) {
+      const expected = upcoming.filter(id => id.startsWith(`today-item:${type}:`))
+      expect(expected.length).toBeGreaterThan(0)
+      const count = countLinks.and(countHeading.getByTestId(`today-count-${category}`))
+      const label = platformText('en', labelKey, { count: expected.length })
+      await expect(count).toHaveText(label)
+      await expect(count).toHaveAccessibleName(label)
+      await expect(count).toHaveAttribute('href', `${agenda}?category=${category}&range=upcoming`)
+      await count.focus()
+      await expect(count).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect.poll(() => new URL(page.url()).pathname).toBe(agenda)
+      await expect.poll(params).toEqual({ range: 'upcoming', category })
+      await expect.poll(itemIds).toEqual(expected)
+      await open(page, page.url())
+      if (category === 'clean') {
+        await expectPhoneTaskStrip(page)
+        await expect(page.getByTestId('tasks-upcoming')).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByTestId('tasks-kind-turnover')).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByTestId('tasks-kind-turnover')).toBeInViewport({ ratio: 1 })
+        const heading = page.getByTestId('tasks-heading')
+        const fullTasks = heading.getByTestId('today-full-tasks')
+        const fullTasksPath = `${agenda}?view=tasks&range=upcoming&kind=turnover`
+        await expect(fullTasks).toHaveAttribute('href', fullTasksPath)
+        await expect(heading.getByTestId('tasks-back')).toHaveAttribute('href', `${agenda}?range=upcoming`)
+        const toggle = page.getByTestId('tasks-search-toggle')
+        const search = page.getByTestId('tasks-search')
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        await expect(search).toHaveCount(0)
+        await toggle.click()
+        await expectPhoneTaskStrip(page, 'scoped', true)
+        await expect(search).toBeFocused()
+        await expect(fullTasks).toHaveAttribute('href', `${fullTasksPath}&search=1`)
+        await expect.poll(params).toEqual({ range: 'upcoming', category, search: '1' })
+        await expect.poll(itemIds).toEqual(expected)
+        await search.fill('cleaning')
+        await expect(fullTasks).toHaveAttribute('href', `${fullTasksPath}&q=cleaning&search=1`)
+        await expect(page.getByTestId('tasks-upcoming')).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByTestId('tasks-kind-turnover')).toHaveAttribute('aria-selected', 'true')
+        const strip = page.getByTestId('tasks-controls')
+        const otherTasks = strip.getByTestId('tasks-kind-booking_review')
+        await strip.hover()
+        await page.mouse.wheel(await strip.evaluate(element => element.scrollWidth - element.clientWidth), 0)
+        await expect(otherTasks).toBeInViewport({ ratio: 1 })
+        await expectPhoneTaskStrip(page, 'scoped', true)
+        await search.press('Escape')
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        await expect(toggle).toBeFocused()
+        await expect(search).toHaveCount(0)
+        await expectPhoneTaskStrip(page)
+      }
+      await expect.poll(params).toEqual({ range: 'upcoming', category })
+      await expect.poll(itemIds).toEqual(expected)
+      await page.screenshot({ path: testInfo.outputPath(`today-upcoming-${category}-phone.png`) })
+      if (category === 'clean') {
+        const fullTasks = page.getByTestId('tasks-heading').getByTestId('today-full-tasks')
+        const countUrl = page.url()
+        await fullTasks.focus()
+        await expect(fullTasks).toBeFocused()
+        await expect(fullTasks).toBeInViewport({ ratio: 1 })
+        await page.keyboard.press('Enter')
+        await expect(page).toHaveURL(new URL(`${agenda}?view=tasks&range=upcoming&kind=turnover`, baseURL).href)
+        await expectPhoneTaskStrip(page, 'full')
+        await expect(page.getByTestId('tasks-upcoming')).toHaveAttribute('aria-selected', 'true')
+        await expect(page.getByTestId('tasks-kind-turnover')).toHaveAttribute('aria-selected', 'true')
+        for (const id of expected) await expect(page.getByTestId('tasks-body').getByTestId(id)).toBeVisible()
+        await page.goBack()
+        await expect(page).toHaveURL(countUrl)
+        await expect.poll(itemIds).toEqual(expected)
+      }
+      await page.getByTestId(category === 'clean' ? 'tasks-back' : 'today-range-upcoming').click()
+      await expect.poll(params).toEqual({ range: 'upcoming' })
+      await expect.poll(itemIds).toEqual(upcoming)
+    }
   } finally {
     try {
       if (stay) await call('cancel_product_booking', { booking_id: stay.booking_id, version: stay.version, idempotency_key: `cancel-daily-cleaning-${today}` })
@@ -144,12 +345,195 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     await expect(page).toHaveURL(destination)
     const persisted = await page.request.get(`${tasks}/${task.id}`)
     expect(persisted.status()).toBe(200)
-    await expect(persisted.json()).resolves.toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries' } })
+    const before = await persisted.json()
+    expect(before).toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries', status: 'open' } })
+
+    await page.setViewportSize(PHONE)
     const taskPage = `${pagePath}/tasks/${task.id}`
     await open(page, taskPage)
     await expect(page).toHaveURL(new URL(taskPage, baseURL).href)
     await expect(page.getByTestId('task-title')).toHaveText('Review outstanding inquiries')
-    await page.screenshot({ path: testInfo.outputPath('standalone-task-destination.png') })
+    await page.screenshot({ path: testInfo.outputPath('today-standalone-task-destination.png') })
+
+    await open(page, pagePath)
+    await page.getByTestId('today-tasks').click()
+    const strip = page.getByTestId('tasks-controls')
+    const otherTasks = strip.getByTestId('tasks-kind-booking_review')
+    const back = page.getByTestId('tasks-back')
+    const toggle = page.getByTestId('tasks-search-toggle')
+    const search = page.getByTestId('tasks-search')
+    const stripOffset = () => strip.evaluate(element => element.scrollLeft)
+    await expectPhoneTaskStrip(page, 'full')
+    await expect.poll(stripOffset).toBe(0)
+    await expect(strip.getByTestId('tasks-today')).toBeInViewport({ ratio: 1 })
+    await expect(otherTasks).toBeVisible()
+    await expect(otherTasks).not.toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-default-strip-phone.png') })
+    const scrollDistance = await strip.evaluate(element => element.scrollWidth - element.clientWidth)
+    await strip.hover()
+    await page.mouse.wheel(scrollDistance, 0)
+    await expect.poll(stripOffset).toBeGreaterThan(0)
+    await expect(otherTasks).toBeInViewport({ ratio: 1 })
+    await expect(back).toBeInViewport({ ratio: 1 })
+    await expect(toggle).toBeInViewport({ ratio: 1 })
+    const scrolled = await stripOffset()
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-scrolled-strip-phone.png') })
+    await otherTasks.click()
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(otherTasks).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => Math.abs(await stripOffset() - scrolled)).toBeLessThanOrEqual(1)
+
+    const taskCard = page.getByTestId(`today-item:task:${task.id}`)
+    const firstTask = page.getByTestId(/^today-item:task:/).first()
+    const markDone = page.getByTestId(`today-item-done:task:${task.id}`)
+    const openTask = page.getByTestId(`open:task:${task.id}`)
+    const tasksPath = `${pagePath}?view=tasks&range=today&kind=booking_review%2Ccustom`
+    const expectTaskUrl = async (path: string) => {
+      // Vue and URLSearchParams serialize commas and the order of q and search differently.
+      const expected = new URL(path, baseURL)
+      expected.searchParams.sort()
+      await expect(page).toHaveURL(url => {
+        const actual = new URL(url)
+        actual.searchParams.sort()
+        return actual.href === expected.href
+      })
+    }
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggle).toHaveAccessibleName(platformText('en', 'cms.search_tasks'))
+    await expect(search).toHaveCount(0)
+    await expect(openTask).toHaveAttribute('href', `${tasksPath}&task_id=${task.id}`)
+    await expect(taskCard).toBeInViewport()
+    await expect(markDone).toHaveAccessibleName(platformText('en', 'cms_metadata.today.mark_as_done'))
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-empty-search-phone.png') })
+    const closedCardTop = await taskCard.evaluate(card => card.getBoundingClientRect().top)
+    const firstTaskPosition = () => firstTask.evaluate(card => ({
+      id: card.getAttribute('data-testid'), left: card.getBoundingClientRect().left,
+    }))
+    const beforeSearch = await firstTaskPosition()
+    await toggle.press('Enter')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(toggle).toHaveAccessibleName(platformText('en', 'cms.close_search'))
+    await expectPhoneTaskStrip(page, 'full', true)
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('')
+    await expect.poll(() => new URL(page.url()).searchParams.get('search')).toBe('1')
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+    const searchHeight = (await search.boundingBox())!.height
+    await expect.poll(() => taskCard.evaluate(card => card.getBoundingClientRect().top)).toBeGreaterThanOrEqual(closedCardTop + searchHeight)
+    await expect.poll(firstTaskPosition).toEqual(beforeSearch)
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-empty-focused-search-phone.png') })
+    await search.press('Escape')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggle).toBeFocused()
+    await expect(search).toHaveCount(0)
+    await expectPhoneTaskStrip(page, 'full')
+    await expect.poll(() => new URL(page.url()).searchParams.get('search')).toBeNull()
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+    await expect(otherTasks).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => Math.abs(await stripOffset() - scrolled)).toBeLessThanOrEqual(1)
+    await toggle.click()
+    await expect(search).toBeFocused()
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggle).toBeFocused()
+    await expect(search).toHaveCount(0)
+    await toggle.click()
+    await expect(search).toBeFocused()
+    const emptySearchPath = `${tasksPath}&search=1`
+    const emptySearchDetailPath = `${emptySearchPath}&task_id=${task.id}`
+    await expect(openTask).toHaveAttribute('href', emptySearchDetailPath)
+    await expect(search).toHaveValue('')
+    await openTask.click()
+    await expectTaskUrl(emptySearchDetailPath)
+    await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
+    await page.getByTestId('task-back').click()
+    await expectTaskUrl(emptySearchPath)
+    await expectPhoneTaskStrip(page, 'full', true)
+    await expect(search).toHaveValue('')
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+
+    await search.fill('unlisted task search')
+    await expect(page.getByTestId('tasks-empty-text')).toBeVisible()
+    await expect(openTask).toHaveCount(0)
+
+    await search.clear()
+    await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBeNull()
+    await expect(openTask).toHaveAttribute('href', emptySearchDetailPath)
+    await expect(openTask).toBeVisible()
+    await expect(search).toHaveValue('')
+    await expect(search).toBeFocused()
+
+    await search.fill('out')
+    await expect(openTask).toHaveAttribute('href', `${tasksPath}&q=out&search=1&task_id=${task.id}`)
+    await expect(openTask).toBeVisible()
+    await expect(search).toBeFocused()
+    await page.keyboard.type('standing')
+    const searchPath = `${tasksPath}&q=outstanding&search=1`
+    const detailPath = `${searchPath}&task_id=${task.id}`
+    const expectFilteredTasks = async () => {
+      await expectTaskUrl(searchPath)
+      await expect(search).toHaveValue('outstanding')
+      await expectPhoneTaskStrip(page, 'full', true)
+      await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+      await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+      await expect(openTask).toBeVisible()
+    }
+    await expect(search).toHaveValue('outstanding')
+    await expect(openTask).toHaveAttribute('href', detailPath)
+    await expect(search).toBeFocused()
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-focused-search-phone.png') })
+    await openTask.click()
+    await expectTaskUrl(detailPath)
+    await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
+    await page.getByTestId('task-back').click()
+    await expectFilteredTasks()
+    const tasksBody = page.getByTestId('tasks-body')
+    await expect(taskCard).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('today-tasks-search-phone.png'), fullPage: true,
+      mask: [tasksBody.locator(`[data-testid^="today-item:task:"]:not([data-testid="today-item:task:${task.id}"])`)] })
+
+    const reloaded = await page.reload()
+    expect(reloaded?.status()).toBe(200)
+    await waitForNuxtHydration(page)
+    await expectFilteredTasks()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    // The server renders the field before the signed-in dashboard accepts input.
+    await search.click()
+    await expect(search).toBeFocused()
+    await search.press('Escape')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggle).toBeFocused()
+    await expect(search).toHaveCount(0)
+    await expectPhoneTaskStrip(page, 'full')
+    await expect(otherTasks).toHaveAttribute('aria-selected', 'true')
+    await expect(strip.getByTestId('tasks-today')).toHaveAttribute('aria-selected', 'true')
+    await expectTaskUrl(tasksPath)
+    await expect(openTask).toHaveAttribute('href', `${tasksPath}&task_id=${task.id}`)
+    await toggle.click()
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('')
+    await search.fill('outstanding')
+    await expectFilteredTasks()
+    await back.click()
+    await expect(page).toHaveURL(new URL(pagePath, baseURL).href)
+    await page.getByTestId('today-count-task').click()
+    await expect(page).toHaveURL(new URL(`${pagePath}?category=task`, baseURL).href)
+    await expectPhoneTaskStrip(page)
+    await expect(markDone).toBeVisible()
+    await openTask.click()
+    await expect(page).toHaveURL(new URL(`${pagePath}?category=task&task_id=${task.id}`, baseURL).href)
+    await expect(page.getByTestId('task-title')).toHaveText(before.task.title)
+    await expect(page.getByTestId('task-done')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('today-task-detail-phone.png') })
+    await page.getByTestId('task-back').click()
+    await expect(page).toHaveURL(new URL(`${pagePath}?category=task`, baseURL).href)
+    await expect(markDone).toBeVisible()
+    const after = await page.request.get(`${tasks}/${task.id}`)
+    expect(after.status()).toBe(200)
+    await expect(after.json()).resolves.toEqual(before)
   } finally {
     release()
     const done = await page.request.post(`${tasks}/${task.id}/complete`, { data: {} })

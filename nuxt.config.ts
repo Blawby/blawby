@@ -3,6 +3,7 @@ import { expoDashboard } from './build/expo-dashboard'
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { getIcons } from '@iconify/utils'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { DOCS_CATEGORY_ART } from './utils/docs-category-art'
@@ -331,6 +332,12 @@ export default defineNuxtConfig({
       mkdirSync(dirname(claimedRoutesModulePath), { recursive: true })
       writeFileSync(claimedRoutesModulePath, `export const CLAIMED_PUBLIC_ROUTES = ${JSON.stringify(claimed)}\n`)
     },
+    'nitro:build:before'(nitro) {
+      if (!nitro.options.dev && nitro.options.preset === 'cloudflare-module' && nitro.options.builder === 'rolldown') {
+        // Match only the bare import. Workers have no terminal to initialize.
+        nitro.options.alias['consola$'] = fileURLToPath(import.meta.resolve('consola/basic'))
+      }
+    },
     'vite:extendConfig'(viteConfig, { isClient }) {
       if (analyzeBundle && isClient) {
         viteConfig.plugins?.push(visualizer({
@@ -529,7 +536,9 @@ export default defineNuxtConfig({
     // module. Nitro's Rollup pass cannot parse the binary, and Workers cannot compile raw
     // R2 bytes at runtime.
     rollupConfig: {
-      external: [workerWasmExternal]
+      // Wrangler uploads non-English catalogs as Data modules, outside the startup script.
+      external: (id: string, importer: string | undefined) => workerWasmExternal.test(id)
+        || /\/i18n\/catalogs\/[^/]+\.json$/.test(id) && Boolean(importer?.endsWith('/shared/platform-catalogs.workerd.ts')),
     }
   }
 })

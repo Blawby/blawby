@@ -190,6 +190,14 @@ const text = (label: string, extra: Partial<TenantPageField> = {}): TenantPageFi
 const prose = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'text', label, multiline: true, section: 'copy', ...extra })
 const link = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'url', label, translatable: false, section: 'button', ...extra })
 
+const languageOptions = useMemoize(() => {
+  let names: Intl.DisplayNames | undefined
+  return PLATFORM_LOCALES.map(({ locale }) => ({
+    value: locale,
+    get label() { return (names ??= new Intl.DisplayNames('en', { type: 'language' })).of(locale)! },
+  }))
+})
+
 // Product captures retain their original file; the page owns the visible crop.
 const productImageFields = useMemoize((locale: string = 'en') => ({
   image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', options: [
@@ -582,7 +590,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
         title: text(platformText(locale, 'cms.language_name'), { required: true }),
         locale: {
           kind: 'enum', label: platformText(locale, 'cms.language'), translatable: false, required: true,
-          options: PLATFORM_LOCALES.map(({ locale }) => ({ value: locale, label: new Intl.DisplayNames('en', { type: 'language' }).of(locale)! })),
+          options: languageOptions(),
         },
         image: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.picture_of_the_site_in_this_language_ad3a3a'), translatable: false, section: 'image', slot: 'image' },
       },

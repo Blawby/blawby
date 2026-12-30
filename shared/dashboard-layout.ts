@@ -14,7 +14,7 @@ export const dashboardLayoutStyleSchema = z.object({
   background: ink.optional(), foreground: ink.optional(),
   shadow: z.object({ blur: length, offset_y: z.number(), opacity: z.number().min(0).max(1) }).optional(),
   font_family: z.enum(['Poppins', 'Jost']).optional(), font_size: length.optional(), font_weight: z.number().int().min(100).max(900).optional(),
-  line_height: length.optional(), text_align: z.enum(['start', 'center', 'end']).optional(),
+  line_height: length.optional(), text_align: z.enum(['start', 'center', 'end']).optional(), max_lines: z.number().int().positive().optional(),
   preview_viewport_width: z.number().positive().optional(),
   image_ratio: z.number().positive().optional(), image_fit: z.enum(['cover', 'contain']).optional(),
   min_column_width: length.optional(), max_column_width: length.optional(), single_column_below: length.optional(),
@@ -42,7 +42,7 @@ const layoutAction = z.discriminatedUnion('kind', [
 export type DashboardLayoutAction = z.infer<typeof layoutAction>
 
 const nodeFields = z.object({
-  id: z.string().min(1), kind: z.enum(['row', 'column', 'grid', 'text', 'image', 'icon', 'divider', 'spacer', 'menu', 'preview', 'search', 'toggle']),
+  id: z.string().min(1), kind: z.enum(['row', 'scroll_row', 'column', 'grid', 'text', 'image', 'icon', 'divider', 'spacer', 'menu', 'preview', 'search', 'toggle']),
   style: z.string().optional(), text: z.string().optional(), url: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
   accessibility_label: z.string().optional(), role: z.enum(['heading', 'tab', 'tablist', 'status', 'alert', 'list', 'listitem']).optional(),
   input_key: z.string().optional(), selected: z.boolean().optional(), action: layoutAction.optional(),

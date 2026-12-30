@@ -76,6 +76,14 @@ test('members talk in team conversations, see unread state and receive recorded 
     const manager: StayAccess = { organizationId: ORG, actorId: 'owner', manage: true }
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'dee', check_in_date: day(3), check_out_date: day(5), adults: 1, guest_name: 'Dee', guest_email: 'dee@example.test', guest_phone: '+61491570151', total_minor: 30_000 })
 
+    // The automatic assignment reports the refused push. Redelivery finds its existing job post.
+    await assert.rejects(events.runNext(env, 'stay.changed'), (error: unknown) => {
+      assert.ok(error instanceof AggregateError && error.errors.length === 1)
+      const [notification] = error.errors
+      assert.ok(notification instanceof AggregateError && notification.cause instanceof Error)
+      assert.equal(notification.cause.message, 'Push delivery failed: APNS_CONFIG_REQUIRED: APNS_KEY_ID is not configured for APNs delivery')
+      return true
+    })
     await events.runNext(env, 'stay.changed')
 
     const principal = (userId: string, role: string, memberId = 'm-' + userId) => memberAccessPrincipal({ userId, role, memberId, organizationId: ORG } as never, { env })

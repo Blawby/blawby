@@ -5,12 +5,12 @@ import { announceContentReport, assertSameReport, contentReportId, contentReport
 import { assertAssignedBookingAccess, assertLocationAccess, listAllOrganizationMembers, organizationAdapter, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { notifyTeamMessage } from '~/server/utils/notifications'
+import { notifyTeamMessage, prepareTeamMessageNotification, type TeamMessageNotificationInput } from '~/server/utils/notifications'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 import { getStay, stayAccessFor } from '~/server/domain/stays'
 import type { JobSubject } from '~/server/domain/tasks'
-import { appendMessage, participantGuard, type ConversationGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { appendMessage, messageDeliveryQuery, participantGuard, type ConversationGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { messagePhotoPlacements, messagePreview } from '~/server/domain/guest-threads/attachments'
 
 /**
@@ -45,7 +45,7 @@ export interface TeamParticipant {
   image: string | null
 }
 
-const MAX_BODY = 5000
+export const MAX_BODY = 5000
 const MAX_THREAD_MEMBERS = 50
 const MAX_GROUP_NAME = 100
 const ROLE_ORDER = new Map([['owner', 0], ['admin', 1]])
@@ -412,9 +412,10 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   threadId?: string
   /** Photos already stored that the post carries: a guest's photos of what needs repair. */
   photoAssetIds?: readonly string[]
+  assignmentTaskId?: string
   /** The source record must still match when the message is written. */
   guard?: ConversationGuard
-}): Promise<{ threadId: string; messageId: string; created: boolean }> {
+}): Promise<{ threadId: string; messageId: string; created: boolean; alertFailure?: { reason: unknown } }> {
   const body = input.body.trim()
   if (!body || body.length > MAX_BODY) throw new Error(`An automatic team message must be 1 to ${MAX_BODY} characters`)
   if (input.idempotencyKey.length < 1 || input.idempotencyKey.length > 200) throw new Error('An automatic team message key must be 1 to 200 characters')
@@ -440,27 +441,46 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
     if (!threadId) throw new Error(`Automatic team message ${input.idempotencyKey} for ${place ? 'location' : 'booking'} ${input.subject.id} has no conversation: a seat is no longer a member or the ${place ? 'location' : 'booking'} is gone`)
   }
   const messageId = crypto.randomUUID()
-  const row = await appendMessage(db, {
-    id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
-    payload: { key: input.idempotencyKey, to: [...new Set(input.addressedUserIds)] }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
-  }, messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()))
-  const created = row.id === messageId
-  if (created) {
+  const readAlert = async (conversationId: string): Promise<TeamMessageNotificationInput> => {
     const seated = await queryAll<{ user_id: string }>(db, `SELECT seat.user_id FROM conversation_participants seat
-      JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id WHERE seat.conversation_id = ? AND seat.role = 'member'`, [threadId])
+      JOIN member m ON m.organizationId = seat.organization_id AND m.userId = seat.user_id WHERE seat.conversation_id = ? AND seat.role = 'member'`, [conversationId])
     const recipients = seated.map(seat => seat.user_id).filter(userId => input.alertUserIds.includes(userId))
-    try {
-      await notifyTeamMessage(env, db, { organizationId: input.organizationId, threadId, messageId: row.id, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients, category: 'tasks' })
-    } catch (error) {
-      // The alert is part of the message: one that could not be told is not kept, so the next post writes and tells it again.
-      await executeBatch(db, [{ query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id] }],
-        { operation: 'Withdraw an automatic team message whose alert failed' })
-      throw error
-    }
-    // Told and kept: a refresh that fails is reported, and the next change refreshes the open inboxes.
-    await publishThreadChanged(env, db, threadId, 'MESSAGE_CREATE', { message_id: row.id }, { id: row.id, sequence: row.sequence })
+    return { organizationId: input.organizationId, threadId: conversationId, messageId, senderName: input.senderName, messagePreview: body, recipientUserIds: recipients, category: 'tasks' }
   }
-  return { threadId, messageId: row.id, created }
+  // Assignment seats are already in place. Handover posts change seats in their own write.
+  const assignment = input.assignmentTaskId ? await prepareTeamMessageNotification(env, db, await readAlert(threadId), 'assignment') : undefined
+  const now = new Date().toISOString()
+  const extra = [
+    ...messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], now),
+    ...(assignment?.receipts ?? []).map(receipt => messageDeliveryQuery(messageId, receipt, now)),
+  ]
+  const row = await appendMessage(db, {
+    id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body, occurredAt: now,
+    payload: { key: input.idempotencyKey, to: [...new Set(input.addressedUserIds)] }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
+  }, input.assignmentTaskId ? { organizationId: input.organizationId, env, photos: [], uploaderUserId: null, extra } : extra)
+  const created = row.id === messageId
+  let alertFailure: { reason: unknown } | undefined
+  if (created) {
+    try {
+      if (input.assignmentTaskId) await assignment?.send()
+      else await notifyTeamMessage(env, db, await readAlert(threadId))
+    } catch (error) {
+      // The assignment is already actionable. Keep its post and receipts even if the alert failed.
+      if (input.assignmentTaskId) {
+        alertFailure = { reason: error }
+      } else {
+        await executeBatch(db, [{
+          query: 'DELETE FROM messages WHERE organization_id = ? AND id = ?', params: [input.organizationId, row.id],
+        }], { operation: 'Withdraw an automatic team message whose alert failed' })
+        throw error
+      }
+    }
+    await publishThreadChanged(env, db, threadId, 'MESSAGE_CREATE', { message_id: row.id }, { id: row.id, sequence: row.sequence }).catch((error: unknown) => {
+      if (!alertFailure) throw error
+      alertFailure = { reason: new AggregateError([alertFailure.reason, error], 'The assignment alert and conversation update failed') }
+    })
+  }
+  return { threadId, messageId: row.id, created, alertFailure }
 }
 
 /**

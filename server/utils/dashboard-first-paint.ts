@@ -230,9 +230,11 @@ export function prepareDashboardPanes(event: H3Event, slug: string, address: str
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.
   const first = visible[0]
   const listed = first && new URL(first.documentPath, 'https://dashboard.local')
+  const menu = levels.find(level => level.id === 'catalog-menu')
   const today = visible.find(level => level.org === slug && level.screen === 'today')
   return {
     today: today && new URL(today.documentPath, event.url.origin).searchParams,
+    menu: menu && Object.fromEntries(new URL(menu.documentPath, event.url.origin).searchParams),
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
     statements: [...panes.map(({ pane }) => pane), ...chosen].flatMap(pane => pane.statements),
     accountStatements: accounts.flatMap(({ plan }) => plan.queries),

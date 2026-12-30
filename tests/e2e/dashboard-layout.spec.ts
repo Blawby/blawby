@@ -1823,6 +1823,17 @@ test('a member refused a dashboard page returns to that business’s Today', asy
       await forbidden.getByRole('button', { name: 'Back', exact: true }).click()
       await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
       await expect(page.getByTestId('today-title')).toBeVisible()
+
+      await changeRole('member')
+      const team = `/dashboard/${tenant.slug}/team`
+      expect((await page.goto(team))?.status()).toBe(200)
+      const otherMember = tenant.memberIds['user-e2e-demo-owner']!
+      const otherRow = page.getByTestId(`catalog-${otherMember}`)
+      await expect(otherRow).toBeVisible()
+      await expect(otherRow.and(page.getByRole('link'))).toHaveCount(0)
+      await saveDashboardFixesEvidence(page, testInfo, 'team-staff-directory-375.png')
+      await page.getByTestId(`catalog-${memberId}`).click()
+      await expect(page).toHaveURL(`${team}/${memberId}`)
     } finally {
       await changeRole('owner')
     }
@@ -2340,9 +2351,14 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   const sheet = page.getByTestId('notification-offer')
   await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
   const initialReads: string[] = []
+  const unopenedTabs: string[] = []
   const watchInitialRead = (request: import('@playwright/test').Request) => {
-    const path = new URL(request.url()).pathname
+    const { pathname: path, searchParams } = new URL(request.url())
     if (path === '/api/dashboard/context' || path === '/api/dashboard/today') initialReads.push(path)
+    if (path === '/api/dashboard/catalog' && searchParams.get('pagination') === 'grid'
+      || path === '/api/dashboard/bookings/calendar' && searchParams.has('pagination')
+      || path === '/api/messages' && searchParams.get('view') === 'screen'
+      || path === '/api/dashboard/menu' && searchParams.get('view') === 'screen') unopenedTabs.push(path)
   }
   page.on('request', watchInitialRead)
   const document = await page.goto(`/dashboard/${tenant.slug}`)
@@ -2351,7 +2367,6 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   const title = page.getByTestId('today-title')
   const drawnTitle = await title.elementHandle()
   expect(initialReads).toEqual([])
-  page.off('request', watchInitialRead)
   const add = page.getByTestId('today-add')
   await add.click()
   const option = page.getByRole('menuitem', { name: 'Add task', exact: true })
@@ -2360,6 +2375,8 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(option).toHaveCount(0)
   await expect(add).toBeFocused()
   expect(await title.evaluate((current, original) => current === original, drawnTitle)).toBe(true)
+  expect(unopenedTabs).toEqual([])
+  page.off('request', watchInitialRead)
   await add.press('Enter')
   await option.click()
   const description = page.getByLabel(/^What needs doing/)
@@ -4229,6 +4246,17 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(section.getByRole('link').filter({ hasText: 'Pepperoni' })).toBeVisible()
     expect(catalogReads).toEqual([])
     await testInfo.attach('menu-navigation-timing', { body: JSON.stringify({ viewport: PHONE, elapsed_ms: Date.now() - started, catalog_reads: catalogReads }), contentType: 'application/json' })
+
+    await page.setViewportSize(WIDE)
+    const brooklyn = tenant.locations.brooklyn!
+    const west = tenant.locations['west-village']!
+    const catalog = `/dashboard/${tenant.slug}/products`
+    await open(page, catalog)
+    const card = page.getByTestId(`selector-item-menu-${brooklyn.id}`)
+    await expect(card).toContainText('3 sections')
+    await open(page, `${catalog}/menu?location_id=${west.id}`)
+    await expect(card).toContainText('3 sections')
+    await captureWholePage(page, testInfo.outputPath('menu-parity-scoped-section-count-1280.png'))
   })
 
   test('a phone moves a dish through the initially opened Move dialog', async ({ page }, testInfo) => {

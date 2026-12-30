@@ -375,7 +375,7 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const read: DashboardAuthRead = {
     queries(token) {
       try {
-        plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, panes(dashboardSessionUserQuery(token)))
+        plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panes(dashboardSessionUserQuery(token)))
         return plan.queries
       } catch (error) {
         refused = { error }
@@ -386,7 +386,7 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const session = await getDashboardSession(event, env, read)
   if (!session?.user.id) return null
   if (refused) throw refused.error
-  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, panes(session.user.id))
+  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panes(session.user.id))
   const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
   return plan.present(results, session)
 }
@@ -429,7 +429,7 @@ async function resolveAccountTenant(event: H3Event) {
 }
 
 /** The page's one batch: the host, the viewer's membership and workspace, Today or the catalog, and the statements of the panes the URL opens. */
-function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string, panel: string,
+function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string,
   panes: DashboardPanes) {
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
@@ -439,11 +439,9 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     slug, membership, now: requestNow(event), locale: applicationLocale(event), range: todayRange(panes.today),
     staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
-  const menuDocument = /^\/products\/menu(?:\/|$)/.test(panel)
-  const query = getQuery(event)
   const catalogRead = { products: ['read'] } as const
   const catalogRoles = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
-  const catalogQuery = menuDocument ? { ...query, kind: 'menu', view: 'menu' } : /^\/products(?:\/|$)/.test(panel) ? panes.list : undefined
+  const catalogQuery = panes.menu ?? panes.list
   const catalog = catalogQuery
     ? prepareDashboardCatalog({
       organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` },

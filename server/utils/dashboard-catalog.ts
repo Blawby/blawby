@@ -173,7 +173,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'webhooks' ? webhooksScreenPane(event, slug)
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.category === 'string' ? query.category : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf, readMode === 'page')
-    : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined)
+    : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query), typeof query.from === 'string' ? query.from : undefined) : undefined)
   if (!pane || readMode === 'standalone') return pane
   const done = finished(event, pane)
   // Connections opens its first row, Google Calendar sync: first in the registry, behind no feature, so every business's list starts with it.

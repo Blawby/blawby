@@ -22,11 +22,11 @@ import { AIRBNB_LISTING_ONLY_FIELD_KEYS } from '~/shared/catalog-routes'
  * A screen under a product's editor as a pane: its statements, chosen from the screen's name alone, and its document from their rows. The
  * dashboard page's batch carries them, and the screen's own address reads them in one batch with the membership.
  */
-export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | undefined {
+export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null, from?: string): MemberPane<CatalogScreenDocument> | undefined {
   const listing = bookingScreenPane(event, slug, productId, screen, locationId) ?? teamScreenPane(event, slug, productId, screen) ?? agreementScreenPane(event, slug, productId, screen)
     ?? optionsScreenPane(event, slug, productId, screen) ?? turnoverScreenPane(event, slug, productId, screen) ?? stayHomeScreenPane(event, slug, productId, screen)
     ?? offeringScreenPane(event, slug, productId, screen) ?? stayIndexScreenPane(event, slug, productId, screen, locationId)
-  const leaf = listing ? null : productLeaf(event, slug, productId, screen)
+  const leaf = listing ? null : productLeaf(event, slug, productId, screen, from)
   const pane = leaf || productFieldScreen(screen) ? productReadPane(event, slug, productId, screen, locationId, leaf) : listing
   // The editor opens a leaf beside it on a wide screen, which its rows choose: that leaf is drawn from the editor's own product read.
   const opens = screen === 'index' || screen === 'arrival' ? { opens: () => openedLeafPane(event, slug, productId) } : {}
@@ -37,20 +37,20 @@ export function productScreenPane(event: H3Event, slug: string, productId: strin
 }
 
 /** A leaf drawn from the product's editor read: a home's publication and listing leaves, and any listing's photos. */
-const productLeaf = (event: H3Event, slug: string, productId: string, screen: string) =>
-  stayPublicationLeaf(event, slug, productId, screen) ?? photoLeaf(event, slug, productId, screen) ?? productLeafScreen(event, slug, productId, screen)
+const productLeaf = (event: H3Event, slug: string, productId: string, screen: string, from?: string) =>
+  stayPublicationLeaf(event, slug, productId, screen) ?? photoLeaf(event, slug, productId, screen, from) ?? productLeafScreen(event, slug, productId, screen)
 
 /**
  * A product's screen read on its own: the pane the page's batch carries, its statements read with the membership in one batch. The business is
  * named by its slug, or by its id as released iOS builds address the editor. A pane's statements are chosen from the screen alone, so for an id
  * the slug read in that batch names the document's links.
  */
-export async function readProductScreen(event: H3Event, business: { slug: string } | { id: string }, productId: string, screen: string, locationId: string | null = null): Promise<CatalogScreenDocument> {
-  const planned = productScreenPane(event, 'slug' in business ? business.slug : business.id, productId, screen, locationId)
+export async function readProductScreen(event: H3Event, business: { slug: string } | { id: string }, productId: string, screen: string, locationId: string | null = null, from?: string): Promise<CatalogScreenDocument> {
+  const planned = productScreenPane(event, 'slug' in business ? business.slug : business.id, productId, screen, locationId, from)
   if (!planned) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const resources = await readDashboardMemberResources(event, 'slug' in business ? business : business.id, planned.statements)
   if ('slug' in business) return planned.read(resources)
-  const pane = productScreenPane(event, resources.organization.slug, productId, screen, locationId)!
+  const pane = productScreenPane(event, resources.organization.slug, productId, screen, locationId, from)!
   if (JSON.stringify(pane.statements) !== JSON.stringify(planned.statements)) throw new Error(`The ${screen} screen's statements depend on the business's slug`)
   return pane.read(resources)
 }
@@ -88,8 +88,9 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
     const screen = query.get('screen') ?? ''
     const locationId = query.get('location_id')
     const field = productFieldScreen(screen)
-    const leaf = productLeaf(event, slug, productId, screen)
-    if (!field && (!leaf || leaf.statements.length)) return readProductScreen(event, { slug }, productId, screen, locationId)
+    const from = query.get('from') ?? undefined
+    const leaf = productLeaf(event, slug, productId, screen, from)
+    if (!field && (!leaf || leaf.statements.length)) return readProductScreen(event, { slug }, productId, screen, locationId, from)
     const read = await product.read(resources.rows, { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
     return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event), productId, resources.organization.id, assistants) }
   } }

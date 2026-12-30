@@ -47,7 +47,7 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
   // A refresh that arrives during a read is read once, when that read ends.
   const reading = useRef(false)
   const stale = useRef(false)
-  useEffect(() => host.subscribeRefresh(() => { if (reading.current) stale.current = true; else retry() }), [host, retry])
+  useEffect(() => host.subscribeRefresh((home) => { if (home) return; if (reading.current) stale.current = true; else retry() }), [host, retry])
   useEffect(() => {
     const controller = new AbortController()
     reading.current = true
@@ -328,6 +328,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     [origin, page, dayCount])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
   const data = useHomeCalendar({ scope, operation: viewport, viewport: window, prefetch: readWindow, read, revision })
+  const { reread } = data
+  useEffect(() => host.subscribeRefresh((home) => { if (home) reread(home) }), [host, reread])
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
     return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows

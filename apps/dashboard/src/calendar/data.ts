@@ -100,6 +100,30 @@ function readCalendarPayload(input: unknown, window: CalendarWindow, root: strin
   return payload
 }
 
+function displayNight(night: CalendarNight, prices: HomeCalendarWindow['price_labels'][string] | undefined): DisplayNight {
+  return { ...night, priceLabel: !night.booking_id && night.price_minor !== null ? prices![night.price_minor]! : null }
+}
+
+/** The dates of the homes a change named, read again. Every other home keeps what it shows. */
+function replaceHomes(cache: CalendarCache, payload: HomeCalendarWindow): CalendarCache {
+  const read = new Map(payload.homes.map(row => [row.home.product_id, row]))
+  const rows = cache.rows.map((row) => {
+    const next = read.get(row.home.product_id)
+    if (!next) return row
+    const { nights, ...entry } = next
+    const byDate = new Map(row.nights)
+    for (const night of nights) byDate.set(night.date, displayNight(night, payload.price_labels[entry.home.currency]))
+    return { ...entry, nights: byDate }
+  })
+  const bookings = new Map(payload.bookings.map(stay => [stay.booking_id, stay]))
+  for (const [id, stay] of cache.bookings) {
+    // A stay its home no longer reports in these dates has left them.
+    const left = read.has(stay.product_id) && stay.check_in_date < payload.to && stay.check_out_date >= payload.from
+    if (!bookings.has(id) && !left) bookings.set(id, stay)
+  }
+  return { ...cache, rows, bookings }
+}
+
 function extendCache(key: string, previous: CalendarCache | undefined, payload: HomeCalendarWindow, limit: CalendarWindow): Omit<CalendarCache, 'basis'> {
   // The latest response owns row order and access. Permission changes retire older dates.
   const trusted = previous?.manage === payload.manage ? previous : undefined
@@ -154,8 +178,7 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     }
     const prices = payload.price_labels[entry.home.currency]
     for (const night of nights) {
-      const priceLabel = !night.booking_id && night.price_minor !== null ? prices![night.price_minor]! : null
-      byDate.set(night.date, { ...night, priceLabel })
+      byDate.set(night.date, displayNight(night, prices))
     }
     return { ...entry, nights: byDate }
   })
@@ -198,6 +221,9 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const [cache, setCache] = useState<CalendarCache>()
   const [attempt, setAttempt] = useState(0)
   const reload = useCallback(() => setAttempt(previous => previous + 1), [])
+  // Homes a change named since their dates were last read.
+  const [changed, setChanged] = useState<readonly string[]>([])
+  const reread = useCallback((home: string) => setChanged(homes => homes.includes(home) ? homes : [...homes, home]), [])
   const { endpoint, max_days: maxDays } = operation
   const { root, product } = useMemo(() => inventoryScope(endpoint), [endpoint])
   const basis = JSON.stringify([scope, endpoint])
@@ -228,19 +254,39 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
     if (!visible || pending.current || active?.failure) return
     const missing = firstMissingWindow(visible, active?.windows ?? [], maxDays) ??
       (active && firstMissingWindow(ahead!, active.windows, maxDays))
-    if (!missing) return
+    // A changed home is read again once the dates on screen are, across the dates already read. A home not shown has nothing to read again.
+    const homes = missing || !active ? [] : changed.filter(id => active.rows.some(row => row.home.product_id === id))
+    if (!missing && changed.length) setChanged([])
+    if (!missing && !homes.length) return
 
     const controller = new AbortController()
-    pending.current = { window: missing, controller }
+    pending.current = { window: missing ?? visible, controller }
     const buffer = Math.min(maxDays, calendarDayOffset(visible.from, visible.to))
     const limit = { from: addLocalDays(ahead!.from, -buffer), to: addLocalDays(ahead!.to, buffer) }
-    async function load(window: CalendarWindow) {
+    async function load() {
       try {
-        const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
-        if (controller.signal.aborted) return
-        const payload = readCalendarPayload(response, window, root, product)
+        if (missing) {
+          const response = await read(`${endpoint}&from=${missing.from}&to=${missing.to}`, controller.signal)
+          if (controller.signal.aborted) return
+          const payload = readCalendarPayload(response, missing, root, product)
+          pending.current = null
+          setCache(previous => ({ ...extendCache(key, previous?.key === key ? previous : undefined, payload, limit), basis }))
+          return
+        }
+        const only = product ? '' : `&product_ids=${encodeURIComponent(JSON.stringify(homes))}`
+        const payloads: HomeCalendarWindow[] = []
+        for (const covered of active!.windows) {
+          for (let start = covered.from; start < covered.to; start = addLocalDays(start, maxDays)) {
+            const end = addLocalDays(start, maxDays)
+            const window = { from: start, to: end < covered.to ? end : covered.to }
+            const response = await read(`${endpoint}${only}&from=${window.from}&to=${window.to}`, controller.signal)
+            // Dates scrolled away mid-read leave these homes changed.
+            if (controller.signal.aborted) return setChanged(later => [...new Set([...homes, ...later])])
+            payloads.push(readCalendarPayload(response, window, root, product))
+          }
+        }
         pending.current = null
-        setCache(previous => ({ ...extendCache(key, previous?.key === key ? previous : undefined, payload, limit), basis }))
+        setCache(previous => previous?.key === key ? payloads.reduce(replaceHomes, previous) : previous)
       } catch (error) {
         if (controller.signal.aborted) return
         pending.current = null
@@ -248,11 +294,11 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
         setCache(previous => ({ ...(previous?.key === key ? previous : { ...emptyData, windows: [] }), key, basis, failure }))
       }
     }
-    void load(missing)
-  }, [active, aheadFrom, aheadTo, basis, endpoint, from, key, maxDays, product, read, root, to])
+    void load()
+  }, [active, aheadFrom, aheadTo, basis, changed, endpoint, from, key, maxDays, product, read, root, to])
 
   const error = viewport && active?.failure ? active.failure : null
   const { rows, bookings, manage, can_create_stay, presentation } = drawn ?? emptyData
   return { rows, bookings, manage, can_create_stay, presentation, error,
-    loading: !!viewport && !error && !!firstMissingWindow(viewport, drawn?.windows ?? [], maxDays), reload }
+    loading: !!viewport && !error && !!firstMissingWindow(viewport, drawn?.windows ?? [], maxDays), reload, reread }
 }

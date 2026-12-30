@@ -192,6 +192,7 @@ export interface TurnoverHome {
   /** 'cleaner' when the home offers its cleans to all its cleaners. */
   claim_role: string | null
   turnover_neighbours: string
+  open_move_outs: string
 }
 
 /** A nights booking's stored ends read as the home's days. */
@@ -275,6 +276,10 @@ export const TURNOVER_HOME_FROM = `product_stay_configs c
 
 /** The clocks and neighbouring stays in a projection that already reads the home. */
 export function turnoverHomeColumns(checkIn: string): string {
+  const lookback = `date(${checkIn}, '-401 days')`
+  const moveOuts = `FROM tasks WHERE organization_id = c.organization_id AND product_id = c.product_id AND status = 'open'
+    AND kind = 'turnover' AND dedupe_key <> 'turnover:' || subject_id`
+  const earliestMove = `(SELECT date(min(substr(dedupe_key, -10)), '-1 day') ${moveOuts})`
   const fields = {
     product_id: 'c.product_id',
     location_id: 'c.location_id',
@@ -288,8 +293,9 @@ export function turnoverHomeColumns(checkIn: string): string {
       'starts_at', starts_at, 'ends_at', ends_at, 'actual_check_out_date', actual_check_out_date, 'timezone', timezone))
       FROM (SELECT id, product_id, status, starts_at, ends_at, actual_check_out_date, timezone FROM bookings
         WHERE organization_id = c.organization_id AND product_id = c.product_id AND product_session_id IS NULL
-          AND status = 'confirmed' AND ends_at >= date(${checkIn}, '-401 days')
-        ORDER BY id)) || ''`,
+          AND status = 'confirmed' AND ends_at >= min(${lookback}, COALESCE(${earliestMove}, ${lookback}))
+        ORDER BY id))`,
+    open_move_outs: `(SELECT json_group_array(json_object('dedupe_key', dedupe_key, 'subject_id', subject_id, 'starts_at', starts_at, 'due_at', due_at)) ${moveOuts})`,
   } satisfies Record<keyof TurnoverHome, string>
   return Object.entries(fields).map(([key, value]) => `${value} AS ${key}`).join(', ')
 }
@@ -311,8 +317,8 @@ export function readTurnoverHomes(db: DbClient, change: TurnoverChange): Promise
     WHERE c.organization_id = ?`, [JSON.stringify(anchors), change.organizationId])
 }
 
-function turnoverTimes(home: TurnoverHome, checkout: string, next: string | null) {
-  const startsAt = home.check_out_time === null ? null : localDateTimeToInstant(checkout, home.check_out_time, home.timezone, 'compatible').toISOString()
+function turnoverTimes(home: TurnoverHome, checkout: string, next: string | null, moveAt?: string) {
+  const startsAt = moveAt ?? (home.check_out_time === null ? null : localDateTimeToInstant(checkout, home.check_out_time, home.timezone, 'compatible').toISOString())
   const arrival = next === null || home.check_in_time === null ? null : localDateTimeToInstant(next, home.check_in_time, home.timezone, 'compatible').toISOString()
   return { startsAt, dueAt: arrival !== null && startsAt !== null && arrival < startsAt ? startsAt : arrival }
 }
@@ -348,11 +354,16 @@ export function turnoverDetail(window: ReturnType<typeof turnoverWindow>, home: 
   return window.deadline ? `${detail} ${window.deadline}.` : detail
 }
 
+/** A clean can wait after checkout while its next arrival is still ahead. */
+export function pendingTurnoverLabel(dueAt: string | null, now: Date, date: string, locale: string): string {
+  const key = dueAt !== null && dueAt > now.toISOString() ? 'cleaning_pending_since_date' : 'overdue_since_date'
+  return platformText(locale, `cms_metadata.today.${key}`, { date })
+}
+
 /**
  * The turnover tasks one stay write changes: the stay's own (opened when it is
  * confirmed and checks out today or later, moved with it, cancelled with it),
- * and the turnover before it at its old and new place, whose window ends at
- * the next arrival.
+ * and the turnovers at its old and new place whose next arrival changes.
  * `before` is the stay as it was, null when the write creates it.
  */
 export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow; now: string; homes: TurnoverHome[] }) {
@@ -361,21 +372,29 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
   if (!afterHome) throw new Error(`Home ${after.product_id} has no stay settings`)
   const guard = stayIs(organizationId, after, afterHome.timezone)
   const queries: BatchQuery[] = []
+  const moveOutDeadlines: Array<{ dedupe_key: string; due_at: string | null }> = []
   const windows = new Map<string, { stay: StayWindow; home: TurnoverHome; next: string | null }>()
   for (const [productId, anchors] of turnoverAnchors(input)) {
     const home = homes.find(home => home.product_id === productId)
     if (!home) throw new Error(`Home ${productId} has no stay settings`)
     const firstCheckout = addLocalDays(anchors[0]!, -400)
     const rows = JSON.parse(home.turnover_neighbours) as StoredStay[]
-    const others = rows.filter(row => row.id !== after.id).map(stayWindowOf).filter(stay => stay.check_out_date >= firstCheckout)
+    const others = rows.filter(row => row.id !== after.id).map(stayWindowOf)
     const confirmed = [...others, ...(after.product_id === productId && after.status === 'confirmed' ? [after] : [])]
-    const nextArrival = (stay: StayWindow) => nextTurnoverArrival(stay, confirmed)?.check_in_date ?? null
-    const previousStay = (date: string) => confirmed.filter(other => other.id !== after.id && other.check_out_date <= date)
+    const nextArrival = (stay: Pick<StayWindow, 'id' | 'check_out_date'>) => nextTurnoverArrival(stay, confirmed)?.check_in_date ?? null
+    const previousStay = (date: string) => confirmed.filter(other => other.id !== after.id && other.check_out_date >= firstCheckout && other.check_out_date <= date)
       .reduce<StayWindow | null>((latest, other) => latest === null || other.check_out_date > latest.check_out_date ? other : latest, null)
     if (after.product_id === productId && after.status === 'confirmed') windows.set(after.id, { stay: after, home, next: nextArrival(after) })
     for (const anchor of anchors) {
       const previous = previousStay(anchor)
       if (previous) windows.set(previous.id, { stay: previous, home, next: nextArrival(previous) })
+    }
+    const moveOuts = JSON.parse(home.open_move_outs) as Array<{ dedupe_key: string; subject_id: string; starts_at: string; due_at: string | null }>
+    for (const move of moveOuts) {
+      const checkout = move.dedupe_key.slice(-10)
+      const next = nextArrival({ id: move.subject_id, check_out_date: checkout })
+      const { dueAt } = turnoverTimes(home, checkout, next, move.starts_at)
+      if (move.due_at !== dueAt) moveOutDeadlines.push({ dedupe_key: move.dedupe_key, due_at: dueAt })
     }
   }
   for (const { stay, home, next } of windows.values()) {
@@ -420,7 +439,14 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
       RETURNING id AS changed_task_id`,
     params: [now, now, organizationId, `turnover:${after.id}:`, `turnover:${after.id};`, ...guard.params!],
   })
-  const keys = [...windows.keys()].map(id => `turnover:${id}`)
+  if (moveOutDeadlines.length) queries.push({
+    query: `UPDATE tasks SET due_at = changes.value ->> 'due_at', version = tasks.version + 1, updated_at = ?
+      FROM json_each(?) changes
+      WHERE tasks.organization_id = ? AND tasks.dedupe_key = changes.value ->> 'dedupe_key' AND tasks.status = 'open'
+        AND tasks.due_at IS NOT (changes.value ->> 'due_at') AND (${guard.query}) RETURNING id AS changed_task_id`,
+    params: [now, JSON.stringify(moveOutDeadlines), organizationId, ...guard.params!],
+  })
+  const keys = [...windows.keys()].map(id => `turnover:${id}`).concat(moveOutDeadlines.map(move => move.dedupe_key))
   if (after.status !== 'confirmed') keys.push(`turnover:${after.id}`)
   return { queries, keys }
 }
@@ -433,11 +459,9 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
  */
 export function moveOutTurnoverQueries(input: { organizationId: string; stayId: string; home: TurnoverHome; moveDate: string; now: string; guard: BatchQuery }): BatchQuery[] {
   const { organizationId, stayId, home, moveDate, now, guard } = input
-  const confirmed = (JSON.parse(home.turnover_neighbours) as StoredStay[]).filter(row => row.id !== stayId && row.status === 'confirmed').map(stayWindowOf)
+  const confirmed = (JSON.parse(home.turnover_neighbours) as StoredStay[]).filter(row => row.id !== stayId).map(stayWindowOf)
   const next = nextTurnoverArrival({ id: stayId, check_out_date: moveDate }, confirmed)?.check_in_date ?? null
-  // The guest leaves the home at the move; it is ready by the next arrival, or now when that arrival is already due.
-  const { dueAt } = turnoverTimes(home, moveDate, next)
-  const due = dueAt !== null && dueAt < now ? now : dueAt
+  const { dueAt } = turnoverTimes(home, moveDate, next, now)
   return [{
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, assigned_member_id, claim_role,
         starts_at, due_at, timezone, status, dedupe_key, version, created_at, updated_at)
@@ -449,7 +473,7 @@ export function moveOutTurnoverQueries(input: { organizationId: string; stayId: 
       WHERE tasks.status = 'cancelled'
       RETURNING id AS changed_task_id`,
     params: [crypto.randomUUID(), organizationId, stayId, home.product_id, home.location_id, home.assigned_member_id, organizationId, home.claim_role,
-      now, due, home.timezone, `turnover:${stayId}:${home.product_id}:${moveDate}`, now, now, ...guard.params!, stayId, home.product_id, moveDate],
+      now, dueAt, home.timezone, `turnover:${stayId}:${home.product_id}:${moveDate}`, now, now, ...guard.params!, stayId, home.product_id, moveDate],
   }]
 }
 
@@ -733,7 +757,7 @@ export interface TaskView {
   place: string | null
   /** The stored window: "11:00 AM – 3:00 PM", "11:00 AM". */
   when: string | null
-  /** Open work whose day has passed, as Today says it: "Overdue since Thu, Dec 17". A clean by its checkout day, other work by its due day; Today lists it first. */
+  /** Open work carried over from an earlier day. For a clean, the date names checkout, with the deadline still ahead or already passed. */
   overdue: string | null
   /** One sentence of context. */
   detail: string | null
@@ -797,7 +821,7 @@ interface Context {
   product: (id: string) => { name: string; kind: ProductKind; imageUrl: string | null; checklist: HomeTurnoverChecklist['items'] } | null
   locations: Map<string, string>
   stay: (id: string) => StayFacts | null
-  arrival: (stay: StayFacts) => StayFacts | null
+  arrival: (stay: Pick<StayWindow, 'id' | 'product_id' | 'check_out_date'>) => StayFacts | null
   requests: Map<string, { guest_name: string | null; participant: string | null }>
   messages: Map<string, DeliveryTaskMessage>
   /** A booking's conversation, when it is and what was booked. */
@@ -849,20 +873,21 @@ function contextIdSets(row: string) {
   const bookings = `SELECT subject_id AS id FROM ${listed} WHERE subject_type = 'booking' AND kind <> 'turnover'
     UNION SELECT m.booking_id FROM ${listed} task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
       WHERE task.subject_type = 'scheduled_guest_message'`
-  const incoming = (alias: string) => `${alias}.organization_id = outgoing.organization_id AND ${alias}.product_id = outgoing.product_id
+  const departure = 'COALESCE(task.starts_at, outgoing.actual_check_out_date, outgoing.ends_at)'
+  const incoming = (alias: string) => `${alias}.organization_id = outgoing.organization_id AND ${alias}.product_id = task.product_id
     AND ${alias}.product_session_id IS NULL AND ${alias}.status = 'confirmed' AND ${alias}.id <> outgoing.id`
   // A start two UTC days past checkout qualifies in every supported timezone.
   // Retain every candidate near checkout and through the first such arrival's
   // local day, including same-day ties for the reader's canonical comparator.
   const arrivalEnd = `COALESCE(date((SELECT first.starts_at FROM bookings first INDEXED BY bookings_product_window_idx
-    WHERE ${incoming('first')} AND first.starts_at >= date(COALESCE(outgoing.actual_check_out_date, outgoing.ends_at), '+2 days')
-    ORDER BY first.starts_at LIMIT 1), '+3 days'), date(COALESCE(outgoing.actual_check_out_date, outgoing.ends_at), '+3 days'))`
+    WHERE ${incoming('first')} AND first.starts_at >= date(${departure}, '+2 days')
+    ORDER BY first.starts_at LIMIT 1), '+3 days'), date(${departure}, '+3 days'))`
   const stays = `SELECT subject_id AS id FROM ${listed} WHERE kind = 'turnover'
     UNION SELECT value FROM json_each(${row}.bookings)
     UNION SELECT incoming.id FROM ${listed} task
       CROSS JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
       CROSS JOIN bookings incoming INDEXED BY bookings_product_window_idx ON ${incoming('incoming')}
-        AND incoming.starts_at >= date(COALESCE(outgoing.actual_check_out_date, outgoing.ends_at), '-1 day') AND incoming.starts_at < ${arrivalEnd}
+        AND incoming.starts_at >= date(${departure}, '-1 day') AND incoming.starts_at < ${arrivalEnd}
       WHERE task.kind = 'turnover'`
   const products = `SELECT product_id AS id FROM ${listed} WHERE product_id IS NOT NULL
     UNION SELECT stay.product_id FROM json_each(${row}.stays) named CROSS JOIN bookings stay ON stay.organization_id = ${row}.organization_id AND stay.id = named.value WHERE stay.product_session_id IS NULL
@@ -1061,7 +1086,7 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
       title = jobTitle({ kind: 'turnover', title: row.title, guest: stay.guest_name, party: stay.adults + stay.children }, locale)
       const window = turnoverWindow(row, stay.check_out_date, locale)
       checkoutSide = { label: 'Checkout', time: window.start ?? tx('time_not_set'), guest: who(stay.guest_name) }
-      const next = context.arrival(stay)
+      const next = context.arrival({ id: stay.id, product_id: row.product_id!, check_out_date: window.startDay })
       workDay = window.startDay
       const arrival = next?.check_in_date === workDay ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null
       checklist = resolveTaskChecklist(product.checklist, arrival, isOrganizationWideRole(viewer.principal.role))
@@ -1213,7 +1238,9 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
   if (row.kind === 'turnover' && row.status === 'open' && row.due_at !== null && row.due_at <= now.toISOString()) status_line = ct('task_not_marked_done')
   // A person's work whose day has passed is overdue: a clean on its checkout day, anything else on its due day.
   workDay ??= (PERSON_WORK.has(row.kind) || row.kind === 'order_fulfillment') && row.due_at !== null ? localDateAt(new Date(row.due_at), zone) : null
-  const overdue = row.status === 'open' && workDay !== null && workDay < today ? tx('overdue_since_date', { date: calendarDay(workDay) }) : null
+  const overdue = row.status === 'open' && workDay !== null && workDay < today
+    ? row.kind === 'turnover' ? pendingTurnoverLabel(row.due_at, now, calendarDay(workDay), locale) : tx('overdue_since_date', { date: calendarDay(workDay) })
+    : null
   if (row.status !== 'open') {
     face = 'compact'
     when = null

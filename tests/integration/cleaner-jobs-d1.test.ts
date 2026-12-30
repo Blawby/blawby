@@ -1349,6 +1349,18 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const movePage = await conversationPageFor(db, env, cook, moveThread.id)
     const activeMove = movePage.entries.find(entry => entry.id === movePost.id)
     assert.deepEqual([movePage.job_actions?.[movePost.id], activeMove?.type === 'message' && activeMove.body], [moveOut.id, moveBody])
+
+    const arriving = await createStay(db, env, manager, { product_id: studio.id, idempotency_key: 'arrival-after-move', check_in_date: day(44), check_out_date: day(46), adults: 1, guest_name: 'Ari', guest_email: 'ari@example.test', total_minor: 30_000 })
+    const nearer = await createStay(db, env, manager, { product_id: studio.id, idempotency_key: 'nearer-arrival-after-move', check_in_date: day(42), check_out_date: day(43), adults: 2, guest_name: 'Kim', guest_email: 'kim@example.test', total_minor: 15_000 })
+    const deadline = at(day(42), '15:00')
+    const pending = await getTask(db, ownerViewer, moveOut.id, at(day(42), '10:00'))
+    assert.deepEqual([pending.starts_at, pending.due_at, pending.sheet.checkin?.guest], [moveAt.toISOString(), deadline.toISOString(), 'Kim · 2 guests'])
+    assert.equal(pending.overdue, `Cleaning pending since ${localDay(moveAt)}`)
+    assert.equal((await getTask(db, ownerViewer, moveOut.id, deadline)).overdue, `Overdue since ${localDay(moveAt)}`)
+
+    await cancelStay(db, env, manager, nearer.id, { version: nearer.version, reason: 'Plans changed', financial_writes_allowed: false })
+    const afterCancellation = await getTask(db, ownerViewer, moveOut.id)
+    assert.deepEqual([afterCancellation.due_at, afterCancellation.sheet.checkin?.guest], [arriving.starts_at, 'Ari · 1 guest'])
   } finally {
     await runtime.dispose()
   }

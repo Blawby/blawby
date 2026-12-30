@@ -349,12 +349,12 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const prefix = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const openerScreen = opener?.startsWith(prefix + '/') && match(tables.products, opener.split('?')[0]!.slice(prefix.length))
   const from = openerScreen && screen.openedFrom?.indexes.includes(openerScreen.entry.id) ? opener : undefined
-  const over = screen.openedFrom?.as && from
+  const over = screen.openedFrom?.parent && from
   const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const },
-    ...over && { query: ['from'], ...screen.openedFrom?.as === 'sheet' && { sheet: true as const } } }
+    ...over && { query: ['from'] } }
   // A field document is drawn at the place the editor is scoped to.
   return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null, from?.split('/').slice(3).join('/')), slug), flags,
-    ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` }, ...over && { over, ...screen.openedFrom?.as === 'parent' && { fromParent: true as const } } }
+    ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` }, ...over && { over, fromParent: true as const } }
 }
 
 /** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. A sheet stands over one screen: what that screen was itself opened from is left behind. */

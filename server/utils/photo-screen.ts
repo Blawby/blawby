@@ -233,7 +233,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     if (leaf) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
     return form(photoLabel(id), [{ key: 'alt_text', label: t('visual_description'), kind: 'textarea', value: photo.alt_text ?? '', optional: true, empty_as_null: true, trim: true, max_length: 500, text_editor: { counted: true },
       hint: t('describe_what_s_in_this_photo_for_guests_using_a_screen_reader'), ...(photoUrl ? { display_url: photoUrl } : {}) }],
-    `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, gallery, { ...order[0] === id ? { lead: t('cover_photo') } : {}, ...photoUrl ? { gallery: { label: photoLabel(id), urls: [photoUrl], image_ratio: 1.5, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}, intro: { rows: [
+    `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, gallery, { back_to: gallery, ...order[0] === id ? { lead: t('cover_photo') } : {}, ...photoUrl ? { gallery: { label: photoLabel(id), urls: [photoUrl], image_ratio: 1.5, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}, intro: { rows: [
       { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: childAddress(detail, 'room'), document: link(`photo/photos/${id}/room`, opener ? from : undefined) }] }, rows: [
       // Production's photo screen makes any photo but the cover the cover in one move to the front.
       ...(manage && order[0] !== id ? [{ id: 'cover', label: t('make_cover_photo'), action: { kind: 'request' as const, label: t('make_cover_photo'), requests: [placePhoto(id)({ before: order[0]! })] } }] : []),

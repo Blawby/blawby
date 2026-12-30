@@ -384,8 +384,6 @@ function formCommit(doc: CatalogScreenDocument) {
 export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, announce, confirm, retitle, unsaved, runSave, reveal, toTop, footerAction, render }: { route?: string; toTop(): void; footerAction?(row: CatalogRow): void; reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: DocumentChange): Promise<void>; savedBefore(to: string | undefined, change?: DocumentChange): Promise<(() => void) | undefined>; go(to: string, replace?: boolean, resume?: () => void): void; announce(response: unknown, next: () => void): boolean; confirm: Confirm; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; runSave(run: () => Promise<boolean>): Promise<boolean>; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const at = useAt()
-  // Cancel returns to the sheet this one was opened from (a setting of Selected nights to its summary); a screen opened from an index closes.
-  const cancelsTo = doc.back_to && resolveDashboardRoute(doc.back_to)?.index === false ? doc.back_to : undefined
   const link = useLink()
   const commit = formCommit(doc)
   const insertion = commit?.kind === 'submit_request' ? commit.section_insert : undefined
@@ -733,6 +731,14 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     setFailure('')
     setRefused({})
     setChecked(new Set())
+  }
+  // A full-page editor has no sheet to close. Cancel follows its declared Back address.
+  // A sheet normally closes over its index, unless it was opened from another sheet.
+  const cancel = () => {
+    reset()
+    if (doc.back_to && (resolveDashboardRoute(doc.back_to)?.index === false || route && resolveDashboardRoute(route)?.index === true)) {
+      void host.dismiss(doc.back_to).catch((cause: unknown) => setFailure(say(cause)))
+    } else host.closed?.()
   }
   async function pickPhotos() {
     if (!photoPath || !photoParts || !host.photos || busy) return
@@ -1416,7 +1422,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       {/* Back alone: a form in steps is left from its header, on every step. */}
       {stepBackLabel ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={stepBackLabel} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy || settling} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
-      {doc.cancel_label && !stepBackLabel && (!steps || !doc.back_step_label || doc.cancel_label === doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={() => { reset(); if (cancelsTo) void host.dismiss(cancelsTo).catch((cause: unknown) => setFailure(say(cause))); else host.closed?.() }} /> : null}
+      {doc.cancel_label && !stepBackLabel && (!steps || !doc.back_step_label || doc.cancel_label === doc.back_step_label) ? <TextStep ink={ink} disabled={busy || settling} label={doc.cancel_label} onPress={cancel} /> : null}
       {footAction && footerAction ? <TextStep testID={`catalog-${footAction.id}`} ink={ink} disabled={busy || settling} label={footAction.label} onPress={() => footerAction(footAction)} /> : null}
   </SheetFooter> : null)
   if (!beside) return form

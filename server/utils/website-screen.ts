@@ -26,6 +26,7 @@ import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/c
 import { formatTimestamp } from '~/utils/timezone'
 import { pageTasks, sectionCount } from '~/server/utils/page-screens'
 import { canWriteDemoOrganization } from '~/server/utils/platform-admin-users'
+import { hasPlatformAdminPermission } from '~/server/utils/platform-admin-access'
 
 
 /**
@@ -43,7 +44,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
   // The index opens the site's pages beside it.
   const opens = screen === 'index' ? `${website}/pages` : undefined
-  return { slug, statements: [...plan.queries, ...extra], opens, read: async ({ db, organization, rows }) => {
+  return { slug, statements: [...plan.queries, ...extra], opens, read: async ({ db, organization, rows, session }) => {
     await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
     const locale = applicationLocale(event)
     const resource = await plan.read(rows.slice(0, plan.queries.length), slug, locale)
@@ -185,7 +186,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     switch (screen) {
       case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50, text_editor: {} })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: socialCardsPath, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
       case 'brand/description': {
-        if (!await canWriteDemoOrganization(event, env, organization)) {
+        if (!canWriteDemoOrganization(organization, hasPlatformAdminPermission(session.user.role))) {
           return { title: t('description'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, lead: settings.brand_description || t('not_set') }
         }
         return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])

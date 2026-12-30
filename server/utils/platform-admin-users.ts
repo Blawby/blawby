@@ -23,16 +23,16 @@ export async function hasPlatformEventPermission(
 }
 
 
+export function canWriteDemoOrganization(organization: { subdomain?: string | null }, platformAdmin: boolean) {
+  return !isDemoOrganization(organization) || platformAdmin
+}
+
 export function assertDemoOrganizationWriteAccess(organization: { subdomain?: string | null }, platformAdmin: boolean, field?: string) {
-  if (isDemoOrganization(organization) && !platformAdmin) {
+  if (!canWriteDemoOrganization(organization, platformAdmin)) {
     throw new HTTPError({ status: 403, message: 'Demo organization is read-only', data: { code: 'DEMO_ORGANIZATION_READ_ONLY', ...(field && { field }) } })
   }
 }
 
-export async function canWriteDemoOrganization(event: H3Event, env: CloudflareEnv, organization: { subdomain?: string | null }) {
-  return !isDemoOrganization(organization) || await hasPlatformEventPermission(event, env, { platform: ['access'] })
-}
-
 export async function assertDemoWriteAccess(event: H3Event, env: CloudflareEnv, organization: { subdomain?: string | null }) {
-  assertDemoOrganizationWriteAccess(organization, await canWriteDemoOrganization(event, env, organization))
+  if (isDemoOrganization(organization)) assertDemoOrganizationWriteAccess(organization, await hasPlatformEventPermission(event, env, { platform: ['access'] }))
 }

@@ -138,7 +138,7 @@ async function boot(t: TestContext) {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const key = url.host + url.pathname
     if (key in providers) return json(providers[key])
-    if (/googleapis\.com$|stripe\.com$|facebook\.com$|discord\.com$/.test(url.host)) throw new Error(`Unexpected provider request ${url.href}`)
+    if (/googleapis\.com$|stripe\.com$|facebook\.com$|discord\.com$|resend\.com$/.test(url.host)) throw new Error(`Unexpected provider request ${url.href}`)
     return original(input, init)
   })
   const app = new H3()
@@ -738,6 +738,15 @@ test('Swift InsightsPage: orders in two currencies read in the business’s own'
   assert.deepEqual((await call('GET', reviews)).list.reviews.map((review: { content: string; status: null }) => [review.content, review.status]), [['Quiet.', null]])
   const rated = (await call('GET', website)).settings
   assert.deepEqual([rated.reviews_count, rated.average_rating], [1, 5])
+})
+
+test('Swift WebsiteRead: a business with a newsletter loads its Website screen from the database alone', { timeout: 120_000 }, async (t) => {
+  const { call, run } = await boot(t)
+  const newsletter = { domain_id: crypto.randomUUID(), segment_id: crypto.randomUUID(), topic_id: crypto.randomUUID(), from_email: 'news@inn.example', revision: crypto.randomUUID() }
+  await run("UPDATE organization SET settings_json = json_set(settings_json, '$.newsletter', json(?)) WHERE id = ?", JSON.stringify(newsletter), ORG)
+  // Resend holds the contacts; the screen names the saved sender and makes no Resend request.
+  const { content_editors } = await call('GET', `/api/dashboard/settings?org=${ORG}&view=website`)
+  assert.equal(content_editors.find((editor: { id: string }) => editor.id === 'newsletter')?.summary, 'news@inn.example')
 })
 
 test('Swift Today: the rent card opens its payment setup, guest email and money request screens on the web', { timeout: 120_000 }, async (t) => {

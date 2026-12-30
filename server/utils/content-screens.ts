@@ -382,7 +382,6 @@ function newsletterPane(event: H3Event, slug: string): MemberPane<CatalogScreenD
         kind: 'text', value: newsletter.settings?.from_email ?? '', trim: true }] : [],
       ...(newsletter.can_configure ? { save_label: t('save_sending_domain'), commit: { kind: 'submit_request' as const, path, method: 'POST' as const, base: { action: 'configure', revision: newsletter.settings?.revision ?? null } } } : {}),
       rows: [
-        ...(newsletter.contacts !== null ? [group({ id: 'contacts', label: t('value_1_newsletter_contacts', { value_1: newsletter.contacts }), summary: t('includes_contacts_who_unsubscribed') })] : []),
         ...(newsletter.can_configure ? [] : [group({ id: 'owner', label: t('ask_the_business_owner_to_configure_the_newsletter_sending_domain') })]),
         ...(newsletter.domain ? [
           group({ id: 'domain', label: `${newsletter.domain.name} · ${newsletter.domain.status}` }),

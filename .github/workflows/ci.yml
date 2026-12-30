@@ -388,20 +388,14 @@ jobs:
           CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
           CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
         run: node scripts/carry-live-assets.mjs https://staging.blawby.com/ https://staging.blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo-staging.blawby.com/
-      # A page the new version renders asks a location still on the live version for its chunks: the live code is deployed
-      # first with both builds' files, so every version serving traffic has the new files before any page names them
-      # (scripts/download-live-worker.mjs). It runs the code already live, so it precedes the migrations.
+      # A page the new version renders can ask a location still on the live version for its chunks. The live code is deployed first with
+      # both builds' files, unless this release changes what that code is bound to (scripts/deploy-live-worker.mjs warns then). It runs the
+      # code already live, so it precedes the migrations.
       - name: Deploy the live staging code with this build's assets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        # The live pages read the build they belong to from latest.json; until the new code is deployed it names the live build.
-        run: |
-          entry="$(node scripts/download-live-worker.mjs blawby-staging "$RUNNER_TEMP/live-worker")"
-          mv .output/public/_nuxt/builds/latest.json "$RUNNER_TEMP/latest.json"
-          node --input-type=module -e 'const r = await fetch(process.argv[1]); if (r.status !== 200) throw new Error(`${r.status} ${r.url}`); process.stdout.write(await r.text())' https://staging.blawby.com/_nuxt/builds/latest.json > .output/public/_nuxt/builds/latest.json
-          corepack yarn wrangler deploy "$entry" --config wrangler.toml --no-bundle --strict --env staging
-          mv "$RUNNER_TEMP/latest.json" .output/public/_nuxt/builds/latest.json
+        run: node scripts/deploy-live-worker.mjs blawby-staging https://staging.blawby.com staging
       # D1 keeps no planner statistics until `PRAGMA optimize` runs (D1 "Use
       # indexes"). Without them SQLite read a conversation's messages through
       # the (kind, created_at) index, scanning every message once per inbox row.
@@ -515,20 +509,14 @@ jobs:
           CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
           CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
         run: node scripts/carry-live-assets.mjs https://blawby.com/ https://blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo.blawby.com/
-      # A page the new version renders asks a location still on the live version for its chunks: the live code is deployed
-      # first with both builds' files, so every version serving traffic has the new files before any page names them
-      # (scripts/download-live-worker.mjs). It runs the code already live, so it precedes the migrations.
+      # A page the new version renders can ask a location still on the live version for its chunks. The live code is deployed first with
+      # both builds' files, unless this release changes what that code is bound to (scripts/deploy-live-worker.mjs warns then). It runs the
+      # code already live, so it precedes the migrations.
       - name: Deploy the live production code with this build's assets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        # The live pages read the build they belong to from latest.json; until the new code is deployed it names the live build.
-        run: |
-          entry="$(node scripts/download-live-worker.mjs blawby "$RUNNER_TEMP/live-worker")"
-          mv .output/public/_nuxt/builds/latest.json "$RUNNER_TEMP/latest.json"
-          node --input-type=module -e 'const r = await fetch(process.argv[1]); if (r.status !== 200) throw new Error(`${r.status} ${r.url}`); process.stdout.write(await r.text())' https://blawby.com/_nuxt/builds/latest.json > .output/public/_nuxt/builds/latest.json
-          corepack yarn wrangler deploy "$entry" --config wrangler.toml --no-bundle --strict
-          mv "$RUNNER_TEMP/latest.json" .output/public/_nuxt/builds/latest.json
+        run: node scripts/deploy-live-worker.mjs blawby https://blawby.com
       - name: Apply production migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

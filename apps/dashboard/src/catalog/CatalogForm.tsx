@@ -838,7 +838,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       }
       const sourceFields = step?.controls ? [...doc.fields, ...steps?.slice(0, stepIndex + 1).flatMap(entry => entry.controls ?? []) ?? []] : doc.fields
       const visibleFields = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field, draft, lists))
-      const sent = visibleFields.map(field => {
+      const sent = visibleFields.filter(field => !field.article_blocks || commit.kind !== 'submit_request' || commit.method !== 'PATCH'
+        || changedFrom(field, draft[field.key] ?? initialValue(field))).map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') return catalogListField(field, lists[field.key] ?? [])
         const text = draft[field.key] ?? ''
         if (field.kind === 'article_blocks') return { key: field.key, section: field.section, value: articleBlocksRequest(parseArticleBlocks(text)) as unknown }

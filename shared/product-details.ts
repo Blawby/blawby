@@ -120,8 +120,16 @@ export function validateProductDetails(kind: ProductKind, value: unknown, locali
   return result
 }
 
-/** The canonical detail update: replacement by default, or an explicit focused merge. */
-export function patchProductDetails(kind: ProductKind, current: ProductDetails, patch?: ProductDetailsPatch, mode?: 'merge' | 'replace'): ProductDetails {
+/** The filled-in details another kind has no field for: a change to that kind removes them in the same write. */
+export function detailsOutsideKind(kind: ProductKind, details: ProductDetails): ProductDetailKey[] {
+  const fields = new Set(productDetailFields(kind).map(field => field.key))
+  return (Object.keys(details) as ProductDetailKey[]).filter(key => !fields.has(key))
+}
+
+/** The canonical detail update: replacement by default, or an explicit focused merge. Under a new kind, only its own details are kept. */
+export function patchProductDetails(kind: ProductKind, saved: ProductDetails, patch?: ProductDetailsPatch, mode?: 'merge' | 'replace'): ProductDetails {
+  const current = { ...saved }
+  for (const key of detailsOutsideKind(kind, saved)) Reflect.deleteProperty(current, key)
   if (mode !== undefined && mode !== 'merge' && mode !== 'replace') throw new ProductDetailError('details_mode must be merge or replace')
   if (patch === undefined) {
     if (mode !== undefined) throw new ProductDetailError('details_mode requires details')

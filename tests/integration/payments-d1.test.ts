@@ -3002,6 +3002,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    db.prepare("INSERT INTO prices(id,organization_id,product_variant_id,currency,unit_amount,tax_behavior,created_by,updated_by) VALUES('ruby-price',?,'ruby','USD',6000,'exclusive','host','host')").bind(ORG),
    db.prepare("INSERT INTO prices(id,organization_id,product_variant_id,currency,unit_amount,tax_behavior,created_by,updated_by) VALUES('celadon-price',?,'celadon','USD',3000,'exclusive','host','host')").bind(ORG),
    db.prepare("INSERT INTO inventory_levels(organization_id,product_variant_id,location_id,available,updated_at,updated_by) VALUES(?,'ruby','studio',1,?,'host')").bind(ORG, NOW),
+   db.prepare("INSERT INTO inventory_levels(organization_id,product_variant_id,location_id,available,updated_at,updated_by) VALUES(?,'celadon','studio',0,?,'host')").bind(ORG, NOW),
    db.prepare(`INSERT INTO shipping_zones(id,organization_id,location_id,name,countries,created_at,updated_at) VALUES('laos',?,'studio','Laos','["LA"]',?,?)`).bind(ORG, NOW, NOW),
    db.prepare("INSERT INTO shipping_rates(id,organization_id,shipping_zone_id,name,currency,amount,max_weight_grams,created_at,updated_at) VALUES('ems',?,'laos','EMS','USD',1000,10000,?,?)").bind(ORG, NOW, NOW),
    db.prepare("INSERT INTO shipping_rates(id,organization_id,shipping_zone_id,name,currency,amount,min_weight_grams,created_at,updated_at) VALUES('freight',?,'laos','Freight','USD',5000,10000,?,?)").bind(ORG, NOW, NOW),
@@ -3103,7 +3104,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.deepEqual(paid?.lines.map(line => [line.product_variant_id, line.made_to_order_quantity]), [['ruby', 0], ['celadon', 1]])
   assert.equal(paid?.guest?.email, 'somchai@example.com')
   assert.equal((await requirePayment(db, ORG, handoff.payment_id)).captured_amount, 10000)
-  assert.deepEqual((await db.prepare('SELECT product_variant_id, available FROM inventory_levels ORDER BY product_variant_id').all()).results, [{ product_variant_id: 'celadon', available: -1 }, { product_variant_id: 'ruby', available: 0 }])
+  assert.deepEqual((await db.prepare('SELECT product_variant_id, available FROM inventory_levels ORDER BY product_variant_id').all()).results, [{ product_variant_id: 'celadon', available: 0 }, { product_variant_id: 'ruby', available: 0 }])
   assert.equal(await db.prepare("SELECT kind FROM conversations WHERE id = ?").bind(paid!.conversation_id).first('kind'), 'contact')
   assert.equal(await db.prepare("SELECT count(*) n FROM tasks WHERE kind = 'order_fulfillment' AND subject_type = 'order' AND subject_id = ? AND status = 'open' AND due_at IS NOT NULL").bind(paid!.id).first('n'), 1)
   // The ship task's card, read through the Tasks pane's merged context: the order's lines, and its first line's product (found, so the card has a
@@ -3137,7 +3138,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.deepEqual(calls.slice(-1), [`cancel:${raced.payment_id}`])
   assert.equal(await db.prepare('SELECT o.status FROM orders o JOIN payments p ON p.subject_id = o.id WHERE p.id = ?').bind(raced.payment_id).first('status'), 'released')
   assert.equal((await requirePayment(db, ORG, raced.payment_id)).captured_amount, 0)
-  assert.deepEqual((await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available')), -1)
+  assert.deepEqual((await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available')), 0)
 
   // A method Stripe captures at once (a redirect) for a set sold out meanwhile is refunded in full and its order released.
   await db.prepare("UPDATE inventory_levels SET available = 1 WHERE product_variant_id = 'ruby'").run()
@@ -3164,14 +3165,14 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(declinedOrder?.status, 'paid', 'the order is paid before capture is tried')
   await assert.rejects(() => readyAction(declinedOrder!.id), orderError(409, 'ORDER_NOT_CAPTURED'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 0)
-  assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), -1)
+  assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), 0)
   await db.prepare("UPDATE product_variants SET inventory_tracked = 1 WHERE id = 'celadon'").run()
   statuses[declinedCheckout.payment_id] = 'canceled'
   await processPaymentEvent(db, getStripe(env), { ...authorized(declinedCheckout.payment_id), id: `evt_canceled_${declinedCheckout.payment_id}`, type: 'payment_intent.canceled' } as unknown as Stripe.Event, env)
   assert.equal(await db.prepare('SELECT status FROM orders WHERE id = ?').bind(declinedOrder!.id).first('status'), 'cancelled')
   await assert.rejects(() => readyAction(declinedOrder!.id), orderError(409, 'ORDER_NOT_PAID'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 1)
-  assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), -1)
+  assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), 0)
   assert.equal(await db.prepare("SELECT status FROM tasks WHERE subject_type = 'order' AND subject_id = ?").bind(declinedOrder!.id).first('status'), 'cancelled')
   // The buyer is told the order is off and was not charged, and the business that there is nothing to ship.
   await events.drain(env, 'order.cancelled')
@@ -3188,7 +3189,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(await db.prepare('SELECT status FROM orders WHERE id = ?').bind(refundedPayment.subject_id).first('status'), 'cancelled')
   await assert.rejects(() => readyAction(refundedPayment.subject_id!), orderError(409, 'ORDER_NOT_PAID'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 1)
-  assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), -1)
+  assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), 0)
   await events.drain(env, 'order.cancelled')
   assert.equal(await db.prepare("SELECT count(*) n FROM guest_thread_deliveries WHERE email_json LIKE '%was cancelled%'").first('n'), 2)
   // Each cancellation is an entry in its order's conversation, and the buyer's email is recorded on that entry.

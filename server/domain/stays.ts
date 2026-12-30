@@ -3238,7 +3238,7 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   const email = optionalText(input.guest_email, 'guest_email', 254)
   const enteredPhone = optionalText(input.guest_phone, 'guest_phone', 40)
   const phone = enteredPhone === null ? null : toE164(enteredPhone)
-  if (enteredPhone !== null && !phone) fail(422, 'INVALID_STAY_FIELD', 'guest_phone must be an international number with its country calling code, such as +66812345678', 'guest_phone')
+  if (enteredPhone !== null && !phone) fail(422, 'INVALID_STAY_FIELD', 'Enter a valid phone number with its country code, such as +66812345678', 'guest_phone')
   // A stay of 28 nights or more may be let at a monthly rate, which sets its total.
   const rate = input.monthly_rate_minor === undefined || input.monthly_rate_minor === null ? null : amount(input.monthly_rate_minor, 'monthly_rate_minor')
   if (rate !== null && rate <= 0) fail(422, 'INVALID_STAY_FIELD', 'monthly_rate_minor must be more than zero', 'monthly_rate_minor')

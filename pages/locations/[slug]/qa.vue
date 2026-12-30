@@ -45,12 +45,16 @@
             <div class="tenant-display tenant-italic flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-lg text-default">Q</div>
             <div class="flex-1 min-w-0">
               <p class="text-base font-medium leading-snug text-default">{{ q.question }}</p>
-              <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-                <span>{{ t('site.qa_page.asked_by', { author: q.question_author || t('site.qa.guest') }) }}</span>
-                <span>·</span>
-                <span>{{ formatQaDate(q.question_date) }}</span>
+              <div v-if="isGuestQuestion(q) || q.upvote_count > 0" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <template v-if="isGuestQuestion(q)">
+                  <span>{{ t('site.qa_page.asked_by', { author: q.question_author || t('site.qa.guest') }) }}</span>
+                  <template v-if="q.question_date">
+                    <span>·</span>
+                    <span>{{ formatQaDate(q.question_date) }}</span>
+                  </template>
+                </template>
                 <template v-if="q.upvote_count > 0">
-                  <span>·</span>
+                  <span v-if="isGuestQuestion(q)">·</span>
                   <span class="inline-flex items-center gap-1">
                     <TenantIcon name="hand-thumb-up" class="size-3" />
                     {{ q.upvote_count }} {{ t('site.qa_page.helpful') }}
@@ -94,6 +98,8 @@
 </template>
 
 <script setup lang="ts">
+import { isGuestQuestion } from '~/utils/public-resource-contracts'
+
 definePageMeta({ layout: 'tenant' })
 
 const { localePath, t } = useI18n()

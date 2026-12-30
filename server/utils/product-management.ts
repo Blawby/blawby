@@ -50,7 +50,7 @@ import { platformText } from '~/shared/platform-locales'
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
-import { assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
+import { allProductDetailFields, assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
 import { hasSiteProductPage, presentationForProduct, type CatalogCounts } from '~/utils/product-presentation'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { slugifyTitle } from '~/server/utils/post-slugs'
@@ -2161,6 +2161,9 @@ async function planProductUpdate(db: DbClient, input: {
   const patchedLocation = (patch.stay as { location_id?: unknown } | undefined)?.location_id
   if (current.stay && patchedLocation !== undefined && patchedLocation !== current.stay.location_id) conflict('A place to stay keeps its location; create a new place to stay instead')
   if ((current.kind === 'stay') !== (merged.kind === 'stay')) invalid('A place to stay keeps its kind, and another kind cannot become one; create a new place to stay instead')
+  const kindBlock = productKindChangeBlock(current, merged.kind)
+  if (kindBlock) throw new HTTPError({ statusCode: 409, statusMessage: platformText(input.locale ?? 'en', kindBlock === 'bookings' ? 'cms.kind_unavailable_with_bookings' : 'cms.kind_unavailable_with_goods'),
+    data: { code: 'PRODUCT_KIND_CHANGE_BLOCKED', field: 'kind', product_id: current.id, reason: kindBlock } })
   const planned = await planProduct(db, organizationId, merged, {
     organizationId: input.organizationId, locale: input.locale, existingId: productId, existingSlug: nextSlug, defaultCurrency: input.defaultCurrency,
     takenSlugs: input.takenSlugs,
@@ -2291,7 +2294,14 @@ async function planProductUpdate(db: DbClient, input: {
     }
     if (pairs.length) slugRedirectQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
   }
+  // Its translations keep only the new kind's details, in the same write.
+  const otherKindPaths = planned.kind === current.kind ? [] : allProductDetailFields().filter(field => field.localizable && !field.kinds.includes(planned.kind)).map(field => `$.details.${field.key}`)
   writes.push(
+    ...(otherKindPaths.length ? [{
+      query: `UPDATE content_documents SET metadata_json = json_remove(metadata_json, ${otherKindPaths.map(() => '?').join(', ')}), updated_at = ?, updated_by = ?
+        WHERE organization_id = ? AND kind = 'resource' AND row_role = 'representation' AND resource_type = 'product' AND resource_id = ? AND (${otherKindPaths.map(() => 'json_type(metadata_json, ?) IS NOT NULL').join(' OR ')})`,
+      params: [...otherKindPaths, now, input.actor.actorId, organizationId, productId, ...otherKindPaths],
+    }] : []),
     ...(planned.kind === 'stay' && patch.stay && Object.hasOwn(patch.stay, 'beds') ? [stayBedAllocationGuardQuery(organizationId, productId)] : []),
     ...slugRedirectQueries,
     ...input.cacheInvalidations,
@@ -2338,6 +2348,26 @@ function mapVariantGoods(row: Row): ProductVariantGoods {
  * (Shopify's): each variant names one value per option, every variant a
  * distinct combination. Other kinds are sold one way per variant name.
  */
+/** What only a physical item carries: options, shipping times, and variants with option values, stock or a parcel. */
+function carriesGoods(goods: { options: readonly unknown[]; processing_days: number | null; made_to_order_days: number | null }, variants: readonly Pick<ProductVariantGoods, 'option_values' | 'inventory_tracked' | 'weight_grams'>[]): boolean {
+  return goods.options.length > 0 || goods.processing_days !== null || goods.made_to_order_days !== null
+    || variants.some(variant => variant.option_values.length > 0 || variant.inventory_tracked || variant.weight_grams !== null)
+}
+
+const BOOKED_KINDS: readonly ProductKind[] = ['experience', 'service', 'table']
+/**
+ * Why a product cannot become another kind, or null when it can. Its details the
+ * new kind has no field for are removed in the same write; its bookings and its
+ * goods are not, because a table's seatings, a session's bookings and an item's
+ * stock mean nothing to another kind and are not this edit's to discard.
+ */
+export function productKindChangeBlock(product: Pick<Product, 'kind' | 'booking' | 'options' | 'processing_days' | 'made_to_order_days' | 'variants'>, kind: ProductKind): 'bookings' | 'goods' | null {
+  if (kind === product.kind) return null
+  if (product.booking && (!BOOKED_KINDS.includes(kind) || (kind === 'table') !== (product.kind === 'table'))) return 'bookings'
+  if (product.kind === 'item' && carriesGoods(product, product.variants)) return 'goods'
+  return null
+}
+
 function planGoods(kind: ProductKind, input: Pick<CreateProductInput, 'options' | 'processing_days' | 'made_to_order_days'>, variants: readonly ProductVariantGoods[]) {
   const parsedOptions = productOptionsSchema.safeParse(input.options ?? [])
   if (!parsedOptions.success) invalid(`options: ${parsedOptions.error.issues[0]?.message ?? 'invalid'}`)
@@ -2349,8 +2379,7 @@ function planGoods(kind: ProductKind, input: Pick<CreateProductInput, 'options' 
   }
   const goods = { options, processing_days: days(input.processing_days, 'processing_days'), made_to_order_days: days(input.made_to_order_days, 'made_to_order_days') }
   if (kind !== 'item') {
-    if (options.length || goods.processing_days !== null || goods.made_to_order_days !== null) invalid('Only a physical item has options and shipping times')
-    if (variants.some(variant => variant.option_values.length || variant.inventory_tracked || variant.weight_grams !== null)) invalid('Only a physical item has option values, stock and parcels')
+    if (carriesGoods(goods, variants)) invalid('Only a physical item has options, shipping times, stock and parcels')
     return goods
   }
   const seen = new Set<string>()

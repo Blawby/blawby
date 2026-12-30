@@ -293,12 +293,19 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           rows: [
             ...tasks.map(task => ({ id: `task-${task.id}`, label: task.label, summary: task.language, value_detail: String(task.left), to: task.to, group: 'tasks' })),
             ...source ? [{ id: `language-${source.locale}`, label: platformText(locale, 'cms.value_1_default', { value_1: source.label }), group: 'languages' }] : [],
-            ...state.languages.filter(language => !language.is_source).map(language => language.status === 'disabled'
-              ? { id: `language-${language.locale}`, label: language.label, summary: t('draft'), value_detail: t('publish'), group: 'languages',
-                action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/publish`, method: 'POST' as const }] } }
-              : { id: `language-${language.locale}`, label: language.label, summary: t('published'), value_detail: t('hide'), group: 'languages',
-                action: { kind: 'request' as const, label: t('hide_language'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const }],
-                  confirm: { title: platformText(locale, 'cms.hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }),
+            ...state.languages.filter(language => !language.is_source).flatMap((language): CatalogRow[] => {
+              const path = `${base}/${encodeURIComponent(language.locale)}`
+              const row = { id: `language-${language.locale}`, label: language.label, group: 'languages' }
+              if (language.status === 'published') return [{ ...row, summary: t('published'), value_detail: t('hide'),
+                action: { kind: 'request', label: t('hide_language'), requests: [{ path: `${path}/disable`, method: 'POST' }],
+                  confirm: { title: t('hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }]
+              const remove = t('delete_value_1', { value_1: language.label })
+              return [{ ...row, summary: t('draft'), value_detail: t('publish'),
+                action: { kind: 'request', label: t('publish'), requests: [{ path: `${path}/publish`, method: 'POST' }] } },
+              { ...row, id: `remove-${language.locale}`, label: remove, icon: 'i-lucide-trash-2',
+                action: { kind: 'request', label: remove, requests: [{ path, method: 'DELETE' }],
+                  confirm: { title: remove, detail: t('this_cannot_be_undone'), confirm_label: t('delete_permanently'), cancel_label: t('cancel') } } }]
+            }),
             // Add a language is said once, over the languages that can be added, each with its plus.
             ...available.map(catalog => ({ id: `add-${catalog.locale}`, label: catalog.label, icon: 'i-lucide-plus', group: 'add',
               action: { kind: 'request' as const, label: catalog.label, requests: [{ path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const }] } })),
@@ -319,7 +326,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           choices: [{ value: 'banner', label: t('top_banner'), description: t('a_bar_across_the_top_of_your_website') }, { value: 'modal', label: t('popup_modal'), description: t('a_centered_dialog_over_page_content') }] }),
         field('announcement.dismissible', t('stay_closed_once_a_visitor_closes_it'), String(announcement.dismissible), 'toggle', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }] }),
       ], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
-      case 'brand/announcement/headline': return form(t('headline'), announcementPath, [text('announcement.headline', t('headline'), announcement.headline, { max_length: 120 })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
+      case 'brand/announcement/headline': return form(t('headline'), announcementPath, [text('announcement.headline', t('headline'), announcement.headline, { max_length: 120, optional: true })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
       case 'brand/announcement/description': return form(t('description_optional'), announcementPath, [field('announcement.description', t('description_optional'), announcement.description, 'textarea', { max_length: 500, optional: true, trim: true, empty_as_null: true })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
       case 'brand/announcement/button': return form(t('button'), announcementPath, [
         text('announcement.cta_label', t('button_label'), announcement.cta_label, { optional: true, empty_as_null: true, placeholder: t('learn_more'), hint: t('optional') }),

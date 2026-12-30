@@ -38,7 +38,7 @@ export const GOODS_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { ...text, minLength: 1 } }, required: ['product_id'],
     outputSchema: { type: 'object', properties: { levels: { type: 'array', items: level } }, required: ['levels'] } }),
   organizationTool({ name: 'set_inventory', domain: 'goods', minimumRole: 'member', description: 'Set how many of each variant are in stock at a location: the count, not a change.',
-    inputSchema: { product_id: { ...text, minLength: 1 }, levels: { type: 'array', minItems: 1, maxItems: 300, items: { type: 'object', properties: { product_variant_id: { ...text, minLength: 1 }, location_id: { ...text, minLength: 1 }, available: { type: 'integer', minimum: -100000, maximum: 1000000 } }, required: ['product_variant_id', 'location_id', 'available'], additionalProperties: false } } },
+    inputSchema: { product_id: { ...text, minLength: 1 }, levels: { type: 'array', minItems: 1, maxItems: 300, items: { type: 'object', properties: { product_variant_id: { ...text, minLength: 1 }, location_id: { ...text, minLength: 1 }, available: { type: 'integer', minimum: 0, maximum: 1000000 } }, required: ['product_variant_id', 'location_id', 'available'], additionalProperties: false } } },
     required: ['product_id', 'levels'],
     outputSchema: { type: 'object', properties: { levels: { type: 'array', items: level } }, required: ['levels'] } }),
   organizationTool({ name: 'list_shipping_zones', domain: 'goods', minimumRole: 'admin', description: 'List shipping zones: the countries each location ships to and the rates.',

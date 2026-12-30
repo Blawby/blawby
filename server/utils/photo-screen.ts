@@ -99,7 +99,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
             ...placeItems(items.map(item => item.asset_id), photo.asset_id, placement => ({ path: placements, method: 'PUT', body: { placement: gallery, asset_ids: moved(photo.asset_id, placement) } }), false),
             { id: 'remove', label: t('remove_photo'), icon: 'i-lucide-trash-2', action: { kind: 'request' as const, label: t('remove_photo'),
               requests: [{ path: placements, method: 'PUT' as const, body: { placement: gallery, asset_ids: order.filter(id => id !== photo.asset_id) } }],
-              confirm: { title: t('remove_photo'), detail: t('remove_photo'), confirm_label: t('remove_photo'), cancel_label: t('cancel') } } }] } : {}) }
+              confirm: { title: t('remove_this_photo'), detail: t('value_1_is_removed_here_and_stays_in_your_media_library', { value_1: label }), confirm_label: t('remove_photo'), cancel_label: t('cancel') } } }] } : {}) }
         }) })
     if (area !== 'gallery' || parts[2] !== 'add' || parts.length !== 3) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
     const add = await addFields(placements, { placement: gallery, asset_ids: order }, `asset_ids.${order.length}`)
@@ -223,7 +223,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
       // Production's photo screen makes any photo but the cover the cover in one move to the front.
       ...(manage && order[0] !== id ? [{ id: 'cover', label: t('make_cover_photo'), action: { kind: 'request' as const, label: t('make_cover_photo'), requests: [placePhoto(id)({ before: order[0]! })] } }] : []),
       ...(manage ? [{ id: 'remove', label: t('remove_photo'), action: { kind: 'request' as const, label: t('remove_photo'), requests: [{ path: `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, method: 'DELETE' as const }],
-        confirm: { title: t('remove_photo'), detail: photoLabel(id), confirm_label: t('remove_photo'), cancel_label: t('cancel') }, return_to: all } }] : [])] })
+        confirm: { title: t('remove_this_photo'), detail: t('value_1_is_removed_here_and_stays_in_your_media_library', { value_1: photoLabel(id) }), confirm_label: t('remove_photo'), cancel_label: t('cancel') }, return_to: all } }] : [])] })
   }
   throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
 }

@@ -4247,16 +4247,19 @@ test.describe('dashboard pane hierarchy', () => {
     expect(catalogReads).toEqual([])
     await testInfo.attach('menu-navigation-timing', { body: JSON.stringify({ viewport: PHONE, elapsed_ms: Date.now() - started, catalog_reads: catalogReads }), contentType: 'application/json' })
 
-    await page.setViewportSize(WIDE)
-    const brooklyn = tenant.locations.brooklyn!
-    const west = tenant.locations['west-village']!
-    const catalog = `/dashboard/${tenant.slug}/products`
-    await open(page, catalog)
-    const card = page.getByTestId(`selector-item-menu-${brooklyn.id}`)
-    await expect(card).toContainText('3 sections')
-    await open(page, `${catalog}/menu?location_id=${west.id}`)
-    await expect(card).toContainText('3 sections')
-    await captureWholePage(page, testInfo.outputPath('menu-parity-scoped-section-count-1280.png'))
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    try {
+      await page.setViewportSize(WIDE)
+      const brooklyn = tenant.locations.brooklyn!
+      const west = tenant.locations['west-village']!
+      const catalog = `/dashboard/${tenant.slug}/products`
+      await open(page, catalog)
+      const card = page.getByTestId(`selector-item-menu-${brooklyn.id}`)
+      await expect(card).toContainText('3 sections')
+      await open(page, `${catalog}/menu?location_id=${west.id}`)
+      await expect(card).toContainText('3 sections')
+      await captureWholePage(page, testInfo.outputPath('menu-parity-scoped-section-count-1280.png'))
+    } finally { await release() }
   })
 
   test('a phone moves a dish through the initially opened Move dialog', async ({ page }, testInfo) => {

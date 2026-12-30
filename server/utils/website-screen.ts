@@ -25,6 +25,7 @@ import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { formatTimestamp } from '~/utils/timezone'
 import { pageTasks, sectionCount } from '~/server/utils/page-screens'
+import { canWriteDemoOrganization } from '~/server/utils/platform-admin-users'
 
 
 /**
@@ -183,7 +184,12 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     }
     switch (screen) {
       case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50, text_editor: {} })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: socialCardsPath, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
-      case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
+      case 'brand/description': {
+        if (!await canWriteDemoOrganization(event, env, organization)) {
+          return { title: t('description'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, lead: settings.brand_description || t('not_set') }
+        }
+        return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
+      }
       case 'brand/contact': return form(t('contact_details'), brand, [field('contact_email', t('contact_email'), settings.contact_email, 'email', { optional: true, trim: true })])
       case 'brand/color': {
         if (!settings.palette) return form(t('colors'), brand, [], { lead: t('blawby_s_own_site_keeps_its_colors'), save_label: undefined, cancel_label: undefined })

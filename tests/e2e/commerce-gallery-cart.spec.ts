@@ -307,7 +307,7 @@ test('recently viewed and cart cards stay private, tenant-scoped and consented w
   expect((await context.cookies()).map(cookie => cookie.name).filter(name => !cookies.includes(name))).toEqual([`cart_${tenant.organizationId}`].filter(name => !cookies.includes(name)))
 })
 
-test('authored practice-area pages record their linked offering for recently viewed', async ({ page, context }) => {
+test('authored practice-area pages record their linked offering for recently viewed', async ({ page, context }, testInfo) => {
   const tenant = seededTenant('legal')
   const product = tenant.products['family-law']!
   const base = seededSiteURL('legal')
@@ -329,4 +329,10 @@ test('authored practice-area pages record their linked offering for recently vie
   expect(response.status(), await response.text()).toBe(200)
   expect((await response.json()).items.map((item: { id: string }) => item.id)).toEqual([product.id])
   expect(Number(response.headers()['x-d1-round-trip-count'])).toBe(1)
+  expect((await page.goto(base + '/services'))?.status()).toBe(200)
+  const listing = page.locator('[data-carousel-item]').filter({ hasText: product.name })
+  await expect(listing).toHaveText(/View practice area/i)
+  await expect(page.getByText('Practice Areas', { exact: true }).first()).toBeVisible()
+  await listing.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('legal-walk-practice-areas.png') })
 })

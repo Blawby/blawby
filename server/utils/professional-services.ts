@@ -77,6 +77,10 @@ export function publicConsultationFromJson(json: string | null): PublicConsultat
   return consultation
 }
 
+export function acceptsPublicConsultationBookings(settings: string | null): boolean {
+  return publicConsultationFromJson(settings)?.mode === 'native'
+}
+
 export async function getPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings> {
   const consultation = await getOptionalPublicConsultationSettings(db, organizationId)
   if (!consultation) throw new HTTPError({ statusCode: 500, statusMessage: 'Professional-service consultation settings are missing', data: { code: 'CONSULTATION_SETTINGS_MISSING' } })

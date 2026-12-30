@@ -9,6 +9,7 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { AVAILABILITY_PAGE_DAYS } from '~/shared/bookings'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
+import { acceptsPublicConsultationBookings } from '~/server/utils/professional-services'
 
 type AvailabilityInput = { location_id?: unknown; from?: unknown; to?: unknown; time_zone?: unknown }
 type SlotProduct = { id: string; name: string; slug: string }
@@ -87,20 +88,22 @@ export function preparePublicProductAvailability(organization: BatchQuery, slug:
   }, { from: input.from, to: input.to }, now)
   const slots = slotReadQueries(read)
   const queries = [{
-    query: `SELECT p.id, p.kind, p.name, p.slug, p.active, p.order_url,
+    query: `SELECT p.id, p.kind, p.name, p.slug, p.active, p.order_url, o.consultation_settings_json,
         EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1) AS published
-      FROM products p WHERE p.organization_id=${organization.query} AND p.slug=?`,
+      FROM products p JOIN organization o ON o.id=p.organization_id WHERE p.organization_id=${organization.query} AND p.slug=?`,
     params: [...organization.params ?? [], slug],
   }, ...slots, ...stayRead.queries]
   return { queries, read: present }
 
   async function present(env: CloudflareEnv, [productResult, ...results]: D1Result[]) {
-    const product = productResult?.results[0] as { id: string; kind: string; name: string; slug: string; active: number; order_url: string | null; published: number } | undefined
+    const product = productResult?.results[0] as { id: string; kind: string; name: string; slug: string; active: number; order_url: string | null; published: number; consultation_settings_json: string | null } | undefined
     if (!product) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     if (product.kind === 'stay') return { unit: 'nights' as const, ...stayRead.calendar(results.slice(slots.length)) }
     if (!product.active || !product.published) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     const identity = { id: product.id, name: product.name, slug: product.slug }
-    if (product.order_url) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
+    if (product.order_url || (product.kind === 'service' && !acceptsPublicConsultationBookings(product.consultation_settings_json))) {
+      return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
+    }
     const calendar = slotCalendars(read, results.slice(0, slots.length)).get(product.id)
     if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     return publicSessions(calendar, identity, request, now)
@@ -123,15 +126,28 @@ export async function readPublicBookingSessions(db: DbClient, organizationId: st
   const now = new Date()
   const request = availabilityRequest(input, now)
   const read = slotRead(organizationId, { query: 'SELECT ?', params: [product.id] }, request, now, preview ? 'editor' : 'bookable')
-  const calendar = slotCalendars(read, await executeBatch(db, slotReadQueries(read), { operation: 'Read product sessions' })).get(product.id)
+  const queries = slotReadQueries(read)
+  const needsConsultationMode = product.kind === 'service'
+  if (needsConsultationMode) queries.push({
+    query: 'SELECT consultation_settings_json FROM organization WHERE id=?', params: [organizationId],
+  })
+  const rows = await executeBatch(db, queries, { operation: 'Read product sessions' })
+  if (needsConsultationMode) {
+    const organization = rows.pop()!.results[0] as { consultation_settings_json: string | null } | undefined
+    if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
+    if (!acceptsPublicConsultationBookings(organization.consultation_settings_json)) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
+  }
+  const calendar = slotCalendars(read, rows).get(product.id)
   if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
   return publicSessions(calendar, identity, request, now)
 }
 
 export async function listPublicOnlineProducts(db: DbClient, organizationId: string, previewAuthorized = false, env?: CloudflareEnv) {
-  const organization = await queryFirst<{ default_currency: string }>(db, `SELECT default_currency FROM organization WHERE id = ? AND ${publicTenantVisibilitySql('organization', previewAuthorized)}`, [organizationId])
+  const organization = await queryFirst<{ default_currency: string; consultation_settings_json: string | null }>(db, `SELECT default_currency, consultation_settings_json FROM organization WHERE id = ? AND ${publicTenantVisibilitySql('organization', previewAuthorized)}`, [organizationId])
   if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
   if (!isCurrencyCode(organization.default_currency)) throw new HTTPError({ statusCode: 409, statusMessage: 'Configure the organization currency before offering consultations' })
-  const products = (await listOrganizationProducts(db, { organizationId, publishedOnly: true, env })).filter(product => product.active && (product.booking?.held_online || product.order_url))
+  const nativeConsultations = acceptsPublicConsultationBookings(organization.consultation_settings_json)
+  const products = (await listOrganizationProducts(db, { organizationId, publishedOnly: true, env })).filter(product =>
+    product.active && (product.booking?.held_online || product.order_url) && (product.kind !== 'service' || nativeConsultations))
   return { products, locations: [], currency: organization.default_currency }
 }

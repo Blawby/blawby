@@ -389,6 +389,9 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
     })
     paymentElement = elements.create('payment', {
       layout: { type: 'accordion', defaultCollapsed: false, radios: 'always', spacedAccordionItems: false },
+      // Link can opt the buyer into enrollment, which requires a phone even for a card.
+      // Keep card checkout available without a phone for consultation clients.
+      ...(value.kind === 'service' && !value.billing_details?.phone ? { wallets: { link: 'never' } } : {}),
       ...(value.billing_details ? { defaultValues: { billingDetails: value.billing_details } } : {}),
     })
     paymentElement.on('ready', () => { ready.value = true })

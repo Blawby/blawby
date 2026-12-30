@@ -29,6 +29,10 @@ export function assertDemoOrganizationWriteAccess(organization: { subdomain?: st
   }
 }
 
+export async function canWriteDemoOrganization(event: H3Event, env: CloudflareEnv, organization: { subdomain?: string | null }) {
+  return !isDemoOrganization(organization) || await hasPlatformEventPermission(event, env, { platform: ['access'] })
+}
+
 export async function assertDemoWriteAccess(event: H3Event, env: CloudflareEnv, organization: { subdomain?: string | null }) {
-  if (isDemoOrganization(organization)) assertDemoOrganizationWriteAccess(organization, await hasPlatformEventPermission(event, env, { platform: ['access'] }))
+  assertDemoOrganizationWriteAccess(organization, await canWriteDemoOrganization(event, env, organization))
 }

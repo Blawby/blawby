@@ -53,7 +53,7 @@ const props = defineProps<{
 }>()
 
 const { localePath, t } = useI18n()
-const { consultation, can_schedule } = useOrganizationShellState()
+const { consultation, can_schedule, nativeConsultation } = useOrganizationShellState()
 
 const title = computed(() => blockText(props.block.data.title))
 const description = computed(() => blockTextOrNull(props.block.data.description))
@@ -69,7 +69,7 @@ const destination = computed(() => {
   if (targetsSchedule.value && consultation.value) {
     if (props.page.recipe === 'schedule') {
       if (!can_schedule.value) return localePath('/contact')
-      if (consultation.value.mode === 'native') return '#consultations'
+      if (nativeConsultation.value) return '#consultations'
       if (!consultation.value.external_url) throw new Error('An external scheduler has no address')
       return consultation.value.external_url
     }

@@ -4,7 +4,8 @@ import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 
-test('demo website and language writes return readable coded refusals without changing saved state', async ({ request, baseURL }, testInfo) => {
+test('demo website and language writes return readable coded refusals without changing saved state', async ({ page, baseURL }, testInfo) => {
+  const { request } = page
   const tenant = seededTenant('restaurant')
   await loginAs(request, baseURL!, 'user-e2e-demo-owner')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
@@ -21,7 +22,15 @@ test('demo website and language writes return readable coded refusals without ch
     expect(source).toBeDefined()
     if (!source) throw new Error('The seeded demo has no saved source language')
 
-    const settingsWrite = await request.patch(settingsPath, { data: { default_currency: settings.settings.default_currency } })
+    const editor = await page.goto(`/dashboard/${tenant.slug}/website/brand/description`)
+    expect(editor?.status()).toBe(200)
+    const description = page.locator('#dashboard-panel-organization-description')
+    await expect(description.getByRole('heading', { name: 'Description', exact: true })).toBeVisible()
+    await expect(description.getByRole('textbox', { name: 'Description', exact: true })).toHaveCount(0)
+    await expect(description.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('legal-walk-demo-description.png') })
+
+    const settingsWrite = await request.patch(settingsPath, { data: { brand_description: settings.settings.brand_description } })
     expect(settingsWrite.status(), await settingsWrite.text()).toBe(403)
     expect(await settingsWrite.json()).toEqual({ error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY' })
 

@@ -9,16 +9,10 @@ export function authRequestHeaders(baseURL: string): Record<string, string> {
   return { origin: new URL(baseURL).origin, ...devLoginHeaders() }
 }
 
-// Local E2E signs in as seeded actors; with no user named, the seeded platform
-// administrator, who owns every seeded business. Deployed checks have no seed
-// and sign in as the configured canary account.
+// E2E signs in as seeded actors; with no user named, the seeded platform
+// administrator, who owns every seeded business. Deployed checks sign in once
+// in tests/deployed/global-setup.ts.
 function credential(userId: string | undefined, organizationId?: string) {
-  if (!userId && process.env.PLAYWRIGHT_PREVIEW_URL) {
-    const email = process.env.CANARY_LOGIN_EMAIL
-    const password = process.env.CANARY_LOGIN_PASSWORD
-    if (!email || !password) throw new Error('Deployed checks sign in with CANARY_LOGIN_EMAIL and CANARY_LOGIN_PASSWORD.')
-    return { fixture: null, email, password, organizationId: organizationId ?? process.env.CANARY_ORG_ID }
-  }
   const fixture = findE2eAuthFixture(userId ?? E2E_ADMIN_ID)
   const tenant = fixture.memberships?.[0]?.tenant
   return { fixture, email: fixture.email, password: E2E_PASSWORD, organizationId: organizationId ?? (tenant ? seededTenant(tenant).organizationId : undefined) }
@@ -50,7 +44,7 @@ export async function loginAs(request: APIRequestContext, baseURL: string, userI
   const session = await request.get(`${baseURL}/api/auth/get-session`)
   expect(session.status(), await session.text()).toBe(200)
   await expect(session.json()).resolves.toMatchObject({
-    user: fixture ? { id: fixture.id } : { email },
+    user: { id: fixture.id },
     ...(organizationId && { session: { activeOrganizationId: organizationId } }),
   })
   return res

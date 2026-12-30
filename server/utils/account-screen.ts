@@ -658,7 +658,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
   if (view === 'account-appearance') return { queries: [], async read(): Promise<CatalogScreenDocument> {
     return { title: platformText(locale, 'cms_metadata.account.appearance'), presentation: dashboardPresentation, fields: [], selection: 'single', selection_label: text('theme'),
       save_label: text('save'), cancel_label: text('cancel'), close_on_save: true,
-      rows: getThemeOptions(locale).map(choice => ({ id: choice.value, label: choice.label, summary: choice.description,
+      rows: getThemeOptions(locale).map(choice => ({ id: choice.value, label: choice.label,
         action: { kind: 'set_device_appearance', label: choice.label, value: choice.value } })) }
   } }
   if (view === 'account-notifications' || view.startsWith('notification:')) {

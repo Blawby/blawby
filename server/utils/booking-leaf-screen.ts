@@ -226,7 +226,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const noted = timed ?? night
     if (!editable || !noted || noted.version === null) throw notFound('This reservation has no private note editor')
     return form(t('private_note'), [
-      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: ('private_notes' in noted ? noted.private_notes : null) ?? '', placeholder: t('add_a_note_for_your_team'), max_length: 2000, remaining_label: t('available'), optional: true, trim: true },
+      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: ('private_notes' in noted ? noted.private_notes : null) ?? '', max_length: 2000, remaining_label: t('available'), optional: true, trim: true },
     ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: noted.version }, return_to: back }, { lead: t('only_your_team_can_see_this_note') })
   }
 
@@ -561,7 +561,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       keepLabel = t('keep_value_1', { value_1: noun })
     }
     return form(title, [{ key: 'reason', label: t('add_a_note_for_value_1', { value_1: first }), kind: 'textarea', value: '', max_length: 500, trim: true, optional: true, omit_empty: true,
-      placeholder: t('let_them_know_why_and_what_happens_next'), hint: t('optional') }],
+      hint: t('optional') }],
     { kind: 'submit_request', path: `${path}/cancel?org=${org}`, method: 'POST', base: { version }, idempotency_key: 'idempotency_key', return_to: back },
     { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true, save_destructive: true, fit_sheet: true })
   }
@@ -682,7 +682,7 @@ export function refundScreen(locale: string, slug: string, back: string, payment
         invalid_label: t('send_money_maximum', { amount: paymentMoney(max, currency, locale) }) },
       { key: 'note', label: firstName ? t('send_money_to_guest_note', { guest: firstName }) : t('note'), kind: 'textarea', value: '', rows: 5, max_length: 1000,
         character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true,
-        hint: t('tell_them_why_you_re_sending_this_refund') },
+        ...(!firstName ? { hint: t('tell_them_why_you_re_sending_this_refund') } : {}) },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
       return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }

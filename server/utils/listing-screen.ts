@@ -86,9 +86,9 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
   const lastMinimum = nightRule('last-minute-minimum', 'stay.calendar_rules.last_minute_min_nights', 'stay_last_minute_minimum', rules?.last_minute_min_nights, MAX_STAY_NIGHTS, { optional: false })
   const weekdays = rules?.day_of_week_min_nights ?? Array<number>(7).fill(-1)
   const settings = [
-    { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS.filter(days => days !== 0) : AIRBNB_AVAILABILITY_WINDOWS, label: 'stay_availability_window', hint: t('stay_availability_window_detail'),
+    { id: 'availability-window', key: 'max_days_notice', offered: mapped ? AIRBNB_AVAILABILITY_WINDOWS.filter(days => days !== 0) : AIRBNB_AVAILABILITY_WINDOWS, label: 'stay_availability_window',
       choice: (days: number) => stayAvailabilityWindowLabel(days, locale) },
-    { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: undefined,
+    { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time',
       choice: (nights: number) => nights === 0 ? t('stay_no_nights_blocked') : t('stay_blocked_nights_before_and_after', { value_1: inNights(nights) }) },
   ] as const
   // Airbnb's advance notice: the same day or a few days, and for the same day how long before check-in a guest can still book. Every stored value stays chosen.
@@ -97,7 +97,7 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
   // A stored notice that is not whole days, as an import may carry, reads in its own hours.
   const dayNotice = (hours: number) => t('at_least_value_1', { value_1: hours % 24 ? units(hours, 'hour') : units(hours / 24, 'day') })
   const beforeCheckIn = (hours: number) => hours === 0 ? t('up_until_check_in') : t('value_1_before_check_in', { value_1: units(hours, 'hour') })
-  const notice: CatalogField = { key: 'stay.calendar_rules.advance_notice', label: t('advance_notice'), hint: t('calendar_settings_notice_help'), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
+  const notice: CatalogField = { key: 'stay.calendar_rules.advance_notice', label: t('advance_notice'), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
     value: lead === undefined ? '' : sameDay ? 'same_day' : String(lead),
     choices: [{ value: 'same_day', label: t('stay_same_day'), body: {} },
       ...[...new Set([...NOTICE_DAYS, ...lead !== undefined && !sameDay ? [lead] : []])].map(hours => ({ value: String(hours), label: dayNotice(hours), body: { booking_lead_time: hours } }))] }
@@ -121,11 +121,11 @@ export function stayAvailabilitySettings(stay: { min_nights: number; calendar_ru
         { field: notice.key, values: notice.choices!.flatMap(choice => choice.value === 'same_day' ? [] : [choice.value]),
           or: { field: sameDayNotice.key, values: sameDayNotice.choices!.flatMap(choice => choice.value === '0' ? [] : [choice.value]) } }],
       summary: lead === undefined ? t('not_set') : sameDay ? lead === 0 ? t('stay_same_day') : `${t('stay_same_day')} · ${beforeCheckIn(lead)}` : dayNotice(lead) },
-    ...settings.map(({ id, key, offered, label, hint, choice }): Entry => {
+    ...settings.map(({ id, key, offered, label, choice }): Entry => {
       const saved = rules?.[key] ?? (key === 'max_days_notice' ? -1 : undefined)
       const values = new Set<number>(offered)
       if (saved !== undefined) values.add(saved)
-      const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint, hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
+      const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hide_label: true, kind: 'select', choice_layout: 'cards', optional: true,
         value: saved === undefined ? '' : String(saved),
         choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }
       return { id, field, summary: saved === undefined ? t('not_set') : choice(saved) }
@@ -315,8 +315,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     if (leaf === 'amenities') {
       const amenities = stayAmenities(locale)
       return roomForm(t('add_amenities'), [{ key: 'amenities', label: t('amenities'), kind: 'tags', value: '', values: [...room.amenities], optional: true, placeholder: t('search_amenities'), all_label: t('all'), empty_label: t('no_amenities_found'),
-        choices: Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label }))) }],
-        {}, { lead: t('let_guests_know_which_amenities_are_in_this_room_or_space') })
+        choices: Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label }))) }])
     }
     if (leaf === 'accessibility') {
       if (room.type !== 'bedroom') throw new HTTPError({ statusCode: 404, message: 'Bedroom not found' })
@@ -376,7 +375,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
           choices: wholeHours })) : []]
       })
       fields.push(number('stay.max_guests', t('number_of_guests'), stay.max_guests, 1, 99))
-      return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { allow_unchanged: false, lead: t('house_rules_choose_for_home'), rows: [
+      return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { allow_unchanged: false, rows: [
         link('arrival-time', t('check_in_checkout'), stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') }), `${base}/house-rules/arrival-time`),
         link('additional-rules', t('additional_rules'), typeof product.details.house_rules === 'string' ? product.details.house_rules : t('add_details'), `${base}/house-rules/additional-rules`)] })
     }
@@ -446,7 +445,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       // As Airbnb's: Edit and + at the top, the amenities chosen so far beneath. Edit is where one is taken off or marked not available.
       const amenities = stayAmenities(locale)
       const chosen = stay.amenities.map(code => ({ code, ...amenities[code] })).sort((left, right) => left.label.localeCompare(right.label))
-      return { title: t('amenities'), lead: t('you_ve_added_these_to_your_listing_so_far'), presentation: dashboardPresentation, fields: [], back_to: base,
+      return { title: t('amenities'), presentation: dashboardPresentation, fields: [], back_to: base,
         header_actions: [link('edit', t('edit'), '', `${base}/amenities/unavailable`), { ...link('add', t('add_amenity'), '', `${base}/amenities/add`), icon: 'i-lucide-plus' }],
         empty_title: t('no_amenities_added_yet'), empty_illustration: '/images/empty-states/homes.webp', empty_action: { label: t('add_amenity'), to: `${base}/amenities/add` },
         rows: chosen.map((amenity): CatalogRow => ({ id: amenity.code, label: amenity.label, icon: amenity.icon, symbol: amenity.symbol, ...'description' in amenity ? { summary: amenity.description } : {} })) }
@@ -467,7 +466,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         entry.amenities.map(code => ({ ...link(`${group}-${code}`, amenities[code].label, state(code), `${base}/amenities/${code}`), group: entry.label }))) }
     }
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240, text_editor: {} }], {}, { allow_unchanged: false, lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
-    case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
+    case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)])
     case 'availability': case 'cancellation/standard': case 'cancellation/long-term': case 'cancellation/additional':
       return stayRulesLeaf({ slug, productId, organizationId: product.organization_id, updatedAt: product.updated_at, stay, mapped, syncs, locale, screen })
     case 'rooms': {
@@ -476,7 +475,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const roomTypes = stayPhotoRoomTypes(locale)
       return form(t('rooms_and_beds'), base, [number('stay.bedrooms', t('bedrooms'), stay.bedrooms, 0, 50, { optional: true }),
         number('stay.beds', t('beds'), stay.beds, 0, 1000, { optional: true }), number('stay.bathrooms', t('bathrooms'), stay.bathrooms, 0, 50, { optional: true })], {}, {
-        allow_unchanged: false, lead: t('stay_bedroom_arrangements'),
+        allow_unchanged: false,
         rows: [
           ...bedrooms.map(room => link(room.id, stayPhotoRoomName(room, stay.photo_rooms, roomTypes.bedroom.label),
             room.sleeping_arrangements === null ? t('add_details') : room.sleeping_arrangements.map(bed => `${bed.count} ${bedTypes[bed.type].label}`).join(', ') || t('no_beds_in_this_room'),
@@ -487,7 +486,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     }
     case 'additional-rules':
       return form(t('additional_rules'), base, [{ key: 'details.house_rules', label: t('additional_rules'), kind: 'textarea', value: typeof product.details.house_rules === 'string' ? product.details.house_rules : '',
-        optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {}, placeholder: t('additional_rules_placeholder') }], { details_mode: 'merge' }, { allow_unchanged: false })
+        optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {} }], { details_mode: 'merge' }, { allow_unchanged: false })
     case 'cancellation':
       return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: stayCancellationRows(slug, productId, locale, stay) }
   }
@@ -530,13 +529,12 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       ...fields.map(field => preview(field.key, field.name, product.details[field.key]))] }
   }
   if (section === 'listing-description' && screen.startsWith('description/')) {
-    return form(t('listing_description'), `${base}/description`, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: { counted: true }, placeholder: t('listing_description_placeholder') }], {}, { allow_unchanged: false })
+    return form(t('listing_description'), `${base}/description`, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: { counted: true } }], {}, { allow_unchanged: false })
   }
   if (section === 'tagline' && screen.startsWith('description/')) return form(t('short_introduction'), `${base}/description`, [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text', value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true, text_editor: {} }], { details_mode: 'merge' })
   const field = fields.find(entry => entry.key === section)
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const value = product.details[field.key]
-  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {},
-    placeholder: field.key === 'neighborhood_description' ? t('neighborhood_description_placeholder') : field.key === 'getting_around' ? t('getting_around_placeholder') : field.description }], { details_mode: 'merge' }, { allow_unchanged: false })
+  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {} }], { details_mode: 'merge' }, { allow_unchanged: false })
 }
 

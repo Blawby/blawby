@@ -447,8 +447,10 @@ Select mode. Filters narrow what is visible; selection changes membership.
 with 24px padding. A bordered card is a choice or a value that opens a leaf,
 never a container for a control.
 
-**Explain once.** A leaf takes one `lead`. Definitions sit beside
-the choice they clarify. Text Airbnb counts (titles,
+**Let the label do the work.** Omit instructions that repeat the heading,
+field, or button. Keep a single short explanation when it changes a decision,
+such as who can see a note, what a charge covers, or why a date is blocked.
+Keep accessible names on controls. Text Airbnb counts (titles,
 descriptions and photo descriptions) shows its counter above the field in
 `text-sm` from the start. Other text is counted only in the last tenth of its
 limit, above Save beside the sharing note, so the count never moves the text.

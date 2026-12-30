@@ -77,10 +77,10 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
       groups: [{ id: 'tasks', label: '', empty_label: t('all_pages_ready'), empty_illustration: '/images/empty-states/pages.webp' }], back_to: base }
     // One line says what the pages still need and opens the tasks; the pages follow as Vue's portrait cards: the page's own photo, its title on up to two
     // lines, whether visitors see it, and how many sections it has and when it was last edited.
-    return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
+    return { title: t('pages'), presentation: dashboardPresentation, fields: [], rows: [],
       ...tasks.length ? { intro: { rows: [{ id: 'page-tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }), summary: tasks.slice(0, 2).map(task => task.label).join(' · '),
         status: 'warning' as const, to: `${base}/tasks` }] } } : {},
-      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp', empty_detail: t('create_your_first_page_to_start_customizing_your_storefront'),
+      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
       empty_action: { label: t('add_a_page'), to: `${base}/new` },
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
       card_layout: { image_ratio: 3 / 4, missing_image_label: '' },
@@ -237,7 +237,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
       ...addable.length ? [{ id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus', to: `${sectionBase}/new` }] : []],
     fields: [],
     groups: [{ id: 'offering', label: '' }, { id: 'metadata', label: '' }, { id: 'sections', label: t('sections'), empty_label: t('no_sections_yet') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
-    rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'), summary: t('the_product_this_page_shows'),
+    rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [],
       ...(['title', 'summary'] as const).map(id => ({ id, label: t(id), summary: page[id] || t('nothing_written_yet'), to: `${pageRoute}/${id}`,
         group: 'metadata', summary_lines: 2 })),
@@ -331,7 +331,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   }
   const preview = creating ? null : previewOf(editor, page)
   return { title: definition.label, presentation: dashboardPresentation, back_to: base, fields,
-    ...block.type === 'divider' ? { lead: t('this_section_draws_a_line_between_the_sections_around_it_reorder_or') } : {},
+    ...creating && block.type === 'divider' ? { lead: t('this_section_draws_a_line_between_the_sections_around_it_reorder_or') } : {},
     ...creating ? {} : { preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true) },
     groups: [...lists.map(([name, field]) => ({ id: name, label: field.label })), { id: 'view', label: '' }, { id: 'order', label: '' }],
     rows: [...recordRows, ...move(-1), ...move(1),

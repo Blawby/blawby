@@ -153,7 +153,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   const emptyPhotos = { empty_title: t('add_your_first_photo'), empty_illustration: '/images/empty-states/photos.webp' }
 
   const tasks = manage && !area ? stayPhotoTourTasks(rooms, photos.length) : []
-  if (!area) return { title: t('photo_tour'), lead: t('manage_photos_by_room_or_space_guests_see_your_photo_tour_once'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'grid',
+  if (!area) return { title: t('photo_tour'), lead: t('photo_tour_visibility'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'grid',
     ...(tasks.length ? { intro: { rows: [{ id: 'photo-tasks', label: tasks.length === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: tasks.length }),
       icon: 'i-lucide-list-checks', summary: tasks[0] === 'rooms/add' ? t('add_a_room_or_space') : t('add_photos'), to: `${index}/${tasks[0]}` }] } } : {}),
     // Every photo, then adding photos or a room, as Vue's header held them.

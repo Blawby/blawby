@@ -820,7 +820,7 @@ test('public profile edits all authored fields together and reloads the saved pr
   await page.goto(`${profile}/bio`)
   const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
   await expect(introduction).toHaveValue(biography)
-  await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
+  await expect(introduction).toBeEditable()
   // The introduction is shown whole: the box grows with a long one, with nothing hidden behind an inner scroll, and returns to its height after.
   const savedHeight = await introduction.evaluate(element => element.clientHeight)
   await introduction.fill('An introduction long enough to need many more lines. '.repeat(40))
@@ -1006,7 +1006,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await refund.click()
     const firstName = guest.trim().split(/\s+/)[0]!
     await expect(visibleRow(page, 'guest')).toContainText(firstName)
-    await expect(page.getByText('Let them know why you’re sending money.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: `Note to ${firstName}`, exact: true })).toBeEditable()
     await wholePicture(page, info, 'refund-form')
     await page.getByRole('textbox', { name: /^Amount/ }).fill('1')
     await page.getByRole('textbox', { name: `Note to ${firstName}`, exact: true }).fill('Partial refund for the stay')

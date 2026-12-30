@@ -488,8 +488,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   } : null
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
-      draftRow || { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
-      { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
+      draftRow || { ...addHome, label: setup.manual.label, to: setup.manual.to },
+      { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.can_connect ? undefined : setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
         to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
   } else if (!location && draftRow) {

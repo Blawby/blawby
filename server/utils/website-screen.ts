@@ -118,7 +118,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           ...recent('blog', 'i-lucide-newspaper', site.articles),
           ...recent('posts', 'i-lucide-megaphone', site.posts),
           { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking`, group: 'content' },
-          ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
+          ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.id === 'qa' ? undefined : editor.summary, to: editor.to, group: 'content',
             ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
           { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },
           { id: 'website-view-reviews', label: t('view_reviews'), group: 'brand', to: `${website}/reviews` },
@@ -133,7 +133,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const consultation = settings.consultation_mode && settings.consultation_choices?.length
       const rows: CatalogRow[] = [
         ...settings.vertical === 'lodging' && settings.stay_booking_summary ? [{ id: 'home-booking-methods', label: display.booking_summary, ...catalogFilterLink(slug, 'stay') }] : [],
-        ...settings.vertical === 'lodging' ? [{ id: 'payout', label: t('how_you_get_paid'), summary: t('manage_your_stripe_account_and_payouts'), to: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` }] : [],
+        ...settings.vertical === 'lodging' ? [{ id: 'payout', label: t('how_you_get_paid'), to: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` }] : [],
         { id: 'booking-intake-questions-link', label: t('intake_questions'), summary: questions.length ? formQuestionsSummary(questions, locale) : t('no_custom_questions_contact_fields_only'), to: `${website}/inquiry-form` },
       ]
       const choices = consultation ? settings.consultation_choices!.map(choice => consultationChoiceDefinitions(locale)[choice.value]) : []
@@ -164,7 +164,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         link('navigation', t('navigation'), `${brand}/navigation`, navigationSummary, 'i-lucide-menu'),
         link('favicon', t('favicon'), `${brand}/favicon`, settings.media.some(item => item.slot === 'favicon') ? t('icon_selected') : t('not_set'), 'i-lucide-globe'),
         { ...link('sharing-image', t('social_sharing_image'), `${brand}/sharing-image`, cardsFailed ?? (settings.media.some(item => item.slot === 'social_share') ? t('image_selected') : t('not_set')), 'i-lucide-share-2'), ...(cardsFailed && { status: 'error' as const }) },
-        { id: 'translations', label: t('translations'), summary: t('translate_the_brand_name_description_and_navigation'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] }
+        { id: 'translations', label: t('translations'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] }
     }
     if (screen === 'preferences') {
       const display = websiteSettingsDisplay(settings, locale)
@@ -274,7 +274,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const live = payload.included_address?.url
         // The address the site answers at now leads; then the domain to connect, and last the warning about changing its DNS.
         return { ...form(t('domains'), preferences, connect ? [
-          field('domain', t('domain_name'), '', 'text', { trim: true, placeholder: t('example_com'), hint: t('enter_the_domain_you_purchased_from_your_registrar_e_g_godaddy_namecheap') }),
+          field('domain', t('domain_name'), '', 'text', { trim: true, placeholder: t('example_com') }),
           field('acknowledge_live_cutover', t('i_understand_changing_dns_can_interrupt_the_current_site_until_validation_finishes'), 'false', 'toggle', { inline_toggle: true }),
         ] : [], { save_label: connect ? t('connect_domain') : undefined, cancel_label: undefined, desktop_cancel: undefined,
           ...live ? { link_cards_before_fields: true as const, link_cards: [{ id: 'included-address', title: payload.included_address!.host, url: live, open_label: t('open'),
@@ -321,7 +321,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         })])
       }
       case 'brand/announcement/visibility': return form(t('show_announcement'), announcementPath, [
-        field('announcement.enabled', t('show_announcement'), String(announcement.enabled), 'toggle', { hint: t('an_alert_shown_to_visitors_on_your_website') }),
+        field('announcement.enabled', t('show_announcement'), String(announcement.enabled), 'toggle'),
         field('announcement.format', t('display_format'), announcementBase.announcement.format, 'radio', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }],
           choices: [{ value: 'banner', label: t('top_banner'), description: t('a_bar_across_the_top_of_your_website') }, { value: 'modal', label: t('popup_modal'), description: t('a_centered_dialog_over_page_content') }] }),
         field('announcement.dismissible', t('stay_closed_once_a_visitor_closes_it'), String(announcement.dismissible), 'toggle', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }] }),

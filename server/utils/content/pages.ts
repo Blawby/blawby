@@ -45,6 +45,7 @@ import type { QaDocument } from '~/server/utils/location-qa'
 import { platformLocale } from '~/shared/platform-locales'
 import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectLocalizedMediaAlt, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { badRequest, notFound } from '~/server/utils/api-response'
+import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 
 export interface TenantPageEditorInput {
   id?: string
@@ -575,7 +576,7 @@ export const publishedPaymentTermsQuery: BatchQuery = {
     JOIN content_documents p ON p.organization_id = o.id AND p.kind = 'page' AND p.row_role = 'root'
     JOIN organization_locales l ON l.organization_id = o.id AND l.locale = p.locale AND l.is_source = 1 AND l.status = 'published'
     JOIN content_blocks b ON b.document_id = p.id AND b.type = 'markdown'
-    WHERE o.slug = ? AND o.theme_id = ? AND o.status = 'active' AND o.onboarding_status = 'active' AND p.path = ?
+    WHERE o.slug = ? AND o.theme_id = ? AND ${publicTenantVisibilitySql('o', false)} AND p.path = ?
       AND ${publicTenantPageSql('p')} AND instr(json_extract(b.data_json, '$.markdown'), ?) > 0
     GROUP BY p.id
     HAVING count(*) = 1 AND max(instr(json_extract(b.data_json, '$.markdown'), ?)) > 0`,

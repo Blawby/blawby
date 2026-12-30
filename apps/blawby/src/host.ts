@@ -448,8 +448,8 @@ export function createHost(router: ImperativeRouter, context: Pick<ShellState, '
     },
     account: {
       // The next sign-in opens that person's own start, not the screen the last one left.
-      signOut: () => endSession(async () => { await authClient.signOut(undefined, { throw: true }); await platform.ended('/login') }),
-      deleteAccount: password => endSession(async () => { await authClient.deleteUser(password ? { password } : {}, { throw: true }); await platform.ended('/') }),
+      signOut: () => endSession(() => authClient.signOut(undefined, { throw: true }), () => platform.ended('/login')),
+      deleteAccount: password => endSession(() => authClient.deleteUser(password ? { password } : {}, { throw: true }), () => platform.ended('/')),
       deleteWorkspace: async (organizationId) => { await authClient.organization.delete({ organizationId }, { throw: true }) },
       refreshSession: async () => {
         const { error } = await authClient.getSession({ query: { disableCookieCache: true } })
@@ -491,8 +491,7 @@ export function createHost(router: ImperativeRouter, context: Pick<ShellState, '
         const invitePrefix = '/accept-invitation/'
         const invitationId = System.OS !== 'web' && returnPath.startsWith(invitePrefix) ? returnPath.slice(invitePrefix.length) : null
         if (invitationId !== null && !validInvitationId(invitationId)) throw new Error('Choose an invitation')
-        await endSession(async () => {
-          await authClient.signOut(undefined, { throw: true })
+        await endSession(() => authClient.signOut(undefined, { throw: true }), async () => {
           if (invitationId === null) await platform.ended(buildLoginUrl({ redirect: returnPath }))
           else await land(nativeInvitationRoute(invitationId))
         })

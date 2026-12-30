@@ -301,6 +301,10 @@ export default defineNuxtConfig({
       if (typeof nitroConfig.errorHandler !== 'string') throw new Error('Nuxt must provide one native error handler')
       nitroConfig.alias = { ...nitroConfig.alias, '#nuxt-native-error-handler': nitroConfig.errorHandler }
       nitroConfig.errorHandler = resolve(import.meta.dirname, 'server/error-handler.ts')
+      if (!nitroConfig.dev) {
+        // Wrangler defines NODE_ENV for the bundled entry. Nitro must define it for the separately uploaded chunks.
+        nitroConfig.replace = { ...nitroConfig.replace, 'process.env.NODE_ENV': JSON.stringify('production') }
+      }
       // A route's handler loads with its first request, as the app's own do: the modules' (robots.txt, the sitemaps) were evaluated at every
       // isolate's startup, so a dashboard request paid for public-site setup on a cold isolate. Middleware runs on every request and stays.
       nitroConfig.handlers = nitroConfig.handlers?.filter(

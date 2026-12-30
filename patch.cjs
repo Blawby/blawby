@@ -1,4 +1,6 @@
 const fs = require('fs');
+const { basename, dirname, isAbsolute, relative, resolve, sep } = require('node:path');
+const { initSync, parse } = require('es-module-lexer');
 
 // Shared with nuxt.config.ts so a surface cannot be registered in one place and
 // missed in the other.
@@ -64,10 +66,53 @@ console.log(`Patched successfully: ${rendererPath}`);
 // leaves regular expressions and comments as written, so a few dozen characters there doubled the source's memory.
 const escapeNonAscii = source => source.replace(/(\\*)([\u0080-\uffff])/g, (_match, slashes, character) =>
   `${slashes.length % 2 ? slashes.slice(1) : slashes}\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
-for (const file of fs.readdirSync('.output/server', { recursive: true })) {
+
+// Wrangler discovers modules in the upload root without walking the chunks' imports.
+// Copy each external asset there and make the importing chunk reference its uploaded path.
+const moduleRoot = resolve('.output/server');
+const catalogSources = [resolve('i18n/catalogs'), resolve('.nuxt-generated/i18n/catalogs')];
+const referenceSource = resolve('.nuxt-generated/mcp-tool-reference.txt');
+const copiedAssets = new Map();
+
+initSync();
+for (const file of fs.readdirSync(moduleRoot, { recursive: true })) {
   if (!/\.[cm]?js$/.test(file)) continue;
-  const path = `.output/server/${file}`;
+  const path = resolve(moduleRoot, file);
+  const directory = dirname(path);
   const source = fs.readFileSync(path, 'utf8');
-  const escaped = escapeNonAscii(source);
+  const [imports] = parse(source, file);
+  let rewritten = source;
+  for (const { n: specifier, s: start, e: end, d: dynamic } of imports.reverse()) {
+    if (!specifier || !/\.(?:json|txt|wasm)$/.test(specifier)) continue;
+    let asset = resolve(directory, specifier);
+    let target;
+    if (asset === referenceSource) {
+      target = resolve(moduleRoot, 'mcp-tool-reference.txt');
+    } else if (catalogSources.includes(dirname(asset)) && asset.endsWith('.json')) {
+      target = resolve(moduleRoot, 'i18n/catalogs', basename(asset));
+    } else if (asset.endsWith('.wasm')) {
+      if (!specifier.startsWith('.') && !isAbsolute(specifier)) {
+        asset = require.resolve(specifier, { paths: [directory] });
+      }
+      asset = fs.realpathSync(asset);
+      target = resolve(moduleRoot, 'wasm', basename(asset));
+    } else {
+      throw new Error(`Unsupported Worker asset import ${specifier} in ${file}`);
+    }
+
+    const copied = copiedAssets.get(target);
+    if (copied && copied !== asset) throw new Error(`Worker module collision for ${target}: ${copied} and ${asset}`);
+    if (!copied) {
+      fs.mkdirSync(dirname(target), { recursive: true });
+      fs.copyFileSync(asset, target, fs.constants.COPYFILE_EXCL);
+      copiedAssets.set(target, asset);
+    }
+
+    const relativePath = relative(directory, target).split(sep).join('/');
+    const uploadedSpecifier = relativePath.startsWith('../') ? relativePath : `./${relativePath}`;
+    const replacement = dynamic === -1 ? uploadedSpecifier : JSON.stringify(uploadedSpecifier);
+    rewritten = rewritten.slice(0, start) + replacement + rewritten.slice(end);
+  }
+  const escaped = escapeNonAscii(rewritten);
   if (escaped !== source) fs.writeFileSync(path, escaped);
 }

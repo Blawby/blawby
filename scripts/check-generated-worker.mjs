@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { initSync, parse } from 'es-module-lexer'
 
 const serverRoot = path.resolve('.output/server')
-const forbiddenSpecifiers = ['nitropack/runtime', '@nuxt/devalue']
+const forbiddenSpecifiers = new Set(['nitropack/runtime', '@nuxt/devalue'])
 const forbiddenGeneratedConfigs = [
   '.wrangler/deploy/config.json',
   '.output/server/wrangler.json',
@@ -33,11 +34,6 @@ if (!fs.existsSync(serverRoot)) {
 
 const matches = []
 
-function importPattern(specifier) {
-  const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?:from\\s*|import\\s*(?:\\(\\s*)?)['"]${escaped}['"]`)
-}
-
 function scanDirectory(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const entryPath = path.join(directory, entry.name)
@@ -50,19 +46,27 @@ function scanDirectory(directory) {
       continue
     }
 
-    const contents = fs.readFileSync(entryPath, 'utf8')
-    for (const specifier of forbiddenSpecifiers) {
-      if (importPattern(specifier).test(contents)) {
-        matches.push(`${path.relative(process.cwd(), entryPath)} contains ${specifier}`)
+    const file = path.relative(process.cwd(), entryPath)
+    const [imports] = parse(fs.readFileSync(entryPath, 'utf8'), file)
+    for (const { n: specifier } of imports) {
+      if (!specifier) continue
+      if (forbiddenSpecifiers.has(specifier)) {
+        matches.push(`${file} imports unsupported module ${specifier}`)
+      } else if (/^\.\.?\//.test(specifier)) {
+        const target = path.resolve(directory, specifier)
+        if (!target.startsWith(serverRoot + path.sep) || !fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
+          matches.push(`${file} imports ${specifier} outside the Worker upload or missing from it`)
+        }
       }
     }
   }
 }
 
+initSync()
 scanDirectory(serverRoot)
 
 if (matches.length > 0) {
-  throw new Error(`Generated Worker contains unsupported imports:\n${matches.join('\n')}`)
+  throw new Error(`Generated Worker contains invalid imports:\n${matches.join('\n')}`)
 }
 
-console.log(`Generated Worker contains no unsupported imports: ${serverRoot}`)
+console.log(`Generated Worker imports validated: ${serverRoot}`)

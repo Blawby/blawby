@@ -110,6 +110,8 @@ jobs:
           # Wrangler authenticates the remote Workers AI binding for Help.
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Exercise scheduled and queue handlers from the Worker upload
+        run: yarn test:reservation-webhooks
       - name: Collect stay host parity screenshots
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |

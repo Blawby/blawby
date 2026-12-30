@@ -44,7 +44,7 @@ import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Plus, Search, X } from '../Glyphs'
 import { Check } from '../ScreenGlyphs'
 import { Chip, ChipRow } from '../Chips'
-import { SaveBar, SurfaceBack, SurfaceInset, TextStep } from '../SaveBar'
+import { SaveBar, SurfaceBack, SurfaceInset, SurfacePath, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
 import { SheetFooter } from './SheetFooter'
 import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
@@ -424,6 +424,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const { md, lg } = useBreakpoints()
   const beside = lg && doc.steps_beside && steps ? steps[0] : undefined
   const back = useContext(SurfaceBack)
+  const pane = useContext(SurfacePath)
   const closeLabel = useContext(CloseLabel)
   const inset = useContext(SurfaceInset)
   const stepIndex = beside ? steps!.length - 1 : Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
@@ -732,11 +733,11 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     setRefused({})
     setChecked(new Set())
   }
-  // A full-page editor has no sheet to close. Cancel follows its declared Back address.
+  // A full-page editor follows its own Back address even when the URL points to the pane beside it.
   // A sheet normally closes over its index, unless it was opened from another sheet.
   const cancel = () => {
     reset()
-    if (doc.back_to && (resolveDashboardRoute(doc.back_to)?.index === false || route && resolveDashboardRoute(route)?.index === true)) {
+    if (doc.back_to && (resolveDashboardRoute(doc.back_to)?.index === false || pane && resolveDashboardRoute(pane)?.index === true)) {
       void host.dismiss(doc.back_to).catch((cause: unknown) => setFailure(say(cause)))
     } else host.closed?.()
   }

@@ -112,7 +112,7 @@ interface PaneProps {
   addressed: boolean
   foreground: boolean
   interactive: boolean
-  /** Whether Back is drawn: on the first visible pane, below the pane width, or on a conversation with its own return address. */
+  /** Whether Back is drawn for this pane at the current width. */
   backShown: ViewStyle['display']
   /** Where Back leads, and where dismissing this level leads. */
   up: string | null
@@ -610,6 +610,8 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   }
   const end = levels.length - 1
   const last = levels[end]
+  // While an index is open beside its explicit parent, Back closes the index to that parent.
+  const indexReturn = last?.index === true && !last.sheet && last.over !== undefined && last.over.split('?')[0] === levels[end - 1]?.path
   const conversationBack = conversationBackOf(last)
   const backdrop = conversationBack === undefined ? last?.over : undefined
   const active = levels[foreground]
@@ -664,12 +666,12 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const served = initialDocuments?.[level.documentPath]
     const pending = pendingDocument?.path === level.documentPath ? pendingDocument.preview : undefined
     const earlier = served === undefined ? store.held(level.documentPath) : undefined
-    const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
+    const backAt = Object.values(arrangements).map(({ inline }) => index === (indexReturn ? end : inline[0]))
     const inside: ViewStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...modal && sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } }
     const content = <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
       frame={native ? inside : frameOf(index)} addressed={index === end} foreground={index === foreground}
       interactive={!hidden && shown && (dialog ? index === arrangement.sheet : arrangement.inline.includes(index))}
-      backShown={modal || conversationBackOf(level) !== undefined || (firsts[1] && firsts[2]) ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
+      backShown={modal || conversationBackOf(level) !== undefined || (backAt[1] && backAt[2]) ? 'flex' : at('lg', 'flex', at('wide', backAt[1] ? 'flex' : 'none', backAt[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? backdrop ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}

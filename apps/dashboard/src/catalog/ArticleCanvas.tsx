@@ -9,6 +9,7 @@ import { DocumentSheet } from '../DocumentSheet'
 import { IconButton, OutlineButton, TextField, type Problem } from '../FormControls'
 import { Plus, X } from '../Glyphs'
 import { ARTICLE_INSERTS, addTextAfter, blockProblem, blockText, duplicateBlock, insertBlock, isEmptyText, isTextBlock, isTextShape, markdownData, mergeUp, moveBlock, parseArticleBlocks, removeBlock, splitBlock, type ArticleBlock, type ArticleInsert } from '../../../../shared/article-blocks'
+import { markdownContainsHtml, markdownContainsTable } from '../../../../shared/markdown-editor-mode'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
@@ -186,7 +187,8 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
     focusOn(next[before.trim() ? index + 1 : index])
   }
 
-  const rich = (block: ArticleBlock) => block.type === 'markdown' && block.data.editor_mode !== 'source' && !source.keys.has(keyOf(block))
+  const formattedHtml = (text: string) => markdownContainsHtml(text) && !markdownContainsTable(text)
+  const rich = (block: ArticleBlock) => block.type === 'markdown' && !source.keys.has(keyOf(block)) && (block.data.editor_mode !== 'source' || formattedHtml(blockText(block)))
   const inserts = canvas.insert_groups.flatMap(group => group.inserts)
   function blockControls(): BlockControls | undefined {
     const index = blocks.findIndex(block => keyOf(block) === selected), block = blocks[index]
@@ -260,7 +262,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
       if (!rich(block)) return <TextField ink={ink} accessibilityLabel={field.label} placeholder={canvas.placeholder} value={written} editable={!disabled} multiline rows={3} frame="plain"
         onChangeText={next => setData(key, markdownData(next, 'source'))} style={{ paddingHorizontal: 0, borderBottomWidth: 0, fontSize: 16, lineHeight: 28 }} />
       return <EditorBoundary failed={failed}><Suspense fallback={<ActivityIndicator color={ink.text} style={{ minHeight: 28 }} />}>
-        <RichText label={field.label} canvas invalid={false} required={false} value={written} placeholder={canvas.placeholder} editable={!disabled} labels={canvas.rich_text}
+        <RichText label={field.label} canvas formatHtml={formattedHtml(written)} invalid={false} required={false} value={written} placeholder={canvas.placeholder} editable={!disabled} labels={canvas.rich_text}
           ink={{ text: ink.text, secondary: ink.secondary, border: ink.border, accent: ink.accent, muted: ink.muted, card: ink.card }}
           inserts={slashInserts} run={run?.key === key ? { n: run.n, command: run.command, at: run.at } : undefined} onMarks={async next => setMarks(current => ({ ...current, [key]: next }))}
           onChange={async next => write(key, next)} onSplit={async (type, before, after) => split(key, type, before, after)}

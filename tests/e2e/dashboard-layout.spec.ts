@@ -4099,10 +4099,19 @@ test.describe('dashboard pane hierarchy', () => {
     const read = async () => {
       const response = await page.request.get(`/api/dashboard/settings?org=${tenant.slug}`)
       expect(response.status(), await response.text()).toBe(200)
-      return (await response.json() as { settings: { contact_email: string | null; announcement: { headline: string } | null; default_currency: string } }).settings
+      return (await response.json() as { settings: { contact_email: string | null; announcement: { headline: string; enabled: boolean; description: string | null } | null; default_currency: string } }).settings
     }
     try {
       const before = await read()
+      const brooklyn = tenant.locations.brooklyn!
+      const place = `/dashboard/${tenant.slug}/locations/${brooklyn.slug}`
+      const locationPath = `/api/dashboard/locations/${brooklyn.id}?org=${tenant.slug}`
+      const locationOverview = async () => {
+        const response = await page.request.get('/api/dashboard/locations', { params: { org: tenant.slug, view: 'editor', location_slug: brooklyn.slug } })
+        expect(response.status(), await response.text()).toBe(200)
+        return (await response.json() as { location: { location: { phone: string; email: string } } }).location.location
+      }
+      const savedLocation = await locationOverview()
       try {
         await page.setViewportSize(EVIDENCE_PHONE)
         await open(page, `/dashboard/${tenant.slug}/website/brand/contact`)
@@ -4113,6 +4122,37 @@ test.describe('dashboard pane hierarchy', () => {
         await contact.getByTestId('catalog-save').click()
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/brand`)
         expect((await read()).contact_email).toBe('settings-leaf@example.test')
+
+        await open(page, `${place}/contact`)
+        const locationContact = page.locator('#dashboard-panel-location-contact')
+        expect(savedLocation.phone).toBe('+17185550148')
+        await locationContact.getByRole('textbox', { name: 'Email', exact: true }).fill('location-contact@example.test')
+        await locationContact.getByTestId('catalog-save').click()
+        await expect(page).toHaveURL(place)
+        expect(await locationOverview()).toMatchObject({ email: 'location-contact@example.test', phone: savedLocation.phone })
+        await open(page, `${place}/contact`)
+        await expect(locationContact.getByRole('textbox', { name: 'Email', exact: true })).toHaveValue('location-contact@example.test')
+        await saveDashboardFixesEvidence(page, testInfo, 'website-location-contact-375.png')
+
+        const announcementPath = `/dashboard/${tenant.slug}/website/brand/announcement`
+        const configured = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { announcement: { headline: 'Kitchen update', description: 'Dinner starts at six.', enabled: true } } })
+        expect(configured.status(), await configured.text()).toBe(200)
+        const publicAnnouncement = async () => {
+          const response = await page.request.get(`${seededSiteURL('restaurant')}/api/public/config?locale=en`, { headers: seededSiteHeaders('restaurant') })
+          expect(response.status(), await response.text()).toBe(200)
+          return (await response.json() as { announcement: { headline: string } | null }).announcement
+        }
+        expect(await publicAnnouncement()).toMatchObject({ headline: 'Kitchen update' })
+        await open(page, `${announcementPath}/headline`)
+        const headline = page.locator('#dashboard-panel-organization-announcement-headline')
+        await headline.getByRole('textbox', { name: 'Headline', exact: true }).fill('')
+        await expect(headline.getByTestId('catalog-save')).toBeEnabled()
+        await saveDashboardFixesEvidence(page, testInfo, 'website-announcement-clear-375.png')
+        await headline.getByTestId('catalog-save').click()
+        await expect(page).toHaveURL(announcementPath)
+        expect((await read()).announcement).toMatchObject({ headline: '', description: 'Dinner starts at six.', enabled: true })
+        expect(await publicAnnouncement()).toBeNull()
+
         await open(page, `/dashboard/${tenant.slug}/website/preferences/currency`)
         const currency = page.locator('#dashboard-panel-organization-currency')
         await expect(currency.getByRole('radio', { name: /USD – \$/ })).toBeVisible()
@@ -4122,13 +4162,49 @@ test.describe('dashboard pane hierarchy', () => {
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/preferences`)
         expect((await read()).default_currency).toBe('EUR')
       } finally {
-        const restored = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency } })
+        const restoredLocation = await page.request.patch(locationPath, { data: { email: savedLocation.email, phone: savedLocation.phone } })
+        expect(restoredLocation.status(), await restoredLocation.text()).toBe(200)
+        const restored = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency, announcement: before.announcement } })
         expect(restored.status(), await restored.text()).toBe(200)
         const after = await read()
         expect(after.contact_email ?? '').toBe(before.contact_email ?? '')
         expect(after.default_currency).toBe(before.default_currency)
       }
     } finally { await release() }
+  })
+
+  test('a draft website language can be deleted while a published language offers Hide', async ({ page, baseURL }, testInfo) => {
+    const tenant = seededTenant('restaurant')
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const localePath = `/api/editor/organizations/${tenant.organizationId}/locales/de`
+    const read = async () => {
+      const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_organization_locales', args: { organization_id: tenant.organizationId } })
+      expect(response.status(), await response.text()).toBe(200)
+      return mcpData<{ locales: Array<{ locale: string; status: string }> }>(await response.json()).locales
+    }
+    try {
+      const before = await read()
+      const draft = page.getByTestId('catalog-remove-de')
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await open(page, `/dashboard/${tenant.slug}/website/preferences/localization`)
+      await expect(page.getByTestId('catalog-language-ja')).toContainText('Hide')
+      await expect(page.getByTestId('catalog-remove-ja')).toHaveCount(0)
+      await page.getByTestId('catalog-add-de').click()
+      await expect(page.getByTestId('catalog-language-de')).toContainText('Draft')
+      await draft.click()
+      const confirmation = page.getByRole('dialog', { name: 'Delete Deutsch', exact: true })
+      await expect(confirmation).toBeVisible()
+      await saveDashboardFixesEvidence(page, testInfo, 'website-language-remove-375.png')
+      await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click()
+      await expect(page.getByTestId('catalog-language-de')).toHaveCount(0)
+      expect(await read()).toEqual(before)
+      await expect(page.getByTestId('catalog-add-de')).toBeVisible()
+    } finally {
+      try {
+        const removed = await page.request.delete(localePath)
+        expect(removed.status(), await removed.text()).toBe(200)
+      } finally { await release() }
+    }
   })
 
   test('the inquiry form adds a question from its screen and removes it from its own, read back through the settings', async ({ page }, testInfo) => {
@@ -5700,6 +5776,24 @@ test.describe('dashboard pane hierarchy', () => {
       await page.locator('#dashboard-panel-product').getByTestId('catalog-page').click()
       await expect(page).toHaveURL(new RegExp(`${services}/website/pages/${pageId}`))
       await expect(page.locator('#dashboard-panel-organization-page')).toContainText(name)
+
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await open(page, `${services}/products/${productId}`)
+      await page.locator('#dashboard-panel-product').getByTestId('catalog-remove').click()
+      const removal = page.getByRole('dialog', { name: `Remove ${renamed}`, exact: true })
+      await expect(removal).toBeVisible()
+      await saveDashboardFixesEvidence(page, info, 'website-catalog-remove-375.png')
+      const deleted = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products/${productId}` && response.request().method() === 'DELETE')
+      await removal.getByTestId('catalog-confirm').click()
+      const responseToDelete = await deleted
+      expect(responseToDelete.status(), await responseToDelete.text()).toBe(200)
+      const deletedProductPath = `${editor}/products/${productId}`
+      const deletedPagePath = `${editor}/pages/${pageId}`
+      productId = undefined
+      pageId = null
+      await expect(page).toHaveURL(`${services}/products`)
+      expect((await cleanupRequest.get(deletedProductPath)).status()).toBe(404)
+      expect((await cleanupRequest.get(deletedPagePath)).status()).toBe(404)
     } catch (error) { failures.push(error) }
     finally {
       // Leave the editor before deleting its page through the independent cleanup client.

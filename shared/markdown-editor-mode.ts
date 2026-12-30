@@ -1,5 +1,8 @@
+export const markdownContainsHtml = (markdown: string): boolean => /<\/?[a-z][^>]*>/i.test(markdown)
+export const markdownContainsTable = (markdown: string): boolean => /^\s*\|.*\|\s*$/m.test(markdown) || /<table\b/i.test(markdown)
+
 export function markdownRequiresSourceMode(markdown: string): boolean {
-  return /^\s*\|.*\|\s*$/m.test(markdown) || /<\/?[a-z][^>]*>/i.test(markdown)
+  return markdownContainsTable(markdown) || markdownContainsHtml(markdown)
 }
 
 export function editorModeFor(markdown: string): 'rich' | 'source' {

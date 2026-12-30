@@ -278,7 +278,7 @@ export async function readTogether(reads: Array<Promise<unknown>>): Promise<unkn
   if (refused) throw refused.refused
   return outcomes.map(outcome => 'value' in outcome ? outcome.value : undefined)
 }
-const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
+const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane) && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights' || level.id === 'account-agreement-sign-panel')
 
 /** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */
 function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | undefined {

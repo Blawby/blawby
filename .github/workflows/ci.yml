@@ -15,46 +15,97 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  typecheck:
-    name: Checks
-    if: >-
+  # Checks runs in three parts on their own runners: the static checks, and
+  # the D1 suite split in four by Node's test runner (--test-shard).
+  checks-static:
+    name: Checks (static)
+    if: &checks_if >-
       github.event_name == 'push'
       || !(github.base_ref == 'main' && github.head_ref == 'staging')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checks_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - &checks_setup_node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24.18.1"
-      - run: corepack enable
-      - name: Restore Yarn package cache
+      - &corepack_enable
+        run: corepack enable
+      - &checks_yarn_cache
+        name: Restore Yarn package cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.yarn/berry/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
           restore-keys: yarn-${{ runner.os }}-
-      - name: Hardened immutable installs
+      - &checks_install
+        name: Hardened immutable installs
         env:
           YARN_ENABLE_HARDENED_MODE: "1"
         run: corepack yarn install --immutable
       - run: yarn quality
       - run: yarn test:unit
-      - run: yarn test:d1
       - run: yarn mcp:catalog
       - run: yarn chatgpt:submission:check
       - run: yarn lint:migrations
       - run: yarn lint:schema-drift
       - run: yarn test:migrations
 
-  # The suite on one runner with its own local Worker and D1.
-  e2e:
-    name: E2E
+  checks-d1:
+    name: Checks (D1 ${{ matrix.shard }}/4)
+    if: *checks_if
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checks_checkout
+      - *checks_setup_node
+      - *corepack_enable
+      - *checks_yarn_cache
+      - *checks_install
+      # node --test reads --test-shard only before its file patterns, so it
+      # reaches the runner through NODE_OPTIONS.
+      - run: yarn test:d1
+        env:
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}/4
+
+  # The one job named Checks: it passes only when every part passed.
+  typecheck:
+    name: Checks
+    if: always() && (github.event_name == 'push' || !(github.base_ref == 'main' && github.head_ref == 'staging'))
+    needs: [checks-static, checks-d1]
+    runs-on: ubuntu-latest
+    steps:
+      - &require_every_part
+        name: Require every part to pass
+        if: ${{ always() }}
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::A part finished $result: $RESULTS"
+              exit 1
+            fi
+          done
+
+  # The suite in five shards, each on its own runner with its own local Worker
+  # and D1, prepared and seeded as playwright.config.ts does for one run.
+  e2e-shard:
+    name: E2E (${{ matrix.shard }}/5)
     if: >-
       github.event_name == 'pull_request'
       && !(github.base_ref == 'main' && github.head_ref == 'staging')
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     container: &playwright_container
       # Match @playwright/test in yarn.lock so the runner already has its browsers and libraries.
       image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
@@ -105,13 +156,61 @@ jobs:
       # playwright.config.ts prepares an empty local D1 and the build, and its
       # global setup seeds the synthetic businesses through the app's own
       # boundaries (tests/e2e/seed). No production data reaches a pull request.
-      - run: yarn test:e2e
+      # Evidence the tests write over committed files is told apart by this mark.
+      - run: touch "$RUNNER_TEMP/e2e-started"
+      - run: yarn test:e2e --shard=${{ matrix.shard }}/5
         env:
           # Wrangler authenticates the remote Workers AI binding for Help.
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Exercise scheduled and queue handlers from the Worker upload
+        if: matrix.shard == 1
         run: yarn test:reservation-webhooks
+      # The E2E job merges every shard's report, results, screenshots and
+      # Wrangler logs into the one set a single run produced.
+      - name: Stage shard output
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p e2e-shard/wrangler-logs
+          find .github/pr-evidence -type f -newer "$RUNNER_TEMP/e2e-started" -exec cp --parents {} e2e-shard/ \;
+          for output in blob-report test-results; do
+            if [ -d "$output" ]; then mv "$output" e2e-shard/; fi
+          done
+          if [ -d ~/.config/.wrangler/logs ]; then cp -R ~/.config/.wrangler/logs "e2e-shard/wrangler-logs/shard-$SHARD"; fi
+      - name: Upload shard output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e2e-shard-${{ matrix.shard }}
+          overwrite: true
+          include-hidden-files: true
+          path: e2e-shard/
+          retention-days: 1
+          if-no-files-found: error
+
+  # The one job named E2E: it publishes the merged evidence and passes only
+  # when every shard passed.
+  e2e:
+    name: E2E
+    if: >-
+      always()
+      && github.event_name == 'pull_request'
+      && !(github.base_ref == 'main' && github.head_ref == 'staging')
+    needs: [e2e-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - *checks_checkout
+      - name: Download shard output
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: e2e-shard-*
+          merge-multiple: true
       - name: Collect stay host parity screenshots
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |
@@ -138,6 +237,7 @@ jobs:
             test-results/**/account-setup-*-375.png
             test-results/**/upsell-*.png
             test-results/**/website-*-375.png
+            test-results/**/platform-header-*-1100.png
             test-results/**/inbox-desktop.png
             test-results/**/messages-*.png
             test-results/**/today-*.png
@@ -166,8 +266,28 @@ jobs:
           if-no-files-found: error
       # Wrangler's own log names why the local Worker stopped serving; run
       # 36298734414 died serving _nuxt chunks with nothing else to read.
+      - name: Set up Node for the report merger
+        if: ${{ !cancelled() && needs.e2e-shard.result == 'failure' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.18.1"
+      - name: Restore Yarn package cache
+        if: ${{ !cancelled() && needs.e2e-shard.result == 'failure' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.yarn/berry/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - name: Install the report merger
+        if: ${{ !cancelled() && needs.e2e-shard.result == 'failure' }}
+        run: |
+          corepack enable
+          corepack yarn install --immutable
+      - name: Merge shard reports
+        if: ${{ !cancelled() && needs.e2e-shard.result == 'failure' }}
+        run: corepack yarn playwright merge-reports --reporter html blob-report
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ !cancelled() && needs.e2e-shard.result == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: playwright-report-pr
@@ -175,9 +295,10 @@ jobs:
           path: |
             playwright-report/
             test-results/
-            ~/.config/.wrangler/logs/
+            wrangler-logs/
           retention-days: 14
           if-no-files-found: ignore
+      - *require_every_part
 
   e2e-staging:
     name: Deploy and test staging

@@ -6,10 +6,10 @@ import type { CatalogListEdit, CatalogRow, CatalogScreenDocument } from '~/share
 import { catalogMenuLink, catalogProductDocument, contentScreenEndpoint } from '~/shared/catalog-routes'
 import type { ProductEditorContext } from '~/server/utils/dashboard-editor-resources'
 import { prepareDashboardLocations } from '~/server/utils/dashboard-context'
-import { prepareCollectionList } from '~/server/utils/product-management'
+import { prepareCollectionList, productKindChangeBlock } from '~/server/utils/product-management'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
-import { PRODUCT_KIND_ICONS, productKindLabels, editableProductKinds, isStayFocusedDetail, productDetailFields } from '~/shared/product-details'
+import { PRODUCT_KIND_ICONS, productKindLabels, editableProductKinds, isStayFocusedDetail, productDetailFields, detailsOutsideKind } from '~/shared/product-details'
 import { isCurrencyCode } from '~/shared/currencies'
 import { isMembershipProduct, offeredPrice } from '~/shared/memberships'
 import { formatProductMoney, formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
@@ -47,7 +47,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     params: [...params, productId],
   }, {
     // A physical item's sellable stock: active variants at active locations that still offer it, read with the rest of the editor.
-    query: `SELECT COALESCE(SUM(MAX(l.available, 0)), 0) AS available,
+    query: `SELECT COALESCE(SUM(l.available), 0) AS available,
       editor_product.kind = 'stay' AND EXISTS (SELECT 1 FROM product_airbnb_listings a
         WHERE a.organization_id = editor_product.organization_id AND a.product_id = editor_product.id) AS mapped
       FROM inventory_levels l JOIN product_variants v ON v.organization_id = l.organization_id AND v.id = l.product_variant_id
@@ -191,8 +191,16 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       { key: 'order_url', label: t('website_address'), kind: 'url', value: product.order_url ?? '', optional: true, trim: true,
         empty_as_null: true, hint: t('optional'), placeholder: 'https://…', max_length: PRODUCT_LIMITS.orderUrl },
     ], t('customers_continue_to_this_website_to_order_or_book_adding_a_link'))
+    // Each other type says before Save what it would remove (details it has no field for), or why it cannot be chosen.
+    const detailNames = new Map(productDetailFields(product.kind, locale).map(field => [field.key, field.name]))
+    const kindChoice = (value: Product['kind']) => {
+      const block = productKindChangeBlock(product, value)
+      if (block) return { disabled: true as const, description: t(block === 'bookings' ? 'kind_unavailable_with_bookings' : 'kind_unavailable_with_goods') }
+      const removed = detailsOutsideKind(value, product.details).map(key => detailNames.get(key)!)
+      return removed.length ? { description: t('kind_change_removes_value_1', { value_1: new Intl.ListFormat(locale, { type: 'conjunction' }).format(removed) }) } : {}
+    }
     if (manages) field_documents.kind = form(t('type'), [{ key: 'kind', label: t('type'), kind: 'radio', value: product.kind,
-      choices: editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value] })),
+      choices: editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value], ...kindChoice(value) })),
     }], t('choose_what_customers_are_buying_each_type_has_its_own_useful_details'))
     const canPublish = wide && manages
     const acceptsBookings = Boolean(booking) || experience || product.kind === 'table'

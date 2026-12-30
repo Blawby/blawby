@@ -151,6 +151,22 @@ export interface TenantPageField {
   default?: string
   /** Drawn only by Blawby's own pages: a business's site does not show it, so its editor does not offer it. */
   platformOnly?: true
+  productsHeroOnly?: true
+}
+
+export interface TenantPageFieldContext {
+  platform: boolean
+  path: string | null
+  recipe: string | null
+}
+
+export function isPlatformProductsHero(page: Pick<TenantPageFieldContext, 'path' | 'recipe'>) {
+  return page.recipe === 'products' && page.path !== null && page.path !== '/plugin'
+}
+
+export function tenantPageFieldAvailable(field: TenantPageField, page?: TenantPageFieldContext) {
+  if (field.productsHeroOnly) return !!page?.platform && isPlatformProductsHero(page)
+  return !field.platformOnly || !!page?.platform
 }
 
 export interface TenantPageBlockDefinition {
@@ -446,6 +462,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
       { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') },
     ] },
     media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
+    gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'image', slot: 'gallery', productsHeroOnly: true },
     cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
     cta_url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'cta_label' }),
     // A second button, which eight platform heroes already carry and no list
@@ -888,15 +905,16 @@ const HERO_SCENE_SLOT = /^parallax_(sky|clouds|mountains|far_trees|building_tree
  * slot, and a list item's media field as `<list>.<index>.<slot>`. A picture in
  * any other slot is one nothing on the page draws, so writers refuse it.
  */
-export function blockMediaSlots(type: TenantPageBlockType): { names: string[]; accepts: (slot: string) => boolean } {
+export function blockMediaSlots(type: TenantPageBlockType, page?: TenantPageFieldContext) {
   const fields = tenantPageBlockRegistry()[type].fields
-  const fixed = Object.values(fields).filter(field => field.kind === 'media' && field.slot).map(field => field.slot!)
+  const fixed = Object.values(fields).filter(field => field.kind === 'media' && field.slot && tenantPageFieldAvailable(field, page)).map(field => field.slot!)
   const listed = Object.entries(fields).flatMap(([key, field]) => field.kind === 'list' && field.of
     ? Object.values(field.of).filter(item => item.kind === 'media' && item.slot).map(item => ({ name: `${key}.<n>.${item.slot}`, pattern: new RegExp(`^${key}\\.\\d+\\.${item.slot}$`) }))
     : [])
   return {
+    fixed,
     names: [...fixed, ...listed.map(item => item.name)],
-    accepts: slot => fixed.includes(slot) || listed.some(item => item.pattern.test(slot)) || (type === 'hero' && HERO_SCENE_SLOT.test(slot)),
+    accepts: (slot: string) => fixed.includes(slot) || listed.some(item => item.pattern.test(slot)) || (type === 'hero' && HERO_SCENE_SLOT.test(slot)),
   }
 }
 
@@ -1201,7 +1219,7 @@ export function alignTenantPageTranslationBlocks(
   })
 }
 
-export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
+export function normalizeTenantPageBlocks(value: unknown, page?: TenantPageFieldContext): TenantPageBlock[] {
   if (!Array.isArray(value)) throw new Error('blocks must be an array.')
   if (value.length > 50) throw new Error('A page may contain at most 50 blocks.')
   return value.map((rawBlock, index) => {
@@ -1224,7 +1242,7 @@ export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
       const slot = asString(item.slot, `blocks[${index}].media[${mediaIndex}].slot`, true)!
       return { asset_id: assetId, slot, sort_order: mediaIndex }
     })
-    const slots = blockMediaSlots(type)
+    const slots = blockMediaSlots(type, page)
     const stray = normalizedMedia.find(item => !slots.accepts(item.slot))
     if (stray) throw new Error(`blocks[${index}].media: a ${type} block has no "${stray.slot}" picture. Its pictures go in: ${slots.names.join(', ') || 'none'}.`)
     if (byteLength(data) > 32 * 1024) throw new Error('blocks[' + index + '] exceeds the 32KB payload limit.')

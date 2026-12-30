@@ -91,8 +91,9 @@ export default defineConfig({
   workers: process.env.PLAYWRIGHT_WORKERS
     ? Number(process.env.PLAYWRIGHT_WORKERS)
     : process.env.CI ? 2 : undefined,
+  // A sharded pull-request run merges each shard's blob into one HTML report.
   reporter: process.env.CI
-    ? [['list'], ['./tests/e2e/progress-reporter.ts'], ['html', { open: 'never' }]]
+    ? [['list'], ['./tests/e2e/progress-reporter.ts'], ['html', { open: 'never' }], ['blob']]
     : [['list'], ['./tests/e2e/progress-reporter.ts']],
   use: {
     baseURL,

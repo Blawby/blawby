@@ -47,7 +47,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   await tool('update_blog_post', { post_id: reference.id, updated_at: reference.updated_at, status: 'published' })
 
   for (const [path, title] of [['/plugin', 'Blawby for your AI assistant'], ['/products', 'Your website is just the beginning']]) {
-    await tool('create_site_page', { path, title, page_type: 'custom', locale: 'en', blocks: [{ type: 'hero', data: { title } }] })
+    await tool('create_site_page', { path, title, page_type: 'custom', recipe: 'products', locale: 'en', blocks: [{ type: 'hero', data: { title } }] })
   }
   await tool('create_site_page', {
     path: '/pricing', title: 'Pricing', page_type: 'custom', locale: 'en',

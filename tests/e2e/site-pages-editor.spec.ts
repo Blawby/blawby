@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test'
 import { captureWholePage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
-import { seededTenant } from './seed/manifest'
+import { readFile } from 'node:fs/promises'
+import { seed, seededTenant } from './seed/manifest'
+import { seededSiteHeaders, seededSiteURL } from './test-env'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { LogoPresentation } from '../../shared/media-placement-contract'
 
@@ -261,6 +263,72 @@ test('the Pages screens add a page, a section and a record, and each is read bac
   }
 })
 
+test('Pages saves the product image a Blawby products hero shows, and the public page draws that picture', async ({ page, browser, baseURL }, testInfo) => {
+  const organizationId = seed().platformOrganizationId
+  await loginAs(page.request, baseURL!, undefined, organizationId)
+  const call = async <T>(toolName: string, args: Record<string, unknown>) => {
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: organizationId, ...args } })
+    expect(response.status()).toBe(200)
+    return mcpData<T>(await response.json())
+  }
+  type HeroPage = { id: string; updated_at: string; path: string; title: string; page_type: string; recipe: string | null; sort_order: number; blocks: Array<{ id: string; type: string; data: Record<string, unknown>; media: Array<{ asset_id: string; slot: string }> }> }
+  const read = async (variantId: string) => (await call<{ page: HeroPage }>('get_site_page', { variant_id: variantId })).page
+  const api = `/api/editor/organizations/${organizationId}`
+  const release = await acquireTenantMutationLock(testInfo, organizationId)
+  let saved: { pageId: string; hero: HeroPage['blocks'][number] } | null = null
+  try {
+    const { pages } = await call<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
+    const pageId = pages.find(entry => entry.path === '/products')!.id
+    const before = await read(pageId)
+    expect(before.recipe).toBe('products')
+    saved = { pageId, hero: before.blocks.find(block => block.type === 'hero')! }
+    const organizations = await page.request.get('/api/auth/organization/list')
+    expect(organizations.status()).toBe(200)
+    const slug = ((await organizations.json()) as Array<{ id: string; slug: string }>).find(row => row.id === organizationId)!.slug
+    const uploaded = await page.request.post(`${api}/media/upload`, { headers: { origin: new URL(baseURL!).origin }, multipart: { image: { name: 'products-hero.avif', mimeType: 'image/avif', buffer: await readFile('tests/e2e/seed/media/office.avif') } } })
+    expect(uploaded.status(), await uploaded.text()).toBe(200)
+    const asset = await uploaded.json() as { asset_id: string; public_url: string }
+    const library = await page.request.get(`${api}/media?kind=image`)
+    expect(library.status()).toBe(200)
+    const picked = ((await library.json()).media as Array<{ id: string; alt_text?: string; file_name?: string }>).find(item => item.id === asset.asset_id)!
+
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(`/dashboard/${slug}/website/pages/${pageId}/sections/${saved.hero.id}`)
+    const field = page.getByRole('group', { name: 'Product image', exact: true })
+    await field.getByRole('button', { name: 'Browse your media library', exact: true }).click()
+    await page.getByRole('button', { name: picked.alt_text || picked.file_name || picked.id, exact: true }).click()
+    const [patched] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `${api}/pages/${pageId}`),
+      page.getByRole('button', { name: 'Save', exact: true }).click(),
+    ])
+    expect(patched.status(), await patched.text()).toBe(200)
+    await page.reload()
+    await expect(field.getByRole('button', { name: 'Remove photo', exact: true })).toBeVisible()
+    await field.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('website-products-hero-picture-375.png'), animations: 'disabled' })
+
+    // A visitor's page, not the save, shows which picture the hero draws.
+    const anonymous = await browser.newContext({ viewport: { width: 375, height: 812 } })
+    try {
+      const visitor = await anonymous.newPage()
+      expect((await visitor.goto(new URL('/products', baseURL!).toString()))?.status()).toBe(200)
+      const featured = visitor.locator('.kc-product-scene__featured img')
+      await expect(featured).toHaveAttribute('src', asset.public_url)
+      await featured.scrollIntoViewIfNeeded()
+      await visitor.screenshot({ path: testInfo.outputPath('website-products-hero-public-375.png'), animations: 'disabled' })
+    } finally { await anonymous.close() }
+  } finally {
+    try {
+      if (saved) {
+        const { pageId, hero } = saved
+        const current = await read(pageId)
+        await call('update_site_page', { variant_id: current.id, updated_at: current.updated_at, path: current.path, title: current.title, page_type: current.page_type, recipe: current.recipe, sort_order: current.sort_order,
+          blocks: current.blocks.map(block => block.id === hero.id ? { ...block, media: hero.media } : block) })
+      }
+    } finally { await release() }
+  }
+})
+
 test('Redirects shows its empty state and lists the 301 made through its form', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('legal')
   await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
@@ -370,4 +438,54 @@ test('logo shape exposes its selected value and survives a reload', async ({ pag
       }
     } finally { await release() }
   }
+})
+
+test('an existing top-level blog category saves a new name and description, read back in the list, MCP and the public blog', async ({ page, playwright, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
+  await page.setViewportSize({ width: 375, height: 812 })
+  type Category = { id: string; name: string; slug: string; description: string | null; parent_id: string | null }
+  const call = async (toolName: string, args: Record<string, unknown>) => {
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: tenant.organizationId, ...args } })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
+  const read = async () => mcpData<{ categories: Category[] }>(await call('list_article_categories', { collection: 'blog' })).categories.find(entry => entry.slug === 'client-guides')!
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  try {
+    const before = await read()
+    expect(before).toMatchObject({ name: 'Client guides', parent_id: null })
+    const name = `Client guides ${crypto.randomUUID().slice(0, 8)}`
+    const description = 'Answers to the questions clients ask before a consultation.'
+    const guest = await playwright.request.newContext({ baseURL: seededSiteURL('legal'), extraHTTPHeaders: seededSiteHeaders('legal') })
+    try {
+      const list = `/dashboard/${tenant.slug}/website/blog/categories`
+      await page.goto(`${list}/${before.id}`)
+      const save = page.getByRole('button', { name: 'Save', exact: true })
+      await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(before.name)
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
+      await page.getByRole('textbox', { name: 'Description', exact: true }).fill(description)
+      await expect(save).toBeEnabled()
+      await page.screenshot({ path: testInfo.outputPath('website-category-edit-375.png') })
+      const patched = page.waitForResponse(entry => new URL(entry.url()).pathname === `/api/editor/organizations/${tenant.organizationId}/blog/categories/${before.id}` && entry.request().method() === 'PATCH')
+      await save.click()
+      expect((await patched).status()).toBe(200)
+      await expect(page).toHaveURL(new RegExp(`${list}\\?collection=blog$`))
+      await page.reload()
+      await expect(page.getByText(name, { exact: true })).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('website-category-list-375.png') })
+      expect(await read()).toMatchObject({ id: before.id, slug: before.slug, parent_id: null, name, description })
+      const published = await guest.get(`/blog/category/${before.slug}`)
+      expect(published.status()).toBe(200)
+      const html = await published.text()
+      expect(html).toContain(`>${name}</h1>`)
+      expect(html).toContain(description)
+    } finally {
+      try {
+        mcpData(await call('update_article_category', { category_id: before.id, name: before.name, description: before.description }))
+        expect(await read()).toMatchObject({ name: before.name, description: before.description, parent_id: null })
+      } finally { await guest.dispose() }
+    }
+  } finally { await release() }
 })

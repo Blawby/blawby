@@ -22,6 +22,7 @@ logs
 test-results/
 test-results-*/
 playwright-report/
+blob-report/
 .lighthouseci/
 
 # Misc
@@ -103,3 +104,6 @@ airbnb_insights/
 
 # wrangler check startup writes its profile here
 worker-startup.cpuprofile
+
+# Deployed checks keep the canary session here, outside the uploaded reports
+playwright/.auth/

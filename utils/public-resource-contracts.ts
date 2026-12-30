@@ -10,6 +10,10 @@ import type { StayMapSharing } from '~/shared/stay-listing'
 import { isStayPhotoRoom } from '~/shared/stay-photos'
 import { isRecord } from '~/utils/api-clients'
 
+export function isGuestQuestion(question: Record<string, unknown>): boolean {
+  return question.source === 'import' || Boolean(question.question_author || question.question_date)
+}
+
 export interface PublicShellOrganization {
   name: string | null
   brand_description: string | null

@@ -41,10 +41,11 @@ const agreementEndpoints = (conversation: string) => {
 /** The screen a signer reads and signs the document on; the business and the booking's own account open the same one. */
 export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; conversation: string; back: string; label: string }): AgreementScreen {
   const { agreement, conversation, back, label } = input
-  if (!agreement?.can_sign) throw new HTTPError({ statusCode: 404, message: 'There is nothing for you to sign' })
+  const screen = { mode: 'sign' as const, intent: 'send' as const, title: label, locale, back_to: back, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation) }
+  if (!agreement?.can_sign) return { ...screen, labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign') } }
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
-  return { mode: 'sign', intent: 'send', title: label, locale, back_to: back, labels, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation), sign: { agreement, default_name: viewer?.name ?? '' } }
+  return { ...screen, labels, sign: { agreement, default_name: viewer?.name ?? '' } }
 }
 
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */

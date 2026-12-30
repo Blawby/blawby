@@ -18,6 +18,7 @@ import { formatCalendarDate, formatCalendarRange, localDateAt, localDateTimeToIn
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
+import { agreementScreenSchema } from '../../shared/booking-agreement-screen'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount, minorAmountToMajor } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
@@ -1558,6 +1559,20 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(list.getByRole('tab', { name: 'Upcoming', exact: true, selected: true })).toBeVisible()
     await expect(row).toBeVisible()
 
+    const response = await trip.goto(`${reservation}/agreement/sign`)
+    expect(response?.status()).toBe(200)
+    const signPath = resolveDashboardRoute(`${reservation}/agreement/sign`)!.documentPath
+    const document = await trip.request.get(signPath)
+    expect(document.status()).toBe(200)
+    const empty = 'There’s no agreement to sign for this booking.'
+    const signing = agreementScreenSchema.parse(await document.json())
+    expect(signing).toMatchObject({ mode: 'sign', labels: { agreement_nothing_to_sign: empty } })
+    expect(signing.sign).toBeUndefined()
+    const payload = JSON.parse((await trip.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent())!) as { paint: { documents: Record<string, unknown> } }
+    expect(payload.paint.documents[signPath]).toEqual(signing)
+    await expect(trip.getByRole('heading', { name: empty, exact: true })).toBeVisible({ timeout: 5_000 })
+    await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-no-agreement-375.png') })
+
     // Personal Messages lays out as a workspace's: below three panes the inbox opens its first conversation beside the list, and a reservation's Close keeps its conversation.
     const inbox = '/dashboard/account/messages'
     await trip.setViewportSize({ width: 1024, height: 768 })
@@ -2606,6 +2621,60 @@ test('the Worker records a native Expo report with the app session', async ({ pa
   expect((await page.request.post(BROWSER_ERROR_PATH, { data: { ...payload, event_id: crypto.randomUUID() }, headers: { 'X-Blawby-App-Version': '99.0.0 (1)' } })).status()).toBe(400)
   const unsafe = { ...payload, event_id: crypto.randomUUID(), error_chain: [{ name: 'TypeError', message: 'private conversation text' }] }
   expect((await page.request.post(BROWSER_ERROR_PATH, { data: unsafe })).status()).toBe(400)
+})
+
+test('a host can change the amount requested from the reservation’s security deposit', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+  await page.setViewportSize(EVIDENCE_PHONE)
+  const calendar = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar` } })
+  expect(calendar.status()).toBe(200)
+  const inventory = catalogScreenDocumentSchema.parse(await calendar.json()).business_calendar?.operation
+  const booking = inventory?.kind === 'inventory' && inventory.scope?.all_homes_window.bookings.find(stay => stay.product_id === tenant.products['cabin-64']?.id)
+  if (!booking) throw new Error('The lodging fixture has no reservation for the deposit editor')
+
+  const reservation = bookingEditorPath(tenant.slug, booking.booking_id)
+  const deposit = `${reservation}/deposit`
+  const depositRow = page.getByTestId('catalog-deposit')
+  await open(page, reservation)
+  await depositRow.click()
+  await expect(page).toHaveURL(url => url.pathname === deposit)
+  const pane = page.locator('#dashboard-panel-booking-deposit')
+  const required = pane.getByTestId('catalog-required')
+  await expect(required.getByText('Amount you ask for', { exact: true })).toBeVisible()
+  await expect(required.getByText('No deposit', { exact: true })).toBeVisible()
+  const held = pane.getByTestId('catalog-held')
+  await expect(held.getByText('Held now', { exact: true })).toBeVisible()
+  await expect(held.getByText(formatMinorAmount(0, 'THB', 'en'), { exact: true })).toBeVisible()
+  await expect(pane.getByText('Nothing recorded yet.', { exact: true })).toBeVisible()
+  await expect(pane.getByRole('link', { name: 'Record money received', exact: true })).toBeVisible()
+  await required.click()
+  await expect(page).toHaveURL(url => url.pathname === `${deposit}/required`)
+  await page.getByRole('textbox', { name: 'Amount (THB)', exact: true }).fill('240')
+  try {
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(url => url.pathname === deposit)
+
+    await open(page, reservation)
+    const saved = formatMinorAmount(24000, 'THB', 'en')
+    await expect(depositRow).toContainText(`${saved} not received yet`)
+    await open(page, `${reservation}/agreement/prepare`)
+    await page.getByTestId('card-deposit').click()
+    await expect(page).toHaveURL(url => url.pathname === deposit)
+    await expect(required).toContainText(saved)
+    await captureWholePage(page, testInfo.outputPath('stay-host-parity-deposit-375.png'))
+    await required.click()
+    await expect(page.getByRole('textbox', { name: 'Amount (THB)', exact: true })).toHaveValue('240.00')
+    await page.screenshot({ path: testInfo.outputPath('stay-host-parity-deposit-required-375.png') })
+  } finally {
+    const restored = await page.request.put(`/api/dashboard/bookings/${booking.booking_id}/deposit`, {
+      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { deposit_minor: null },
+    })
+    expect(restored.status()).toBe(200)
+    expect(await restored.json()).toMatchObject({ deposit: { required_minor: null } })
+  }
 })
 
 test('an unreadable agreement PDF shows its catalog sentence and reports the cause', async ({ page, baseURL }) => {
@@ -4133,10 +4202,19 @@ test.describe('dashboard pane hierarchy', () => {
     const read = async () => {
       const response = await page.request.get(`/api/dashboard/settings?org=${tenant.slug}`)
       expect(response.status(), await response.text()).toBe(200)
-      return (await response.json() as { settings: { contact_email: string | null; announcement: { headline: string } | null; default_currency: string } }).settings
+      return (await response.json() as { settings: { contact_email: string | null; announcement: { headline: string; enabled: boolean; description: string | null } | null; default_currency: string } }).settings
     }
     try {
       const before = await read()
+      const brooklyn = tenant.locations.brooklyn!
+      const place = `/dashboard/${tenant.slug}/locations/${brooklyn.slug}`
+      const locationPath = `/api/dashboard/locations/${brooklyn.id}?org=${tenant.slug}`
+      const locationOverview = async () => {
+        const response = await page.request.get('/api/dashboard/locations', { params: { org: tenant.slug, view: 'editor', location_slug: brooklyn.slug } })
+        expect(response.status(), await response.text()).toBe(200)
+        return (await response.json() as { location: { location: { phone: string; email: string } } }).location.location
+      }
+      const savedLocation = await locationOverview()
       try {
         await page.setViewportSize(EVIDENCE_PHONE)
         await open(page, `/dashboard/${tenant.slug}/website/brand/contact`)
@@ -4147,6 +4225,37 @@ test.describe('dashboard pane hierarchy', () => {
         await contact.getByTestId('catalog-save').click()
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/brand`)
         expect((await read()).contact_email).toBe('settings-leaf@example.test')
+
+        await open(page, `${place}/contact`)
+        const locationContact = page.locator('#dashboard-panel-location-contact')
+        expect(savedLocation.phone).toBe('+17185550148')
+        await locationContact.getByRole('textbox', { name: 'Email', exact: true }).fill('location-contact@example.test')
+        await locationContact.getByTestId('catalog-save').click()
+        await expect(page).toHaveURL(place)
+        expect(await locationOverview()).toMatchObject({ email: 'location-contact@example.test', phone: savedLocation.phone })
+        await open(page, `${place}/contact`)
+        await expect(locationContact.getByRole('textbox', { name: 'Email', exact: true })).toHaveValue('location-contact@example.test')
+        await saveDashboardFixesEvidence(page, testInfo, 'website-location-contact-375.png')
+
+        const announcementPath = `/dashboard/${tenant.slug}/website/brand/announcement`
+        const configured = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { announcement: { headline: 'Kitchen update', description: 'Dinner starts at six.', enabled: true } } })
+        expect(configured.status(), await configured.text()).toBe(200)
+        const publicAnnouncement = async () => {
+          const response = await page.request.get(`${seededSiteURL('restaurant')}/api/public/config?locale=en`, { headers: seededSiteHeaders('restaurant') })
+          expect(response.status(), await response.text()).toBe(200)
+          return (await response.json() as { announcement: { headline: string } | null }).announcement
+        }
+        expect(await publicAnnouncement()).toMatchObject({ headline: 'Kitchen update' })
+        await open(page, `${announcementPath}/headline`)
+        const headline = page.locator('#dashboard-panel-organization-announcement-headline')
+        await headline.getByRole('textbox', { name: 'Headline', exact: true }).fill('')
+        await expect(headline.getByTestId('catalog-save')).toBeEnabled()
+        await saveDashboardFixesEvidence(page, testInfo, 'website-announcement-clear-375.png')
+        await headline.getByTestId('catalog-save').click()
+        await expect(page).toHaveURL(announcementPath)
+        expect((await read()).announcement).toMatchObject({ headline: '', description: 'Dinner starts at six.', enabled: true })
+        expect(await publicAnnouncement()).toBeNull()
+
         await open(page, `/dashboard/${tenant.slug}/website/preferences/currency`)
         const currency = page.locator('#dashboard-panel-organization-currency')
         await expect(currency.getByRole('radio', { name: /USD – \$/ })).toBeVisible()
@@ -4156,13 +4265,55 @@ test.describe('dashboard pane hierarchy', () => {
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/preferences`)
         expect((await read()).default_currency).toBe('EUR')
       } finally {
-        const restored = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency } })
+        const restoredLocation = await page.request.patch(locationPath, { data: { email: savedLocation.email, phone: savedLocation.phone } })
+        expect(restoredLocation.status(), await restoredLocation.text()).toBe(200)
+        expect(await locationOverview()).toMatchObject({ email: savedLocation.email, phone: savedLocation.phone })
+        const restored = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency, announcement: before.announcement } })
         expect(restored.status(), await restored.text()).toBe(200)
         const after = await read()
         expect(after.contact_email ?? '').toBe(before.contact_email ?? '')
         expect(after.default_currency).toBe(before.default_currency)
       }
     } finally { await release() }
+  })
+
+  test('a draft website language can be deleted while a published language offers Hide', async ({ page, baseURL }, testInfo) => {
+    const tenant = seededTenant('restaurant')
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const localesPath = `/api/editor/organizations/${tenant.organizationId}/locales`
+    const read = async () => {
+      const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_organization_locales', args: { organization_id: tenant.organizationId } })
+      expect(response.status(), await response.text()).toBe(200)
+      return mcpData<{ locales: Array<{ locale: string; status: string }> }>(await response.json()).locales
+    }
+    try {
+      const before = await read()
+      const source = await page.request.delete(`${localesPath}/en`)
+      expect(source.status(), await source.text()).toBe(422)
+      const published = await page.request.delete(`${localesPath}/ja`)
+      expect(published.status(), await published.text()).toBe(409)
+      const draft = page.getByTestId('catalog-remove-de')
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await open(page, `/dashboard/${tenant.slug}/website/preferences/localization`)
+      await expect(page.getByTestId('catalog-language-ja')).toContainText('Hide')
+      await expect(page.getByTestId('catalog-remove-ja')).toHaveCount(0)
+      await page.getByTestId('catalog-add-de').click()
+      await expect(page.getByTestId('catalog-language-de')).toContainText('Draft')
+      await draft.click()
+      const confirmation = page.getByRole('dialog', { name: 'Delete Deutsch', exact: true })
+      await expect(confirmation).toBeVisible()
+      await saveDashboardFixesEvidence(page, testInfo, 'website-language-remove-375.png')
+      await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click()
+      await expect(page.getByTestId('catalog-language-de')).toHaveCount(0)
+      expect(await read()).toEqual(before)
+      await expect(page.getByTestId('catalog-add-de')).toBeVisible()
+    } finally {
+      try {
+        const removed = await page.request.delete(`${localesPath}/de`)
+        expect(removed.status(), await removed.text()).toBe(200)
+        expect((await read()).some(language => language.locale === 'de')).toBe(false)
+      } finally { await release() }
+    }
   })
 
   test('the inquiry form adds a question from its screen and removes it from its own, read back through the settings', async ({ page }, testInfo) => {
@@ -5734,6 +5885,25 @@ test.describe('dashboard pane hierarchy', () => {
       await page.locator('#dashboard-panel-product').getByTestId('catalog-page').click()
       await expect(page).toHaveURL(new RegExp(`${services}/website/pages/${pageId}`))
       await expect(page.locator('#dashboard-panel-organization-page')).toContainText(name)
+
+      await page.setViewportSize(EVIDENCE_PHONE)
+      await open(page, `${services}/products/${productId}`)
+      await page.locator('#dashboard-panel-product').getByTestId('catalog-remove').click()
+      const removal = page.getByRole('dialog', { name: `Remove ${renamed}`, exact: true })
+      await expect(removal).toBeVisible()
+      await saveDashboardFixesEvidence(page, info, 'website-catalog-remove-375.png')
+      const deleted = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/products/${productId}` && response.request().method() === 'DELETE')
+      await removal.getByTestId('catalog-confirm').click()
+      const responseToDelete = await deleted
+      expect(responseToDelete.status(), await responseToDelete.text()).toBe(200)
+      const deletedProductPath = `${editor}/products/${productId}`
+      const deletedPagePath = `${editor}/pages/${pageId}`
+      productId = undefined
+      pageId = null
+      await expect(page).toHaveURL(`${services}/products`)
+      expect((await cleanupRequest.get(deletedProductPath)).status()).toBe(404)
+      expect((await cleanupRequest.get(deletedPagePath)).status()).toBe(404)
+      expect((await readLocalTenant(cleanupRequest, legal.subdomain, signedURL)).status()).toBe(404)
     } catch (error) { failures.push(error) }
     finally {
       // Leave the editor before deleting its page through the independent cleanup client.

@@ -51,8 +51,8 @@ export function inventoryLevelQueries(input: { organizationId: string; productId
   if (!Array.isArray(input.levels) || input.levels.length === 0 || input.levels.length > 300) fail(400, 'VALIDATION_ERROR', 'levels must list 1–300 stock counts', 'levels')
   const queries: BatchQuery[] = []
   for (const [index, level] of input.levels.entries()) {
-    if (typeof level?.product_variant_id !== 'string' || typeof level.location_id !== 'string' || !Number.isSafeInteger(level.available) || level.available < -100_000 || level.available > 1_000_000) {
-      fail(400, 'VALIDATION_ERROR', `levels[${index}] needs a variant, a location and a whole-number count`, `levels[${index}]`)
+    if (typeof level?.product_variant_id !== 'string' || typeof level.location_id !== 'string' || !Number.isSafeInteger(level.available) || level.available < 0 || level.available > 1_000_000) {
+      fail(400, 'VALIDATION_ERROR', `levels[${index}] needs a variant, a location and a whole-number count from 0 to 1,000,000`, `levels[${index}]`)
     }
     queries.push(assertBookingBatchWrite({ query: `EXISTS (SELECT 1 FROM product_variants v JOIN products p ON p.organization_id = v.organization_id AND p.id = v.product_id
         JOIN product_locations pl ON pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?
@@ -341,14 +341,14 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
       if (!price) return { failure: { status: 409, code: 'ITEM_UNPRICED', message: `${variant.product_name} has no price here`, product_variant_id: variant.id } }
       const available = stock.find(row => row.product_variant_id === variant.id && row.location_id === location.id)?.available ?? 0
       const madeToOrder = madeToOrderQuantity({ inventory_tracked: variant.inventory_tracked === 1, inventory_policy: variant.inventory_policy, available }, line.quantity)
-      if (madeToOrder > 0 && variant.inventory_policy === 'deny') return { failure: { status: 409, code: 'OUT_OF_STOCK', message: `Only ${Math.max(available, 0)} of ${variant.product_name} left`, product_variant_id: variant.id } }
+      if (madeToOrder > 0 && variant.inventory_policy === 'deny') return { failure: { status: 409, code: 'OUT_OF_STOCK', message: `Only ${available} of ${variant.product_name} left`, product_variant_id: variant.id } }
       const optionValues = JSON.parse(variant.option_values) as string[]
       quoted.push({
         product_id: variant.product_id, product_variant_id: variant.id, title: variant.product_name,
         variant_title: variant.kind === 'dish' && variant.name !== variant.product_name ? variant.name : optionValues.length ? variantTitle(optionValues) : null, sku: variant.sku,
         quantity: line.quantity, price_id: price.id, unit_amount: price.unit_amount, amount: price.unit_amount * line.quantity,
         tax_code: variant.tax_code, tax_behavior: price.tax_behavior, made_to_order_quantity: madeToOrder, image_asset_id: variant.media_asset_id, image_url: variant.image_url,
-        available: variant.inventory_tracked === 1 ? Math.max(available, 0) : null,
+        available: variant.inventory_tracked === 1 ? available : null,
       })
     }
     return { lines: quoted, subtotal: quoted.reduce((sum, line) => sum + line.amount, 0) }
@@ -605,18 +605,20 @@ export async function saveCheckoutOrder(db: DbClient, payment: Payment, snapshot
     const variant = `(SELECT inventory_tracked FROM product_variants WHERE organization_id = ? AND id = ?)`
     const available = `COALESCE((SELECT available FROM inventory_levels WHERE product_variant_id = ? AND location_id = ?), 0)`
     stockQueries.push(
+      // Stock counts units on hand: the line takes what there is and the rest is made to order, never a negative count.
       // What is taken is recorded on the line, so a cancellation gives back exactly that even if tracking changes later.
-      { query: `UPDATE order_lines SET made_to_order_quantity = CASE WHEN ${variant} = 1 THEN MAX(quantity - MAX(${available}, 0), 0) ELSE 0 END,
-            stock_taken = CASE WHEN ${variant} = 1 THEN quantity ELSE 0 END
+      { query: `UPDATE order_lines SET made_to_order_quantity = CASE WHEN ${variant} = 1 THEN MAX(quantity - ${available}, 0) ELSE 0 END,
+            stock_taken = CASE WHEN ${variant} = 1 THEN MIN(quantity, ${available}) ELSE 0 END
           WHERE organization_id = ? AND order_id = ? AND product_variant_id = ?`,
-        params: [payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, line.product_variant_id, payment.organization_id, order.id, line.product_variant_id] },
+        params: [payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, order.id, line.product_variant_id] },
       assertBookingBatchWrite({ query: `NOT EXISTS (SELECT 1 FROM order_lines l JOIN product_variants v ON v.organization_id = l.organization_id AND v.id = l.product_variant_id
           WHERE l.organization_id = ? AND l.order_id = ? AND l.product_variant_id = ? AND l.made_to_order_quantity > 0 AND v.inventory_policy = 'deny')`,
         params: [payment.organization_id, order.id, line.product_variant_id] }),
-      { query: `INSERT INTO inventory_levels (organization_id, product_variant_id, location_id, available, updated_at, updated_by)
-          SELECT ?, ?, ?, -?, ?, ? WHERE ${variant} = 1
-          ON CONFLICT (product_variant_id, location_id) DO UPDATE SET available = available - ?, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-        params: [payment.organization_id, line.product_variant_id, order.location_id, line.quantity, paidAt, `order:${order.id}`, payment.organization_id, line.product_variant_id, line.quantity] },
+      { query: `UPDATE inventory_levels SET available = available - (SELECT SUM(l.stock_taken) FROM order_lines l WHERE l.organization_id = inventory_levels.organization_id AND l.order_id = ? AND l.product_variant_id = inventory_levels.product_variant_id),
+            updated_at = ?, updated_by = ?
+          WHERE organization_id = ? AND product_variant_id = ? AND location_id = ?
+            AND (SELECT SUM(l.stock_taken) FROM order_lines l WHERE l.organization_id = inventory_levels.organization_id AND l.order_id = ? AND l.product_variant_id = inventory_levels.product_variant_id) > 0`,
+        params: [order.id, paidAt, `order:${order.id}`, payment.organization_id, line.product_variant_id, order.location_id, order.id] },
     )
   }
   const queries: BatchQuery[] = [

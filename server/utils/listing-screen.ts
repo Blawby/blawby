@@ -259,11 +259,12 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const wholeHours = STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: formatTime(value, locale) }))
   // A feature is yes with its photos or no; one not answered yet has neither chosen. Its definition says what it means and how to photograph it.
-  const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, definition: { label: string; guidelines: readonly string[] }, among?: string[]): CatalogField[] => [
+  // Its photos are chosen from the room's (or the listing's); beside them, the photo picker that adds more.
+  const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, definition: { label: string; guidelines: readonly string[] }, addPhotos: string, among?: string[]): CatalogField[] => [
     { key: 'accessibility.available', label: definition.label, kind: 'radio', value: answer.available === null ? '' : answer.available ? 'yes' : 'no', optional: true, choices: [
       { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } }] },
-    { key: 'accessibility.photo_ids', label: t('photos'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
-      hint: definition.guidelines.join('\n'),
+    { key: 'accessibility.photo_ids', label: t('photos_5e3147'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
+      hint: definition.guidelines.join('\n'), manage_link: { label: t('add_photos'), to: addPhotos },
       choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
   const addingAmenities = screen === 'amenities/add' || screen.startsWith('amenities/add/')
   if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable' && !addingAmenities) {
@@ -325,7 +326,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         to: `${roomBase}/accessibility/${answer.feature}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `photo/rooms/${room.id}/accessibility/${answer.feature}`) } })) }
       const answer = isStayRoomAccessibilityFeature(feature) ? room.accessibility.find(entry => entry.feature === feature) : undefined
       if (!answer) throw new HTTPError({ statusCode: 404, message: 'Accessibility feature not found' })
-      return { ...roomForm(definitions[answer.feature].label, accessibilityFields(answer, definitions[answer.feature], room.photo_ids), { accessibility: { feature: answer.feature } },
+      return { ...roomForm(definitions[answer.feature].label, accessibilityFields(answer, definitions[answer.feature], `${roomBase}/add`, room.photo_ids), { accessibility: { feature: answer.feature } },
         { lead: definitions[answer.feature].description }), commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
         base: { expected_details_version: room.details_version, accessibility: { feature: answer.feature } }, return_to: `${roomBase}/accessibility` } }
     }
@@ -341,7 +342,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     const answer = isStayHomeAccessibilityFeature(feature) ? answers.find(entry => entry.feature === feature) : undefined
     if (!answer) throw new HTTPError({ statusCode: 404, message: 'Accessibility feature not found' })
     return { title: definitions[answer.feature].label, lead: definitions[answer.feature].description, presentation: dashboardPresentation, rows: [], save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
-      fields: accessibilityFields(answer, definitions[answer.feature]),
+      fields: accessibilityFields(answer, definitions[answer.feature], `${base}/photo/add`),
       commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/accessibility?org=${encodeURIComponent(slug)}`, method: 'PATCH',
         base: { updated_at: product.updated_at, accessibility: { feature: answer.feature } }, return_to: `${base}/accessibility` } }
   }

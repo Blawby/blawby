@@ -5,7 +5,7 @@ import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRe
 import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { DialogsHidden, InModal, ModalScope, dialogOpen, useScopeModalShown } from '../Dialog'
-import { CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
@@ -257,18 +257,17 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   }), [host, key, documentPath, titled, level.tab, arrivingDocument, store, writer, whenShown])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
-  // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).
-  // Below three, a row opened from its list keeps the list beside it, so the third pane waits to be asked for.
   // The width is read as the row opens.
-  const opensBeside = (to: string) => widthNow('lg') && (widthNow('wide') || !fromList || resolveDashboardRoute(to)?.thirdPane !== true)
+  const besideAt = (to: string) => widthNow('lg') ? besideTarget(level, to, widthNow('wide'), fromList) : undefined
   const create = head && reported.current && !head.stale ? head.create_open : undefined
   const target = create ?? (head && reported.current && !head.stale && dashboardAutoOpens(level, url) ? head.auto_open : undefined)
   const been = useRef(false)
   if (!addressed) been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
-  const openTarget = (target: string) => {
+  const openTarget = (opens: string) => {
     if (query.has('editMode') || level.autoOpenOnce && been.current) return
-    if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
+    const target = create ? opens : besideAt(opens)
+    if (!target || target.split('?')[0] === level.path) return
     const beside = resolveDashboardRoute(target)
     if (beside?.thirdPane) store.openBeside(beside.documentPath)
     openingFrom(level, target)

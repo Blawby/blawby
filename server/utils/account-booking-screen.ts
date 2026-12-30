@@ -113,8 +113,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     shortcut('checking_out', t('checkout_details'), 'i-lucide-door-open', t('how_to_check_out'), 'checking_out')
     shortcut('support', t('get_help'), 'i-lucide-life-buoy', undefined, 'support')
     return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows, ...(itinerary ? { itinerary } : {}), ...(gallery.length ? { gallery: { label: t('photos'), urls: gallery, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
-      groups: ['summary', 'changes', 'when', 'shortcuts', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'checking_out', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
-      back_to: ACCOUNT_ACTIVITY_PATH }
+      groups: ['summary', 'changes', 'when', 'shortcuts', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'checking_out', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })) }
   }
 
   if (isStay) {

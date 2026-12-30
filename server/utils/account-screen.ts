@@ -49,9 +49,10 @@ function accountText(locale: string) {
   return (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
 }
 
-/** The row an availability screen opens beside it on a wide screen, as a suffix of its path: hours, then their timezone; a profile, its name. */
+/** The row an availability screen opens beside it on a wide screen, as a suffix of its path: the hours open their timezone. Its menu opens nothing,
+ * so Hours, Time off, the public profile and Google Calendar stay in reach at every width, as a workspace's Availability. */
 export function availabilityOpens(section?: string, concern?: string) {
-  return !section ? '/hours' : concern ? undefined : section === 'hours' ? '/hours/timezone' : section === 'profile' ? undefined : undefined
+  return section === 'hours' && !concern ? '/hours/timezone' : undefined
 }
 
 export function accountAvailabilityScreen(
@@ -76,7 +77,7 @@ export function accountAvailabilityScreen(
   const dayHours = (weekday: number) => schedule?.weekly
     ? schedule.weekly.filter(slot => slot.weekday === weekday).map(slot => `${formatTime(slot.start, locale)} – ${formatTime(slot.end, locale)}`).join(', ') || t('unavailable') : t('not_set')
   if (!section) {
-    return { ...document, back_to: calendarReturn, auto_open: destination(availabilityOpens()!),
+    return { ...document, back_to: calendarReturn,
       groups: [{ id: 'availability', label: t('availability') }, { id: 'profile', label: t('account_profile') }, { id: 'connect', label: t('calendar') }],
       rows: [
         // The week is read where the profile is reviewed, as each day's hours under the time zone it is kept in.
@@ -328,7 +329,7 @@ function accountActivityScreen(activities: AccountActivityItem[], range: Account
       id: `${item.kind}-${item.id}`, group, label: item.title, ...(date === null ? { local_timestamp: { at: item.created_at, locale } } : {}), lines: [date, item.organization_name, range === 'cancelled' ? platformText(locale, 'cms.cancelled') : status].filter((line): line is string => Boolean(line)),
       image: item.image_url, image_fit: 'cover', icon: item.kind === 'payment' ? 'i-lucide-receipt' : 'i-lucide-calendar-days',
       symbol: item.kind === 'payment' ? 'receipt' : 'calendar',
-      to: accountActivityPath(item.kind, item.id), native: 'account-record',
+      to: accountActivityPath(item.kind, item.id, range), native: 'account-record',
       query: item.kind === 'payment' ? { payment_id: item.id } : item.conversation_id
         ? { conversation_id: item.conversation_id } : { booking_id: item.booking_id! },
     }

@@ -215,6 +215,11 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),
   account('activity/cancelled', 'account-activity-cancelled', { index: true, meta: { dashboardFrame: true } }),
   account('activity/upcoming', 'account-activity-upcoming', { index: true, meta: { dashboardFrame: true } }),
+  // A visit opened from Upcoming or Cancelled stays beside that list, and returns to it.
+  ...(['upcoming', 'cancelled'] as const).flatMap(list => [
+    account(`activity/${list}/:kind/:id`, 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay'] } }),
+    account(`activity/${list}/:kind/:id/agreement/sign`, 'account-agreement-sign-panel', { component: 'agreement-sign' }),
+  ]),
   account('calendar', 'account-calendar', { index: true, column: 'record', blank: true, endpoint: '/api/account/agenda', take: ['path=@fullpath'], meta: { tab: 'calendar' } }),
   account('calendar/:day', 'account-calendar-day', { index: true, column: 'leaf', endpoint: '/api/account/agenda', take: ['path=@fullpath'] }),
   account('profile', 'account-profile', { index: true, blank: true, meta: { tab: 'menu', back: 'menu' } }),

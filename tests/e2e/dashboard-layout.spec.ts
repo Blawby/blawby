@@ -5947,16 +5947,18 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   const read = bookings.find(booking => booking.product_id === tenant.products['cabin-05']!.id)!.conversation_id!
   // A clean's row: the home and the stay's dates, the work as its title, then its checkout.
   const nadia = bookings.find(booking => booking.product_id === tenant.products['cabin-60']!.id)!
-  const unread = page.getByRole('link', { name: 'Clean up after Nadia’s group of 2: unread', exact: true })
+  // The job is addressed to its cleaner, so it is not unread to the host signed in here.
+  const clean = page.getByRole('link', { name: 'Clean up after Nadia’s group of 2', exact: true })
   const expectCleanRow = async () => {
-    await expect(unread.locator('[data-testid^="inbox-home:"]')).toHaveText('Cabin 60')
-    await expect(unread.locator('[data-testid^="inbox-when:"]')).toHaveText(`· ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
-    await expect(unread.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
-    await expect(unread.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
+    await expect(clean.locator('[data-testid^="inbox-home:"]')).toHaveText('Cabin 60')
+    await expect(clean.locator('[data-testid^="inbox-when:"]')).toHaveText(`· ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
+    await expect(clean.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
+    await expect(clean.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
   }
-  await page.goto(`/dashboard/${tenant.slug}/messages?kind=all`)
   // A job of a home with no photo draws its art, which the page asks for before the app runs.
+  await page.goto(`/dashboard/${tenant.slug}/messages?kind=jobs`)
   await expect(page.locator('head link[rel="preload"][as="image"][href="/images/empty-states/homes.webp"]')).toHaveCount(1)
+  await page.goto(`/dashboard/${tenant.slug}/messages?kind=all`)
   const rows = page.locator('[data-testid^="inbox-open:"]')
   await expect(rows.first()).toBeVisible()
   while (await page.getByTestId('inbox-more').count()) {
@@ -5985,7 +5987,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
     await page.getByTestId('inbox-more').dispatchEvent('click')
     await expect.poll(() => rows.count()).toBeGreaterThan(count)
   }
-  await expectCleanRow()
+  await expect(clean).toHaveCount(0)
   await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
   await page.getByTestId('inbox-filter-all').dispatchEvent('click')
@@ -6000,11 +6002,11 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await page.screenshot({ path: testInfo.outputPath('messages-jobs-375.png') })
   await page.getByTestId('inbox-filter-team').click()
   await expect(page).toHaveURL(`/dashboard/${tenant.slug}/messages?kind=team`)
-  await expect(unread).toHaveCount(0)
+  await expect(clean).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('messages-team-375.png') })
   // A clean's conversation says who is in it, and who can be added.
   await page.getByTestId('inbox-filter-jobs').click()
-  await unread.click()
+  await clean.click()
   await page.getByRole('button', { name: 'Details', exact: true }).click()
   // A trial click waits until the sheet has stopped moving.
   await page.getByTestId('conversation-details').getByText('Mute this conversation', { exact: true }).click({ trial: true })

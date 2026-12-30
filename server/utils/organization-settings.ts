@@ -532,10 +532,6 @@ async function attemptOrganizationUpdate(
     setParts.push('status = ?')
     params.push(canonicalStatus)
     guards.push("status <> 'suspended'")
-    if (canonicalStatus === 'active') {
-      guards.push('onboarding_status = ?')
-      guardParams.push(organization.onboarding_status)
-    }
   }
   if (updates.seo_title !== undefined) {
     setParts.push('seo_title = ?')

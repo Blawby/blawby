@@ -283,8 +283,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('button', { name: 'Make public', exact: true })).toHaveCount(0)
   await captureWholePage(page, info.outputPath('website-unfinished-status-375.png'))
   await page.setViewportSize(viewport)
-
-  await page.goto('/dashboard/onboarding')
+  await page.getByRole('link', { name: 'Continue website setup', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/dashboard/onboarding' && url.searchParams.get('draft') === initialDraft.draft_id)
   await expect(step(6)).toBeVisible()
   const competingSave = await page.request.post('/api/dashboard/onboarding/drafts/active', {
     data: {

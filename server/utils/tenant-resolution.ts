@@ -39,7 +39,7 @@ import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/serv
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
-import { publicBaseColumns, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
+import { publicBaseColumns, publicTenantVisibilitySql, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
 import { preparePublicProductAvailability, type PublicAvailabilityRead } from '~/server/utils/public-session-booking'
@@ -123,7 +123,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   }
 
   const authorized = { query: `SELECT o.id ${selection}
-    AND o.status = 'active' AND o.onboarding_status = 'active' LIMIT 1`, params: parameters }
+    AND ${publicTenantVisibilitySql('o', false)} LIMIT 1`, params: parameters }
   const tenantScope = { query: `(${authorized.query})`, params: authorized.params }
   const path = normalizedPath(event.url.pathname)
   if (event.method === 'POST') {
@@ -344,7 +344,7 @@ function platformTenantQuery() {
       LEFT JOIN organization_domains canonical
         ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
       WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
-        AND o.status = 'active' AND o.onboarding_status = 'active'
+        AND ${publicTenantVisibilitySql('o', false)}
       LIMIT 1
     `, params: [...PLATFORM_THEME_IDS] }
 }
@@ -355,7 +355,7 @@ async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<Tena
     LEFT JOIN organization_domains canonical
       ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
     WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
-      AND o.status = 'active' AND o.onboarding_status = 'active'
+      AND ${publicTenantVisibilitySql('o', false)}
   `, [...PLATFORM_THEME_IDS])
 }
 

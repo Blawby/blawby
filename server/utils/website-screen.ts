@@ -26,6 +26,7 @@ import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/c
 import { formatTimestamp } from '~/utils/timezone'
 import { pageTasks, sectionCount } from '~/server/utils/page-screens'
 import { hasCompletedWebsiteSetup, isPublicWebsite, WEBSITE_ONBOARDING_PATH } from '~/shared/onboarding-flow'
+import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 
 
 /**
@@ -39,7 +40,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
   const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
   const domainsPlan = screen === 'preferences/domains' ? { domains: prepareOrganizationDomains({ sql: BATCH_VIEWER.organization }), plan: prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) } : undefined
   const redirectsPlan = screen === 'preferences/redirects' ? redirectsQuery({ sql: BATCH_VIEWER.organization }) : undefined
-  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : [], ...redirectsPlan ? [redirectsPlan] : []]
+  const draftPlan = screen === 'preferences/status' ? prepareActiveOnboardingDraft({ query: BATCH_VIEWER.user }, true) : undefined
+  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : [], ...redirectsPlan ? [redirectsPlan] : [], ...draftPlan ? [draftPlan.query] : []]
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
   // The index opens the site's pages beside it.
   const opens = screen === 'index' ? `${website}/pages` : undefined
@@ -340,9 +342,12 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const back = openedFrom(slug, typeof from === 'string' ? from : undefined) ?? preferences
         const base = { presentation: dashboardPresentation, fields: [], rows: [], fit_sheet: true as const, back_to: back }
         if (settings.status === 'suspended') return { ...base, title: t('status'), lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') }
-        // Until setup is finished the address answers nobody, and Live or Draft changes nothing a visitor sees.
-        if (!hasCompletedWebsiteSetup(settings)) return { ...base, title: t('setup_not_finished'), lead: t('finish_setting_up_your_website_before_publishing'),
-          rows: [{ id: 'website-setup', label: t('account_continue_website_setup'), icon: 'i-lucide-arrow-right', to: WEBSITE_ONBOARDING_PATH }] }
+        if (!hasCompletedWebsiteSetup(settings)) {
+          const draft = draftPlan!.read(extraRows[0]!)
+          return { ...base, title: t('setup_not_finished'), lead: t('finish_setting_up_your_website_before_publishing'),
+            rows: draft?.organization_id === settings.id && draft.status === 'active'
+              ? [{ id: 'website-setup', label: t('account_continue_website_setup'), icon: 'i-lucide-arrow-right', to: `${WEBSITE_ONBOARDING_PATH}?${new URLSearchParams({ draft: draft.id })}` }] : [] }
+        }
         const published = isPublicWebsite(settings)
         if (published && from === 'today') return { ...base, title: t('website'), redirect_to: back }
         return { ...base,

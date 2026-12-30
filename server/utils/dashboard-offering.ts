@@ -203,13 +203,12 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     }
     if (manages) field_documents.kind = form(t('type'), [{ key: 'kind', label: t('type'), kind: 'radio', value: product.kind,
       choices: editableProductKinds(product.kind, offered).map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value], ...kindChoice(value) })),
-    }], t('choose_what_customers_are_buying_each_type_has_its_own_useful_details'))
+    }])
     const canPublish = wide && manages
     const acceptsBookings = Boolean(booking) || experience || product.kind === 'table'
     const availabilityLabel = t(service ? 'accept_consultation_requests' : acceptsBookings ? 'accept_bookings' : 'accept_orders')
     if (canPublish) field_documents['publication/visibility'] = form(t('status'), [{
       key: 'published', label: t('published'), kind: 'toggle', value: String(published),
-      hint: t(service ? 'clients_can_find_this_offering_on_your_website' : 'customers_can_find_this_offering_on_your_website'),
     }], t(service ? 'choose_whether_clients_can_see_this_offering_on_your_website' : 'choose_whether_customers_can_see_this_offering_on_your_website'), {
       path: endpoint + '/publication', method: 'PUT', body: undefined,
     }, false)

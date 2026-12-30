@@ -248,8 +248,11 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
  * `field` marks a field of the product (read at the catalog's location scope) rather than a screen of the stay listing.
  */
 /** `frame` takes the whole frame, as Vue's photo grids did, stepping the editor aside. */
-/** `under`: the product screen a leaf opens beside when a shorter path of its own would name another screen. */
-export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf' | 'frame'; under?: string }
+/** `under` names a parent in the URL's path. `openedFrom` accepts a same-product index from the URL's `from` query. */
+export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf' | 'frame'; under?: string; openedFrom?: { indexes: readonly string[]; parent?: true } }
+
+const listingPhotoIndexes = ['product-all-photos', 'product-additional-photos']
+const photoGridIndexes = [...listingPhotoIndexes, 'product-photo-room-index']
 
 export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'accessibility', id: 'product-accessibility', index: true },
@@ -302,12 +305,12 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'order-url', id: 'product-order-url', field: true },
   { path: 'page', id: 'product-page' },
   { path: 'photo', id: 'product-photo', index: true },
-  { path: 'photo/add', id: 'product-photo-add' },
+  { path: 'photo/add', id: 'product-photo-add', openedFrom: { indexes: listingPhotoIndexes, parent: true } },
   { path: 'photo/additional-photos', id: 'product-additional-photos', index: true, column: 'frame' },
   { path: 'photo/gallery/add', id: 'product-gallery-add' },
   { path: 'photo/photos', id: 'product-all-photos', index: true, column: 'frame' },
-  { path: 'photo/photos/:photo_id', id: 'product-photo-detail', index: true },
-  { path: 'photo/photos/:photo_id/room', id: 'product-photo-room' },
+  { path: 'photo/photos/:photo_id', id: 'product-photo-detail', index: true, openedFrom: { indexes: photoGridIndexes, parent: true } },
+  { path: 'photo/photos/:photo_id/room', id: 'product-photo-room', openedFrom: { indexes: photoGridIndexes } },
   { path: 'photo/rooms/:room_id', id: 'product-photo-room-index', index: true, column: 'frame' },
   { path: 'photo/rooms/:room_id/accessibility', id: 'product-room-accessibility', index: true },
   { path: 'photo/rooms/:room_id/accessibility/:feature', id: 'product-room-accessibility-feature' },

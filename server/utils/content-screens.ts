@@ -188,7 +188,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const publishable = review.status !== 'private'
     return { title: t('review_from_value_1', { value_1: review.author_name?.trim() || unnamed }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
       lead: `${stars(review)} · ${formatTimestamp(review.created_at, locale, organization.timezone, { dateStyle: 'medium' })}`, groups: [{ id: 'main', label: '' }],
-      fields: publishable ? [{ key: 'status', label: t('status'), hint: t('a_published_review_appears_on_your_site_a_draft_review_is_hidden'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
+      fields: publishable ? [{ key: 'status', label: t('status'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
         choices: [...(review.source !== 'airbnb' || showAirbnb ? [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }] : []),
           { value: 'rejected', label: t('draft'), description: t('hidden_from_your_site') }] }] : [],
       ...(publishable ? { save_label: t('save'), commit: { kind: 'submit_request' as const, path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/reviews/${encodeURIComponent(review.id)}`, method: 'PATCH' as const, return_to: `${base}${tail}` } } : {}),
@@ -235,7 +235,7 @@ function careersPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const status = (next: 'published' | 'closed'): CatalogRow => ({ id: next, label: t(next === 'closed' ? 'close_listing' : job!.status === 'closed' ? 'reopen_listing' : 'publish_listing'),
       action: { kind: 'request', label: t(next === 'closed' ? 'close_listing' : job!.status === 'closed' ? 'reopen_listing' : 'publish_listing'), return_to: base,
         requests: [{ path: `${api}/${encodeURIComponent(job!.id)}/status${org}`, method: 'PATCH', body: { updated_at: job!.updated_at, status: next } }] } })
-    return { title: job?.title ?? t('add_a_job'), lead: t('create_a_clear_role_listing_applicants_will_contact_your_team_through_the_existing_inbox'), presentation: dashboardPresentation, back_to: base,
+    return { title: job?.title ?? t('add_a_job'), presentation: dashboardPresentation, back_to: base,
       fields: [
         { key: 'job.title', label: t('job_title'), kind: 'text', value: job?.title ?? '', trim: true, max_length: 150 },
         { key: 'job.slug', label: t('url_slug'), hint: t('your_public_listing_will_be_at_value_1', { value_1: careerJobPath(job?.slug || 'job-title') }), kind: 'text', value: job?.slug ?? '', trim: true, max_length: CAREER_JOB_SLUG_MAX_LENGTH },

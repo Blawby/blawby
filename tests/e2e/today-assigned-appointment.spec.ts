@@ -182,7 +182,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     // Server-rendered editors return the access decision in the document response.
     expect((await memberPage.goto(new URL(`${productPath}/page`, baseURL!).toString()))?.status()).toBe(404)
     await expect(memberPage.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
-    await expect(memberPage.getByRole('link', { name: 'Edit page content', exact: true })).toHaveCount(0)
+    await expect(memberPage.locator('#dashboard-panel-product-page')).toHaveCount(0)
+    await expect(memberPage.locator(`a[href="${DASHBOARD}/website/pages/${product.page!.id}"]`)).toHaveCount(0)
     expect((await memberPage.goto(new URL(`${productPath}/description?editMode=preview&previewViewport=desktop`, baseURL!).toString()))?.status()).toBe(200)
     await expect(memberPage.getByRole('dialog', { name: 'Legal Services preview', exact: true }).getByText('Your role does not have access to website previews.', { exact: true })).toBeVisible()
     await expect(memberPage.getByTestId('content-preview-frame')).toHaveCount(0)

@@ -2673,9 +2673,10 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.equal(detail.rows.find(row => row.id === 'state')?.lines, undefined)
     const ledger = (doc: typeof detail) => doc.rows.filter(row => row.group === 'payments' && row.value).map(row => [row.label, row.value])
     assert.deepEqual(ledger(detail), [['Amount paid', '$450.00'], ['Service fee', '-$13.35'], ['Total (USD)', '$436.65']])
-    // The refund form introduces its note without a lead paragraph.
+    // The label names the recipient of the refund note.
     const form = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'refund', { payment: 'family-paid' }))
-    assert.deepEqual([form.lead, form.fields.find(field => field.key === 'note')?.hint], [undefined, 'Let them know why you’re sending money.'])
+    const note = form.fields.find(field => field.key === 'note')
+    assert.deepEqual([form.lead, note?.label, note?.hint], [undefined, 'Note to Priya', undefined])
     // Two months of rent on one lease with no last month read as two different payments wherever money is listed or given back.
     const villa = await home(db, env, { name: 'Villa', location: 'lake-site' })
     await updateStayHome(env, db, manager, villa.id, { timezone: 'UTC' }, 'en')
@@ -2796,16 +2797,16 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     }
     const homePath = `/api/dashboard/stay-homes/${cabin.id}`
     const emptyDiscounts = await readStaySettings('', 'discounts')
-    assert.deepEqual(emptyDiscounts.rows.map(row => [row.id, row.summary, row.value]), [
-      ['weekly', 'For 7 nights or more', undefined],
-      ['monthly', 'For 28 nights or more', undefined],
-      ['last-minute', 'For guests who book close to arrival', undefined],
-      ['early-bird', 'For guests who book well ahead of arrival', undefined],
-      ['trip-length', 'For guests who book longer stays', undefined],
+    assert.deepEqual(emptyDiscounts.rows.map(row => [row.id, row.label, row.summary, row.value]), [
+      ['weekly', 'Weekly discount', 'For 7 nights or more', undefined],
+      ['monthly', 'Monthly discount', 'For 28 nights or more', undefined],
+      ['last-minute', 'Last-minute discount', undefined, undefined],
+      ['early-bird', 'Early-bird discount', undefined, undefined],
+      ['trip-length', 'Length-of-stay discount', undefined, undefined],
     ])
     for (const card of emptyDiscounts.rows.filter(row => row.id === 'last-minute' || row.id === 'early-bird')) {
       const empty = await readStaySettings('/' + card.id, 'discounts')
-      assert.equal(empty.lead, card.summary)
+      assert.equal(empty.lead, undefined)
       assert.deepEqual(empty.rows.map(row => row.label), ['Add discount'])
     }
 

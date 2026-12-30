@@ -305,8 +305,9 @@ const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'ac
 /** Whether a screen under a product's editor is one of its field documents: an offering's own field, or a home's listing leaf of that name. */
 export const productFieldScreen = (screen: string) => match(tables.products, '/' + screen)?.entry.field === true
 
-/** `under` names the level a screen opens beside, or with null none, and `over` names its explicit dismiss address and, for a fixed sheet, its backdrop. */
-interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string | null; over?: string }
+/** `under` names the level a screen opens beside, or with null none. `over` names an explicit dismiss address and, for a fixed sheet or
+ * when `fromParent` is set, supplies the ancestor panes. */
+interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string | null; over?: string; fromParent?: true }
 
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
 // No location is the whole organization; online is a booking scope, never a location id.
@@ -344,9 +345,16 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const screen = found.entry
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
-  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const } }
+  const opener = screen.openedFrom && openedFrom(slug, context.query.from)
+  const prefix = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+  const openerScreen = opener?.startsWith(prefix + '/') && match(tables.products, opener.split('?')[0]!.slice(prefix.length))
+  const from = openerScreen && screen.openedFrom?.indexes.includes(openerScreen.entry.id) ? opener : undefined
+  const over = screen.openedFrom?.parent && from
+  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const },
+    ...over && { query: ['from'] } }
   // A field document is drawn at the place the editor is scoped to.
-  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags, ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` } }
+  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null, from?.split('/').slice(3).join('/')), slug), flags,
+    ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` }, ...over && { over, fromParent: true as const } }
 }
 
 /** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. A sheet stands over one screen: what that screen was itself opened from is left behind. */
@@ -513,12 +521,12 @@ function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardL
       if (length === segments.length) return []
       continue
     }
-    const { route, flags, under, over } = resolved
+    const { route, flags, under, over, fromParent } = resolved
     // A screen whose path ends in optional params is one level at every length of it.
     if (levels[0]?.id === flags.id) continue
     const beside = length === segments.length && (flags.thirdPane || flags.id === 'organization-upgrade') && target.searchParams.get('pane') === 'beside'
     levels.unshift({ ...route, ...flags, path, ...beside && { index: true, beside: true as const, query: [...flags.query ?? [], 'pane'] }, ...over !== undefined && { over } })
-    if (flags.sheet && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
+    if ((flags.sheet || fromParent) && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
     for (const key of flags.query ?? []) target.searchParams.delete(key)
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under === null) break

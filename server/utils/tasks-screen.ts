@@ -240,6 +240,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const api = `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}`
   const detail = `${tasksPath(slug)}/${encodeURIComponent(task.id)}`
   const here = withQuery(detail, detailQuery)
+  const openThread = (path: string) => withQuery(path, { back: here })
   const unavailable = () => new HTTPError({ statusCode: 404, message: 'This task cannot be changed that way' })
   const form = (title: string, saveLabel: string, fields: CatalogField[], method: 'POST' | 'PATCH', path: string, base?: Record<string, unknown>): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields, save_label: saveLabel, cancel_label: t('cancel'), back_to: here, desktop_cancel: true,
@@ -253,7 +254,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
     if (!task.can[leaf]) throw unavailable()
     if (leaf === 'complete' && task.checklist) {
       if (!outcomeConversation) throw new HTTPError({ statusCode: 409, message: t('task_conversation_unavailable'), data: { code: 'JOB_CONVERSATION_PENDING' } })
-      return { title: task.title, presentation: dashboardPresentation, rows: [], fields: [], redirect_to: outcomeConversation }
+      return { title: task.title, presentation: dashboardPresentation, rows: [], fields: [], redirect_to: openThread(outcomeConversation) }
     }
     const title = leaf === 'complete' ? task.title : dismissLabel
     const label = leaf === 'complete' ? platformText(locale, 'cms_metadata.today.mark_as_done') : dismissLabel
@@ -314,10 +315,10 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const openBooking = (key: 'open_booking' | 'open_the_reservation') => platformText(locale, `cms_metadata.today.${organization.vertical === 'service' ? 'open_the_consultation' : key}`)
   const opens = task.kind === 'booking_change' && task.starts_at !== null ? openBooking('open_booking') : task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
     : opensConversation ? t(outcomeConversation ? 'guest_conversation' : 'open_conversation') : asksForContact(task) ? platformText(locale, 'cms_metadata.today.add_email') : openBooking('open_the_reservation')
-  if (task.path) items.push({ id: 'record', label: opens, to: task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
+  if (task.path) items.push({ id: 'record', label: opens, to: opensConversation ? openThread(task.path) : task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
     : { group: 'links', pill_action: true as const, icon: task.kind === 'order_fulfillment' ? 'i-lucide-package' : opensConversation ? 'i-lucide-message-circle' : 'i-lucide-calendar' } })
   const conversation = outcomeConversation ?? subjectConversation
-  if (conversation && conversation !== task.path) items.push({ id: 'conversation', label: t('open_conversation'), group: 'links', to: conversation, pill_action: true, icon: 'i-lucide-message-circle' })
+  if (conversation && conversation !== task.path) items.push({ id: 'conversation', label: t('open_conversation'), group: 'links', to: openThread(conversation), pill_action: true, icon: 'i-lucide-message-circle' })
   if (!outcomeConversation && awaitingFirstPost && task.assignee && task.confirmation?.state !== 'offered') {
     info('links', 'job-conversation-unavailable', t('task_conversation_unavailable'))
   }
@@ -338,7 +339,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
     // Until a clean is accepted, accepting it is its button.
     const place = task.can.accept ? {} : next
     if (!task.checklist) leafRow('complete', label, place)
-    else if (outcomeConversation) act('complete', label, { ...place, to: outcomeConversation })
+    else if (outcomeConversation) act('complete', label, { ...place, to: openThread(outcomeConversation) })
   }
   if (task.can.edit || task.can.assign) leafRow('edit', t('edit_task'))
   if (task.can.decline) leafRow('decline', t('can_t_do_it'))

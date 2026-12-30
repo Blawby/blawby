@@ -69,7 +69,7 @@ export const PLAN_DEFINITIONS = Object.freeze([
   },
   {
     name: 'Business',
-    description: 'Everything in Growth, plus online payments, direct stay booking, Google Calendar sync, Airbnb sync and Google Ads campaigns run from your dashboard and ChatGPT.',
+    description: 'Everything in Growth, plus online payments, direct stay booking, Google Calendar sync, Airbnb and Vrbo sync and Google Ads campaigns run from your dashboard and ChatGPT.',
     planId: 'business',
     amountCents: PAID_PLAN_PRICES.business.monthly,
     highlighted: false,
@@ -84,7 +84,7 @@ export const PLAN_DEFINITIONS = Object.freeze([
       'Ad spend, clicks, impressions and conversions in your analytics',
       '10% of monthly ad spend for campaigns we manage.',
       'Google Calendar sync: busy times are booked out; bookings reach your calendar',
-      'Airbnb sync: listings, stays, rates and availability stay in step with Airbnb',
+      'Airbnb and Vrbo sync: stays, rates and availability stay in step',
     ],
   },
   // What a plan subscription bills by its Stripe meter, each a product of its own family.

@@ -27,7 +27,7 @@ function readAppearance() {
 
 function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
-  const refresh = new Set<() => void>()
+  const refresh = new Set<(home?: string) => void>()
   const deviceListeners = new Set<() => void>()
   let connected = false
 
@@ -66,7 +66,7 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
     connected = true
     const subscription = Brownfield.addMessageListener(message => {
       if (message.hostId !== hostId) return
-      if (message.type === 'refresh') { refresh.forEach(fn => fn()); return }
+      if (message.type === 'refresh') { refresh.forEach(fn => fn(message.product_id)); return }
       if (message.type === 'notificationChanged') { deviceListeners.forEach(fn => fn()); return }
       if (message.type !== 'response') return
       const waiter = pending.get(message.id)

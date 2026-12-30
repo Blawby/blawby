@@ -1804,8 +1804,8 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
 
 /**
  * The line a job's answer writes into the conversation that carries the job now, for the batch that
- * changes the task. For an offered job claimed by its holder before posting, the first assignment
- * post includes the acceptance.
+ * changes the task, addressed to everyone else in it. For an offered job claimed by its holder before
+ * posting, the first assignment post includes the acceptance.
  */
 async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
   const { query, params } = assigneeJobConversationQuery(viewer, task.id)
@@ -1816,9 +1816,16 @@ async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, 
     if (!thread) jobConversationPending()
     conversationId = thread.id
   }
-  return messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
+  const entry = messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
-    payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } }).queries
+    payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } })
+  // Addressed in the same batch to the seats of the conversation the answer landed in.
+  return [...entry.queries, {
+    query: `UPDATE messages SET payload_json = json_set(payload_json, '$.to', json((SELECT json_group_array(seat.user_id) FROM conversation_participants seat
+        WHERE seat.conversation_id = messages.conversation_id AND seat.role = 'member' AND seat.user_id IS NOT ?)))
+      WHERE id = ?`,
+    params: [viewer.principal.userId, entry.id],
+  }]
 }
 
 /** Accept a clean given to you, or take one offered to the home's cleaners. */

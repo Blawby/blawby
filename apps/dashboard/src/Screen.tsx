@@ -91,8 +91,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       seededScope.current = undefined
       void refresh()
     }
-    const unsubscribe = host.subscribeRefresh(() => void refresh())
-    return () => { latest.current++; unsubscribe() }
+    // A signal that arrives during a read is read once, when that read ends.
+    let subscribed = true, reading = false, stale = false
+    async function signalled() {
+      if (reading) { stale = true; return }
+      reading = true
+      do { stale = false; await current.current.refresh() } while (stale && subscribed)
+      reading = false
+    }
+    const unsubscribe = host.subscribeRefresh(() => void signalled())
+    return () => { subscribed = false; latest.current++; unsubscribe() }
   }, [host, refresh])
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds

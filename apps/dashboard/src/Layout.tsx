@@ -179,6 +179,9 @@ export function Layout(props: Props) {
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]} numberOfLines={s.max_lines}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+  // A row of filters stays on one line and scrolls sideways when it is wider than the screen.
+  if (node.kind === 'row' && node.role === 'tablist') return <ScrollView {...aria} horizontal showsHorizontalScrollIndicator={false}
+    style={{ flexGrow: 0, width: frame.width, maxWidth: '100%' }} contentContainerStyle={[frame, { flexDirection: 'row', flexWrap: 'nowrap', width: undefined }]}>{children}</ScrollView>
   const closeSearch = searchToggle?.action
   return <View {...aria} style={layout} {...(Platform.OS === 'web' && closeSearch && {
     onKeyDownCapture(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {

@@ -147,6 +147,8 @@ test('members talk in team conversations, see unread state and receive recorded 
 
     // A stay conversation needs a stay the caller can see: a member sees only the homes they look after.
     await assert.rejects(createTeamThread(env, db, cleaner, { member_user_ids: ['owner'], booking_id: stay.id }), refused(404, 'BOOKING_NOT_FOUND', 'booking_id'))
+    // The cleaner role reads stays through its cleaning calendar; one outside it is not found, as for any member.
+    await assert.rejects(createTeamThread(env, db, principal('cook', 'cleaner'), { member_user_ids: ['owner'], booking_id: stay.id }), refused(404, 'BOOKING_NOT_FOUND', 'booking_id'))
     await updateStayHome(env, db, manager, cabin.id, { assigned_member_id: 'm-owner' })
     assert.equal((await listStayHomes(db, manager)).find(home => home.product_id === cabin.id)?.assigned_member_id, 'm-owner', 'an owner can hold explicit business responsibility')
     await assert.rejects(updateStayHome(env, db, manager, cabin.id, { assigned_member_id: 'm-outsider' }), refused(422, 'INVALID_RESPONSIBILITY', 'assigned_member_id'))

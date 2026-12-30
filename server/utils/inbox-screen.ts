@@ -147,10 +147,10 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   if (scope) {
     const kinds = [{ label: 'All', value: undefined }, { label: scope.vertical === 'service' ? 'Clients' : 'Guests', value: 'guests' },
       ...(scope.hosts_stays ? [{ label: 'Airbnb Support', value: 'support' }] : []), { label: 'Team', value: 'team' }]
-    header.push(group('row', 'inbox-filters', 'controls', [
-      ...kinds.map(({value, label: name}) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), selected: value === values.kind, action: target({kind:value}) })),
-      { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
-    ]))
+    header.push({ ...group('row', 'inbox-filters', 'controls', [
+      ...kinds.map(({value, label: name}) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), role: 'tab' as const, selected: value === values.kind, action: target({kind:value}) })),
+      { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), role: 'tab' as const, selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
+    ]), role: 'tablist', accessibility_label: 'Filter messages' })
   }
   const threads: Node[] = page.threads.map(thread => {
     const id = thread.id
@@ -175,14 +175,14 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
     ]), accessibility_label: thread.unread ? thread.title + ', unread' : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
-    if (scope) row.children!.push({
-      kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
-      accessibility_label: 'Actions for ' + thread.title, style: 'action', options: [
-      { label: thread.unread ? 'Mark as read' : 'Mark as unread', icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
-        action: { kind: 'submit', method: 'POST', endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread} } },
+    const options: NonNullable<Node['options']> = [
+      // A conversation with nothing from someone else for this reader (a job addressed to its cleaner) has nothing to mark.
+      ...(thread.unread || thread.markable ? [{ label: thread.unread ? 'Mark as read' : 'Mark as unread', icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
+        action: { kind: 'submit' as const, method: 'POST' as const, endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread} } }] : []),
       ...(current && !values.q ? [{label:'Archive', icon:'i-lucide-archive', symbol:'archivebox', action:{kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived:true}, expect:{archived:true}}}] : []),
-      ],
-    })
+    ]
+    if (scope && options.length) row.children!.push({ kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
+      accessibility_label: 'Actions for ' + thread.title, style: 'action', options })
     return row
   })
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]

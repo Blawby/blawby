@@ -24,7 +24,8 @@ export interface DashboardHost {
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
-  subscribeRefresh(listener: () => void): () => void
+  /** What the screen shows changed: one home's stays or nights when the host names it, otherwise anything. */
+  subscribeRefresh(listener: (home?: string) => void): () => void
   subscribeDevice(listener: () => void): () => void
 }
 export interface DashboardProps {

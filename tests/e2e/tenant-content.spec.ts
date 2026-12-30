@@ -530,8 +530,10 @@ test('public Q&A credits a guest question and omits the asker for an owner quest
     const question = (name: string) => page.getByRole('heading', { name, exact: true }).locator('..')
     await expect(question(ownerQuestion)).toBeVisible()
     await expect(question(ownerQuestion).getByText(/asked by/i)).toHaveCount(0)
-    await expect(question(guestQuestion).getByText(/asked by a diner/i)).toBeVisible()
-    await saveDashboardFixesEvidence(page, testInfo, 'website-qa-author-375.png', true)
+    const byline = question(guestQuestion).getByText(/asked by a diner/i)
+    await expect(byline).toBeVisible()
+    await byline.scrollIntoViewIfNeeded()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-qa-author-375.png')
   } finally {
     try {
       for (const id of ids) {
@@ -556,7 +558,7 @@ test('an HTML article opens formatted and a title change leaves its stored body 
   const read = async () => {
     const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: tenant.organizationId, post_id: slug } })
     expect(response.status(), await response.text()).toBe(200)
-    return mcpData<{ post: { id: string; title: string; updated_at: string; blocks: Array<{ id: string; type: string; data: { markdown: string } }> } }>(await response.json()).post
+    return mcpData<{ post: { id: string; title: string; updated_at: string; blocks: Array<{ id: string; type: string; updated_at: string; data: { markdown: string } }> } }>(await response.json()).post
   }
   try {
     await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
@@ -589,7 +591,10 @@ test('an HTML article opens formatted and a title change leaves its stored body 
       const saved = await read()
       const restored = await page.request.patch(endpoint, { data: { title: before.title, blocks: before.blocks, updated_at: saved.updated_at } })
       expect(restored.status(), await restored.text()).toBe(200)
-      expect(await read()).toMatchObject({ title: before.title, blocks: before.blocks })
+      const { post: { updated_at: restoredRevision } } = await restored.json() as { post: { updated_at: string } }
+      const wroteBody = saved.blocks[0]?.data.markdown !== before.blocks[0]?.data.markdown
+      const expectedBlocks = wroteBody ? before.blocks.map(block => ({ ...block, updated_at: restoredRevision })) : before.blocks
+      expect(await read()).toMatchObject({ title: before.title, updated_at: restoredRevision, blocks: expectedBlocks })
     }
   } finally { await release() }
 })

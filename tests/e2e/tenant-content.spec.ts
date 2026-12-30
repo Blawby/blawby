@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Request } from '@playwright/test'
 import { openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
@@ -434,24 +434,25 @@ test('dashboard search opens the signed-in business’s record', async ({ page, 
 
   // A refused sign-out leaves the Menu open and resumes the read that sign-out interrupted.
   const menu = (url: URL) => url.pathname === '/api/dashboard/menu' && url.searchParams.get('view') === 'screen'
-  const held = Promise.withResolvers<undefined>()
-  await page.route(menu, async route => { await held.promise; await route.continue() }, { times: 1 })
+  // The first request stalls at the route until the browser cancels it during sign-out.
+  const intercepted = Promise.withResolvers<Request>()
+  await page.route(menu, route => intercepted.resolve(route.request()), { times: 1 })
   await page.route('**/api/auth/sign-out', route => route.fulfill({ status: 500, json: { message: 'Sign-out diagnostic 500' } }), { times: 1 })
-  try {
-    await Promise.all([
-      page.waitForRequest(request => menu(new URL(request.url()))),
-      page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) }),
-    ])
-    const [resumed] = await Promise.all([
-      page.waitForResponse(response => menu(new URL(response.url()))),
-      asked.getByTestId('catalog-confirm').click(),
-      expect(page.getByText('That didn’t save. Try again.', { exact: true })).toBeVisible(),
-    ])
-    expect(resumed.status()).toBe(200)
-    await expect(page.getByTestId('app-failure')).toHaveCount(0)
-    await expect(page).toHaveURL(`/dashboard/${tenant.slug}/menu`)
-  } finally { held.resolve(undefined) }
+  const [pending] = await Promise.all([
+    intercepted.promise,
+    page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) }),
+  ])
+  const [resumed] = await Promise.all([
+    page.waitForResponse(response => menu(new URL(response.url()))),
+    page.waitForEvent('requestfailed', request => request === pending),
+    asked.getByTestId('catalog-confirm').click(),
+    expect(page.getByText('That didn’t save. Try again.', { exact: true })).toBeVisible(),
+  ])
+  expect(resumed.status()).toBe(200)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await expect(page).toHaveURL(`/dashboard/${tenant.slug}/menu`)
 
+  await expect(asked).toHaveCount(0)
   await page.getByRole('button', { name: 'Log out', exact: true }).click()
   await asked.getByTestId('catalog-confirm').click()
   await expect(page).toHaveURL(/\/login(\?|$)/)

@@ -19,9 +19,9 @@ type = "Data"
 globs = ["**/i18n/catalogs/*.json"]
 fallthrough = false
 
-# D1 lives in WNAM and every statement is a round trip to it. Smart placement
-# never moved execution (every request reported cf-placement local-*), so a
-# visitor paid 8-27 trans-continental hops per page. Run next to the database.
+# Every D1 batch is a round trip to the database's primary, so the Worker runs beside it.
+# Cloudflare moves a primary, so read `served_by_colo` before changing this. Production's
+# is in LAX (2026-12-30); gcp:us-west2 is Los Angeles.
 [placement]
 mode = "targeted"
 region = "gcp:us-west2"

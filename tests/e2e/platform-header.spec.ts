@@ -17,7 +17,22 @@ test('Blawby’s header shows its links only while they fit beside the account a
     return mcpData<T>(await response.json())
   }
   const settings = async () => (await call<{ settings: { navigation: Navigation; navigation_revision: string } }>('get_organization_settings')).settings
+  // A published language needs every header label in its Brand translation before the header may carry it.
+  const translation = async (locale: string): Promise<Record<string, unknown>> => {
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_resource_localization', args: { organization_id: organizationId, resource_type: 'organization', resource_id: organizationId, locale } })
+    expect(response.status()).toBe(200)
+    const body = await response.json()
+    if (body.result?.isError && JSON.stringify(body.result.content).includes('LOCALIZATION_NOT_FOUND')) return {}
+    return mcpData<{ localization: { values: Record<string, unknown> } }>(body).localization.values
+  }
   const store = async (navigation: Navigation) => {
+    const labels = navigation?.header.map(item => item.label) ?? []
+    const { locales } = await call<{ locales: Array<{ locale: string; is_source: boolean; status: string }> }>('list_organization_locales')
+    for (const { locale } of locales.filter(row => !row.is_source && row.status === 'published')) {
+      const values = await translation(locale)
+      const translated = { ...(values.navigation as Record<string, string> | undefined), ...Object.fromEntries(labels.map(label => [label, label])) }
+      await call('put_resource_localization', { resource_type: 'organization', resource_id: organizationId, locale, values: { ...values, navigation: translated } })
+    }
     const { navigation_revision } = await settings()
     await call('update_organization_settings', { navigation, expected_navigation_revision: navigation_revision })
   }

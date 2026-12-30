@@ -477,6 +477,7 @@
   "cms.agreement_from_listing": "Depuis l’annonce",
   "cms.agreement_host_last": "{name} (vous, en dernier)",
   "cms.agreement_not_signed": "Pas encore signé",
+  "cms.agreement_nothing_to_sign": "Il n’y a aucun accord à signer pour cette réservation.",
   "cms.agreement_open_failed": "Impossible d’ouvrir {agreement} ({status})",
   "cms.agreement_show_failed": "Impossible d’afficher {agreement}. Ouvrez le document avec Consulter le PDF.",
   "cms.agreement_sign_last": "Envoyez le contrat de cette réservation pour signature. Vous signez en dernier.",

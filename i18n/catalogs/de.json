@@ -477,6 +477,7 @@
   "cms.agreement_from_listing": "Aus dem Inserat",
   "cms.agreement_host_last": "{name} (Sie unterschreiben zuletzt)",
   "cms.agreement_not_signed": "Noch nicht unterschrieben",
+  "cms.agreement_nothing_to_sign": "Für diese Buchung gibt es keine Vereinbarung zu unterschreiben.",
   "cms.agreement_open_failed": "{agreement} konnte nicht geöffnet werden ({status})",
   "cms.agreement_show_failed": "{agreement} konnte nicht angezeigt werden. Öffnen Sie das Dokument über „PDF prüfen“.",
   "cms.agreement_sign_last": "Senden Sie die Vereinbarung dieser Buchung zur Unterschrift. Sie unterschreiben zuletzt.",

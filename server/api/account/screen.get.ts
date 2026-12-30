@@ -5,7 +5,6 @@ import { validatedInternalPath } from '~/shared/auth/return-target'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { accountScreenPane, readLoginMethods } from '~/server/utils/account-screen'
 import { readAccountPane } from '~/server/utils/dashboard-context'
-import { readAccountAgreementSign } from '~/server/utils/account-booking-screen'
 import { getAuthSession } from '~/server/utils/auth'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
@@ -28,12 +27,11 @@ export default defineHandler(async event => {
   const query = getQuery(event)
   const locale = applicationLocale(event)
   const view = screenView(query, locale)
-  if (query.path !== undefined && view !== undefined || view === 'account' || view === 'account-payments') {
+  if (query.path !== undefined && view !== undefined || view === 'account' || view === 'account-payments' || typeof view === 'string' && view.startsWith('booking-sign:')) {
     return jsonResponse(await readAccountPane(event, accountScreenPane(event, view as AccountScreenView, query.path !== undefined)), { headers: privateHeaders })
   }
   const session = await getAuthSession(event, env, { authoritative: true })
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, message: platformText(locale, 'cms.account_sign_in_required'), data: { code: 'AUTHENTICATION_REQUIRED' } })
-  if (typeof view === 'string' && view.startsWith('booking-sign:')) return jsonResponse(await readAccountAgreementSign(event, session.user, view.slice('booking-sign:'.length)), { headers: privateHeaders })
   if (view !== 'account-devices' && view !== 'account-login') {
     throw new HTTPError({ statusCode: 404, message: platformText(locale, 'cms.page_not_found'), data: { code: 'ACCOUNT_SCREEN_NOT_FOUND' } })
   }

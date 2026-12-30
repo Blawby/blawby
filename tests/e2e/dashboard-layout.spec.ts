@@ -18,6 +18,7 @@ import { formatCalendarDate, formatCalendarRange, localDateAt, localDateTimeToIn
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
 import { agreementScreenEndpoint } from '../../shared/catalog-routes'
+import { agreementScreenSchema } from '../../shared/booking-agreement-screen'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { formatMinorAmount, minorAmountToMajor } from '../../shared/prices'
 import { todayScreenResponseSchema } from '../../shared/today-screen'
@@ -1557,6 +1558,20 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await expect(trip).toHaveURL(upcoming)
     await expect(list.getByRole('tab', { name: 'Upcoming', exact: true, selected: true })).toBeVisible()
     await expect(row).toBeVisible()
+
+    const response = await trip.goto(`${reservation}/agreement/sign`)
+    expect(response?.status()).toBe(200)
+    const signPath = resolveDashboardRoute(`${reservation}/agreement/sign`)!.documentPath
+    const document = await trip.request.get(signPath)
+    expect(document.status()).toBe(200)
+    const empty = 'There’s no agreement to sign for this booking.'
+    const signing = agreementScreenSchema.parse(await document.json())
+    expect(signing).toMatchObject({ mode: 'sign', labels: { agreement_nothing_to_sign: empty } })
+    expect(signing.sign).toBeUndefined()
+    const payload = JSON.parse((await trip.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent())!) as { paint: { documents: Record<string, unknown> } }
+    expect(payload.paint.documents[signPath]).toEqual(signing)
+    await expect(trip.getByRole('heading', { name: empty, exact: true })).toBeVisible({ timeout: 5_000 })
+    await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-no-agreement-375.png') })
   } finally {
     await picture(null)
     await guest.close()
@@ -2588,6 +2603,60 @@ test('the Worker records a native Expo report with the app session', async ({ pa
   expect((await page.request.post(BROWSER_ERROR_PATH, { data: { ...payload, event_id: crypto.randomUUID() }, headers: { 'X-Blawby-App-Version': '99.0.0 (1)' } })).status()).toBe(400)
   const unsafe = { ...payload, event_id: crypto.randomUUID(), error_chain: [{ name: 'TypeError', message: 'private conversation text' }] }
   expect((await page.request.post(BROWSER_ERROR_PATH, { data: unsafe })).status()).toBe(400)
+})
+
+test('a host can change the amount requested from the reservation’s security deposit', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+  await page.setViewportSize(EVIDENCE_PHONE)
+  const calendar = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar` } })
+  expect(calendar.status()).toBe(200)
+  const inventory = catalogScreenDocumentSchema.parse(await calendar.json()).business_calendar?.operation
+  const booking = inventory?.kind === 'inventory' && inventory.scope?.all_homes_window.bookings.find(stay => stay.product_id === tenant.products['cabin-64']?.id)
+  if (!booking) throw new Error('The lodging fixture has no reservation for the deposit editor')
+
+  const reservation = bookingEditorPath(tenant.slug, booking.booking_id)
+  const deposit = `${reservation}/deposit`
+  const depositRow = page.getByTestId('catalog-deposit')
+  await open(page, reservation)
+  await depositRow.click()
+  await expect(page).toHaveURL(url => url.pathname === deposit)
+  const pane = page.locator('#dashboard-panel-booking-deposit')
+  const required = pane.getByTestId('catalog-required')
+  await expect(required.getByText('Amount you ask for', { exact: true })).toBeVisible()
+  await expect(required.getByText('No deposit', { exact: true })).toBeVisible()
+  const held = pane.getByTestId('catalog-held')
+  await expect(held.getByText('Held now', { exact: true })).toBeVisible()
+  await expect(held.getByText(formatMinorAmount(0, 'THB', 'en'), { exact: true })).toBeVisible()
+  await expect(pane.getByText('Nothing recorded yet.', { exact: true })).toBeVisible()
+  await expect(pane.getByRole('link', { name: 'Record money received', exact: true })).toBeVisible()
+  await required.click()
+  await expect(page).toHaveURL(url => url.pathname === `${deposit}/required`)
+  await page.getByRole('textbox', { name: 'Amount (THB)', exact: true }).fill('240')
+  try {
+    await page.getByTestId('catalog-save').click()
+    await expect(page).toHaveURL(url => url.pathname === deposit)
+
+    await open(page, reservation)
+    const saved = formatMinorAmount(24000, 'THB', 'en')
+    await expect(depositRow).toContainText(`${saved} not received yet`)
+    await open(page, `${reservation}/agreement/prepare`)
+    await page.getByTestId('card-deposit').click()
+    await expect(page).toHaveURL(url => url.pathname === deposit)
+    await expect(required).toContainText(saved)
+    await captureWholePage(page, testInfo.outputPath('stay-host-parity-deposit-375.png'))
+    await required.click()
+    await expect(page.getByRole('textbox', { name: 'Amount (THB)', exact: true })).toHaveValue('240.00')
+    await page.screenshot({ path: testInfo.outputPath('stay-host-parity-deposit-required-375.png') })
+  } finally {
+    const restored = await page.request.put(`/api/dashboard/bookings/${booking.booking_id}/deposit`, {
+      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { deposit_minor: null },
+    })
+    expect(restored.status()).toBe(200)
+    expect(await restored.json()).toMatchObject({ deposit: { required_minor: null } })
+  }
 })
 
 test('an unreadable agreement PDF shows its catalog sentence and reports the cause', async ({ page, baseURL }) => {

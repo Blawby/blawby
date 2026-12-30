@@ -563,6 +563,7 @@
   "cms.agreement_from_listing": "Từ thông tin chỗ ở",
   "cms.agreement_host_last": "{name} (bạn ký sau cùng)",
   "cms.agreement_not_signed": "Chưa ký",
+  "cms.agreement_nothing_to_sign": "Không có thỏa thuận nào cần ký cho đặt chỗ này.",
   "cms.agreement_open_failed": "Không thể mở {agreement} ({status})",
   "cms.agreement_show_failed": "Không thể hiển thị {agreement}. Hãy mở bằng Xem PDF.",
   "cms.agreement_sign_last": "Gửi thỏa thuận của đặt chỗ này để ký. Bạn ký sau cùng.",

@@ -24,7 +24,8 @@ import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNo
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
 import { isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS, type NotificationCategorySetting } from '~/shared/notification-categories'
 import { prepareBuyerMemberships } from '~/server/domain/memberships'
-import { prepareAccountBookingScreen } from '~/server/utils/account-booking-screen'
+import { prepareAccountAgreementSign, prepareAccountBookingScreen } from '~/server/utils/account-booking-screen'
+import type { AgreementScreen } from '~/shared/booking-agreement-screen'
 import { preparePurchaseDetails, type DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
 import { prepareMemberCalendarConflicts, prepareMemberSchedulingSettings } from '~/server/domain/member-scheduling'
@@ -739,11 +740,15 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
  * An account screen as a pane: what it reads for the signed-in reader, and its rows linked to the account screens they open. `params` are the
  * screen's own query: where a calendar or onboarding returns to, and the plan a workspace is chosen for.
  */
-export function accountScreenPane(event: H3Event, view: AccountScreenView, includeMemberships = true, params = event.url.searchParams): AccountPane<CatalogScreenDocument> {
+export function accountScreenPane(event: H3Event, view: AccountScreenView, includeMemberships = true, params = event.url.searchParams): AccountPane<CatalogScreenDocument | AgreementScreen> {
   const env = cloudflareEnv(event)
   return {
     refuse: () => new HTTPError({ statusCode: 401, message: platformText(applicationLocale(event), 'cms.account_sign_in_required'), data: { code: 'AUTHENTICATION_REQUIRED' } }),
     prepare(user) {
+      if (view.startsWith('booking-sign:')) {
+        const signing = prepareAccountAgreementSign(event, user, view.slice('booking-sign:'.length))
+        return { queries: signing.queries, read: (session, rows) => signing.read(session.user, rows) }
+      }
       const plan = prepareAccountScreen(event, env, view, user, includeMemberships, params)
       return { queries: plan.queries, ...'opens' in plan && plan.opens ? { opens: plan.opens } : {}, async read(session, rows) {
         const screen = await plan.read(session, rows)

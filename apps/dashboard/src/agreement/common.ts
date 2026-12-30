@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useColorScheme } from 'react-native'
 import { agreementScreenSchema, type AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import type { DashboardHost } from '../host'
+import type { DashboardHost, DashboardProps } from '../host'
 
 import { useMessage } from '../catalog/ink'
 import { inkOf } from '../ink'
@@ -22,22 +22,25 @@ export function useInk(colorScheme?: 'light' | 'dark') {
   return inkOf(dashboardPresentation, (colorScheme ?? system) === 'dark' ? 'dark' : 'light')
 }
 
-/** The screen's server contract, read once and again whenever the host says something changed. */
-export function useAgreementScreen(host: DashboardHost, documentPath: string, mode: AgreementScreen['mode']) {
+/** The screen's server contract, carried by first paint when available. */
+export function useAgreementScreen(host: DashboardHost, documentPath: string, mode: AgreementScreen['mode'], { initialDocument, served }: Pick<DashboardProps, 'initialDocument' | 'served'> = {}) {
   const say = useMessage()
-  const [screen, setScreen] = useState<AgreementScreen>()
+  const parse = useCallback((document: unknown) => {
+    const parsed = agreementScreenSchema.parse(document)
+    if (parsed.mode !== mode) throw new Error('The server answered with another agreement screen.')
+    return parsed
+  }, [mode])
+  const [screen, setScreen] = useState(() => initialDocument === undefined ? undefined : parse(initialDocument))
   const [failure, setFailure] = useState<unknown>(null)
   const currentHost = useRef(host)
   currentHost.current = host
   const read = useCallback(async () => {
     try {
-      const parsed = agreementScreenSchema.parse(await currentHost.current.request(documentPath))
-      if (parsed.mode !== mode) throw new Error('The server answered with another agreement screen.')
-      setScreen(parsed)
+      setScreen(parse(await currentHost.current.request(documentPath)))
       setFailure(null)
     } catch (cause) { setFailure(cause) }
-  }, [documentPath, mode])
-  useEffect(() => { void read() }, [read])
+  }, [documentPath, parse])
+  useEffect(() => { if (!served) void read() }, [read, served])
   // The pane around the agreement is titled by it and leaves for the booking it belongs to.
   useEffect(() => { if (screen) currentHost.current.titled?.({ title: screen.title, back_to: screen.back_to }) }, [screen?.title, screen?.back_to])
   // Read while drawing: a refusal says its sentence, anything else throws to the framework's error boundary.

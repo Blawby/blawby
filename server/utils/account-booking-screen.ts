@@ -3,7 +3,7 @@ import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareGuestIdentityLink } from '~/server/utils/guest-accounts'
-import { executeBatch, type BatchQuery } from '~/server/db'
+import type { BatchQuery } from '~/server/db'
 import { prepareOwnedBuyerRequest } from '~/server/domain/payments/buyer'
 import { prepareGuestStay } from '~/server/domain/stays'
 import { prepareBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -58,12 +58,17 @@ function prepareOwned(event: H3Event, account: string | BatchQuery, activityId: 
 }
 
 /** The signing screen for the agreement the account was asked to sign. */
-export async function readAccountAgreementSign(event: H3Event, user: SessionUser, activityId: string) {
-  const plan = prepareOwned(event, user.id, activityId)
-  const { owned, guestStay, record } = await plan.read(user, await executeBatch(cloudflareEnv(event).DB, plan.queries, { operation: 'Read the owned reservation' }))
-  const agreement = guestStay ? guestStay.stay.agreement : record && 'agreement' in record ? record.agreement : null
-  return agreementSignScreen(applicationLocale(event), { agreement, conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`,
-    label: agreement?.label ?? agreementLabel(guestStay ? 'stay' : record?.product_kind ?? 'stay', false, applicationLocale(event)) })
+export function prepareAccountAgreementSign(event: H3Event, account: string | BatchQuery, activityId: string) {
+  const plan = prepareOwned(event, account, activityId)
+  return { queries: plan.queries, async read(user: SessionUser, results: D1Result[]) {
+    const { owned, guestStay, record } = await plan.read(user, results)
+    const locale = applicationLocale(event)
+    const agreement = guestStay ? guestStay.stay.agreement : record.agreement
+    const kind = guestStay ? 'stay' : record.product_kind
+    if (!kind) throw new Error('An owned booking must have a product kind for its agreement')
+    return agreementSignScreen(locale, { agreement, conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`,
+      label: agreement?.label ?? agreementLabel(kind, false, locale) })
+  } }
 }
 
 /**

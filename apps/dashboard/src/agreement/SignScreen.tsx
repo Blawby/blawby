@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
 import { PageSheet } from '../FormControls'
 import { FieldScroll } from '../KeyboardSpace'
+import { EmptyPanel } from '../catalog/Chrome'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import { dateTimeFormat } from '../../../../utils/timezone'
 import type { DashboardProps } from '../host'
@@ -16,11 +17,12 @@ type Agreement = NonNullable<AgreementScreen['sign']>['agreement']
 const SIGNATURE = { fontFamily: 'Times New Roman', fontStyle: 'italic' } as const
 
 /** A signer reviewing the document, adopting their signature and finishing: the pages with the viewer's fields stamped. */
-export function AgreementSignScreen({ host, documentPath, colorScheme }: DashboardProps) {
+export function AgreementSignScreen({ host, documentPath, colorScheme, initialDocument, served }: DashboardProps) {
   const ink = useInk(colorScheme)
-  const { screen, failure } = useAgreementScreen(host, documentPath, 'sign')
+  const { screen, failure } = useAgreementScreen(host, documentPath, 'sign', { initialDocument, served })
   if (failure) return <View style={{ flex: 1, padding: 16, backgroundColor: ink.background }}><Failure ink={ink} message={failure} /></View>
-  if (!screen?.sign) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}><ActivityIndicator /></View>
+  if (!screen) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}><ActivityIndicator /></View>
+  if (!screen.sign) return <View style={{ padding: 16 }}><EmptyPanel title={words(screen)('agreement_nothing_to_sign')} ink={ink} /></View>
   return <Sign host={host} screen={screen} agreement={screen.sign.agreement} defaultName={screen.sign.default_name} ink={ink} />
 }
 

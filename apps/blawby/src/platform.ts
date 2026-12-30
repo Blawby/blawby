@@ -2,7 +2,7 @@ import '@blawby/dashboard/intl'
 import { requireNativeModule } from 'expo'
 import * as Location from 'expo-location'
 import { useEffect, useSyncExternalStore } from 'react'
-import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
+import { Appearance, AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
 import * as Network from 'expo-network'
 import { ApplicationReleaseType, getIosApplicationReleaseTypeAsync, getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import * as Notifications from 'expo-notifications'
@@ -13,9 +13,10 @@ import { File } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import * as WebBrowser from 'expo-web-browser'
 import type { Href } from 'expo-router'
-import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
+import { Said, type DashboardHost, type DeviceSnapshot } from '@blawby/dashboard/host'
 import { resolveDashboardAppTarget } from '../../../shared/auth/return-target'
 import type { UploadLimit } from '../../../shared/catalog-screen'
+import { PLATFORM_THEME_STORAGE_KEY, readPlatformThemePreference } from '../../../shared/platform-theme'
 import { checkoutPaid, classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { api } from './api'
 import { apiBaseUrl, authClient, requestInit } from './auth'
@@ -26,6 +27,17 @@ import type { Platform } from './host'
 const dismissedKey = 'blawby.notifications.dismissed'
 const registeredKey = 'blawby.notifications.registered'
 const devices = new Set<() => void>()
+
+// React Native applies the override to the whole app and keeps useColorScheme in sync.
+const appearance: NonNullable<DashboardHost['appearance']> = {
+  read: () => readPlatformThemePreference(SecureStore) ?? 'system',
+  write(value) {
+    SecureStore.setItem(PLATFORM_THEME_STORAGE_KEY, value)
+    Appearance.setColorScheme(value === 'system' ? 'auto' : value)
+  },
+}
+const preferred = appearance.read()
+if (preferred !== 'system') Appearance.setColorScheme(preferred)
 
 // SecureStore permits ASCII letters and digits, periods, hyphens, and underscores. Reserve periods for scope boundaries.
 const secureStoreScope = (id: string) => id.replace(/[^A-Za-z0-9-]/g, character => '_' + character.charCodeAt(0).toString(16).padStart(4, '0'))
@@ -277,9 +289,10 @@ export const platform: Platform = {
   },
   async openExternal(url) { await WebBrowser.openBrowserAsync(url) },
   extras({ userId, organizationId }) {
-    if (!userId || !organizationId) return {}
+    if (!userId || !organizationId) return { appearance }
     const key = `blawby.suggested-replies.${secureStoreScope(new URL(apiBaseUrl).origin)}.${secureStoreScope(userId)}.${secureStoreScope(organizationId)}`
     return {
+      appearance,
       async shareLink(url, title) { await Share.share({ title, message: url }) },
       suggestedReplies: {
         read() {

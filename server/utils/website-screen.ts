@@ -25,6 +25,8 @@ import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { formatTimestamp } from '~/utils/timezone'
 import { pageTasks, sectionCount } from '~/server/utils/page-screens'
+import { hasCompletedWebsiteSetup, isPublicWebsite, WEBSITE_ONBOARDING_PATH } from '~/shared/onboarding-flow'
+import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 
 
 /**
@@ -38,7 +40,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
   const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
   const domainsPlan = screen === 'preferences/domains' ? { domains: prepareOrganizationDomains({ sql: BATCH_VIEWER.organization }), plan: prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) } : undefined
   const redirectsPlan = screen === 'preferences/redirects' ? redirectsQuery({ sql: BATCH_VIEWER.organization }) : undefined
-  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : [], ...redirectsPlan ? [redirectsPlan] : []]
+  const draftPlan = screen === 'preferences/status' ? prepareActiveOnboardingDraft({ query: BATCH_VIEWER.user }, true) : undefined
+  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : [], ...redirectsPlan ? [redirectsPlan] : [], ...draftPlan ? [draftPlan.query] : []]
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
   // The index opens the site's pages beside it.
   const opens = screen === 'index' ? `${website}/pages` : undefined
@@ -85,7 +88,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       image: settings.media.find(item => item.slot === 'logo')?.public_url ?? undefined, avatar: true, to })
     if (screen === 'index') {
       const display = websiteSettingsDisplay(settings, locale)
-      const published = settings.status === 'active'
+      const published = isPublicWebsite(settings)
       const site = resource as Awaited<ReturnType<ReturnType<typeof prepareWebsiteSettings>['read']>>
       const content = (id: string) => site.content_editors.find(editor => editor.id === id)
       // The pages as their own titles, the home page first, each with its photo and how many sections it has.
@@ -108,7 +111,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
         rows: [
           { id: 'website-status-banner', label: display.status_label, group: 'status', status: published ? 'success' : settings.status === 'suspended' ? 'error' : 'neutral',
-            summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
+            summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : hasCompletedWebsiteSetup(settings) ? 'your_website_is_in_draft_mode_and_not_visible_to_the_public' : 'finish_setting_up_your_website_before_publishing'),
             ...settings.status === 'suspended' ? {} : { to: `${website}/preferences/status?from=website` } },
           ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, to: pages.to, group: 'content',
             features: listed.slice(0, 3).map(page => ({ label: page.path === '/' ? t('home') : page.title, summary: sectionCount(page.section_count, locale), image: page.image_url, icon: 'i-lucide-file-text' })),
@@ -245,18 +248,20 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       case 'preferences/domains': {
         const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id), locale)
         const base = `/api/organizations/${encodeURIComponent(settings.id)}/domains`
+        const published = isPublicWebsite(settings)
+        const privateStatus = t(settings.status === 'suspended' ? 'suspended' : hasCompletedWebsiteSetup(settings) ? 'private' : 'setup_not_finished')
         const state = (status: string) => t(status === 'pending' ? 'dns_required' : status === 'verifying' ? 'checking_domain' : status)
         const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]
         const rows = [
-          ...payload.included_address && !payload.included_address.url ? [{ id: 'included-address', label: payload.included_address.host, summary: t(settings.status === 'suspended' ? 'suspended' : 'private'),
-            external_url: payload.included_address.url, group: 'address' }] : [],
+          ...payload.included_address && !payload.included_address.url ? [{ id: 'included-address', label: payload.included_address.host, summary: privateStatus, group: 'address' }] : [],
           ...payload.action?.to ? [{ id: 'domain-plans', label: t('view_plans'), to: payload.action.to, group: 'custom' }] : [],
           ...payload.domain_groups.flatMap(group => {
             const id = `domain-${group.id}`
             const customs = group.domains.filter(domain => domain.type === 'custom')
             return [
-              { id: `${id}-site`, label: group.domain, summary: state(group.status),
-              lines: group.www_domain_id ? [platformText(locale, 'cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain })] : [], external_url: `https://${group.domain}`, group: id },
+              { id: `${id}-site`, label: group.domain, summary: group.status === 'active' && !published ? privateStatus : state(group.status),
+                lines: group.www_domain_id ? [platformText(locale, 'cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain })] : [],
+                ...published && group.status === 'active' ? { external_url: `https://${group.domain}` } : {}, group: id },
               ...group.warning || group.error ? [{ id: `${id}-issue`, label: t(group.error ? 'action_required' : 'needs_attention'), summary: group.error ?? group.warning ?? undefined, status: group.error ? 'error' as const : 'neutral' as const, group: id }] : [],
               ...group.status === 'active' ? [] : group.records.map((record, index) => ({ id: `${id}-record-${index}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, group: id })),
               { id: `${id}-checked`, label: group.last_synced_at ? platformText(locale, 'cms.last_checked_value_1', { value_1: formatTimestamp(group.last_synced_at, locale, settings.timezone, { dateStyle: 'medium', timeStyle: 'short' }) }) : t('not_checked_yet'), group: id },
@@ -337,7 +342,13 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const back = openedFrom(slug, typeof from === 'string' ? from : undefined) ?? preferences
         const base = { presentation: dashboardPresentation, fields: [], rows: [], fit_sheet: true as const, back_to: back }
         if (settings.status === 'suspended') return { ...base, title: t('status'), lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') }
-        const published = settings.status === 'active'
+        if (!hasCompletedWebsiteSetup(settings)) {
+          const draft = draftPlan!.read(extraRows[0]!)
+          return { ...base, title: t('setup_not_finished'), lead: t('finish_setting_up_your_website_before_publishing'),
+            rows: draft?.organization_id === settings.id && draft.status === 'active'
+              ? [{ id: 'website-setup', label: t('account_continue_website_setup'), icon: 'i-lucide-arrow-right', to: `${WEBSITE_ONBOARDING_PATH}?${new URLSearchParams({ draft: draft.id })}` }] : [] }
+        }
+        const published = isPublicWebsite(settings)
         if (published && from === 'today') return { ...base, title: t('website'), redirect_to: back }
         return { ...base,
           title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'),

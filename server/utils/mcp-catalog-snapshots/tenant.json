@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a2ce4205c073618cd6c94e0024b9d3b26c04341bef6856ba607f0eec04e3c64f",
-  "documentationFingerprint": "sha256:c8914138102f42e8a89f335a231f0b83d05353bfc8d93157e6bc5fc83e2ea186",
+  "fingerprint": "sha256:935153ebefce1b580735a6bb0b4f275810957bcab9d0c5c403b12c8a853d85fd",
+  "documentationFingerprint": "sha256:768eef067a3fb1f069f09e46b849fcac6c052a52e290959d236bc1026941cb4b",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -41973,6 +41973,10 @@
                 "description": "Send as expected_navigation_revision when replacing navigation.",
                 "type": "string"
               },
+              "onboarding_status": {
+                "description": "active when website setup is complete.",
+                "type": "string"
+              },
               "organization_id": {
                 "type": "string"
               },
@@ -42069,6 +42073,7 @@
                 ]
               },
               "public_url": {
+                "description": "The address visitors can open while the website is published.",
                 "type": [
                   "string",
                   "null"
@@ -42145,7 +42150,8 @@
               "id",
               "subdomain",
               "default_currency",
-              "timezone"
+              "timezone",
+              "onboarding_status"
             ],
             "type": "object"
           }
@@ -106744,7 +106750,7 @@
             "type": "string"
           },
           "status": {
-            "description": "published or active: live. draft or inactive: preview only.",
+            "description": "published or active: live once website setup is complete. draft or inactive: preview only.",
             "enum": [
               "published",
               "draft",
@@ -107620,6 +107626,10 @@
                 "description": "Send as expected_navigation_revision when replacing navigation.",
                 "type": "string"
               },
+              "onboarding_status": {
+                "description": "active when website setup is complete.",
+                "type": "string"
+              },
               "organization_id": {
                 "type": "string"
               },
@@ -107716,6 +107726,7 @@
                 ]
               },
               "public_url": {
+                "description": "The address visitors can open while the website is published.",
                 "type": [
                   "string",
                   "null"
@@ -123829,7 +123840,7 @@
         "publish_website": "sha256:55191e56c8f4eddd54c4f1f63fa6c9eea3e5fe62146705cd2af5c4b58f81767a",
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_organization_settings": "sha256:c72695d5d6ec2bfc578e3ffe2475726b4b9ecb7e563aa6f23c8259dd0937d29d",
+        "update_organization_settings": "sha256:f27b8b3f30ab25d4346bed9c4faeb944ef77eb463bb9edd768f89a38b66e9a3b",
         "update_site_page": "sha256:f89ab6e53d3bf2716d233f0be4b2ce144633aeb21846e442208100e8dcb20311"
       }
     },

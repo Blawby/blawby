@@ -39,7 +39,7 @@ import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/serv
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
-import { publicBaseColumns, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
+import { publicBaseColumns, publicTenantVisibilitySql, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
 import { preparePublicProductAvailability, type PublicAvailabilityRead } from '~/server/utils/public-session-booking'
@@ -47,6 +47,7 @@ import { preparePaymentHandoff, preparePaymentReturn } from '~/server/domain/pay
 import { prepareGuestBookingReceipt, type GuestReceiptRead } from '~/server/utils/guest-booking-receipt'
 import { readBearerToken } from '~/server/utils/reservation-cancel-token'
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
+import { isPublicWebsite } from '~/shared/onboarding-flow'
 import { platformLocale } from '~/shared/platform-locales'
 import { publicLocalizationsQuery, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { preparePublicShellRows, publicDocumentCollectionKind, type PublicDocumentShell } from '~/server/utils/public-shell-query'
@@ -122,7 +123,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   }
 
   const authorized = { query: `SELECT o.id ${selection}
-    AND o.status = 'active' AND o.onboarding_status = 'active' LIMIT 1`, params: parameters }
+    AND ${publicTenantVisibilitySql('o', false)} LIMIT 1`, params: parameters }
   const tenantScope = { query: `(${authorized.query})`, params: authorized.params }
   const path = normalizedPath(event.url.pathname)
   if (event.method === 'POST') {
@@ -147,7 +148,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
         const plan = prepareBookingCreation(tenantScope, { slug: bookingSlug, body, idempotencyKey, replay }, null, false)
         const [hostRows, ...rows] = await executeBatch(db, [host, ...plan.queries], { operation: 'Read public booking creation facts' })
         const tenant = hostRows?.results[0] as TenantRow | undefined
-        if (tenant?.status === 'active' && tenant.onboarding_status === 'active') {
+        if (tenant && isPublicWebsite(tenant)) {
           event.context.bookingCreation = { slug: bookingSlug, facts: plan.read(rows) }
         }
         return tenant ?? null
@@ -168,7 +169,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
         const plan = await preparePaymentReturn(tenantScope, returnPaymentId, body.claim)
         const [hostRows, paymentRows] = await executeBatch(db, [host, plan], { operation: 'Read public payment return' })
         const tenant = hostRows?.results[0] as TenantRow | undefined
-        if (tenant?.status === 'active' && tenant.onboarding_status === 'active') {
+        if (tenant && isPublicWebsite(tenant)) {
           event.context.paymentReturn = { paymentId: returnPaymentId, plan, row: paymentRows?.results[0] }
         }
         return tenant ?? null
@@ -183,7 +184,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     const plan = await preparePaymentHandoff(tenantScope, paymentId, claim)
     const [hostRows, paymentRows] = await executeBatch(db, [host, plan], { operation: 'Read checkout handoff' })
     const tenant = hostRows?.results[0] as TenantRow | undefined
-    if (tenant?.status === 'active' && tenant.onboarding_status === 'active') {
+    if (tenant && isPublicWebsite(tenant)) {
       event.context.paymentHandoff = { paymentId, plan, row: paymentRows?.results[0] }
     }
     return tenant ?? null
@@ -197,7 +198,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     const plan = await prepareGuestBookingReceipt(tenantScope, requestId, token, locale)
     const [hostRows, ...rows] = await executeBatch(db, [host, ...plan.queries], { operation: 'Read guest booking receipt' })
     const tenant = hostRows?.results[0] as TenantRow | undefined
-    if (tenant?.status === 'active' && tenant.onboarding_status === 'active') {
+    if (tenant && isPublicWebsite(tenant)) {
       event.context.guestReceipt = { requestId, locale, plan, rows } satisfies GuestReceiptRead
     }
     return tenant ?? null
@@ -208,7 +209,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     const plan = prepareRecentlyViewedProducts(tenantScope, getQuery(event), event.req.headers.get('cookie') ?? '')
     const [hostRows, ...rows] = await executeBatch(db, [host, ...plan.queries], { operation: 'Read tenant and recently viewed products' })
     const tenant = hostRows?.results[0] as TenantRow | undefined
-    if (tenant?.status === 'active' && tenant.onboarding_status === 'active') event.context.recentlyViewedProducts = { plan, rows }
+    if (tenant && isPublicWebsite(tenant)) event.context.recentlyViewedProducts = { plan, rows }
     return tenant ?? null
   }
 
@@ -217,7 +218,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     const plan = preparePublicProductAvailability(tenantScope, availabilitySlug, getQuery(event))
     const [hostRows, ...rows] = await executeBatch(db, [host, ...plan.queries], { operation: 'Read public availability' })
     const tenant = hostRows?.results[0] as TenantRow | undefined
-    if (tenant?.status === 'active' && tenant.onboarding_status === 'active') {
+    if (tenant && isPublicWebsite(tenant)) {
       event.context.publicAvailability = { slug: availabilitySlug, plan, rows } satisfies PublicAvailabilityRead
     }
     return tenant ?? null
@@ -228,7 +229,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     const plan = preparePublicTimedQuote(tenantScope, { ...getQuery(event), slug: quoteSlug })
     const [hostRows, ...rows] = await executeBatch(db, [host, ...plan.queries], { operation: 'Read booking quote terms' })
     const tenant = hostRows?.results[0] as TenantRow | undefined
-    if (tenant?.status === 'active' && tenant.onboarding_status === 'active') {
+    if (tenant && isPublicWebsite(tenant)) {
       event.context.timedQuote = { slug: quoteSlug, plan, rows } satisfies PublicTimedQuoteRead
     }
     return tenant ?? null
@@ -261,7 +262,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     operation: 'Read public tenant and page existence',
   })
   const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
-  if (tenant?.status !== 'active' || tenant.onboarding_status !== 'active' || !tenant.served_here) return tenant ?? null
+  if (!tenant || !isPublicWebsite(tenant) || !tenant.served_here) return tenant ?? null
   const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
   if (source.length !== 1) return tenant
   await publicCacheRevision(event, db, tenant.id, tenant.public_cache_revision)
@@ -343,7 +344,7 @@ function platformTenantQuery() {
       LEFT JOIN organization_domains canonical
         ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
       WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
-        AND o.status = 'active' AND o.onboarding_status = 'active'
+        AND ${publicTenantVisibilitySql('o', false)}
       LIMIT 1
     `, params: [...PLATFORM_THEME_IDS] }
 }
@@ -354,7 +355,7 @@ async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<Tena
     LEFT JOIN organization_domains canonical
       ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
     WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
-      AND o.status = 'active' AND o.onboarding_status = 'active'
+      AND ${publicTenantVisibilitySql('o', false)}
   `, [...PLATFORM_THEME_IDS])
 }
 
@@ -589,7 +590,7 @@ async function authorizeTenant(event: H3Event, tenant: TenantRow): Promise<boole
   // A live site is public either way; the flag still travels, because preview
   // also means "show me the drafts" — an unpublished article on a site that is
   // already live is previewed the same way.
-  return (tenant.status === 'active' && tenant.onboarding_status === 'active') || authorized
+  return isPublicWebsite(tenant) || authorized
 }
 
 function setResolvedTenantContext(

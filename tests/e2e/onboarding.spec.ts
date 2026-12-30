@@ -273,6 +273,9 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const refusedPublication = await page.request.patch(pendingSettings, { data: { status: 'active' } })
   expect(refusedPublication.status()).toBe(409)
   expect(await refusedPublication.json()).toEqual({ error: 'Finish setting up your website before publishing.' })
+  expect(await (await page.request.get(pendingSettings)).json()).toMatchObject({
+    settings: { public_url: null, display: { status_label: 'Setup isn’t finished' } },
+  })
   expect((await readLocalTenant(request, subdomain, '/')).status()).toBe(404)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(pendingWebsite)

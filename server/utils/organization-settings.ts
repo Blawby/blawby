@@ -246,7 +246,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       onboarding_status: updatedOrganization.onboarding_status,
       display,
 
-      public_url: updatedOrganization.public_url ? tenantOrganizationOrigin({
+      public_url: isPublicWebsite(updatedOrganization) && updatedOrganization.public_url ? tenantOrganizationOrigin({
         platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '',
         freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',
         subdomain: updatedOrganization.subdomain ?? '',

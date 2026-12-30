@@ -1,9 +1,8 @@
 import { Linking, Platform as System } from 'react-native'
 import { uuid } from 'expo'
 import { Blob as ExpoBlob } from 'expo-blob'
-import type { Href, NavigationState } from 'expo-router'
+import type { Href, ImperativeRouter, NavigationState } from 'expo-router'
 import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
-import { router } from 'expo-router/build/imperative-api'
 import { resolveHref } from 'expo-router/build/link/href'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { shownDashboardLevels, widthNow } from '@blawby/dashboard/native'
@@ -65,12 +64,12 @@ export interface Platform {
   /** The session ended (signed out, account deleted, signing in again); `destination` is the browser's next page. */
   ended(destination: string): Promise<void>
   /** Who is signed in, or in which business, changed: open `to` for that session. */
-  land(to: string): Promise<void>
+  land(to: string, router: ImperativeRouter): Promise<void>
   openExternal(url: string): Promise<void>
   extras(scope: Pick<ShellState, 'userId' | 'organizationId'>): Pick<DashboardHost, 'clipboard' | 'shareLink' | 'install' | 'download' | 'appearance' | 'suggestedReplies' | 'organizationCreated'>
   /** The shell's live state on this device: the Messages dot, the colour scheme and the documents the page arrived with. */
   /** A business the reader entered (`enter_organization`): its start, or the plan's checkout where the device sells one. */
-  entered(slug: string, target: { plan?: string; redirect?: string }): Promise<void>
+  entered(slug: string, target: { plan?: string; redirect?: string }, router: ImperativeRouter): Promise<void>
   useShell(state: ShellState): Pick<ShellProps, 'unread' | 'colorScheme' | 'initialDocuments'> & { loaded: NonNullable<DashboardHost['loaded']> }
 }
 
@@ -243,7 +242,7 @@ export function openerTab(routes: readonly StackRoute[], key: string, levels: re
  * Back and Close return to a prior visit when one matches, or put `to` in this visit's place. A paired reservation can close within its thread's
  * visit. A standalone `record` goes back to the screen it was opened over, as the device's own Back does.
  */
-export function dismiss(state: NavigationState, to: string, record?: string) {
+export function dismiss(router: ImperativeRouter, state: NavigationState, to: string, record?: string) {
   if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
   const { index, routes } = state
   const under = routes.slice(0, index)
@@ -271,7 +270,8 @@ export function dismiss(state: NavigationState, to: string, record?: string) {
 }
 
 /** A workspace's device, account and navigation adapters, shared across its visits. */
-export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: NavigationState }; writing: ReturnType<typeof createWriting> }): DashboardHost {
+export function createHost(router: ImperativeRouter, context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } }; stack: { readonly current: NavigationState }; writing: ReturnType<typeof createWriting> }): DashboardHost {
+  const land = (to: string) => platform.land(to, router)
   const open = (to: string, replace = false) => {
     if (!replace) {
       const { routes, index } = context.stack.current
@@ -284,7 +284,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       const path = target.pathname
       const { routes, index } = context.stack.current
       // A form names its parent without the filters the reader opened it with.
-      if (context.here.current.path.startsWith(path + '/')) return dismiss(context.stack.current, to)
+      if (context.here.current.path.startsWith(path + '/')) return dismiss(router, context.stack.current, to)
       // Keep the focused search field and scrolled filters mounted as the query changes.
       const active = dashboardVisitAddress(routes[index])
       if (path === context.here.current.path && active?.split('?')[0] === path) {
@@ -370,7 +370,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     },
     useNavigating: useIsNavigating,
     async dismiss(to, record) {
-      if (await context.writing.leaves(to, context.writing.release)) dismiss(context.stack.current, to, record)
+      if (await context.writing.leaves(to, context.writing.release)) dismiss(router, context.stack.current, to, record)
     },
     async openRoute(action) {
       if (action.presentation === 'external') {
@@ -383,7 +383,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
       if (!await context.writing.leaves(action.to, action.replace ? context.writing.release : undefined)) { action.onCancelled?.(); return }
       if (System.OS !== 'web' && action.replace && context.here.current.path.startsWith('/dashboard/account/invitations/')) {
-        await platform.land(action.to)
+        await land(action.to)
         return
       }
       // A card's written message goes with this navigation to the conversation it opens.
@@ -475,17 +475,17 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       // it; refused, the impersonation is stopped rather than left open on some other business.
       impersonate: async (userId, organizationId) => {
         await authClient.admin.impersonateUser({ userId }, { throw: true })
-        if (!organizationId) { await platform.land('/dashboard/account'); return }
+        if (!organizationId) { await land('/dashboard/account'); return }
         const active = await authClient.organization.setActive({ organizationId })
         if (active.error || !active.data) {
           await authClient.admin.stopImpersonating({}, { throw: true })
           throw new Error(active.error?.message ?? 'This person cannot open that organization.')
         }
-        await platform.land(`/dashboard/${encodeURIComponent(active.data.slug)}`)
+        await land(`/dashboard/${encodeURIComponent(active.data.slug)}`)
       },
       stopImpersonating: async () => {
         await authClient.admin.stopImpersonating({}, { throw: true })
-        await platform.land('/dashboard/account')
+        await land('/dashboard/account')
       },
       reauthenticate: async (returnPath) => {
         const invitePrefix = '/accept-invitation/'
@@ -493,7 +493,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
         if (invitationId !== null && !validInvitationId(invitationId)) throw new Error('Choose an invitation')
         await authClient.signOut(undefined, { throw: true })
         if (invitationId === null) await platform.ended(buildLoginUrl({ redirect: returnPath }))
-        else await platform.land(nativeInvitationRoute(invitationId))
+        else await land(nativeInvitationRoute(invitationId))
       },
       ...platform.authorize && { authorize: platform.authorize },
       navigate: async (to) => {
@@ -503,11 +503,11 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       image: () => authClient.$store.atoms.session?.get().data?.user?.image ?? null,
       switchWorkspace: async (organizationId, to) => {
         await authClient.organization.setActive({ organizationId }, { throw: true })
-        await platform.land(to)
+        await land(to)
       },
       enterOrganization: async (organizationId, target) => {
         const active = await authClient.organization.setActive({ organizationId }, { throw: true })
-        await platform.entered(active.slug, target)
+        await platform.entered(active.slug, target, router)
       },
     },
     billing: platform.billing(organization),

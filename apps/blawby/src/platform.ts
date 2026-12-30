@@ -13,7 +13,6 @@ import { File } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import * as WebBrowser from 'expo-web-browser'
 import type { Href } from 'expo-router'
-import { router } from 'expo-router/build/imperative-api'
 import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
 import { resolveDashboardAppTarget } from '../../../shared/auth/return-target'
 import type { UploadLimit } from '../../../shared/catalog-screen'
@@ -268,13 +267,13 @@ export const platform: Platform = {
   // The signed-out app shows its sign-in screen (app/_layout.tsx); its connection does not outlive the session.
   async ended() { realtime.scope(null, undefined) },
   // Another session or business starts its own stack: nothing the previous one had open, a sheet included, stays under it.
-  async land(to) {
+  async land(to, router) {
     if (router.canDismiss()) router.dismissAll()
     router.replace(to as Href)
   },
-  async entered(slug, { redirect }) {
+  async entered(slug, { redirect }, router) {
     const workspace = `/dashboard/${encodeURIComponent(slug)}`
-    await platform.land(redirect === undefined ? workspace : resolveDashboardAppTarget(workspace, redirect))
+    await platform.land(redirect === undefined ? workspace : resolveDashboardAppTarget(workspace, redirect), router)
   },
   async openExternal(url) { await WebBrowser.openBrowserAsync(url) },
   extras({ userId, organizationId }) {

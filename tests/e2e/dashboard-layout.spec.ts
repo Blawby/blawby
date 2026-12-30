@@ -6117,10 +6117,25 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
 test('the five phone tabs open directly, recover from a missing page and share browser history', async ({ page, baseURL }, info) => {
   test.setTimeout(120_000)
   const tenant = seededTenant('lodging')
-  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const restaurant = seededTenant('restaurant')
+  await loginAs(page.request, baseURL!, undefined, restaurant.organizationId)
   await page.setViewportSize({ width: 375, height: 900 })
   await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
   const root = `/dashboard/${tenant.slug}`
+  const nav = page.getByTestId('dashboard-nav')
+  await open(page, `/dashboard/${restaurant.slug}/calendar?view=month`)
+  await expect(page.getByTestId('calendar-month-picker')).toBeVisible()
+  await nav.getByRole('link', { name: 'Menu', exact: true }).click()
+  await page.getByTestId('catalog-workspaces').click()
+  await page.getByTestId(`catalog-${tenant.organizationId}`).click()
+  await expect(page).toHaveURL(root)
+  await nav.getByRole('link', { name: 'Calendar', exact: true }).click()
+  await expect(page).toHaveURL(root + '/calendar?view=homes')
+  await expect(page.getByTestId('all-homes-grid')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('calendar-lodging-after-workspace-switch.png') })
+  expect((await page.goto(root + '/calendar?view=month'))?.status()).toBe(404)
+  await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+
   const path = `${root}/bookings/00000000-0000-0000-0000-000000000000`
   expect((await page.goto(path))?.status()).toBe(404)
   const tabs = page.getByTestId('dashboard-nav').locator('a.dn-tab')

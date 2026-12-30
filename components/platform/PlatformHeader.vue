@@ -77,7 +77,7 @@
           ref="toggleButton"
           type="button"
           class="grid size-11 shrink-0 place-items-center rounded-lg border border-default text-default transition-colors hover:bg-muted"
-          :class="section === 'platform' && !collapsed ? 'nav:hidden' : ''"
+          :class="section === 'platform' && measured && !collapsed ? 'nav:hidden' : ''"
           :aria-label="documentOnly ? $t('cms.site') : mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
           :aria-expanded="documentOnly ? undefined : mobileOpen"
           :popovertarget="documentOnly ? 'platform-mobile-nav' : undefined"
@@ -95,7 +95,7 @@
       id="platform-mobile-nav"
       :popover="documentOnly ? 'auto' : undefined"
       class="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-default bg-default py-4.5"
-      :class="[section === 'platform' && !collapsed ? 'nav:hidden' : '', documentOnly ? 'fixed inset-x-0 top-16 bottom-auto m-0 w-full max-w-none border-x-0 border-b-0' : '']"
+      :class="[section === 'platform' && measured && !collapsed ? 'nav:hidden' : '', documentOnly ? 'fixed inset-x-0 top-16 bottom-auto m-0 w-full max-w-none border-x-0 border-b-0' : '']"
     >
       <nav :aria-label="$t('cms.site')" class="mx-auto px-6" :class="containerClass">
         <PlatformCommandSearchTrigger
@@ -172,7 +172,6 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { authClient } from '~/lib/auth-client'
 import PlatformCommandSearchTrigger from '~/components/platform/search/PlatformCommandSearchTrigger.vue'
 import ArticleSidebar from '~/components/blog/ArticleSidebar.vue'
 import { isMcpToolReferencePath } from '~/shared/public-locale-routes'
@@ -199,12 +198,8 @@ function linkAttributes(link: NavigationLink) {
 
 const route = useRoute()
 const documentOnly = computed(() => isMcpToolReferencePath(route.path))
-// The same client-only session read as PlatformAccountCta, gated the same way
-// so the server and the hydrating client agree on the signed-out link.
-const session = authClient.useSession()
-const mounted = ref(false)
-onMounted(() => { mounted.value = true })
-const user = computed(() => mounted.value ? session.value.data?.user ?? null : null)
+const { data: accountData } = usePlatformAccount()
+const user = computed(() => accountData.value?.user ?? null)
 const mobileOpen = ref(false)
 const articleNav = inject(articleNavKey, null)
 const toggleButton = ref<HTMLButtonElement | null>(null)
@@ -275,7 +270,10 @@ watch(mobileOpen, (open) => {
 // browser's back button) leaves the menu closed and the page scrollable.
 watch(() => route.fullPath, close)
 
-onMounted(() => document.addEventListener('keydown', onKeydown))
+onMounted(() => {
+  fitNavigation()
+  document.addEventListener('keydown', onKeydown)
+})
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   releaseScrollLock()

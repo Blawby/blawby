@@ -66,9 +66,32 @@ test('Blawby’s header shows its links only while they fit beside the account a
     expect(await view.evaluate(beyondViewport())).toEqual([])
     await view.screenshot({ path: testInfo.outputPath('platform-header-fits-1100.png') })
 
+    await page.setViewportSize({ width: 1100, height: 800 })
+    await page.route('**/api/auth/get-session**', route => route.abort())
+    await page.addInitScript(() => {
+      const firstHydratedFrame = new Promise<{ account: boolean; links: boolean; menu: boolean }>(resolve => {
+        const observe = () => {
+          const root = document.querySelector('#__nuxt') as (Element & { __vue_app__?: { $nuxt?: { isHydrating: boolean } } }) | null
+          if (root?.__vue_app__?.$nuxt?.isHydrating !== false) {
+            requestAnimationFrame(observe)
+            return
+          }
+          const visible = (selector: string) => document.querySelector(selector)?.checkVisibility({ visibilityProperty: true }) ?? false
+          resolve({ account: visible('header details > summary[aria-label]'), links: visible('header nav[aria-label="Main"]'), menu: visible('header button[aria-controls="platform-mobile-nav"]') })
+        }
+        requestAnimationFrame(observe)
+      })
+      Object.assign(window, { firstHydratedFrame })
+    })
+    expect((await page.goto(testBaseUrl() + '/'))?.status()).toBe(200)
+    expect(await page.evaluate(() => (window as Window & { firstHydratedFrame: Promise<unknown> }).firstHydratedFrame))
+      .toEqual({ account: true, links: true, menu: false })
+    await page.screenshot({ path: testInfo.outputPath('platform-header-signed-in-1100.png') })
+
     await store(links(long))
     expect((await firstPaint.goto(testBaseUrl() + '/'))?.status()).toBe(200)
     await expect(firstPaint.getByRole('navigation', { name: 'Main', exact: true })).toBeHidden()
+    await expect(firstPaint.getByRole('button', { name: 'Open menu', exact: true })).toBeVisible()
     expect(await firstPaint.evaluate(beyondViewport())).toEqual([])
     await firstPaint.screenshot({ path: testInfo.outputPath('platform-header-first-paint-1100.png') })
     expect((await view.goto(testBaseUrl() + '/'))?.status()).toBe(200)

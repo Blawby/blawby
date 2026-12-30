@@ -315,6 +315,26 @@ test('the calendar Fees list is an index level that opens each fee as a leaf', (
   ])
 })
 
+test('booking forms leave their own query behind and keep the Calendar start day', () => {
+  const reservation = '/dashboard/fixture/calendar/reservation/visit'
+  const calendar = 'view=month&from=2027-01-01'
+  const [baseCalendar, baseRecord] = resolveDashboardLevels(`${reservation}?${calendar}`)
+  for (const [leaf, local, documentQuery] of [
+    ['change', 'change_from=2027-02-01', { from: '2027-02-01' }],
+    ['extension', 'extension_from=2027-02-01&to=2027-02-07&version=4', { from: '2027-02-01', to: '2027-02-07', version: '4' }],
+    ['payment', 'period_start=2027-02-01&rent_action=request', { period_start: '2027-02-01', rent_action: 'request' }],
+  ] as const) {
+    const [calendarPane, recordPane, form] = resolveDashboardLevels(`${reservation}/${leaf}?${calendar}&${local}`)
+    assert.equal(calendarPane?.documentPath, baseCalendar?.documentPath)
+    assert.equal(recordPane?.documentPath, baseRecord?.documentPath)
+    const query = new URL(form!.documentPath, 'https://dashboard.local').searchParams
+    assert.equal(query.get('back'), `${reservation}?${calendar}`)
+    for (const [key, value] of Object.entries(documentQuery)) assert.equal(query.get(key), value)
+  }
+  const initialChange = resolveDashboardLevels(`${reservation}/change?${calendar}`).at(-1)!
+  assert.equal(new URL(initialChange.documentPath, 'https://dashboard.local').searchParams.has('from'), false)
+})
+
 test('a conversation keeps the list it was opened from, and opened by its address reads the list that holds it', () => {
   const list = (url: string) => shownDashboardLevels(url).find(level => level.id === 'organization-messages')!
   const messages = '/dashboard/fixture/messages'

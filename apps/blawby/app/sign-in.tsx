@@ -222,11 +222,10 @@ export function InvitationSignIn({ id, deliveryRef, screen, refresh }: { id?: st
     })
   }
 
-  function continueTo(destination: string, failure: string) {
+  function continueTo(open: () => void, failure: string) {
     return run(failure, async () => {
-      await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
-      await readWorkspaces(true)
-      router.replace(destination as Href)
+      await readWorkspaces('joined')
+      open()
     })
   }
 
@@ -244,8 +243,8 @@ export function InvitationSignIn({ id, deliveryRef, screen, refresh }: { id?: st
           <Text accessibilityRole="header" style={[styles.title, ink]}>{joined?.title ?? screen.title}</Text>
           {joined ? <>
             <Text style={ink}>{joined.link_hint}</Text>
-            {button(joined.link_label, () => router.push('/dashboard/account/profile/login' as Href))}
-            {button(joined.later_label, () => void continueTo(joined.destination, joined.open_failed), { secondary: true })}
+            {button(joined.link_label, () => void continueTo(() => router.push('/dashboard/account/profile/login' as Href), joined.open_failed))}
+            {button(joined.later_label, () => void continueTo(() => router.replace(joined.destination as Href), joined.open_failed), { secondary: true })}
           </> : verification ? <>
             <Text style={ink}>{sent ? verification.sent : verification.lead}</Text>
             {sent && <TextInput accessibilityLabel={verification.code_label} style={[styles.input, ink]} value={otp} onChangeText={setOtp}

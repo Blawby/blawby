@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { loginAs } from '../e2e/helpers/auth'
+import { canarySession } from './global-setup'
 
-test('a host can open Redirects on the deployed Website dashboard', async ({ page, baseURL }, testInfo) => {
+test.use({ storageState: canarySession })
+
+test('a host can open Redirects on the deployed Website dashboard', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await loginAs(page.request, baseURL!)
   const response = await page.goto('/dashboard/saltleaf-stays-demo/website/preferences/redirects')
   expect(response?.status()).toBe(200)
   await expect(page.getByRole('heading', { name: 'Redirects', exact: true })).toBeVisible()

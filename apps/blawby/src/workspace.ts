@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ShellWorkspace } from '@blawby/dashboard/native'
 import { api } from './api'
+import { authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { readDashboardPage } from './page'
 import { dashboardPageWorkspaces } from '../../../shared/dashboard-first-paint'
@@ -29,16 +30,18 @@ function hold(next: Held) {
 
 /**
  * Read the businesses again. What is on screen stays until the answer, and a newer read replaces this one. A failure is only reported, unless the
- * next screen needs the answer (`needed`): then that screen says it could not load and offers to try again.
+ * next screen needs the newly joined business: then that screen says it could not load and offers to try again.
  */
-export async function readWorkspaces(needed = false): Promise<void> {
+export async function readWorkspaces(reason?: 'joined'): Promise<void> {
+  // Better Auth activates the new membership. Read past the old session cookie before loading the updated list.
+  if (reason === 'joined') await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
   const reading = pending = requestWorkspaces()
   try {
     const workspaces = await reading
     if (pending === reading) hold({ workspaces })
   } catch (cause) {
     if (pending !== reading) return
-    if (held.workspaces && !needed) void reportExpoError(cause, 'Dashboard background refresh')
+    if (held.workspaces && reason !== 'joined') void reportExpoError(cause, 'Dashboard background refresh')
     else hold({ failure: { cause } })
   } finally {
     if (pending === reading) pending = undefined

@@ -2,7 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor } from '~/shared/
 import { HTTPError } from 'nitro'
 import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { announceContentReport, assertSameReport, contentReportId, contentReportInsert, reportReason, type ContentReport, type ContentReportEnv } from '~/server/domain/content-reports'
-import { assertAssignedBookingAccess, assertLocationAccess, listOrganizationMembers, roleAllows, type MemberAccessPrincipal, type OrganizationMemberRow } from '~/server/utils/member-access'
+import { assertAssignedBookingAccess, assertLocationAccess, canManageGroups, listOrganizationMembers, type MemberAccessPrincipal, type OrganizationMemberRow } from '~/server/utils/member-access'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import type { JobFacts } from './guest-threads/presentation'
@@ -11,7 +11,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 import { getStay, stayAccessFor } from '~/server/domain/stays'
 import { jobReminderText, type JobReminder, type JobSubject } from '~/server/domain/tasks'
-import { appendMessage, messageDeliveryQuery, participantGuard, readThroughQuery, type ConversationGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { appendMessage, messageDeliveryQuery, participantGuard, readThroughQuery, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { messagePhotoPlacements, messagePreview } from '~/server/domain/guest-threads/attachments'
 
 /**
@@ -74,10 +74,6 @@ function groupName(value: unknown): string | null {
 
 const groupCreationKey = (access: MemberAccessPrincipal, key: string) => `team-group-create:${access.organizationId}:${access.userId}:${key}`
 
-async function canManageGroups(access: Pick<MemberAccessPrincipal, 'organizationId' | 'role'>): Promise<boolean> {
-  return await roleAllows({ ...access, permissions: { member: ['update'] } })
-}
-
 /** Every current member of the organization, owners and admins first. */
 export async function listTeamMembers(env: CloudflareEnv, access: MemberAccessPrincipal): Promise<TeamMember[]> {
   return teamMembersFrom(await listOrganizationMembers(env.DB, access.organizationId))
@@ -105,14 +101,6 @@ async function publishThreadChanged(env: GuestInboxPublicationEnv, db: DbClient,
   } catch (cause) {
     throw new HTTPError({ statusCode: 503, message: 'The change was saved, but open apps could not be told. Retry with the same request.',
       data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', committed: true, conversation_id: threadId, ...committed }, cause })
-  }
-}
-
-export async function conversationGroupCapabilities(access: Pick<MemberAccessPrincipal, 'organizationId' | 'role' | 'userId'> | null, thread: ConversationRow) {
-  const mutableGroup = access !== null && thread.kind === 'team' && thread.is_group === 1 && !thread.booking_id && !thread.location_id
-  return {
-    can_manage_participants: mutableGroup && (thread.created_by_user_id === access.userId || await canManageGroups(access)),
-    can_leave: mutableGroup,
   }
 }
 
@@ -177,7 +165,7 @@ export async function createTeamThread(env: TeamEnv, db: DbClient, access: Membe
     subject = { id: bookingId, unit: booking.nights === 1 ? 'nights' : 'slot' }
     try {
       // A stay is seen by who looks after its home; any other booking by who handles it.
-      if (subject.unit === 'nights') await getStay(db, await stayAccessFor(access), bookingId)
+      if (subject.unit === 'nights') await getStay(db, await stayAccessFor(access, true), bookingId)
       else await assertAssignedBookingAccess(db, { ...access, bookingId })
     } catch (error) {
       if (HTTPError.isError(error) && error.status === 404) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not one you can see', 'booking_id')

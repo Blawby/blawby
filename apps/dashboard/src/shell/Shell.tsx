@@ -5,7 +5,7 @@ import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, useColorScheme, View } from 'react-native'
 import { Text } from '../Typography'
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation, readAheadRoutes } from '../../../../shared/dashboard-presentation'
-import { CONVERSATION_LEVEL_ID, dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { DialogsHidden, useDialogOpen } from '../Dialog'
 import { KeyboardSpace } from '../KeyboardSpace'
@@ -30,11 +30,12 @@ const autoOpen = (value: unknown) => {
   const opens = create_open ? undefined : screen?.auto_open ?? auto_open
   return typeof opens === 'string' ? opens : undefined
 }
-/** The row `level` opens beside it at `address`, as its pane does (Panes): a third pane waits below `wide` when its row was opened from the list beside it. */
+/** The row `level` opens beside it at `address`, as its pane does (Panes, `besideTarget`). */
 const opensNext = (level: DashboardLevel, value: unknown, address: string, fromList: boolean) => {
-  const to = widthNow('lg') && dashboardAutoOpens(level, address) ? autoOpen(value) : undefined
+  const opens = widthNow('lg') && dashboardAutoOpens(level, address) ? autoOpen(value) : undefined
+  const to = opens && besideTarget(level, opens, widthNow('wide'), fromList)
   const beside = to && to.split('?')[0] !== level.path ? resolveDashboardLevels(to).at(-1) : undefined
-  return to && beside && (!beside.thirdPane || !fromList || widthNow('wide')) ? { to, level: beside } : undefined
+  return to && beside ? { to, level: beside } : undefined
 }
 
 /** The panes above the keyboard, whose own dialogs hold it while they are open. The tab bar and the shell's notices stay under it. */

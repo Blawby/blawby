@@ -5,6 +5,7 @@ import { paymentMoney } from '../../shared/payment-display'
 import { dashboardPresentationSchema } from '../../shared/dashboard-presentation-contract'
 import { arrivedEarnings, type EarningsPerformance } from '../../shared/earnings-display'
 import { layoutDocumentSchema } from '../../shared/dashboard-layout'
+import { canarySession } from './global-setup'
 
 const text = z.string()
 const monthRow = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), paid: z.number().int(), refunded: z.number().int() })
@@ -13,16 +14,11 @@ const nullableText = text.nullable()
 const assignee = z.object({ type: z.literal('member'), id: text, name: text, initial: text, you: z.boolean() })
 const feed = z.object({ assignees: z.array(assignee), resolved_at: text })
 
-test('the deployed dashboard reconnects and refreshes its inbox without a global warning', async ({ page, baseURL }) => {
+// The browser test starts signed in; the native tests sign in as the app does.
+test.use({ storageState: canarySession })
+
+test('the deployed dashboard reconnects and refreshes its inbox without a global warning', async ({ page }) => {
   test.setTimeout(90_000)
-  if (!baseURL) throw new Error('Set PLAYWRIGHT_PREVIEW_URL for the deployed environment')
-  const email = process.env.CANARY_LOGIN_EMAIL
-  const password = process.env.CANARY_LOGIN_PASSWORD
-  if (!email || !password) throw new Error('Configure the deployed canary login')
-  const signIn = await page.request.post('/api/auth/sign-in/email', {
-    headers: { origin: new URL(baseURL).origin }, data: { email, password, rememberMe: false },
-  })
-  expect(signIn.status(), 'Browser canary sign-in').toBe(200)
   const connected = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
   const heartbeat = connected.then(socket => socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 }))
   const document = await page.goto('/dashboard/saltleaf-stays-demo/messages')

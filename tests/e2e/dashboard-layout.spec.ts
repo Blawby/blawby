@@ -1553,7 +1553,7 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const list = trip.locator('#dashboard-panel-account-activity-upcoming')
     const row = list.getByTestId(`catalog-stay-${conversation}`)
     await row.click()
-    await expect(trip).toHaveURL(url => url.pathname === reservation)
+    await expect(trip).toHaveURL(url => url.pathname === `${activity}/upcoming/stay/${conversation}`)
     await trip.locator('#dashboard-panel-account-booking-details').getByTestId('dashboard-record-close').click()
     await expect(trip).toHaveURL(upcoming)
     await expect(list.getByRole('tab', { name: 'Upcoming', exact: true, selected: true })).toBeVisible()
@@ -1572,6 +1572,24 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(payload.paint.documents[signPath]).toEqual(signing)
     await expect(trip.getByRole('heading', { name: empty, exact: true })).toBeVisible({ timeout: 5_000 })
     await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-no-agreement-375.png') })
+
+    // Personal Messages lays out as a workspace's: below three panes the inbox opens its first conversation beside the list, and a reservation's Close keeps its conversation.
+    const inbox = '/dashboard/account/messages'
+    await trip.setViewportSize({ width: 1024, height: 768 })
+    await open(trip, inbox)
+    await expect(trip).toHaveURL(url => /^\/dashboard\/account\/messages\/[^/]+$/.test(url.pathname) && !url.searchParams.has('pane'))
+    await expect(trip.locator('#dashboard-panel-account-messages')).toBeVisible()
+    await expect(trip.locator('#dashboard-panel-account-message')).toBeVisible()
+    await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-messages-1024.png') })
+    await trip.setViewportSize({ width: 1440, height: 900 })
+    const thread = `${inbox}/${conversation}`
+    await open(trip, `${thread}/reservation?pane=beside`)
+    const record = trip.locator('#dashboard-panel-account-booking-details')
+    await expect(record).toBeVisible()
+    await record.getByTestId('dashboard-record-close').click()
+    await expect(trip).toHaveURL(new URL(thread, baseURL).href)
+    await expect(trip.locator('#dashboard-panel-account-message')).toBeVisible()
+    await trip.screenshot({ path: testInfo.outputPath('stay-host-parity-guest-reservation-closed-1440.png') })
   } finally {
     await picture(null)
     await guest.close()
@@ -2711,6 +2729,22 @@ test('Calendar shows its connection failure and opens after Retry', async ({ pag
   await card.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByTestId('all-homes-grid')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('Profile & availability keeps Time off and Google Calendar in reach on desktop', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner', tenant.organizationId)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const path = `/dashboard/account/profile/calendar/${tenant.organizationId}`
+  await open(page, path)
+  const menu = page.locator('#dashboard-panel-member-availability')
+  await expect(menu.getByTestId('catalog-google-calendar')).toBeVisible()
+  await expect(page).toHaveURL(new URL(path, baseURL).href)
+  await saveDashboardFixesEvidence(page, testInfo, 'profile-availability-desktop-1280.png')
+  await menu.getByTestId('catalog-time-off').click()
+  await expect(page).toHaveURL(new URL(`${path}/time-off`, baseURL).href)
+  await expect(page.locator('#dashboard-panel-member-time-off')).toBeVisible()
+  await expect(menu).toBeVisible()
 })
 
 test('member hours keep the draft and Save when PUT cannot reach the server', async ({ page, baseURL }, testInfo) => {

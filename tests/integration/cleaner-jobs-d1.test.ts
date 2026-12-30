@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, membershipBySlugQuery, reconcileResponsibilities, withViewer } from '../../server/utils/member-access.ts'
-import { cancelFailedCheckoutStay, cancelStay, createStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelFailedCheckoutStay, cancelStay, createStay, moveStay, stayCreationHomeQuery, updateStay, updateStayHome, type StayAccess, type StayCreationHome } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
@@ -1350,9 +1350,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const activeMove = movePage.entries.find(entry => entry.id === movePost.id)
     assert.deepEqual([movePage.job_actions?.[movePost.id], activeMove?.type === 'message' && activeMove.body], [moveOut.id, moveBody])
 
-    const arriving = await createStay(db, env, manager, { product_id: studio.id, idempotency_key: 'arrival-after-move', check_in_date: day(44), check_out_date: day(46), adults: 1, guest_name: 'Ari', guest_email: 'ari@example.test', total_minor: 30_000 })
-    const nearer = await createStay(db, env, manager, { product_id: studio.id, idempotency_key: 'nearer-arrival-after-move', check_in_date: day(42), check_out_date: day(43), adults: 2, guest_name: 'Kim', guest_email: 'kim@example.test', total_minor: 15_000 })
-    const deadline = at(day(42), '15:00')
+    const nearerInput = { product_id: studio.id, idempotency_key: 'nearer-arrival-after-move', check_in_date: day(42), check_out_date: day(43), arrival_time: '14:00', adults: 2, guest_name: 'Kim', guest_email: 'kim@example.test', total_minor: 15_000 }
+    const fartherInput = { product_id: studio.id, idempotency_key: 'arrival-after-move', check_in_date: day(44), check_out_date: day(46), adults: 1, guest_name: 'Ari', guest_email: 'ari@example.test', total_minor: 30_000 }
+    // Both requests read before either confirms. The farther arrival commits last.
+    const homes = await executeBatch(db, [nearerInput, fartherInput].map(input => stayCreationHomeQuery(
+      { query: '?', params: [ORG] }, { query: '?', params: [studio.id] }, input.check_in_date, input.idempotency_key)))
+    const nearer = await createStay(db, env, manager, nearerInput, { home: homes[0]!.results[0] as StayCreationHome })
+    const arriving = await createStay(db, env, manager, fartherInput, { home: homes[1]!.results[0] as StayCreationHome })
+    const deadline = at(day(42), '14:00')
     const pending = await getTask(db, ownerViewer, moveOut.id, at(day(42), '10:00'))
     assert.deepEqual([pending.starts_at, pending.due_at, pending.sheet.checkin?.guest], [moveAt.toISOString(), deadline.toISOString(), 'Kim · 2 guests'])
     assert.equal(pending.overdue, `Cleaning pending since ${localDay(moveAt)}`)

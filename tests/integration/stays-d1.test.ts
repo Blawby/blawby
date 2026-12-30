@@ -29,7 +29,7 @@ import { rentState } from '../../server/domain/rent-settings.ts'
 import { nextRentMonth } from '../../shared/stay-installments.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
-import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
+import { getRequestDataMetrics, instrumentD1 } from '../../server/utils/request-metrics.ts'
 import { H3Event } from 'h3'
 import { H3 } from 'nitro/h3'
 import { createAuth } from '../../server/utils/auth.ts'
@@ -3311,15 +3311,27 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     assert.deepEqual(value.months.filter(month => month.total_minor).map(month => [month.month, month.total_minor, month.bookings]), [['2027-02', 45_000, 1], ['2027-03', 45_000, 1]])
     // The cabin is free from the move date and takes another guest for those nights.
     assert.deepEqual((await readHomeCalendar(db, manager, { productId: cabin.id, from: '2027-03-01', to: '2027-03-04' })).nights.map(night => night.booking_id ?? null), [stay.id, null, null])
-    await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'after-move', check_in_date: '2027-03-02', check_out_date: '2027-03-04', ...guest, guest_name: 'Cy' })
+    const nextCabinGuest = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'after-move', check_in_date: '2027-03-02', check_out_date: '2027-03-04', ...guest, guest_name: 'Cy' })
     // The lake's member is asked to make it ready now, not at the arrival already past.
     assert.equal(await db.prepare('SELECT due_at FROM tasks WHERE dedupe_key = ?').bind(`stay_ready:${stay.id}:${lake.id}`).first('due_at'), '2027-03-03T01:00:00.000Z')
     // The guest in fact arrived a night earlier: that night was slept at the cabin, the stay's first home, not at the lake where Bo was.
     const earlier = await updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, check_in_date: '2027-02-28' }, 'en')
     assert.deepEqual((await state()).nights, [{ product_id: cabin.id, date: '2027-02-28' }, { product_id: cabin.id, date: '2027-03-01' }, { product_id: lake.id, date: '2027-03-02' }, { product_id: lake.id, date: '2027-03-03' }])
-    // Cancelling the stay frees every night it held, the ones slept at the cabin too: no calendar reads a cancelled stay.
-    await cancelStay(db, env, manager, stay.id, { version: earlier.version, reason: 'Guest left' })
+    // Extending after the occupied checkout fills a past night at the cabin the guest first held.
+    t.mock.timers.setTime(Date.parse('2027-03-05T18:00:00.000Z'))
+    const extended = await updateStay(db, env, manager, stay.id, { version: earlier.version, check_out_date: '2027-03-06', total_minor: 75_000 }, 'en')
+    assert.deepEqual((await state()).nights.slice(-2), [{ product_id: cabin.id, date: '2027-03-04' }, { product_id: lake.id, date: '2027-03-05' }])
+    const cabinClean = db.prepare('SELECT due_at FROM tasks WHERE dedupe_key = ?').bind(`turnover:${nextCabinGuest.id}`)
+    assert.equal(await cabinClean.first('due_at'), '2027-03-04T23:00:00.000Z')
+    // Cancelling frees every held night and refreshes the clean at the former home.
+    const cancellationRequest = new H3Event(new Request('https://proof.example'))
+    const measuredDb = instrumentD1(cancellationRequest, db, db)
+    bindDatabaseEvents(measuredDb, env)
+    await cancelStay(measuredDb, env, manager, stay.id, { version: extended.version, reason: 'Guest left', actorRole: 'owner' })
+    const cancelMetrics = getRequestDataMetrics(cancellationRequest)
+    assert.deepEqual([cancelMetrics.batchRoundTrips, cancelMetrics.singleStatementRoundTrips], [2, 3])
     assert.deepEqual((await state()).nights, [])
+    assert.equal(await cabinClean.first('due_at'), null)
   } finally {
     await runtime.dispose()
   }

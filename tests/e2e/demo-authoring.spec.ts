@@ -10,8 +10,9 @@ test('the demo owner sees the newsletter sending limit as text', async ({ page, 
   await page.goto(`/dashboard/${tenant.slug}/website/newsletter`)
   const notice = 'Newsletter sending is not available on demo businesses.'
   const pane = page.locator('#dashboard-panel-newsletter')
-  await expect(pane.getByText(notice, { exact: true })).toBeVisible()
-  await expect(pane.getByRole('button', { name: notice })).toHaveCount(0)
+  const message = pane.getByText(notice, { exact: true })
+  await expect(message).toBeVisible()
+  expect(await message.evaluate(element => element.closest('a[href], button, [role="button"], [role="link"]')?.tagName ?? null)).toBeNull()
   await expect(pane.getByRole('textbox', { name: 'Sender email' })).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('newsletter-demo-owner.png') })
 })

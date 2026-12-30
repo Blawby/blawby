@@ -3928,10 +3928,10 @@ export async function releaseStayNights(db: DbClient, env: StayMutationEnv, inpu
 
 async function stayCancellationQueries(db: DbClient, organizationId: string, stay: Stay, now: string, input: {
   reason: string | null; guard: BatchQuery
-  actorId?: string; metadata?: unknown
+  actorId?: string; metadata?: unknown; homes?: TurnoverHomeClock[]
 }) {
   const after = { ...stay, status: 'cancelled' as const }
-  const { queries } = await turnoverTaskQueries(db, { organizationId, before: stay, after, now })
+  const { queries } = await turnoverTaskQueries(db, { organizationId, before: stay, after, now }, input.homes)
   return {
     queries: [
       bookingStatusQuery({ organizationId, bookingId: stay.id, status: 'cancelled', reason: input.reason, now, guard: input.guard }),
@@ -3953,9 +3953,10 @@ async function stayCancellationQueries(db: DbClient, organizationId: string, sta
  */
 export async function cancelStay(db: DbClient, env: StayMutationEnv & CloudflareEnv, inputAccess: StayAccess, stayId: string, input: { version: unknown; reason?: unknown; authorization_id?: string; financial_writes_allowed?: boolean; actorRole: string }): Promise<StayDetail> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
-  const [currentResult, paymentResult] = await executeBatch(db, [
+  const [currentResult, paymentResult, homeResult] = await executeBatch(db, [
     stayDetailQuery(access, stayId),
     visitRefundPaymentQuery(access.organizationId, stayId),
+    stayTurnoverHomesQuery({ query: '?', params: [access.organizationId] }, stayId),
   ], { operation: 'Read stay for cancellation' })
   const current = stayDetailFrom(access, currentResult?.results[0])
   if (isChannelManagedStay(current)) channelOwned(current, 'belongs to')
@@ -3979,7 +3980,7 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   await stopRentAutopay(db, env, access.organizationId, stayId)
   await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
   const cancellation = await stayCancellationQueries(db, access.organizationId, current, now, {
-    reason, actorId: access.actorId,
+    reason, actorId: access.actorId, homes: homeResult!.results as TurnoverHomeClock[],
     guard: { query: `version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL AND (${refund.guard?.query ?? '1 = 1'})`,
       params: [current.version, ...(refund.guard?.params ?? [])] },
   })

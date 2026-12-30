@@ -268,7 +268,12 @@ export const TURNOVER_HOME_FROM = `product_stay_configs c
 
 const TURNOVER_HOME_CLOCK_COLUMNS = 'c.product_id, c.location_id, l.timezone, b.check_in_time, b.check_out_time'
 
-type TurnoverChange = { organizationId: string; before: { product_id: string } | null; after: StayWindow; now: string }
+type TurnoverChange = {
+  organizationId: string
+  before: Pick<StayWindow, 'product_id' | 'check_out_date'> & { actual_check_out_date?: string | null } | null
+  after: StayWindow
+  now: string
+}
 
 export type TurnoverHomeClock = TurnoverHome & { arrival_days: string }
 
@@ -429,15 +434,16 @@ export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, p
   return { queries, homes }
 }
 
-function turnoverDeadlineQuery({ organizationId, after, now }: TurnoverChange, homes: TurnoverHomeClock[], guard: BatchQuery): BatchQuery {
+function turnoverDeadlineQuery({ organizationId, before, after, now }: TurnoverChange, homes: TurnoverHomeClock[], guard: BatchQuery): BatchQuery {
   // D1 has no IANA timezone conversion. Convert these civil dates in the home’s
   // clock, then select the real arrival against committed nights inside the write batch.
   const todayAtAffectedHomes = homes.map(home => localDateAt(new Date(now), home.timezone))
   const clocks = Object.fromEntries(homes.map(home => {
     if (home.check_in_time === null) return [home.product_id, null]
     const days = new Set(JSON.parse(home.arrival_days) as string[])
-    // The write can introduce a first night at check-in or on the local day the guest moves.
+    // A move can start today, and a late extension can fill the first night after an earlier checkout.
     days.add(after.check_in_date)
+    if (before) days.add(before.actual_check_out_date ?? before.check_out_date)
     for (const day of todayAtAffectedHomes) days.add(day)
     return [home.product_id, Object.fromEntries([...days].map(day => [day, turnoverTimes(home, day, 'check_in_time')]))]
   }))

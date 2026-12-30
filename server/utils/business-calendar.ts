@@ -8,7 +8,7 @@ import { calendarMonthCells } from '~/shared/account-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
+import { calendarReservationPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
@@ -502,8 +502,9 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     const time = formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' })
     const state = item.blocked ? text('blocked') : item.kind === 'post' ? undefined : status(item.status)
     const summary = [item.subtitle, item.location_title].filter(Boolean).join(' · ')
-    const booking = item.booking_id && item.to && (!day || item.to === bookingEditorPath(slug, item.booking_id))
     const facts = [time, state].filter(Boolean).join(' · ')
+    // The agenda only supplies a destination for readable bookings. Open those under Calendar, even when the viewer can also read their conversation.
+    const to = item.booking_id && item.to ? reservation(item.booking_id, day ? { date: day } : {}) : item.to
     // A booking the viewer reads is its client's: their picture or initial, or the person icon where the client gave no name; never the business's
     // logo. A booking the viewer cannot read keeps the resource's own picture.
     const client = item.kind === 'booking' && Boolean(item.booking_id && item.to)
@@ -512,7 +513,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
       : { image: item.resource_image_url, image_fit: 'cover' as const, icon: item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket' }
     // A day's card draws its lines, not a summary: its place is its first line, beside the photo, then its times.
     return { id: item.id, group: item.day_key, label: item.title, ...day ? { lines: [summary, facts].filter(Boolean) } : { summary, lines: [facts] },
-      to: (booking && item.booking_id ? reservation(item.booking_id) : item.to) ?? undefined, ...picture,
+      to: to ?? undefined, ...picture,
     }
   }
   if (view === 'year' && (occupancy || sessions) && !operation && !day) {

@@ -22,6 +22,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   const hero = page.blocks.find(block => block.type === 'hero')!
 
   for (const [locale, title, heading] of [
+    ['de', 'Blawby Deutsch', 'Ihre Website in wenigen Minuten'],
     ['ja', 'Blawby 日本語', 'ウェブサイトを数分で公開'],
     ['zh-Hans', 'Blawby 简体中文', '几分钟内发布网站'],
     ['zh-Hant', 'Blawby 繁體中文', '幾分鐘內發佈網站'],

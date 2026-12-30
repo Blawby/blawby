@@ -29,8 +29,12 @@ async function expectCalendarReservation(
     const root = `${testBaseUrl()}/dashboard/${slug}`
     const bookingDay = localDateAt(new Date(booking.starts_at), booking.timezone)
     const day = new URL(`${root}/calendar/${bookingDay}`)
+    day.searchParams.set('view', 'month')
     if (table) day.searchParams.set('location_id', table.locationId)
-    const reservation = `${root}/messages/${booking.conversation_id}/reservation/${booking.booking_id}?pane=beside`
+    const reservation = new URL(`${root}/calendar/reservation/${booking.booking_id}`)
+    reservation.search = new URLSearchParams({
+      view: 'month', month: bookingDay.slice(0, 7), date: bookingDay, ...(table ? { location_id: table.locationId } : {}),
+    }).toString()
     const response = await owner.goto(day.href)
     expect(response?.status()).toBe(200)
     const card = owner.locator('#dashboard-panel-calendar-day').getByTestId(`catalog-booking:${booking.conversation_id}`)
@@ -38,7 +42,7 @@ async function expectCalendarReservation(
     const guestName = card.getByText(guest, { exact: true })
     await expect(guestName).toBeVisible()
     await card.click()
-    await expect(owner).toHaveURL(reservation)
+    await expect(owner).toHaveURL(reservation.href)
     const detail = owner.locator('#dashboard-panel-booking-details')
     await expect(detail.getByTestId('catalog-guest').getByText(guest, { exact: true })).toBeVisible()
     await expect(detail).toContainText(detailLabel)

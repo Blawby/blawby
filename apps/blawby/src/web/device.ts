@@ -87,8 +87,10 @@ window.addEventListener('storage', (event) => {
   if (event.key === null || event.key === offerKey()) notify()
 })
 
-async function activeRegistration(): Promise<ServiceWorkerRegistration> {
-  const workerRegistration = await navigator.serviceWorker.register('/sw.js', { scope: SCOPE })
+/** None where the browser keeps no service worker: a browser that blocks them resolves `register()` without a registration. */
+async function activeRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  const workerRegistration: ServiceWorkerRegistration | undefined = await navigator.serviceWorker.register('/sw.js', { scope: SCOPE })
+  if (!workerRegistration) return undefined
   if (workerRegistration.active?.state !== 'activated') {
     const worker = workerRegistration.installing ?? workerRegistration.waiting ?? workerRegistration.active
     if (!worker) throw new Error('The notification service worker could not be installed')
@@ -180,7 +182,8 @@ export async function resume(): Promise<void> {
       if (checked === 'available' && registration?.active?.state !== 'activated') {
         const installedRegistration = await activeRegistration()
         if (!isCurrent(operation)) return
-        registration = installedRegistration
+        registration = installedRegistration ?? null
+        if (!installedRegistration) set(operation, { availability: 'unsupported' })
       }
     }
     set(operation, { failure: null })

@@ -182,9 +182,10 @@ const FIRST_PAGE_ROWS = 1000
 
 /**
  * Copies the live database into a SQLite file through ordinary paged reads, so
- * it keeps serving throughout. Rows are read in rowid order; one written during
- * the copy can land on either side of it, and the transfer's foreign-key checks
- * refuse a copy that came out inconsistent.
+ * it keeps serving throughout. Rows are read in rowid order, and a table is read
+ * only after every table that references it: a row commits after the rows it
+ * references, so each copied row's parent is committed before its table's read
+ * starts. A row written after its table was read is left for the next catch-up.
  */
 async function readLiveDatabase(databaseId: string, path: string): Promise<void> {
   type Page = { columns: string[]; rows: SQLInputValue[][] }
@@ -246,22 +247,40 @@ async function readLiveDatabase(databaseId: string, path: string): Promise<void>
       read.rows += page.rows.length
       read.bytes += size
     }
-    const bytes = PAGE_BYTES / FIRST_PAGE_TABLES
-    for (let start = 0; start < reads.length; start += FIRST_PAGE_TABLES) {
-      const group = reads.slice(start, start + FIRST_PAGE_TABLES)
-      const pages = await raw(group.map(({ sql, after }) => ({ sql, params: [after, FIRST_PAGE_ROWS, bytes].map(String) })))
-      for (const [index, read] of group.entries()) save(read, pages[index]!, FIRST_PAGE_ROWS, bytes)
-    }
-    const shared = { requests, seconds: (performance.now() - started) / 1000 }
+    // Read parents first and a booking that arrives mid-read leaves its nights and messages without it.
+    const referencing = new Map(reads.map(read => [read.table, new Set<string>()]))
     for (const read of reads) {
-      const readStarted = performance.now()
-      while (!read.done) {
-        const rows = Math.ceil(PAGE_BYTES / (read.bytes / read.rows))
-        const [page] = await raw([{ sql: read.sql, params: [read.after, rows, PAGE_BYTES].map(String) }])
-        save(read, page!, rows, PAGE_BYTES)
-        read.requests++
+      for (const { table } of copy.prepare(`PRAGMA foreign_key_list(${identifier(read.table)})`).all() as unknown as Array<{ table: string }>) {
+        const children = referencing.get(table)
+        if (!children) throw new Error(`${read.table} references ${table}, which is not a table this read copies`)
+        if (table !== read.table) children.add(read.table)
       }
-      read.seconds = (performance.now() - readStarted) / 1000
+    }
+    const shared = { requests, seconds: 0 }
+    const finished = new Set<string>()
+    const bytes = PAGE_BYTES / FIRST_PAGE_TABLES
+    while (finished.size < reads.length) {
+      const ready = reads.filter(read => !finished.has(read.table) && [...referencing.get(read.table)!].every(child => finished.has(child)))
+      if (!ready.length) throw new Error(`Foreign keys form a cycle among: ${reads.filter(read => !finished.has(read.table)).map(read => read.table).join(', ')}`)
+      const firstStarted = performance.now()
+      for (let start = 0; start < ready.length; start += FIRST_PAGE_TABLES) {
+        const group = ready.slice(start, start + FIRST_PAGE_TABLES)
+        const pages = await raw(group.map(({ sql, after }) => ({ sql, params: [after, FIRST_PAGE_ROWS, bytes].map(String) })))
+        for (const [index, read] of group.entries()) save(read, pages[index]!, FIRST_PAGE_ROWS, bytes)
+        shared.requests++
+      }
+      shared.seconds += (performance.now() - firstStarted) / 1000
+      for (const read of ready) {
+        const readStarted = performance.now()
+        while (!read.done) {
+          const rows = Math.ceil(PAGE_BYTES / (read.bytes / read.rows))
+          const [page] = await raw([{ sql: read.sql, params: [read.after, rows, PAGE_BYTES].map(String) }])
+          save(read, page!, rows, PAGE_BYTES)
+          read.requests++
+        }
+        read.seconds = (performance.now() - readStarted) / 1000
+        finished.add(read.table)
+      }
     }
     const line = (name: string, rows: number, count: number, size: number, seconds: number) => console.log(`${name.padEnd(36)}${String(rows).padStart(9)}${String(count).padStart(10)}${(size / 1e6).toFixed(2).padStart(9)}${seconds.toFixed(1).padStart(9)}`)
     console.log(`${'read'.padEnd(36)}     rows  requests       MB  seconds`)

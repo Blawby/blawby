@@ -578,6 +578,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual((await eveAlerts.all()).results, [{ status: 'sent', recipient: 'cara@example.test' }], 'redelivery leaves one assignment alert')
     await setNotificationPreference(db, env, cara.principal.userId, 'tasks', originalAlerts)
     await declineTask(db, cara, eveClean.id, { version: eveClean.version, reason: 'Away that week' })
+    // The job post is for its cleaner; Cara's answer is for everyone else seated, so it is the owner's unread.
+    const answered = await db.prepare('SELECT conversation_id FROM messages WHERE dedupe_key = ?').bind(`task-response:${eveClean.id}:${eveClean.version + 1}`).first<{ conversation_id: string }>()
+    assert.equal(await isUnread(db, ownerPrincipal, answered!.conversation_id), true)
     const handedOn = (await taskRow(`turnover:${eve.id}`))!
     assert.equal(handedOn.assigned_member_id, dot.memberId)
     const readHandedOnDetail = async () => {

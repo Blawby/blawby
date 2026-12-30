@@ -2,6 +2,7 @@
 // that shows its value and opens a picker of a few choices, and each choice
 // is one value of a field the policy already has.
 import { WEEKDAYS, type OpeningHours } from '~/shared/reservation-hours'
+import { platformText } from '~/shared/platform-locales'
 
 const HOUR = 60
 const DAY = 24 * HOUR
@@ -38,35 +39,30 @@ export function noticeDuration(minutes: number, locale: string): string {
 }
 
 /** How far ahead a guest must book: Airbnb's choices, with hours where a table needs them. */
-export const NOTICE_OPTIONS = [
-  { value: 0, label: 'No notice', description: 'Bookings are taken right up to the start.' },
-  { value: 2 * HOUR, label: '2 hours', description: 'Slots starting within 2 hours are not offered.' },
-  { value: DAY, label: '1 day' },
-  { value: 2 * DAY, label: '2 days' },
-  { value: 3 * DAY, label: '3 days' },
-  { value: 7 * DAY, label: '7 days' },
-] as const
+export const NOTICE_MINUTES = [0, 2 * HOUR, DAY, 2 * DAY, 3 * DAY, 7 * DAY] as const
 
-export function noticeSummary(minutes: number | null | undefined): string {
+export function noticeOptions(locale: string) {
+  return NOTICE_MINUTES.map(value => ({
+    value, label: value === 0 ? platformText(locale, 'cms.no_notice') : noticeDuration(value, locale),
+    ...value === 0 ? { description: platformText(locale, 'cms.bookings_are_taken_right_up_to_the_start') }
+      : value === 2 * HOUR ? { description: platformText(locale, 'cms.slots_starting_within_value_1_are_not_offered', { value_1: noticeDuration(value, locale) }) } : {},
+  }))
+}
+
+export function noticeSummary(minutes: number | null | undefined, locale: string): string {
   const value = minutes ?? 0
-  const option = NOTICE_OPTIONS.find(entry => entry.value === value)
-  if (option) return value === 0 ? 'No notice needed' : `At least ${option.label}`
-  return `At least ${formatMinutes(value)}`
+  return value === 0 ? platformText(locale, 'cms.no_notice_needed') : platformText(locale, 'cms.at_least_value_1', { value_1: noticeDuration(value, locale) })
 }
 
 /** "Mon–Sat · Closed Sun", the way Airbnb's card states a value in one line. */
-export function hoursSummary(hours: OpeningHours): string {
-  if (!hours) return 'Not set'
+export function hoursSummary(hours: OpeningHours, locale: string): string {
+  if (!hours) return platformText(locale, 'cms.not_set')
   const open = new Set(hours.periods.map(period => period.open.day))
-  if (open.size === 7 || hours.periods.some(period => !period.close)) return 'Open every day'
-  if (open.size === 0) return 'Closed every day'
-  const short = (day: number) => WEEKDAYS[day]!.slice(0, 3).replace(/^./, letter => letter.toUpperCase())
-  const closed = WEEKDAYS.map((_, day) => day).filter(day => !open.has(day))
-  return `Open ${open.size} days · Closed ${closed.map(short).join(', ')}`
+  if (open.size === 7 || hours.periods.some(period => !period.close)) return platformText(locale, 'cms.open_every_day')
+  if (open.size === 0) return platformText(locale, 'cms.closed_every_day')
+  // Day 0 is Sunday, as in the hours; 2023-01-01 was a Sunday.
+  const short = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' })
+  const closed = WEEKDAYS.map((_, day) => day).filter(day => !open.has(day)).map(day => short.format(Date.UTC(2023, 0, 1 + day)))
+  return platformText(locale, 'cms.open_value_1_days_closed_value_2', { value_1: open.size, value_2: new Intl.ListFormat(locale, { style: 'short', type: 'unit' }).format(closed) })
 }
 
-function formatMinutes(minutes: number): string {
-  if (minutes % DAY === 0) return `${minutes / DAY} day${minutes === DAY ? '' : 's'}`
-  if (minutes % HOUR === 0) return `${minutes / HOUR} hour${minutes === HOUR ? '' : 's'}`
-  return `${minutes} minutes`
-}

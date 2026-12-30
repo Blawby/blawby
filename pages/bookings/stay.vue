@@ -12,7 +12,7 @@
       :item-subtitle="guestStay.home.organization_name"
       :image-url="guestStay.home.photo_urls[0] ?? null"
       :receipt-rows="receiptRows"
-      :next-steps-kicker="t('stay.cancellation_policy')"
+      :next-steps-kicker="guestStay.stay.cancellation_policy === 'non_refundable' && policy ? policy.label : t('stay.cancellation_policy')"
       :next-steps="policy ? [...policy.terms] : []"
       next-steps-style="plain"
       :guest-email="guestStay.stay.guest_email"
@@ -92,7 +92,7 @@ onMounted(async () => {
   }
 })
 
-const policy = computed(() => guestStay.value?.stay.cancellation_policy ? bookedPolicyTerms(guestStay.value.stay.cancellation_policy, locale.value) : null)
+const policy = computed(() => guestStay.value?.stay.cancellation_policy ? bookedPolicyTerms(guestStay.value.stay.cancellation_policy, 'guest', locale.value) : null)
 const receiptTitle = computed(() => t(guestStay.value?.stay.status === 'cancelled' ? 'site.experience_cancel.cancelled_title' : guestStay.value?.stay.status === 'pending' ? 'booking.request_received' : 'stay.confirmed_title'))
 const day = (date: string) => formatCalendarDate(date, locale.value, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 const receiptDescription = computed(() => {

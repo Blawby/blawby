@@ -1,169 +1,109 @@
 import React, { useMemo } from 'react'
-import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import type { ImageSourcePropType } from 'react-native'
-import { DueStripes } from './DueStripes'
-import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
-import type { CalendarStay } from './data'
+import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
+import { Text } from '../Typography'
+import { AirbnbMark, CircleAlert, Clock, DirectMark, TriangleAlert, Users } from '../ScreenGlyphs'
+import { STAY_CHANNEL_LABELS, type StayChannel } from '../../../../shared/stay-channels'
+import { allHomesVisual, barStretches, reservationCorners, stayPaymentWords, type BarStretch, type VisibleStay } from '../../../../shared/all-homes-layout'
+import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
+import type { HomeCalendarViewport } from '../../../../shared/home-calendar-viewport'
 
-const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
-  airbnb: require('./marks/airbnb.png'),
-  vrbo: require('./marks/vrbo.png'),
-  direct: require('../../../../public/platform/blawby-192.png'),
-}
+const visual = allHomesVisual.reservation
 
-export type VisibleStay = {
-  stay: CalendarStay
-  day: { date: string; label: string }
-  left: number; right: number; startsHere: boolean; endsHere: boolean
-  /** Its unpaid stretches, striped: grey while not yet due, red once owed. Each is labelled with its amount where it begins. */
-  dues?: BarDue[]
-}
-export type BarDue = { left: number; right: number; owed: boolean; label: string }
-
-function duesInView(stay: CalendarStay, bar: { left: number; right: number }, indices: Map<string, number>, first: string, count: number, dayWidth: number): BarDue[] {
-  const at = (date: string) => { const index = indices.get(date); return index === undefined ? date < first ? 0 : count * dayWidth : (index + 1 / 3) * dayWidth }
-  return (stay.dues ?? []).flatMap(due => {
-    const left = due.from <= stay.check_in_date ? bar.left : Math.max(bar.left, at(due.from))
-    const right = due.to >= stay.check_out_date ? bar.right : Math.min(bar.right, at(due.to))
-    return left < right ? [{ left, right, owed: due.owed, label: due.label }] : []
-  })
-}
-
-/** Where a due's amount is written on a part of its bar, if it is: once, in the first part where at least two of its dates show, where its stripes begin there, or after the caption when they begin under it, in the widest part, on a bar of four dates or more. */
-function dueLabelPlace(due: BarDue, parts: readonly BarPart[], named: BarPart, part: BarPart, cellWidth: number): { left: number } | { right: number } | undefined {
-  const fits = (at: BarPart) => Math.min(due.right, at.right) - Math.max(due.left, at.left) >= 2 * cellWidth
-  if (parts.find(fits) !== part) return undefined
-  const from = Math.max(due.left, part.left)
-  if (part !== named || from !== part.left) return { left: from }
-  // After the caption it stands in for the guest count, and only where the guest's name still reads beside it.
-  return part.right - part.left >= 4 * cellWidth ? { right: Math.min(due.right, part.right) } : undefined
-}
-
-// Arrivals and departures meet one third of the way through the turnover day.
-export function staysInView(bookings: ReadonlyMap<string, CalendarStay>, columns: VisibleStay['day'][], dayWidth: number) {
-  const rows = new Map<string, VisibleStay[]>()
-  const indices = new Map(columns.map((column, index) => [column.date, index]))
-  const first = columns[0]!.date
-  const last = columns[columns.length - 1]!.date
-  for (const stay of bookings.values()) {
-    if (stay.check_out_date < first || stay.check_in_date > last) continue
-    const start = indices.get(stay.check_in_date)
-    const end = indices.get(stay.check_out_date)
-    const bar = { stay, day: columns[start ?? 0]!, startsHere: start !== undefined, endsHere: end !== undefined,
-      left: start === undefined ? 0 : (start + 1 / 3) * dayWidth + 2,
-      right: end === undefined ? columns.length * dayWidth : (end + 1 / 3) * dayWidth - 2 }
-    const dues = duesInView(stay, bar, indices, first, columns.length, dayWidth)
-    if (dues.length) Object.assign(bar, { dues })
-    const existing = rows.get(stay.product_id)
-    if (existing) existing.push(bar)
-    else rows.set(stay.product_id, [bar])
-  }
-  return rows
-}
-
-/** A stretch of a stay's bar: where two stays hold the same nights of a home they share its row's height, the holder above. */
-export type BarPart = { left: number; right: number; top: number; height: number }
-export type BarCrowd = BarPart & { count: number; at: number }
-
-const SHARE_MINIMUM = 16
-const CROWD_WIDTH = 34
-
-/**
- * How a home's stays share its row. A stay alone on its nights is the row's height, as ever. Stays on the same nights split the height
- * equally over that stretch, the holder first, each still its own bar to read and open; the row itself is never measured and never grows.
- * When a share would be under 16pt the first two stays are drawn and the rest are counted at the end of the stretch.
- */
-export function barParts(bars: readonly VisibleStay[], height: number) {
-  const parts = new Map<string, BarPart[]>()
-  const crowds: BarCrowd[] = []
-  const edges = [...new Set(bars.flatMap(bar => [bar.left, bar.right]))].sort((a, b) => a - b)
-  const order = [...bars].sort((a, b) => Number(Boolean(a.stay.overbooked)) - Number(Boolean(b.stay.overbooked))
-    || a.stay.check_in_date.localeCompare(b.stay.check_in_date) || a.stay.booking_id.localeCompare(b.stay.booking_id))
-  for (let index = 0; index + 1 < edges.length; index++) {
-    const left = edges[index]!, right = edges[index + 1]!
-    const here = order.filter(bar => bar.left <= left && bar.right >= right)
-    if (!here.length) continue
-    const fits = here.length === 1 || (height - 4 - 2 * (here.length - 1)) / here.length >= SHARE_MINIMUM
-    const drawn = fits ? here : here.slice(0, 2)
-    const share = drawn.length === 1 ? height - 4 : (height - 4 - 2 * (drawn.length - 1)) / drawn.length
-    const counted = fits ? 0 : Math.min(CROWD_WIDTH, (right - left) / 2)
-    drawn.forEach((bar, slot) => {
-      const part = { left, right: slot === drawn.length - 1 ? right - counted : right, top: 2 + slot * (share + 2), height: share }
-      const own = parts.get(bar.stay.booking_id)
-      const before = own?.[own.length - 1]
-      if (before && before.right === part.left && before.top === part.top && before.height === part.height) before.right = part.right
-      else if (own) own.push(part)
-      else parts.set(bar.stay.booking_id, [part])
-    })
-    if (!fits) crowds.push({ left: right - counted, right, top: 2 + share + 2, height: share, count: here.length - 2, at: left })
-  }
-  return { parts, crowds }
-}
-
+type Colors = DashboardPresentation['light']
+/** The dates on screen, on the scrolled track: how far it is scrolled, a date's width and the dates' width. */
+type Viewport = { offset: Animated.Value; cellWidth: number; bodyWidth: number }
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
-export function ReservationBar({ bar, parts, offset, start, cellWidth, home, reserved, overbooked, neutral, neutralText, open, onKeyDown, onBlur }: {
-  bar: VisibleStay; parts: readonly BarPart[]; offset: Animated.Value; start: number; cellWidth: number
-  home: string; reserved: string; overbooked?: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
+export function ReservationBar({ bar, viewport, start, scale, home, labels, dayLabel, colors, open, onKeyDown, onBlur }: {
+  bar: VisibleStay; viewport: Viewport; start: number; scale: number
+  home: string; labels: HomeCalendarViewport['labels']; dayLabel: (date: string) => string; colors: Colors; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
-  const { stay, day, left, right, startsHere, endsHere } = bar
-  const channel = stay.channel
-  const name = stay.guest_name || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
-  const foreground = channel ? '#FFFFFF' : neutralText
-  // The name is written once, on the bar's widest stretch.
-  const named = parts.reduce((widest, part) => part.right - part.left > widest.right - widest.left ? part : widest)
-  const inline = (bar.dues ?? []).some(due => { const place = dueLabelPlace(due, parts, named, named, cellWidth); return place && 'right' in place })
-  // The caption follows the pinned home edge on the UI thread until one date before its stretch ends.
-  const travel = Math.max(0, named.right - named.left - cellWidth)
-  const from = start + named.left - left
-  const inset = useMemo(() => travel > 0 ? offset.interpolate({
-    inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
-  }) : undefined, [offset, from, travel])
-  return <>{parts.map((part, index) => {
-    const round = part.height / 2
-    const mark = Math.max(12, part.height - 8)
-    // Each unpaid stretch is striped where it crosses this part: grey while not yet due, red once owed.
-    const dues = (bar.dues ?? []).flatMap((due, at) => {
-      const from = Math.max(due.left, part.left), to = Math.min(due.right, part.right)
-      return to > from ? [{ due, from, to, id: `due-${stay.booking_id}-${index}-${at}`, place: dueLabelPlace(due, parts, named, part, cellWidth) }] : []
-    })
-    const starts = startsHere && part.left === left, ends = endsHere && part.right === right
-    // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
-    return <Pressable key={part.left} testID={index ? `stay-${stay.booking_id}-${index}` : 'stay-' + stay.booking_id}
-      {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + stay.booking_id, accessibilityRole: 'button' as const,
-        accessibilityLabel: [home, day.label, name].join(', '),
-        accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label, ...(stay.dues ?? []).map(due => due.label)].filter(Boolean).join(', '),
-        ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
+  const { stay, key: barKey, day } = bar
+  const overbooked = stay.overbooked && labels.overbooked
+  const stretches = useMemo(() => barStretches(bar, scale, viewport.bodyWidth), [bar, scale, viewport.bodyWidth])
+  const hintId = 'stay-hint-' + barKey
+  const hint = [overbooked, stay.channel && STAY_CHANNEL_LABELS[stay.channel], stay.guest_count_label, stay.total_label,
+    ...stayPaymentWords(stay, labels.payment_states, dayLabel), ...(stay.dues ?? []).map(due => due.label), stay.status_label].filter(Boolean).join(', ')
+  return <>{bar.parts.map((part, index) => {
+    const { start: startRadius, end: endRadius } = reservationCorners(bar, part)
+    // The stay is one control to a keyboard and a screen reader, its first part; every part opens it.
+    return <Pressable key={index} testID={index ? `stay-${barKey}-${index}` : 'stay-' + barKey}
+      {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + barKey, accessibilityRole: 'button' as const,
+        accessibilityLabel: [home, day.label, stay.accessibility_label, overbooked].filter(Boolean).join(', '),
+        // The browser reads a description from an element; React Native Web has no hint of its own.
+        ...(Platform.OS === 'web' ? { 'aria-describedby': hintId, onKeyDown, onBlur } : { accessibilityHint: hint }) })}
       onPress={open}
-      style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
-        borderTopLeftRadius: starts ? round : 0, borderBottomLeftRadius: starts ? round : 0,
-        borderTopRightRadius: ends ? round : 0, borderBottomRightRadius: ends ? round : 0 }]}>
-      {dues.map(({ due, from, to, id }) => <DueStripes key={id} id={id} left={from - part.left} width={to - from} height={part.height} color={due.owed ? OWED : foreground} owed={due.owed} />)}
-      {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
-      {part === named && part.right - part.left >= cellWidth / 2 ? <Animated.View pointerEvents="none" style={[styles.caption, { maxWidth: part.right - part.left }, inset && { transform: [{ translateX: inset }] }]}>
-        {channel === 'booking_com' ? <Text style={styles.initial}>B.</Text>
-          : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={{ width: mark, height: mark, borderRadius: mark / 2 }} /> : null}
-        <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{inline ? name : `${name} · ${stay.guest_count_label}`}</Text>
-        {/* A due from the first night is written after the caption, and moves with it, so the guest's name is shortened rather than covered. */}
-        {dues.map(({ due, id, place }) => place && 'right' in place ? <Text key={id} testID={`stay-due-${stay.booking_id}`} numberOfLines={1}
-          style={[styles.dueLabel, styles.dueInline, due.owed ? styles.dueOwed : styles.dueUpcoming]}>{due.label}</Text> : null)}
-      </Animated.View> : null}
-      {dues.map(({ due, id, place }) => place && 'left' in place ? <View key={id} pointerEvents="none" testID={`stay-due-${stay.booking_id}`} style={[styles.due, { left: place.left - part.left }]}>
-        <Text numberOfLines={1} style={[styles.dueLabel, due.owed ? styles.dueOwed : styles.dueUpcoming]}>{due.label}</Text>
-      </View> : null)}
+      style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height,
+        borderTopLeftRadius: startRadius, borderBottomLeftRadius: startRadius,
+        borderTopRightRadius: endRadius, borderBottomRightRadius: endRadius }]}>
+      {stretches[index]!.map((stretch, at) => <Stretch key={at} stretch={stretch} stay={stay} left={stretch.left - part.left} start={start + stretch.left - bar.left}
+        viewport={viewport} colors={colors} />)}
+      {!index && Platform.OS === 'web' ? <Text nativeID={hintId} style={styles.hint}>{hint}</Text> : null}
     </Pressable>
   })}</>
 }
 
-const styles = StyleSheet.create({
-  bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
-  caption: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingRight: 8 },
-  name: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
+function Stretch({ stretch, stay, left, start, viewport: { offset, cellWidth, bodyWidth }, colors }: {
+  stretch: BarStretch; stay: VisibleStay['stay']; left: number; start: number; viewport: Viewport; colors: Colors
+}) {
+  const { state, amount, anatomy, room, amountWidth } = stretch
+  const width = stretch.right - stretch.left
+  const fill = colors[`bar_${state}_fill`], ink = colors[`bar_${state}_ink`]
+  const end = start + width
+  // An item with `needed` on screen, from the scroll that brings that much of its stretch in at the right to the one that leaves no more at the left.
+  const whileRoom = (needed: number, shown: number, hidden: number) => offset.interpolate({
+    inputRange: [start + needed - bodyWidth - 1, start + needed - bodyWidth, end - needed, end - needed + 1], outputRange: [hidden, shown, shown, hidden], extrapolate: 'clamp',
+  })
+  // The caption follows the pinned home edge on the UI thread until one date before its stretch ends, or until it meets the status icon there.
+  const run = anatomy.name && !anatomy.alone ? Math.max(0, width - Math.max(cellWidth, anatomy.status ? room.status : 0)) : 0
+  const caption = useMemo(() => run > 0 ? offset.interpolate({
+    inputRange: [start, start + run], outputRange: [0, run], extrapolate: 'clamp',
+  }) : undefined, [offset, start, run])
+  // The payment follows the last date on screen the same way until it meets the caption. With no room on screen for both, the name stays, the amount
+  // goes and the status icon takes its place.
+  const travel = anatomy.status && !anatomy.alone ? width - room.status : 0
+  const payment = useMemo(() => travel > 0 ? Animated.add(offset.interpolate({
+    inputRange: [end - bodyWidth - travel, end - bodyWidth], outputRange: [-travel, 0], extrapolate: 'clamp',
+  }), amountWidth ? whileRoom(room.amount, 0, amountWidth) : 0) : undefined, [offset, start, end, bodyWidth, travel, room.amount, amountWidth])
+  const priced = useMemo(() => anatomy.amount ? whileRoom(room.amount, 1, 0) : undefined, [offset, start, end, bodyWidth, room.amount, anatomy.amount])
+  const counted = useMemo(() => anatomy.guests ? whileRoom(room.guests, 1, 0) : undefined, [offset, start, end, bodyWidth, room.guests, anatomy.guests])
+  return <View pointerEvents="none" style={[styles.stretch, { left, width, backgroundColor: fill }, anatomy.alone && styles.alone]}>
+    {anatomy.name || anatomy.alert ? <Animated.View style={[styles.caption, anatomy.alone ? undefined : styles.leading, caption && { transform: [{ translateX: caption }] }]}>
+      {anatomy.alert ? <View testID={`stay-overbooked-${stay.booking_id}`}><TriangleAlert size={visual.icon} color={ink} /></View> : null}
+      {anatomy.mark ? <ChannelMark channel={stay.channel!} ink={ink} /> : null}
+      {anatomy.name === 'name' ? <Text testID="calendar-reservation-caption" aria-hidden numberOfLines={1} ellipsizeMode="tail" style={[styles.name, { color: ink }]}>{stay.label}</Text>
+        : anatomy.name ? <View testID="calendar-reservation-initial" aria-hidden style={[styles.avatar, { backgroundColor: ink }]}>
+          <Text style={[styles.avatarInitial, { color: fill }]}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View> : null}
+      {anatomy.guests ? <Animated.View testID={`stay-guests-${stay.booking_id}`} aria-hidden style={[styles.pair, { opacity: counted }]}><Users size={visual.icon} color={ink} />
+        <Text style={[styles.figure, { color: ink }]}>{stay.adults + stay.children}</Text></Animated.View> : null}
+    </Animated.View> : null}
+    {/* The payment has its bar's ground: the end of a longer name goes under it. */}
+    {anatomy.status ? <Animated.View testID={`stay-due-${stay.booking_id}`} aria-hidden style={[styles.pair, !anatomy.alone && [styles.payment, { backgroundColor: fill }], payment && { transform: [{ translateX: payment }] }]}>
+      {state === 'overdue' ? <CircleAlert size={visual.icon} color={ink} /> : <Clock size={visual.icon} color={ink} />}
+      {anatomy.amount ? <Animated.View style={{ opacity: priced }}><Text numberOfLines={1} style={[styles.figure, { color: ink }]}>{amount}</Text></Animated.View> : null}
+    </Animated.View> : null}
+  </View>
+}
 
-  initial: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
-  due: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 4 },
-  dueLabel: { fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
-  dueInline: { flexShrink: 0 },
-  dueOwed: { backgroundColor: '#D92533', color: '#FFFFFF' },
-  dueUpcoming: { backgroundColor: '#E2E3E9', color: '#1F2547' },
+function ChannelMark({ channel, ink }: { channel: StayChannel; ink: string }) {
+  if (channel === 'booking_com') return <Text style={[styles.letter, { color: ink }]}>B.</Text>
+  if (channel === 'vrbo') return <Image accessible={false} source={require('../../../../public/images/channels/calendar-vrbo.png')} resizeMode="contain" style={styles.mark} />
+  const Mark = channel === 'airbnb' ? AirbnbMark : DirectMark
+  return <Mark size={visual.mark} color={ink} fill={ink} strokeWidth={0} />
+}
+
+const styles = StyleSheet.create({
+  bar: { position: 'absolute', overflow: 'hidden' },
+  stretch: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
+  alone: { justifyContent: 'center' },
+  caption: { flexDirection: 'row', alignItems: 'center', gap: visual.gap },
+  leading: { flexShrink: 1, minWidth: 0, paddingLeft: visual.padding },
+  pair: { flexDirection: 'row', alignItems: 'center', gap: visual.gap, flexShrink: 0 },
+  payment: { alignSelf: 'stretch', marginLeft: 'auto', paddingLeft: visual.gap, paddingRight: visual.padding },
+  mark: { width: visual.mark, height: visual.mark, borderRadius: visual.mark / 2 },
+  letter: { width: visual.mark, textAlign: 'center', fontSize: 13, fontWeight: '700' },
+  avatar: { width: visual.initial, height: visual.initial, borderRadius: visual.initial / 2, alignItems: 'center', justifyContent: 'center' },
+  avatarInitial: { fontSize: 11, fontWeight: '700' },
+  name: { ...visual.name, flexShrink: 1, minWidth: 0 },
+  figure: visual.figure,
+  hint: { display: 'none' },
 })
-const OWED = '#D92533'

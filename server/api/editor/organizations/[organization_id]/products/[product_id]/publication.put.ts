@@ -1,6 +1,7 @@
 import { jsonResponse, readStrictBody, rethrowHttpError } from '~/server/utils/api-response'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { getProduct, requireOrganizationProduct, setProductPublication } from '~/server/utils/product-management'
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 
@@ -15,7 +16,7 @@ export default defineHandler(async (event) => {
     const body = await readStrictBody<{ published: unknown }>(event, { published: 'unknown' })
     if (typeof body.published !== 'boolean') return jsonResponse({ error: 'published must be a boolean' }, { status: 400 })
     await setProductPublication(db, {
-      organizationId, productId, published: body.published, actor: { actorId: session.user.id }, env,
+      organizationId, productId, published: body.published, actor: { actorId: session.user.id }, env, locale: applicationLocale(event),
     })
     return jsonResponse({ success: true, product: await getProduct(db, organization.id, productId) })
   } catch (error) {

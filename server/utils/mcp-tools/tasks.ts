@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
-import { closeTask, createTask, getTask, listTaskAssignees, listTasks, parseTaskListQuery, taskViewer, updateTask, TASK_KINDS } from '~/server/domain/tasks'
+import { closeTask, createTask, getTask, listTaskAssignees, listTasks, parseTaskListQuery, taskViewer, updateTask, TASK_KINDS, type TaskView } from '~/server/domain/tasks'
 import { readHomeChecklist, saveHomeChecklist } from '~/server/domain/home-checklists'
 import { readHomeTeam, readHomeTeams, saveHomeTeam } from '~/server/domain/home-cleaning'
 import { listTurnoverSubmissions, photoImage, readTurnoverSubmission } from '~/server/domain/turnover-submissions'
@@ -45,7 +45,8 @@ required: ['task_id', 'message_id', 'conversation_id', 'product_id', 'home', 'su
 const task = { type: 'object', properties: {
   id: text, kind: { type: 'string', enum: [...TASK_KINDS] }, status: { type: 'string', enum: ['open', 'done', 'skipped', 'cancelled'] }, version: { type: 'integer' },
   image_url: nullableText,
-  status_line: nullableText, title: text, place: nullableText, when: nullableText, detail: nullableText, error: nullableText,
+  status_line: { ...nullableText, description: 'The state beside the place, e.g. "Arriving today", "Waiting for your approval", "Done at 11:48 AM"; the place is in `place`.' }, title: text, place: nullableText, when: nullableText,
+  overdue: { ...nullableText, description: 'Open work whose day has passed, e.g. "Overdue since Thu, Dec 17": a clean by its checkout day, other work by its due day; null otherwise.' }, detail: nullableText, error: nullableText,
   person: { anyOf: [person, { type: 'null' }] }, assignee: { anyOf: [person, { type: 'null' }] },
   sheet: { type: 'object', properties: { heading: text, title: text, date: nullableText }, required: ['heading', 'title', 'date'] },
   starts_at: nullableText, due_at: nullableText, timezone: text, notes: nullableText,
@@ -54,10 +55,14 @@ const task = { type: 'object', properties: {
   can: { type: 'object', properties: { complete: { type: 'boolean' }, skip: { type: 'boolean' }, reopen: { type: 'boolean' }, assign: { type: 'boolean' }, edit: { type: 'boolean' },
     accept: { type: 'boolean', description: 'A clean you can accept, or take while it is offered to the home’s cleaners.' }, decline: { type: 'boolean', description: 'A clean you can hand on with Can’t do it.' } }, required: ['complete', 'skip', 'reopen', 'assign', 'edit'] },
   checklist: taskChecklist,
-  confirmation: { anyOf: [{ type: 'object', properties: { state: { type: 'string', enum: ['confirmed', 'not_confirmed', 'offered'] }, label: { ...text, description: '"Confirmed by Ann", "Not confirmed yet" or "Offered to the home’s cleaners".' },
+  outcome: { anyOf: [{ type: 'object', properties: { note: nullableText, photos: { type: 'array', items: photo }, closed_at: text, closed_by: nullableText }, required: ['note', 'photos', 'closed_at', 'closed_by'] }, { type: 'null' }],
+    description: 'How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open.' },
+  confirmation: { anyOf: [{ type: 'object', properties: { state: { type: 'string', enum: ['confirmed', 'not_confirmed', 'offered'] }, label: { ...text, description: '"Confirmed by Ann", "Assigned to Ann" for the home’s own host, who has nothing to accept, "Not confirmed yet" or "Offered to the home’s cleaners".' },
     declined: { type: 'array', items: { type: 'object', properties: { name: text, reason: nullableText }, required: ['name', 'reason'] }, description: 'Who could not do this clean and why, in order.' } }, required: ['state', 'label', 'declined'] }, { type: 'null' }],
     description: 'An open clean: whether its cleaner has accepted it. Null for any other task.' },
 }, required: ['id', 'kind', 'status', 'version', 'image_url', 'status_line', 'title', 'place', 'when', 'detail', 'error', 'person', 'assignee', 'sheet', 'starts_at', 'due_at', 'timezone', 'notes', 'action', 'path', 'product_id', 'location_id', 'booking_id', 'conversation_id', 'can'] }
+/** A task as MCP answers it: the fields its schema declares. How the dashboard and the apps draw it is not among them. */
+const taskFields = (view: TaskView) => Object.fromEntries(Object.entries(view).filter(([key]) => key in task.properties))
 const taskResult = { type: 'object', properties: { task }, required: ['task'] }
 const homeTeam = { type: 'object', properties: { product_id: text, host: { type: 'object', properties: { member_id: text, name: text }, required: ['member_id', 'name'] },
   members: { type: 'array', items: { type: 'object', properties: { member_id: text, name: text, role: text, access: text, cleaner: { type: 'boolean' } }, required: ['member_id', 'name', 'role', 'access', 'cleaner'] } },
@@ -137,19 +142,19 @@ export async function handleTaskTools(ctx: McpExecutorContext): Promise<unknown>
       const viewer = await taskViewer(principal)
       const query = parseTaskListQuery(args)
       const [list, assignees] = await Promise.all([listTasks(db, viewer, query), listTaskAssignees(db, viewer)])
-      return { ...list, assignees }
+      return { ...list, sections: list.sections.map(section => ({ ...section, tasks: section.tasks.map(taskFields) })), assignees }
     }
     case 'create_task': {
       const result = await createTask(db, await taskViewer(principal), args)
-      return { task: result.task }
+      return { task: taskFields(result.task) }
     }
     case 'update_task': {
       const { task_id: _taskId, organization_id: _organizationId, ...patch } = args
-      return { task: await updateTask(db, await taskViewer(principal), requiredString(args, 'task_id'), patch) }
+      return { task: taskFields(await updateTask(db, await taskViewer(principal), requiredString(args, 'task_id'), patch)) }
     }
     case 'complete_task':
     case 'skip_task':
-      return { task: await closeTask(db, await taskViewer(principal), requiredString(args, 'task_id'), { status: toolName === 'complete_task' ? 'done' : 'skipped', env }) }
+      return { task: taskFields(await closeTask(db, await taskViewer(principal), requiredString(args, 'task_id'), { status: toolName === 'complete_task' ? 'done' : 'skipped', env })) }
     case 'get_home_turnover_checklist':
       return { checklist: await readHomeChecklist(db, env, await stayAccessFor(principal), requiredString(args, 'product_id')) }
     case 'set_home_turnover_checklist':

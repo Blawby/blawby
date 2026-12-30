@@ -1,4 +1,7 @@
-import { useMemoize } from '@vueuse/core'
+import { marked } from 'marked'
+import { decodeHtmlEntities } from './markdown'
+import { isSiteLink } from '../shared/site-link'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { hasPublicLocationPages } from '~/utils/site-routing'
 import { parsePricingAmount, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
@@ -146,6 +149,24 @@ export interface TenantPageField {
   /** Shown only when another field holds one of these values. */
   availableWhen?: { field: string; equals: readonly string[] }
   default?: string
+  /** Drawn only by Blawby's own pages: a business's site does not show it, so its editor does not offer it. */
+  platformOnly?: true
+  productsHeroOnly?: true
+}
+
+export interface TenantPageFieldContext {
+  platform: boolean
+  path: string | null
+  recipe: string | null
+}
+
+export function isPlatformProductsHero(page: Pick<TenantPageFieldContext, 'path' | 'recipe'>) {
+  return page.recipe === 'products' && page.path !== null && page.path !== '/plugin'
+}
+
+export function tenantPageFieldAvailable(field: TenantPageField, page?: TenantPageFieldContext) {
+  if (field.productsHeroOnly) return !!page?.platform && isPlatformProductsHero(page)
+  return !field.platformOnly || !!page?.platform
 }
 
 export interface TenantPageBlockDefinition {
@@ -163,7 +184,7 @@ export interface TenantPageBlockDefinition {
 }
 
 export const SOCIAL_POSTS_BLOCK_MAX = 12
-export const transcriptDefaultLabel = useMemoize((locale: string = 'en') => (platformText(locale, 'cms_metadata.registry.read_the_transcript_bc649e')), { getKey: (locale: string = 'en') => locale })
+export const transcriptDefaultLabel = memoize((locale: string = 'en') => (platformText(locale, 'cms_metadata.registry.read_the_transcript_bc649e')), { getKey: (locale: string = 'en') => locale })
 
 /** A transcript's control label: the author's, or the default. */
 export function transcriptLabel(data: Record<string, unknown>, locale = 'en'): string {
@@ -190,28 +211,20 @@ const text = (label: string, extra: Partial<TenantPageField> = {}): TenantPageFi
 const prose = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'text', label, multiline: true, section: 'copy', ...extra })
 const link = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'url', label, translatable: false, section: 'button', ...extra })
 
-const languageOptions = useMemoize(() => {
-  let names: Intl.DisplayNames | undefined
-  return PLATFORM_LOCALES.map(({ locale }) => ({
-    value: locale,
-    get label() { return (names ??= new Intl.DisplayNames('en', { type: 'language' })).of(locale)! },
-  }))
-})
-
 // Product captures retain their original file; the page owns the visible crop.
-const productImageFields = useMemoize((locale: string = 'en') => ({
-  image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', options: [
+const productImageFields = memoize((locale: string = 'en') => ({
+  image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', platformOnly: true, options: [
     { value: 'original', label: platformText(locale, 'cms_metadata.registry.original_88d759') }, { value: 'portrait', label: platformText(locale, 'cms_metadata.registry.portrait_4_5_66a1d9') },
     { value: 'square', label: platformText(locale, 'cms.square') }, { value: 'landscape', label: platformText(locale, 'cms_metadata.registry.landscape_6_5_a185ea') },
   ] },
-  image_position: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_focus_8fc981'), translatable: false, section: 'image_display', options: [
+  image_position: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_focus_8fc981'), translatable: false, section: 'image_display', platformOnly: true, options: [
     { value: 'top', label: platformText(locale, 'cms_metadata.registry.top_d5cdfc') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centre_45c193') }, { value: 'bottom', label: platformText(locale, 'cms_metadata.registry.bottom_479ad2') },
   ] },
 } as const), { getKey: (locale: string = 'en') => locale })
 
 // A section's band: the site's palette as the visitor's color mode picks it, or
 // always its light or always its dark colors, so a page can alternate bands.
-const toneField = useMemoize((locale: string = 'en') => ({
+const toneField = memoize((locale: string = 'en') => ({
   tone: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.band_0bd9ce'), translatable: false, section: 'settings', default: 'site', options: [
     { value: 'site', label: platformText(locale, 'cms_metadata.registry.follow_the_site_9f0375') }, { value: 'light', label: platformText(locale, 'cms_metadata.account.theme_light') }, { value: 'dark', label: platformText(locale, 'cms_metadata.account.theme_dark') },
   ] },
@@ -226,7 +239,7 @@ const videoPlaybackField = (section: string, locale = 'en'): TenantPageField => 
 })
 
 /** A call to action is one prompt and one button, and the button needs both halves. */
-const ctaFields = useMemoize((locale: string = 'en') => ({
+const ctaFields = memoize((locale: string = 'en') => ({
   layout: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', options: [
     { value: 'centered', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') }, { value: 'compact', label: platformText(locale, 'cms_metadata.registry.compact_994526'), platformOnly: true },
   ] },
@@ -249,14 +262,15 @@ const ctaFields = useMemoize((locale: string = 'en') => ({
 
 // What lets a page describe its video to search engines.
 const videoUploadDateField = (section: string, locale = 'en'): TenantPageField => ({
-  kind: 'text', label: platformText(locale, 'cms_metadata.registry.upload_date_yyyy_mm_dd_bf7a98'), translatable: false, section,
+  kind: 'text', label: platformText(locale, 'cms.authoring_upload_date'), translatable: false, section,
   description: platformText(locale, 'cms_metadata.registry.required_for_the_video_to_appear_in_search_structured_data_yyyy_mm_3aa39e'),
 })
 const videoDurationField = (section: string, locale = 'en'): TenantPageField => ({
-  kind: 'text', label: platformText(locale, 'cms_metadata.registry.duration_e_g_12_30_or_pt12m30s_63b5d7'), translatable: false, section,
+  kind: 'text', label: platformText(locale, 'cms.video_length'), translatable: false, section,
+  description: platformText(locale, 'cms_metadata.registry.the_video_s_length_h_mm_ss_mm_ss_or_iso_8601_505bc7'),
 })
 
-const gridItemFields = useMemoize((locale: string = 'en') => ({
+const gridItemFields = memoize((locale: string = 'en') => ({
   title: text(platformText(locale, 'cms.title'), { required: true }),
   description: prose(platformText(locale, 'cms.description')),
   // A card whose words are a list of links — a firm's contact methods — needs
@@ -268,7 +282,7 @@ const gridItemFields = useMemoize((locale: string = 'en') => ({
   // so a feature row's headline number and icon could never be translated or
   // validated.
   value: text(platformText(locale, 'cms.value')),
-  icon: { kind: 'enum', label: platformText(locale, 'cms.icon'), translatable: false, section: 'icon' } as TenantPageField,
+  icon: text(platformText(locale, 'cms.icon'), { translatable: false, section: 'icon' }),
   media: { kind: 'media', label: platformText(locale, 'cms.image'), translatable: false, section: 'image', slot: 'image' } as TenantPageField,
   label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'url' }),
   url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),
@@ -285,7 +299,7 @@ export type BackgroundSize = typeof BACKGROUND_SIZES[number]
  * one except those whose own `media` is already the picture behind or beside
  * their words (a hero, a call to action, an image).
  */
-const backgroundFields = useMemoize((locale: string = 'en') => ({
+const backgroundFields = memoize((locale: string = 'en') => ({
   background_image: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.background_image_f52a68'), translatable: false, section: 'background', slot: 'background' },
   background: { kind: 'record', label: platformText(locale, 'cms_metadata.registry.background_ea2b8a'), translatable: false, section: 'background', definition: 'background', of: {
     position: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.position_6d031a'), translatable: false, default: 'center', options: [
@@ -317,7 +331,7 @@ function withBackgrounds(locale: string, registry: Record<TenantPageBlockType, T
   return registry
 }
 
-export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Record<TenantPageBlockType, TenantPageBlockDefinition> => withBackgrounds(locale, {
+export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<TenantPageBlockType, TenantPageBlockDefinition> => withBackgrounds(locale, {
   heading: blockDefinitionWithMetadata('heading', platformText(locale, 'cms_metadata.registry.heading_b34f17'), 'i-lucide-heading', platformText(locale, 'cms_metadata.registry.a_heading_a_visitor_reads_29ccea'), ALL_RECIPES, {
     text: text(platformText(locale, 'cms_metadata.registry.heading_text_9301c4'), { required: true, section: 'content' }),
     // Writes the block's own column. See TenantPageField.store.
@@ -339,7 +353,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
 
   image: blockDefinitionWithMetadata('image', platformText(locale, 'cms.image'), 'i-lucide-image', platformText(locale, 'cms_metadata.registry.one_picture_1dcc2c'), ALL_RECIPES, {
     media: { kind: 'media', label: platformText(locale, 'cms.image'), translatable: false, section: 'content', slot: 'media' },
-    caption: text(platformText(locale, 'cms.caption'), { section: 'content' }),
+    caption: prose(platformText(locale, 'cms.caption'), { section: 'content' }),
   }),
 
   gallery: blockDefinitionWithMetadata('gallery', platformText(locale, 'cms.gallery'), 'i-lucide-images', platformText(locale, 'cms_metadata.registry.pictures_in_an_order_you_choose_6f5da1'), ALL_RECIPES, {
@@ -350,7 +364,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
   // A YouTube video, embedded. Its url may be any address YouTube gives out;
   // the upload date is what lets the page describe it to search engines.
   video: blockDefinitionWithMetadata('video', platformText(locale, 'cms_metadata.registry.video_d534be'), 'i-lucide-video', platformText(locale, 'cms_metadata.registry.a_youtube_video_bfd36c'), ALL_RECIPES, {
-    url: link(platformText(locale, 'cms_metadata.registry.youtube_url_60d148'), { required: true, section: 'content' }),
+    url: link(platformText(locale, 'cms.authoring_youtube_link'), { required: true, section: 'content' }),
     title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { required: true, section: 'content' }),
     caption: text(platformText(locale, 'cms.caption'), { section: 'content' }),
     playback: videoPlaybackField('content', locale),
@@ -438,7 +452,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
     title: text(platformText(locale, 'cms.headline'), { required: true, section: 'headline' }),
     accent: text(platformText(locale, 'cms_metadata.registry.emphasised_phrase_32e30b'), { section: 'headline' }),
     // Phrases that take turns as the headline's closing line, one at a time.
-    rotating_accents: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.rotating_closing_phrases_4e1c67'), section: 'headline' },
+    rotating_accents: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.rotating_closing_phrases_4e1c67'), section: 'headline', platformOnly: true },
     eyebrow: text(platformText(locale, 'cms_metadata.registry.eyebrow_d821dd')),
     subtitle: prose(platformText(locale, 'cms_metadata.registry.subheading_f593a1')),
     stars: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.stars_above_the_headline_7b1e79'), translatable: false, section: 'headline', default: 'hidden', options: [
@@ -448,6 +462,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
       { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') },
     ] },
     media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
+    gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'image', slot: 'gallery', productsHeroOnly: true },
     cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
     cta_url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'cta_label' }),
     // A second button, which eight platform heroes already carry and no list
@@ -611,11 +626,11 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
   }),
 
   // A video with the points it makes.
-  video_feature: blockDefinitionWithMetadata('video_feature', platformText(locale, 'cms_metadata.registry.video_d534be'), 'i-lucide-clapperboard', platformText(locale, 'cms_metadata.registry.a_video_and_what_it_shows_a417d9'), ALL_RECIPES, {
+  video_feature: blockDefinitionWithMetadata('video_feature', platformText(locale, 'cms.video_with_highlights'), 'i-lucide-clapperboard', platformText(locale, 'cms_metadata.registry.a_video_and_what_it_shows_a417d9'), ALL_RECIPES, {
     title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
     description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
     video_title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { section: 'video' }),
-    video_url: link(platformText(locale, 'cms_metadata.registry.youtube_url_60d148'), { section: 'video' }),
+    video_url: link(platformText(locale, 'cms.authoring_youtube_link'), { section: 'video' }),
     upload_date: videoUploadDateField('video', locale),
     duration: videoDurationField('video', locale),
     gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.pictures_1e6245'), translatable: false, section: 'video', slot: 'gallery' },
@@ -796,7 +811,15 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
   }, { allowedPageTypes: [] }),
 }), { getKey: (locale: string = 'en') => locale })
 
-const BLOCK_TYPES = new Set(Object.keys(tenantPageBlockRegistry()))
+let languages: Array<{ value: string; label: string }> | undefined
+/** One Intl.DisplayNames names every language; constructing one per language is what made this table cost milliseconds at startup. */
+function languageOptions() {
+  if (languages) return languages
+  const names = new Intl.DisplayNames('en', { type: 'language' })
+  languages = PLATFORM_LOCALES.map(({ locale }) => ({ value: locale, label: names.of(locale)! }))
+  return languages
+}
+
 const EMBEDDED_MEDIA_FIELDS = new Set(['asset_id', 'asset_ids', 'image_url', 'public_url', 'thumbnail_url', 'media'])
 
 export function assertNoEmbeddedMediaFields(value: unknown, path = 'data'): void {
@@ -869,6 +892,11 @@ function blockDefinitionWithMetadata(
 }
 
 
+/** A link a page cannot open, so an editor can say so in its own words. */
+export class InvalidSiteLinkError extends Error {
+  constructor() { super('Enter a valid link: HTTP or HTTPS, email, phone, SMS, a site path or an in-page anchor.') }
+}
+
 // The platform hero's scene layers (components/platform/marketing/PlatformCoastalScene.vue): the platform's own pages carry them and no editor writes them.
 const HERO_SCENE_SLOT = /^parallax_(sky|clouds|mountains|far_trees|building_trees|foreground)(_(xxs|xs|sm|md|lg))?$/
 
@@ -877,21 +905,44 @@ const HERO_SCENE_SLOT = /^parallax_(sky|clouds|mountains|far_trees|building_tree
  * slot, and a list item's media field as `<list>.<index>.<slot>`. A picture in
  * any other slot is one nothing on the page draws, so writers refuse it.
  */
-export function blockMediaSlots(type: TenantPageBlockType): { names: string[]; accepts: (slot: string) => boolean } {
+export function blockMediaSlots(type: TenantPageBlockType, page?: TenantPageFieldContext) {
   const fields = tenantPageBlockRegistry()[type].fields
-  const fixed = Object.values(fields).filter(field => field.kind === 'media' && field.slot).map(field => field.slot!)
+  const fixed = Object.values(fields).filter(field => field.kind === 'media' && field.slot && tenantPageFieldAvailable(field, page)).map(field => field.slot!)
   const listed = Object.entries(fields).flatMap(([key, field]) => field.kind === 'list' && field.of
     ? Object.values(field.of).filter(item => item.kind === 'media' && item.slot).map(item => ({ name: `${key}.<n>.${item.slot}`, pattern: new RegExp(`^${key}\\.\\d+\\.${item.slot}$`) }))
     : [])
   return {
+    fixed,
     names: [...fixed, ...listed.map(item => item.name)],
-    accepts: slot => fixed.includes(slot) || listed.some(item => item.pattern.test(slot)) || (type === 'hero' && HERO_SCENE_SLOT.test(slot)),
+    accepts: (slot: string) => fixed.includes(slot) || listed.some(item => item.pattern.test(slot)) || (type === 'hero' && HERO_SCENE_SLOT.test(slot)),
   }
 }
 
 export function validateContentBlockData(type: string, data: Record<string, unknown>): Record<string, unknown> {
   const fields = tenantPageBlockRegistry()[type as TenantPageBlockType]?.fields
   if (!fields) throw new Error(`Block type ${type} is not registered.`)
+  const checkLinks = (shape: Record<string, TenantPageField>, record: Record<string, unknown>) => {
+    for (const [key, field] of Object.entries(shape)) {
+      const value = record[key]
+      if (field.kind === 'markdown' && typeof value === 'string') {
+        marked.walkTokens(marked.lexer(value), token => {
+          if (token.type === 'link' && !isSiteLink(token.href)
+            || token.type === 'html' && [...token.text.matchAll(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)].some(match => !isSiteLink(decodeHtmlEntities(match[1] ?? match[2] ?? match[3] ?? '')))) {
+            throw new InvalidSiteLinkError()
+          }
+        })
+      }
+      if (field.kind === 'url' && typeof value === 'string' && value) {
+        const video = key === 'video_url' || type === 'video' && key === 'url'
+        if (video && !youTubeVideoId(value)) throw new Error('Enter a YouTube video link.')
+        if (!video && !isSiteLink(value)) throw new InvalidSiteLinkError()
+      }
+      if (field.of && value && typeof value === 'object') {
+        for (const item of Array.isArray(value) ? value : [value]) if (item && typeof item === 'object') checkLinks(field.of, item as Record<string, unknown>)
+      }
+    }
+  }
+  checkLinks(fields, data)
   for (const key of Object.keys(data)) {
     const field = fields[key]
     if (!field || field.kind === 'media' || field.store === 'level') throw new Error(`${type}.${key} is not a stored field.`)
@@ -961,7 +1012,8 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
     if (data.limit === undefined) data = { ...data, limit: SOCIAL_POSTS_BLOCK_DEFAULT }
     // An empty location choice is the organization-wide feed; so is an empty button.
     if (data.location_id === '') { const { location_id: _none, ...rest } = data; data = rest }
-    if (data.call_to_action === null) { const { call_to_action: _none, ...rest } = data; data = rest }
+    if (data.call_to_action === null || data.call_to_action && typeof data.call_to_action === 'object' && !Array.isArray(data.call_to_action)
+      && Object.values(data.call_to_action).every(part => typeof part === 'string' && !part.trim())) { const { call_to_action: _none, ...rest } = data; data = rest }
     const unknown = Object.keys(data).find(key => !['title', 'description', 'limit', 'location_id', 'call_to_action', 'background'].includes(key))
     if (unknown) throw new Error(`social_posts.${unknown} is not stored; the posts are read from the organization's feed.`)
     if (!Number.isInteger(data.limit) || (data.limit as number) < 1 || (data.limit as number) > SOCIAL_POSTS_BLOCK_MAX) {
@@ -1000,7 +1052,7 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
 }
 
 export function createTenantPageBlock(type: TenantPageBlockType, data: Record<string, unknown> = {}, position = 0): TenantPageBlock {
-  if (!BLOCK_TYPES.has(type)) throw new Error('Unsupported tenant page block type: ' + type)
+  if (!Object.hasOwn(tenantPageBlockRegistry(), type)) throw new Error('Unsupported tenant page block type: ' + type)
   return { id: crypto.randomUUID(), type, position, level: type === 'heading' ? 2 : null, data: { ...data }, media: [] }
 }
 
@@ -1038,9 +1090,9 @@ function blockTextFields(fields: Readonly<Record<string, TenantPageField>>, pref
   return collected
 }
 
-export const CONTENT_BLOCK_TEXT_FIELDS = Object.fromEntries<readonly ContentBlockTextField[]>(
+const contentBlockTextFields = memoize(() => Object.fromEntries<readonly ContentBlockTextField[]>(
   Object.entries(tenantPageBlockRegistry()).map(([type, definition]) => [type, blockTextFields(definition.fields)]),
-) as Record<TenantPageBlockType, readonly ContentBlockTextField[]>
+) as Record<TenantPageBlockType, readonly ContentBlockTextField[]>, { getKey: () => 'en' })
 
 export type ContentFieldPath = ReadonlyArray<string | number>
 
@@ -1079,7 +1131,7 @@ export interface TenantPageLocalizedTextField {
 }
 
 export function tenantPageLocalizedTextFields(block: TenantPageBlock, locale = 'en'): TenantPageLocalizedTextField[] {
-  return CONTENT_BLOCK_TEXT_FIELDS[block.type].flatMap(({ path: pattern }) => {
+  return contentBlockTextFields()[block.type].flatMap(({ path: pattern }) => {
     let fields = tenantPageBlockRegistry(locale)[block.type].fields
     let field: TenantPageField | undefined
     for (const key of pattern) {
@@ -1167,13 +1219,13 @@ export function alignTenantPageTranslationBlocks(
   })
 }
 
-export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
+export function normalizeTenantPageBlocks(value: unknown, page?: TenantPageFieldContext): TenantPageBlock[] {
   if (!Array.isArray(value)) throw new Error('blocks must be an array.')
   if (value.length > 50) throw new Error('A page may contain at most 50 blocks.')
   return value.map((rawBlock, index) => {
     const block = asRecord(rawBlock, 'blocks[' + index + ']')
     const type = asString(block.type, 'blocks[' + index + '].type', true) as TenantPageBlockType
-    if (!BLOCK_TYPES.has(type)) throw new Error('blocks[' + index + '].type "' + type + '" is not registered.')
+    if (!Object.hasOwn(tenantPageBlockRegistry(), type)) throw new Error('blocks[' + index + '].type "' + type + '" is not registered.')
     const id = asString(block.id, 'blocks[' + index + '].id') || crypto.randomUUID()
     const sourceBlockId = block.source_block_id == null ? null : asString(block.source_block_id, 'blocks[' + index + '].source_block_id', true)
     const parentBlockId = block.parent_block_id == null ? null : asString(block.parent_block_id, 'blocks[' + index + '].parent_block_id', true)
@@ -1190,7 +1242,7 @@ export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
       const slot = asString(item.slot, `blocks[${index}].media[${mediaIndex}].slot`, true)!
       return { asset_id: assetId, slot, sort_order: mediaIndex }
     })
-    const slots = blockMediaSlots(type)
+    const slots = blockMediaSlots(type, page)
     const stray = normalizedMedia.find(item => !slots.accepts(item.slot))
     if (stray) throw new Error(`blocks[${index}].media: a ${type} block has no "${stray.slot}" picture. Its pictures go in: ${slots.names.join(', ') || 'none'}.`)
     if (byteLength(data) > 32 * 1024) throw new Error('blocks[' + index + '] exceeds the 32KB payload limit.')

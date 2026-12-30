@@ -1,4 +1,6 @@
-// Public revisions commit in the editor writes. Successful responses also notify open dashboards.
+// A successful dashboard editor write tells open dashboards the business changed.
+// The write recorded its site change (the public cache revision) in its own batch;
+// the broadcast is sent after the response.
 import { onResponse } from 'nitro/h3'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
@@ -14,7 +16,7 @@ export default onResponse(async (response, event) => {
 
   const params = event.context.params
   const organizationId = params && typeof params.organization_id === 'string' ? params.organization_id : undefined
-  if (!organizationId) throw new Error('Organization ID is required to invalidate a successful dashboard write')
+  if (!organizationId) throw new Error('Organization ID is required to announce a successful dashboard write')
 
   await publishBusinessInvalidation(cloudflareEnv(event), organizationId)
   return response

@@ -45,6 +45,7 @@
 <script setup lang="ts">
 import { $fetch } from 'ofetch'
 import { FORM_INPUT_CLASS } from '~/utils/form-constants'
+import { isEmailAddress } from '~/shared/email-address'
 const { t } = useI18n()
 
 
@@ -52,13 +53,12 @@ const props = withDefaults(defineProps<{
   title?: string | null
   description?: string | null
   submitLabel?: string
-  source?: string
   routeContext?: string | null
   initialTopic?: string | null
   initialMessage?: string | null
   suggestedSummary?: string | null
   agentMetadata?: ApiValue
-}>(), {title: null, description: null, source: 'contact_page', routeContext: '/contact', initialTopic: null, initialMessage: null, suggestedSummary: null, agentMetadata: null})
+}>(), {title: null, description: null, routeContext: '/contact', initialTopic: null, initialMessage: null, suggestedSummary: null, agentMetadata: null})
 const submitLabel = computed(() => props.submitLabel === undefined ? t('cms.default_send_message') : props.submitLabel)
 
 
@@ -67,10 +67,7 @@ const emit = defineEmits<{
 }>()
 
 const inputClass = FORM_INPUT_CLASS
-// The help form is the Blawby site's contact form: it files into that site's inbox like every tenant's.
-const { id: organizationId } = useTenantOrganization().organization
 const { locale } = useI18n()
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const form = ref({
   name: '',
   email: '',
@@ -99,7 +96,7 @@ function validate() {
   const next: Array<{ name: string; message: string }> = []
   if (!form.value.name.trim()) next.push({ name: 'name', get message() { return t('cms.please_enter_your_name') } })
   if (!form.value.email.trim()) next.push({ name: 'email', get message() { return t('cms.please_enter_your_email') } })
-  else if (!emailPattern.test(form.value.email.trim())) next.push({ name: 'email', get message() { return t('cms.please_enter_a_valid_email') } })
+  else if (!isEmailAddress(form.value.email.trim())) next.push({ name: 'email', get message() { return t('cms.please_enter_a_valid_email') } })
   if (!form.value.topic.trim()) next.push({ name: 'topic', get message() { return t('cms.please_add_a_topic') } })
   if (!form.value.message.trim()) next.push({ name: 'message', get message() { return t('cms.please_add_a_message') } })
   if (!form.value.consent) next.push({ name: 'consent', get message() { return t('cms.consent_is_required_before_sending') } })
@@ -114,8 +111,7 @@ async function handleSubmit() {
 
   submitting.value = true
   try {
-    if (!organizationId) throw new Error(t('cms.this_form_is_only_available_on_the_blawby_site'))
-    await $fetch<unknown>(`/api/public/contact`, {
+    await $fetch<unknown>('/api/public/help/contact', {
       method: 'POST',
       body: {
         locale: locale.value,
@@ -124,7 +120,6 @@ async function handleSubmit() {
         topic: form.value.topic.trim(),
         message: form.value.message.trim(),
         consent: form.value.consent,
-        source: props.source,
         route_context: props.routeContext,
         suggested_summary: props.suggestedSummary,
         agent_metadata_json: props.agentMetadata,

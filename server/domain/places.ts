@@ -3,13 +3,14 @@ import { assignedOperationsRoles, roleMatchesSql, workspaceOperationsRoles } fro
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertLocationAccess, assertProductAccess, locationAccessSql, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
-import { updateLocation } from '~/server/utils/location-management'
+import { loadLocation, prepareLocationUpdate, publishLocationHomes } from '~/server/utils/location-management'
 import { organizationEventQuery } from '~/server/utils/organization-events'
-import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { bookingBatchWriteRefused, prepareScheduleDays, readSlots, scheduleSessions, slotCalendars, slotReadQueries, type BookableSession } from '~/server/utils/availability'
 import { stayGuestFirstName } from '~/shared/bookings'
+import { platformText } from '~/shared/platform-locales'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
-import { closeDates, dateRuns, locationDayClosure, openDates, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
+import { closeDates, dateRuns, locationDayClosure, openDates, parseOpeningHours, parseSpecialHours, type LocationDayClosure } from '~/shared/reservation-hours'
 import { parsePostalAddress } from '~/utils/postal-address'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 
@@ -78,7 +79,10 @@ const dates = (from: string, to: string) => Array.from({ length: days(from, to) 
 /** The instants any local day of the window can start in, whatever the place's timezone. */
 const instants = (window: { from: string; to: string }) => ({ fromInstant: `${addLocalDays(window.from, -1)}T00:00:00.000Z`, toInstant: `${addLocalDays(window.to, 1)}T00:00:00.000Z` })
 
-const KIND_LABELS = { experience: 'Experience', service: 'Consultation' } as const
+const KIND_LABELS = { experience: 'cms_metadata.workspace.experience', service: 'cms_metadata.stay.consultation' } as const
+/** The calendar's words, in the reader's language. */
+type Words = (key: string, values?: Record<string, string | number>) => string
+const words = (locale: string): Words => (key, values) => platformText(locale, key, values)
 
 /**
  * The calendar's statements: its locations with tables, its experiences and
@@ -101,16 +105,19 @@ export function placesCalendarQueries(organization: BatchQuery, userId: string |
   return [...placesIdentityQueries(org, userId, only), ...slotReadQueries({ organization: org, products, ...instants(window), scope: 'editor', now: new Date().toISOString() })]
 }
 
-const assignedPlaceSql = (product: string, location = false, user = '?', exactLocation = false) => `EXISTS (SELECT 1 FROM member m
-    WHERE m.organizationId = ${product}.organization_id AND m.userId = ${user} AND (
-      ${roleMatchesSql('m.role', workspaceOperationsRoles)}
-      OR ${location ? `${exactLocation ? `${locationAccessSql({ role: 'm.role', user: 'm.userId', member: 'm.id', organization: 'm.organizationId', organizationWide: '0' }, product)} OR ` : ''}EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
+const assignedPlacePredicate = (product: string, member: string, location: boolean, exactLocation: boolean) => `(
+      ${roleMatchesSql(`${member}.role`, workspaceOperationsRoles)}
+      OR ${location ? `${exactLocation ? `${locationAccessSql({ role: `${member}.role`, user: `${member}.userId`, member: `${member}.id`, organization: `${member}.organizationId`, organizationWide: '0' }, product)} OR ` : ''}EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
         JOIN products p ON p.organization_id = cfg.organization_id AND p.id = cfg.product_id
         WHERE pl.organization_id = ${product}.organization_id AND pl.location_id = ${product}.id
-          AND ((${roleMatchesSql('m.role', assignedOperationsRoles)} AND cfg.assigned_member_id = m.id)
-            OR (p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', 'm.id', 'calendar', 'm.role')})))`
-      : `(${roleMatchesSql('m.role', assignedOperationsRoles)} AND c.assigned_member_id = m.id)
-        OR ${listingGrantSql(`${product}.organization_id`, `${product}.id`, 'm.id', 'calendar', 'm.role')}`}))`
+          AND ((${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND cfg.assigned_member_id = ${member}.id)
+            OR (p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', `${member}.id`, 'calendar', `${member}.role`)})))`
+      : `(${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND c.assigned_member_id = ${member}.id)
+        OR ${listingGrantSql(`${product}.organization_id`, `${product}.id`, `${member}.id`, 'calendar', `${member}.role`)}`})`
+
+const assignedPlaceSql = (product: string, location = false, user = '?', exactLocation = false) => `EXISTS (SELECT 1 FROM member m
+    WHERE m.organizationId = ${product}.organization_id AND m.userId = ${user}
+      AND ${assignedPlacePredicate(product, 'm', location, exactLocation)})`
 
 export function calendarLocationAccessSql(location: string, user: string) {
   return assignedPlaceSql(location, true, user, true)
@@ -143,40 +150,67 @@ function placesIdentityQueries(org: BatchQuery, userId: string | { sql: string }
   }]
 }
 
-export function placesPresenceQuery(organization: BatchQuery, userId: string | { sql: string }, kind?: PlaceKind): BatchQuery {
-  const all = placesIdentityQueries(organization, userId)
-  const places = kind === 'offering' ? [all[1]!] : kind === 'location' ? [all[0]!] : all
-  const visible = places.map(place => `EXISTS (SELECT 1 FROM (${place.query}) WHERE assigned = 1)`).join(' OR ')
-  return { query: `SELECT (${visible}) AS has_places`, params: places.flatMap(place => place.params ?? []) }
+export function placesPresenceSql(organization: string, member: string) {
+  const bookable = `FROM products p INDEXED BY products_org_kind_idx
+    CROSS JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id`
+  const offerings = `EXISTS (SELECT 1 ${bookable}
+    WHERE p.organization_id = ${organization} AND p.kind IN ('experience', 'service')
+      AND ${assignedPlacePredicate('p', member, false, false)})`
+  const locations = `EXISTS (SELECT 1 ${bookable}
+    JOIN product_locations link ON link.organization_id = p.organization_id AND link.product_id = p.id
+    JOIN business_locations l ON l.organization_id = link.organization_id AND l.id = link.location_id
+    WHERE p.organization_id = ${organization} AND p.kind = 'table'
+      AND ${assignedPlacePredicate('l', member, true, false)})`
+  return { locations, offerings }
 }
 
+/** The places the reader may see, without their days: the calendar's own identity statements, so a page that draws both sends them once. */
+export function visiblePlaces(organization: BatchQuery, userId: string | { sql: string }) {
+  return { queries: placesIdentityQueries(organization, userId), read: ([locations, offerings]: Array<{ results: unknown[] }>, locale: string): Place[] => [
+    ...(locations!.results as LocationRow[]).filter(row => row.assigned).map(row => placeOf(row, words(locale))),
+    ...(offerings!.results as OfferingRow[]).filter(row => row.assigned).map(row => placeOf(row, words(locale)))] }
+}
 
-function placeOf(row: LocationRow | OfferingRow): Place {
+/** One location's hours, and why each closed day of [from, to) is closed, from the rows `visiblePlaces` read. */
+export function locationClosures([locations]: Array<{ results: unknown[] }>, id: string, window: { from: string; to: string }) {
+  const row = (locations!.results as LocationRow[]).find(entry => entry.id === id)
+  if (!row) throw new Error('The location was not read with the places')
+  const hours = parseOpeningHours(row.opening_hours ? JSON.parse(row.opening_hours) : null)
+  const special = parseSpecialHours(row.special_hours ? JSON.parse(row.special_hours) : null)
+  const days: Array<{ date: string; closure: LocationDayClosure }> = []
+  for (let date = window.from; date < window.to; date = addLocalDays(date, 1)) {
+    const closure = locationDayClosure(row, hours, special, date)
+    if (closure) days.push({ date, closure })
+  }
+  return { hours, days }
+}
+
+function placeOf(row: LocationRow | OfferingRow, t: Words): Place {
   if ('title' in row) {
     const address = parsePostalAddress(row.address)
-    return { kind: 'location', id: row.id, name: row.title, detail: [address?.addressLines[0], address?.locality].filter(Boolean).join(', ') || 'No address', slug: row.slug, timezone: row.timezone, updated_at: row.updated_at, provider: null }
+    return { kind: 'location', id: row.id, name: row.title, detail: [address?.addressLines[0], address?.locality].filter(Boolean).join(', ') || t('cms.no_address'), slug: row.slug, timezone: row.timezone, updated_at: row.updated_at, provider: null }
   }
   const provider = row.scheduling_mode === 'provider' && row.assigned_member_id && row.provider_name ? { member_id: row.assigned_member_id, name: row.provider_name } : null
-  return { kind: 'offering', id: row.id, name: row.name, detail: `${KIND_LABELS[row.kind]} · ${provider?.name ?? row.locations ?? 'No location'}`, slug: null, timezone: row.timezone, updated_at: null, provider }
+  return { kind: 'offering', id: row.id, name: row.name, detail: `${t(KIND_LABELS[row.kind])} · ${provider?.name ?? row.locations ?? t('cms.no_location')}`, slug: null, timezone: row.timezone, updated_at: null, provider }
 }
 
-function locationDays(row: LocationRow, window: string[], reservations: Map<string, number>): PlaceDay[] {
+function locationDays(row: LocationRow, window: string[], reservations: Map<string, number>, t: Words): PlaceDay[] {
   const hours = parseOpeningHours(row.opening_hours ? JSON.parse(row.opening_hours) : null)
   const special = parseSpecialHours(row.special_hours ? JSON.parse(row.special_hours) : null)
   return window.map((date) => {
     const booked = reservations.get(date) ?? 0
     const closure = locationDayClosure(row, hours, special, date)
-    const held: PlaceHold | null = closure?.reason === 'inactive' ? { kind: 'inactive', text: `${row.title} is inactive` }
-      : booked ? { kind: 'booked', text: `${booked} ${booked === 1 ? 'reservation' : 'reservations'}` }
-        : closure?.reason === 'regular_hours' ? { kind: 'hours', text: `Closed: outside ${row.title}'s hours` } : null
+    const held: PlaceHold | null = closure?.reason === 'inactive' ? { kind: 'inactive', text: t('cms.value_1_is_inactive', { value_1: row.title }) }
+      : booked ? { kind: 'booked', text: t('cms_metadata.today.count_reservation_count_reservations', { count: booked }) }
+        : closure?.reason === 'regular_hours' ? { kind: 'hours', text: t('cms.closed_outside_value_1_s_hours', { value_1: row.title }) } : null
     return { date, closed: closure !== null && (closure.reason !== 'regular_hours' || held?.kind === 'hours'), held, booked, free: null, places_left: null }
   })
 }
 
-function offeringDays(row: OfferingRow, window: string[], sessions: Map<string, BookableSession[]>, onSale: Set<string | null>, now: string): PlaceDay[] {
-  const provider = row.scheduling_mode === 'provider'
-  const first = stayGuestFirstName(row.provider_name)
-  const hoursText = provider ? `Outside ${first ? `${first}'s` : 'the provider\'s'} hours` : 'No session on this day'
+function offeringDays(row: OfferingRow, window: string[], sessions: Map<string, BookableSession[]>, onSale: Set<string | null>, now: string, t: Words): PlaceDay[] {
+  // The provider whose hours are the schedule, as `placeOf` names it: a host who left leaves days with no session, not hours of nobody.
+  const provider = placeOf(row, t).provider
+  const hoursText = provider ? t('cms.outside_value_1_s_hours', { value_1: stayGuestFirstName(provider.name) ?? provider.name }) : t('cms.no_session_on_this_day')
   return window.map((date) => {
     const onDay = sessions.get(date) ?? []
     const booked = onDay.filter(session => session.claimed > 0).length
@@ -184,7 +218,7 @@ function offeringDays(row: OfferingRow, window: string[], sessions: Map<string, 
     // What a guest can book that day, exactly as the booking page reads it.
     const open = onDay.filter(session => session.status === 'scheduled' && !session.is_full && session.starts_at > now && onSale.has(session.location_id))
     const held: PlaceHold | null = writable.length ? null
-      : booked ? { kind: 'booked', text: `${booked} booked ${booked === 1 ? 'session' : 'sessions'}` }
+      : booked ? { kind: 'booked', text: t('cms.count_booked_sessions', { count: booked }) }
         : { kind: provider ? 'hours' : 'unscheduled', text: hoursText }
     return {
       date, closed: writable.length > 0 && writable.every(session => session.status === 'cancelled'), held, booked,
@@ -206,8 +240,9 @@ function byLocalDate<T extends { starts_at: string; timezone: string }>(rows: T[
 }
 
 /** The calendar from its statements' results: the role decides which rows the reader sees, and Google is asked only for those. */
-export async function placesCalendarOf(principal: MemberAccessPrincipal, window: { from: string; to: string }, results: Array<{ results: unknown[] }>, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
+export async function placesCalendarOf(principal: MemberAccessPrincipal, locale: string, window: { from: string; to: string }, results: Array<{ results: unknown[] }>, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
   const [locationResult, offeringResult, ...slotResults] = results
+  const t = words(locale)
   const manage = await roleAllows({ ...principal, permissions: { operations: ['update'] } })
   const locations = (locationResult!.results as LocationRow[]).filter(row => row.assigned)
   const offerings = (offeringResult!.results as OfferingRow[]).filter(row => row.assigned)
@@ -215,7 +250,7 @@ export async function placesCalendarOf(principal: MemberAccessPrincipal, window:
   const now = new Date().toISOString()
   // Only what the reader may see is computed: a hidden offering's settings never fail their calendar.
   const visible = new Set(offerings.map(row => row.id))
-  const calendars = slotCalendars(principal.env, { ...instants(window), scope: 'editor', now }, slotResults, (productId, kind) => kind === 'table' || visible.has(productId))
+  const calendars = slotCalendars({ ...instants(window), scope: 'editor', now }, slotResults, (productId, kind) => kind === 'table' || visible.has(productId))
   const span = dates(window.from, window.to)
   const reservations = new Map<string, Map<string, number>>()
   for (const location of locations) {
@@ -231,17 +266,17 @@ export async function placesCalendarOf(principal: MemberAccessPrincipal, window:
   return {
     from: window.from, to: window.to, manage,
     places: [
-      ...locations.map(row => ({ place: placeOf(row), days: locationDays(row, span, reservations.get(row.id)!) })),
-      ...offerings.map((row, index) => ({ place: placeOf(row), days: offeringDays(row, span, sessions[index]!.days, sessions[index]!.onSale, now) })),
+      ...locations.map(row => ({ place: placeOf(row, t), days: locationDays(row, span, reservations.get(row.id)!, t) })),
+      ...offerings.map((row, index) => ({ place: placeOf(row, t), days: offeringDays(row, span, sessions[index]!.days, sessions[index]!.onSale, now, t) })),
     ],
   }
 }
 
 /** Every place the caller may see, with each day of [from, to), in one batch. */
-export async function readPlacesCalendar(db: DbClient, principal: MemberAccessPrincipal, input: { from: unknown; to: unknown }, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
+export async function readPlacesCalendar(db: DbClient, principal: MemberAccessPrincipal, locale: string, input: { from: unknown; to: unknown }, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
   const window = placesWindow(input)
   const results = await executeBatch(db, placesCalendarQueries({ query: '?', params: [principal.organizationId] }, principal.userId, window, only), { operation: 'Read places calendar' })
-  return placesCalendarOf(principal, window, results, only)
+  return placesCalendarOf(principal, locale, window, results, only)
 }
 
 /**
@@ -250,7 +285,10 @@ export async function readPlacesCalendar(db: DbClient, principal: MemberAccessPr
  * An offering's unclaimed sessions on those days are cancelled or restored;
  * a session a guest holds is never touched.
  */
-export async function setPlaceDates(db: D1Database, principal: MemberAccessPrincipal, input: { kind: string; id: string; body: Record<string, unknown> }): Promise<{ place: Place; days: PlaceDay[] }> {
+/** What opening or blocking one place's days writes, and what the caller does once it is saved. */
+interface PreparedPlaceDates { kind: PlaceKind; id: string; from: string; to: string; closed: boolean; chosen: string[]; statements: BatchQuery[]; after: () => Promise<void> }
+
+async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipal, input: { kind: string; id: string; body: Record<string, unknown> }): Promise<PreparedPlaceDates> {
   const { kind, id, body } = input
   if (kind !== 'location' && kind !== 'offering') fail(404, 'Place not found')
   const unknown = Object.keys(body).find(key => !['from', 'to', 'weekdays', 'closed', 'updated_at'].includes(key))
@@ -271,20 +309,35 @@ export async function setPlaceDates(db: D1Database, principal: MemberAccessPrinc
   const chosen = runs.flatMap(run => dates(run.from, addLocalDays(run.to, 1)))
   const closed = body.closed
   const now = new Date().toISOString()
+  const statements: BatchQuery[] = []
+  let after = async () => {}
   if (kind === 'location') {
     if (!await roleAllows({ ...principal, permissions: { operations: ['update'] } })) {
       await assertLocationAccess(db, { ...principal, locationId: id, patch: { special_hours: null } })
     }
-    const row = await queryFirst<LocationRow>(db, 'SELECT id, slug, title, status, timezone, address, opening_hours, special_hours, updated_at FROM business_locations WHERE organization_id = ? AND id = ?', [principal.organizationId, id])
+    const row = await loadLocation(db, principal.organizationId, id)
     if (!row) fail(404, 'Place not found')
     const special = parseSpecialHours(row.special_hours ? JSON.parse(row.special_hours) : null)
-    const result = await updateLocation(db, principal.organizationId, row.id, {
+    const plan = await prepareLocationUpdate(db, principal.organizationId, row, {
       special_hours: closed ? closeDates(special, from, last, weekdays) : openDates(special, from, last, weekdays),
-      updated_at: typeof body.updated_at === 'string' ? body.updated_at : row.updated_at,
-    }, principal.userId, principal.env)
-    if (result.status >= 400) {
-      const data = result.data as { error?: string; code?: string; field?: string }
-      throw new HTTPError({ statusCode: result.status, statusMessage: data.error ?? 'The location dates could not be saved', data: { code: data.code ?? 'INVALID_PLACE_DATES', ...(data.field ? { field: data.field } : {}) } })
+      updated_at: typeof body.updated_at === 'string' ? body.updated_at : row.updated_at ?? undefined,
+    }, principal.userId)
+    if ('status' in plan) {
+      const data = plan.data as { error?: string; code?: string; field?: string }
+      throw new HTTPError({ statusCode: plan.status, statusMessage: data.error ?? 'The location dates could not be saved', data: { code: data.code ?? 'INVALID_PLACE_DATES', ...(data.field ? { field: data.field } : {}) } })
+    }
+    if (!('prepared' in plan)) {
+      // Unchanged here, but read: another request changing it before the batch commits refuses every place's write.
+      statements.push({ query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ? AND updated_at IS ?) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END", params: [principal.organizationId, row.id, row.updated_at ?? null] })
+    }
+    if ('prepared' in plan) {
+      statements.push(...plan.statements)
+      after = async () => {
+        await purgePublicResourceCacheNow(principal.env, principal.organizationId)
+        const saved = await loadLocation(db, principal.organizationId, row.id)
+        if (!saved) throw new Error('The saved location could not be read')
+        await publishLocationHomes(db, principal.env, principal.organizationId, row.id, saved.updated_at)
+      }
     }
   } else {
     if (!await roleAllows({ ...principal, permissions: { operations: ['update'] } })) {
@@ -295,29 +348,64 @@ export async function setPlaceDates(db: D1Database, principal: MemberAccessPrinc
     }
     const offering = await queryFirst<{ id: string }>(db, `SELECT p.id FROM products p JOIN product_booking_configs c ON c.product_id = p.id AND c.organization_id = p.organization_id WHERE p.organization_id = ? AND p.id = ? AND p.kind IN ('experience', 'service')`, [principal.organizationId, id])
     if (!offering) fail(404, 'Place not found')
-    const calendar = (await readSlots(db, principal.env, {
+    // Read before the calendar, so the guard compares with the state the preparation uses.
+    const seen = await queryFirst<{ versions: string | null }>(db, "SELECT group_concat(id || ':' || status || ':' || updated_at, ',') AS versions FROM (SELECT id, status, updated_at FROM product_sessions WHERE organization_id = ? AND product_id = ? ORDER BY id)", [principal.organizationId, id])
+    const calendar = (await readSlots(db, {
       organization: { query: '?', params: [principal.organizationId] }, products: { query: 'SELECT ?', params: [id] },
       ...instants({ from, to }), scope: 'editor', now,
     })).get(id)
     if (!calendar) fail(404, 'Place not found')
     const days = prepareScheduleDays(calendar, await calendar.places(), { dates: chosen, closed, actorId: principal.userId, now })
     if (days.count) {
-      await executeBatch(db, [
+      statements.push(
         ...days.queries,
         organizationEventQuery({ organizationId: principal.organizationId, locationId: null, actorId: principal.userId, eventType: 'product.updated', entityType: 'product', entityId: id,
           metadata: { from, to, closed, sessions: days.count, ...(weekdays ? { weekdays: weekdays.join(',') } : {}) } }),
         publicResourceCacheInvalidationQuery(principal.organizationId, 'product-session-updated'),
-      ], { operation: 'Set offering dates' }).catch(error => {
-        if (bookingBatchWriteRefused(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'The schedule changed while saving these days. Reload the calendar and try again.', cause: error })
-        throw error
-      })
+      )
+    } else {
+      // Unchanged here, but read: a session another request changes before the batch commits refuses every place's write.
+      statements.push({ query: `SELECT CASE WHEN (SELECT group_concat(id || ':' || status || ':' || updated_at, ',') FROM (SELECT id, status, updated_at FROM product_sessions WHERE organization_id = ? AND product_id = ? ORDER BY id)) IS ? THEN NULL ELSE json_extract('{}', 'PLACE_VERSION_CONFLICT') END`,
+        params: [principal.organizationId, id, seen?.versions ?? null] })
     }
   }
-  const calendar = await readPlacesCalendar(db, principal, { from, to }, { kind, id })
-  const entry = calendar.places[0]
-  if (!entry) fail(404, 'Place not found')
-  // The write's outcome, read back: a chosen day that could be written now reads the chosen state.
-  const mismatch = entry.days.find(day => chosen.includes(day.date) && !day.held && day.closed !== closed)
-  if (mismatch) throw new HTTPError({ statusCode: 409, statusMessage: `${mismatch.date} does not read ${closed ? 'blocked' : 'open'} after the save; review the calendar before another change`, data: { code: 'PLACE_DATES_UNCONFIRMED', field: 'closed' } })
-  return entry
+  return { kind, id, from, to, closed, chosen, statements, after }
+}
+
+/**
+ * Open or block days at one or several places in one D1 batch: a place's days
+ * are [from, to), narrowed to weekdays when named. A location's days become
+ * one closure per run, or are cut out of closures. An offering's unclaimed
+ * sessions on those days are cancelled or restored; a session a guest holds
+ * is never touched. Every place saves or none does.
+ */
+export async function setPlacesDates(db: D1Database, principal: MemberAccessPrincipal, locale: string, inputs: Array<{ kind: string; id: string; body: Record<string, unknown> }>): Promise<PlacesCalendar['places']> {
+  const prepared = await Promise.all(inputs.map(input => preparePlaceDates(db, principal, input)))
+  // An offering's sessions are guarded by its location's hours as read: they run before the location's own write changes them.
+  const statements = [...prepared.filter(place => place.kind === 'offering'), ...prepared.filter(place => place.kind === 'location')].flatMap(place => place.statements)
+  if (statements.length) {
+    await executeBatch(db, statements, { operation: 'Set place dates' }).catch((error: unknown) => {
+      if (bookingBatchWriteRefused(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'The schedule changed while saving these days. Reload the calendar and try again.', cause: error })
+      if (error instanceof Error && /(?:LOCATION|PLACE)_VERSION_CONFLICT/.test(error.message)) throw new HTTPError({ statusCode: 409, statusMessage: 'A place changed since it was read. Reload the calendar and try again.', data: { code: 'LOCATION_VERSION_CONFLICT' }, cause: error })
+      throw error
+    })
+  }
+  // Every committed place finishes its completion, then the first failure surfaces: one place's failure must not leave another's homes unpublished.
+  const completed = await Promise.allSettled(prepared.map(place => place.after()))
+  const failed = completed.find(result => result.status === 'rejected')
+  if (failed) throw failed.reason
+  return Promise.all(prepared.map(async ({ kind, id, from, to, closed, chosen }) => {
+    const calendar = await readPlacesCalendar(db, principal, locale, { from, to }, { kind, id })
+    const entry = calendar.places[0]
+    if (!entry) fail(404, 'Place not found')
+    // The write's outcome, read back: a chosen day that could be written now reads the chosen state.
+    const mismatch = entry.days.find(day => chosen.includes(day.date) && !day.held && day.closed !== closed)
+    if (mismatch) throw new HTTPError({ statusCode: 409, statusMessage: `${mismatch.date} does not read ${closed ? 'blocked' : 'open'} after the save; review the calendar before another change`, data: { code: 'PLACE_DATES_UNCONFIRMED' } })
+    return entry
+  }))
+}
+
+/** One place's days: the same write as a selection of places. */
+export async function setPlaceDates(db: D1Database, principal: MemberAccessPrincipal, locale: string, input: { kind: string; id: string; body: Record<string, unknown> }) {
+  return (await setPlacesDates(db, principal, locale, [input]))[0]!
 }

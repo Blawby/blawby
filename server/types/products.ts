@@ -1,3 +1,4 @@
+import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import type { StayAmenity, StayCancellationPolicy, StayLongTermCancellationPolicy, StayPropertyType, StayPropertyTypeGroup, StayListingType, StayPropertySizeUnit } from '~/shared/stay-listing'
 import type { ResolvedMediaAsset } from '~/server/utils/media-asset-manager'
 import type { Price, PriceInput } from '~/shared/prices'
@@ -79,6 +80,8 @@ export type ProductBookingConfig = Pick<import('~/server/utils/availability').Pr
  * `Product.booking` is a session offering's.
  */
 export interface ProductStayConfig {
+  /** Listed only when a guest can book it on the website and every channel Channex reports it on accepts bookings. Read only. */
+  listing_status: ListingStatus
   /** The physical unit whose availability this home shares with the other homes carrying it; null for a home on its own. Read only. */
   unit_id?: string | null
   /** Short operator-only home identity; never published or sent as the Airbnb title. */
@@ -93,6 +96,7 @@ export interface ProductStayConfig {
   check_in_end_time: string | null
   check_out_time: string | null
   max_guests: number
+  confirmation_mode: import('~/shared/lodging-booking').LodgingConfirmationMode
   /** The listing’s required default minimum; dated arrival rules may override it. */
   min_nights: number
   /** The refundable security deposit each new stay at this home asks for (#1908); null asks for none. */
@@ -123,6 +127,8 @@ export interface ProductStayConfig {
   cancellation_policy: StayCancellationPolicy | null
   /** For stays of 28 nights or more. */
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
+  /** Guests may choose a non-refundable rate, 10% less, for a stay under 28 nights (Airbnb's additional policy option). */
+  non_refundable_option: boolean
   /** Who looks after the home: their stays are what an assigned member sees. */
   assigned_member_id: string | null
   /** Whether the home is live, so billed: active at its active location, and published or syncing with Airbnb. Read only. */
@@ -133,8 +139,8 @@ export interface ProductStayConfig {
 }
 
 /** What a home is and offers; unsaid when a home is created without them. */
-export type StayListingField = 'property_type_group' | 'property_type' | 'listing_type' | 'total_floors' | 'listing_floor' | 'year_built' | 'property_size' | 'property_size_unit' | 'bedrooms' | 'beds' | 'bathrooms' | 'amenities' | 'amenity_answers' | 'cancellation_policy' | 'long_term_cancellation_policy'
-export type ProductStayConfigInput = Omit<ProductStayConfig, StayListingField | 'internal_name' | 'photo_rooms' | 'accessibility' | 'check_in_end_time' | 'calendar_rules' | 'live' | 'questions' | 'questions_revision' | 'deposit_minor'> & Partial<Pick<ProductStayConfig, Exclude<StayListingField, 'amenity_answers'> | 'internal_name' | 'check_in_end_time' | 'calendar_rules' | 'deposit_minor'>> & { amenity_answers?: import('~/shared/stay-listing').StayAmenityAnswerPatch[] }
+export type StayListingField = 'property_type_group' | 'property_type' | 'listing_type' | 'total_floors' | 'listing_floor' | 'year_built' | 'property_size' | 'property_size_unit' | 'bedrooms' | 'beds' | 'bathrooms' | 'amenities' | 'amenity_answers' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'non_refundable_option'
+export type ProductStayConfigInput = Omit<ProductStayConfig, StayListingField | 'internal_name' | 'photo_rooms' | 'accessibility' | 'check_in_end_time' | 'calendar_rules' | 'live' | 'questions' | 'questions_revision' | 'deposit_minor' | 'confirmation_mode' | 'listing_status'> & Partial<Pick<ProductStayConfig, Exclude<StayListingField, 'amenity_answers'> | 'internal_name' | 'check_in_end_time' | 'calendar_rules' | 'deposit_minor' | 'confirmation_mode'>> & { amenity_answers?: import('~/shared/stay-listing').StayAmenityAnswerPatch[] }
 
 /** Who looks after a product: workspace state the public site never carries. */
 export type StaffAssignment = 'assigned_member_id'
@@ -187,7 +193,7 @@ export interface Product {
    */
   booking: ProductBookingConfig | null
   /** Non-null exactly when this product is a place to stay (kind `stay`). */
-  stay: ProductStayConfig | null
+  stay: (ProductStayConfig & import('~/shared/bookings').StayRestrictedWeekdays) | null
   /**
    * The source page this product owns, or null when it has none. The binding
    * is the page's root `product_id`; translations inherit it. A product's
@@ -267,6 +273,8 @@ export type UpdateProductInput = Partial<Omit<CreateProductInput, 'source' | 'va
     /** The complete replacement question list, sent with the revision it replaces. */
     questions?: unknown; expected_questions_revision?: string }
   variants?: ProductVariantPatchInput[]
+  /** Stock counts for variants, by their option values, at one location, written in the same batch as the product. */
+  stock?: { location_id: string; levels: Array<{ option_values: string[]; available: number }> }
   /** Merge preserves unmentioned variants. Replace removes variants omitted from the supplied list. */
   variants_mode?: 'merge' | 'replace'
 } & ({
@@ -278,17 +286,6 @@ export type UpdateProductInput = Partial<Omit<CreateProductInput, 'source' | 'va
   details_mode?: 'replace'
   details?: ProductDetails
 })
-
-export interface SetProductPublicationInput {
-  organization_id: string
-  published: boolean
-}
-
-export interface SetProductLocationInput {
-  location_id: string
-  active?: boolean
-  published?: boolean
-}
 
 export interface CreateCollectionInput {
   location_id?: string | null
@@ -311,15 +308,6 @@ export interface SetCollectionProductsInput {
   /** Source removals append to this collection, atomically, under both complete ordered snapshots. */
   move_to?: { collection_id: string; expected_product_ids: string[] }
 }
-
-export interface ReorderCollectionsInput {
-  organization_id: string
-  location_id?: string | null
-  collection_ids: string[]
-  expected_collection_ids?: string[]
-}
-
-
 
 /**
  * The public surfaces a catalog reaches guests through.
@@ -356,7 +344,7 @@ export interface ProductPresentation {
 /** A product as the public site serves it: everything but who on the team looks after it and whether a home is billed. */
 export type PublicProduct<T extends Product = Product> = Omit<T, 'booking' | 'stay'> & {
   booking: Omit<ProductBookingConfig, StaffAssignment> | null
-  stay: Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name'> | null
+  stay: Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name' | 'listing_status'> | null
 }
 
 /** Fields a menu card uses from the published product and its applicable prices. */

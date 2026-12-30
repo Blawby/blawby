@@ -6,7 +6,7 @@ import type { ConversationRow } from '~/server/domain/conversations'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { formatBookingPolicySummary, parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 import { readR2Object } from '~/server/utils/cloudflare-r2'
-import { buildMediaPlacementReplacementQueries } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, hydrateMediaAssetRefs } from '~/server/utils/media-asset-manager'
 import { uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { agreementLabel, type AgreementField } from '~/shared/agreements'
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH, agreementTemplateFieldLabel, agreementTemplateFields, fillAgreementTemplate, type AgreementTemplateField } from '~/shared/agreement-templates'
@@ -47,14 +47,20 @@ export async function readAgreementTemplate(env: CloudflareEnv, db: DbClient, or
 }
 
 export function prepareAgreementTemplate(organization: string | { sql: string }, productId: string) {
+  /** The stored file's key, or null when the offering has no template: whether one exists, without reading the file. */
+  const key = (result: D1Result): string | null => {
+    if (result.results.length > 1) throw new Error('The offering has multiple agreement templates')
+    const row = result.results[0] as { r2_key: string | null } | undefined
+    if (!row) return null
+    if (!row.r2_key) throw new Error('The agreement template has no stored file')
+    return row.r2_key
+  }
   return { query: { query: templateQuery.replace('mp.organization_id = ?', `mp.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}`),
     params: [...typeof organization === 'string' ? [organization] : [], productId] },
+    key,
     async read(env: CloudflareEnv, result: D1Result): Promise<string | null> {
-      if (result.results.length > 1) throw new Error('The offering has multiple agreement templates')
-      const row = result.results[0] as { r2_key: string | null } | undefined
-      if (!row) return null
-      if (!row.r2_key) throw new Error('The agreement template has no stored file')
-      return templateText(env, row.r2_key)
+      const stored = key(result)
+      return stored === null ? null : templateText(env, stored)
     },
   }
 }
@@ -81,6 +87,15 @@ export async function saveAgreementTemplate(env: CloudflareEnv, db: DbClient, in
   })
 }
 
+/** Place an uploaded PDF as the listing's agreement, or remove it; the template goes in the same batch (a listing has one agreement). */
+export async function saveAgreementPdf(db: DbClient, input: { organizationId: string; productId: string; assetId: string | null; removeTemplate: boolean }): Promise<void> {
+  const media = input.assetId ? await hydrateMediaAssetRefs(db, { organizationId: input.organizationId, refs: [{ asset_id: input.assetId }], allowedKinds: ['file'], fieldName: 'asset_id' }) : []
+  await executeBatch(db, [
+    ...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: { owner_type: 'product', owner_id: input.productId, slot: 'agreement' }, media }),
+    ...(input.removeTemplate || media.length ? buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: TEMPLATE_PLACEMENT(input.productId), media: [] }) : []),
+  ], { operation: 'Save agreement PDF' })
+}
+
 type Facts = {
   kind: ProductKind; offering: string; business_name: string; starts_at: string; ends_at: string; timezone: string
   total_minor: number | null; monthly_rate_minor: number | null; currency: string | null; deposit_minor: number | null; policy_json: string
@@ -92,7 +107,7 @@ type Facts = {
 const factsQuery = `SELECT p.kind, p.name AS offering, o.name AS business_name, b.starts_at, b.ends_at, b.timezone, b.total_minor, b.monthly_rate_minor, b.currency, b.deposit_minor, b.policy_json, b.owner, b.channel,
     (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id ORDER BY created_at, id LIMIT 1) AS installments_json,
     EXISTS (SELECT 1 FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id) AS paid_online,
-    l.address, COALESCE(json_extract(c.payload_json, '$.guest.name'), u.name) AS client_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS client_email,
+    l.address, json_extract(c.payload_json, '$.guest.name') AS client_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS client_email,
     (${templateQuery.replace('mp.organization_id = ?', 'mp.organization_id = b.organization_id').replace('mp.owner_id = ?', 'mp.owner_id = b.product_id')}) AS template_key
   FROM conversations c JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
   JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
@@ -111,8 +126,8 @@ function cancellationText(facts: Facts): string {
   const policy = parseBookingPolicy(facts.policy_json)
   if (facts.kind === 'stay') {
     if (!policy.cancellation || !(STAY_BOOKED_POLICIES as readonly string[]).includes(policy.cancellation)) throw new Error('A stay was booked without a cancellation policy')
-    const terms = bookedPolicyTerms(policy.cancellation as StayBookedPolicy)
-    return [`${terms.label}.`, terms.summary, 'detail' in terms ? terms.detail : null].filter(Boolean).join(' ')
+    const terms = bookedPolicyTerms(policy.cancellation as StayBookedPolicy, 'host')
+    return [`${terms.label}.`, terms.summary, terms.detail].filter(Boolean).join(' ')
   }
   const item = formatBookingPolicySummary(policy, 'en', facts.kind).items.find(entry => entry.id === 'cancellation')
   if (!item) throw new Error('A booking policy has no cancellation term')

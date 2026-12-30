@@ -7,13 +7,14 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockRecords, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockRecords } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { localePath } = useI18n()
 
 function route(url: string) {
-  return isInternalRoute(url) ? localePath(url) : url
+  return isInternalRoute(url) ? localePath(url) : siteHref(url)
 }
 
 const buttons = computed(() => blockRecords(props.block.data.buttons)

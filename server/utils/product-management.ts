@@ -1,3 +1,6 @@
+import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
+import { isLodgingConfirmationMode, stayConfirmationMode, stayRequestRules } from '~/shared/lodging-booking'
+import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, stayPropertyTypeGroupsOf, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -6,8 +9,10 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
-import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
-import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
+import { stayWeekendPrice } from '~/shared/prices'
+import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
 import { d1JsonStringSet, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia, preparePublicSocialMedia } from '~/server/utils/public-social-image'
@@ -40,25 +45,26 @@ import {
   type PriceInput,
   type PriceSelection,
 } from '~/shared/prices'
+import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
+import { platformText } from '~/shared/platform-locales'
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
-import { assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, PRODUCT_KINDS, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
+import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
+import { allProductDetailFields, assertProductKind, productKindLabels, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
 import { hasSiteProductPage, presentationForProduct, type CatalogCounts } from '~/utils/product-presentation'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
-import { slugifyTitle } from '~/utils/post-slugs'
+import { slugifyTitle } from '~/server/utils/post-slugs'
 import { preparePublicTenantOrigin } from '~/server/utils/public-base'
 import { FormQuestionDefinitionError, formQuestionsRevision, normalizeFormQuestionsInput, parseStoredFormQuestions } from '~/shared/form-questions'
 
-/** The home's weekend rate, read alongside the rest of its calendar policy. */
-// A home keeps a price row per dated night, so a price read by (organization, variant) walks every night of the site.
-// `+pr.organization_id` keeps the tenant match but leaves the variant's own index (stay date, weekend) to the planner.
-export function stayWeekendPriceSql(home: string) {
-  return `(SELECT pr.unit_amount FROM product_variants v JOIN prices pr ON +pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
-    WHERE v.organization_id = ${home}.organization_id AND v.product_id = ${home}.product_id AND pr.weekend = 1)`
-}
 
-export function readStayCalendarRules(value: unknown, weekendPrice: unknown) {
-  const rules = parseStayCalendarRules(value === null ? null : JSON.parse(String(value)))
-  return weekendPrice === null ? rules : parseStayCalendarRules({ ...rules, weekend_price_minor: weekendPrice })
+export function readStayCalendarRules(value: unknown, weekendAdjustment: unknown, confirmationMode: unknown) {
+  const rules = stayRequestRules(stayConfirmationMode(confirmationMode), parseStayCalendarRules(value === null ? null : JSON.parse(String(value))))
+  if (weekendAdjustment === null) return rules
+  if (typeof weekendAdjustment !== 'number') throw new Error('Expected a stored weekend adjustment')
+  return parseStayCalendarRules({ ...rules, weekend_adjustment_percent: weekendAdjustment }, weekendAdjustment)
 }
 
 /** A stored question collection and the revision a form built from it carries. */
@@ -148,6 +154,12 @@ async function assertStayBookable(db: DbClient, organizationId: string, product:
   if (!readiness.ready) throw new HTTPError({ statusCode: 409, statusMessage: 'This place to stay needs a nightly price before guests can see it', data: { code: 'STAY_BOOKING_INCOMPLETE', field: readiness.missing[0], missing: readiness.missing } })
 }
 
+/** Airbnb lists no home with fewer photos, so neither does Blawby: the same count and sentence the guided setup's photos step uses. */
+function assertStayPhotos(kind: ProductKind, photos: number, locale = 'en'): void {
+  if (kind !== 'stay' || photos >= STAY_SETUP_MIN_PHOTOS) return
+  throw new HTTPError({ statusCode: 409, statusMessage: platformText(locale, 'cms.stay_setup_photos_detail', { count: STAY_SETUP_MIN_PHOTOS }), data: { code: 'STAY_PHOTOS_REQUIRED', field: 'photos', minimum: STAY_SETUP_MIN_PHOTOS, photos } })
+}
+
 /** What a place to stay still needs before guests can see it on the site: its home and a base nightly price. */
 async function stayBookingReadiness(db: DbClient, organizationId: string, product: Pick<BookingReadinessProduct, 'active' | 'stay' | 'variants'>, options: { requireActive?: boolean; currency?: CurrencyCode }): Promise<{ ready: boolean; missing: string[] }> {
   const missing: string[] = []
@@ -168,8 +180,8 @@ export function publicProduct<T extends Product>(product: T): PublicProduct<T> {
     const { assigned_member_id: _member, ...shown } = config
     return shown
   }
-  const publicStay = (config: ProductStayConfig): Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name'> => {
-    const { live: _live, internal_name: _internalName, unit_id: _unitId, ...shown } = strip(config)
+  const publicStay = (config: ProductStayConfig): Omit<ProductStayConfig, StaffAssignment | 'live' | 'internal_name' | 'listing_status'> => {
+    const { live: _live, internal_name: _internalName, listing_status: _listingStatus, unit_id: _unitId, ...shown } = strip(config)
     return shown
   }
   return { ...rest, booking: booking ? strip(booking) : null, stay: stay ? publicStay(stay) : null }
@@ -177,6 +189,11 @@ export function publicProduct<T extends Product>(product: T): PublicProduct<T> {
 
 function invalid(message: string): never {
   throw new HTTPError({ statusCode: 400, statusMessage: message })
+}
+
+function slugInUse(slug: string): never {
+  const message = `The slug "${slug}" is already in use.`
+  throw new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'PRODUCT_SLUG_IN_USE', field: 'slug' } })
 }
 
 function conflict(message: string): never {
@@ -299,20 +316,22 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY organization_id`, params },
     { query: `SELECT product_id, location_id, active, published FROM product_locations
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY location_id`, params },
-    { query: `SELECT product_id, collection_id, sort_order FROM collection_products
-      WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY collection_id`, params },
     // A session offering's booking; a home's is presented with its stay settings below.
     { query: `SELECT product_id, duration_minutes, seating_interval_minutes, default_capacity, confirmation_mode, online_payment_required, held_online, scheduling_mode, assigned_member_id, advance_notice_minutes, questions,
         party_size_min, party_size_max, minimum_guest_age, accessibility_contact_required, payment_basis, payment_min_party_size, deposit_minor,
         prepayment_minor, prepayment_basis, prepayment_refundable FROM product_booking_configs
       WHERE organization_id = ${org} AND unit = 'slot' AND product_id IN (${selection.query})`, params },
+    { query: `SELECT product_id, collection_id, sort_order FROM collection_products
+      WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY collection_id`, params },
     // The page each product owns: the source row that carries its product_id.
     { query: `SELECT product_id, id, path, title FROM content_documents
       WHERE organization_id = ${org} AND row_role = 'root' AND kind = 'page' AND product_id IN (${selection.query})`, params },
     // How a home is booked is its booking configuration, presented here with what the home is.
-    { query: `SELECT c.product_id, c.unit_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.calendar_rules, ${stayWeekendPriceSql('c')} AS weekend_price_minor, c.property_type_group, c.property_type,
+    { query: `SELECT c.product_id, c.unit_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.confirmation_mode, b.calendar_rules, b.weekend_adjustment_percent, b.restricted_checkin_weekdays, b.restricted_checkout_weekdays, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
-        b.cancellation_policy, b.long_term_cancellation_policy, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live
+        b.cancellation_policy, b.long_term_cancellation_policy, b.non_refundable_option, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live,
+        ${PUBLIC_STAY_SQL} AS website,
+        ${homeListingChannelsSql('c.organization_id', 'c.product_id')} AS listing_channels
       FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       CROSS JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id AND b.unit = 'nights'
       WHERE c.organization_id = ${org} AND c.product_id IN (${selection.query})`, params },
@@ -373,8 +392,8 @@ function hydrateProductRows(
   const priceRows = rowsAt(1)
   const publicationRows = rowsAt(2)
   const locationRows = rowsAt(3)
-  const collectionRows = rowsAt(4)
-  const bookingRows = rowsAt(5)
+  const bookingRows = rowsAt(4)
+  const collectionRows = rowsAt(5)
   const pageRows = rowsAt(6)
   const stockRows = rowsAt(8)
   for (const row of rowsAt(7)) {
@@ -385,11 +404,13 @@ function hydrateProductRows(
       unit_id: row.unit_id as string | null, internal_name: requireTrimmedProductString(row.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name),
       location_id: String(row.location_id), check_in_time: row.check_in_time === null ? null : String(row.check_in_time),
       check_in_end_time: row.check_in_end_time === null ? null : String(row.check_in_end_time), check_out_time: row.check_out_time === null ? null : String(row.check_out_time),
-      max_guests: Number(row.max_guests), min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_price_minor),
+      max_guests: Number(row.max_guests), confirmation_mode: stayConfirmationMode(row.confirmation_mode), min_nights: Number(row.min_nights), calendar_rules: readStayCalendarRules(row.calendar_rules, row.weekend_adjustment_percent, row.confirmation_mode),
+      ...readStayRestrictedWeekdays(row),
       deposit_minor: row.deposit_minor === null ? null : Number(row.deposit_minor),
       ...storedStayListing(row),
       assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id),
       live: Number(row.live) === 1,
+      listing_status: listingStatus(Number(row.website) === 1, row.listing_channels as string | null),
       ...storedQuestions(row.questions),
     }
     if (product?.stay) validateStayAlarmDetails(product.details, product.stay.amenity_answers)
@@ -487,7 +508,7 @@ export async function hydrateProductMedia(db: DbClient, organizationId: string, 
 
 export function prepareOrganizationProduct(organizationId: string | { sql: string }, productId: string) {
   return prepareProductRead(organizationId, {
-    query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND p.id = ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), productId],
+    query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND p.id = ? AND ${presentProductSql('p')}`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), productId],
   })
 }
 
@@ -515,24 +536,63 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
       params: [...(typeof organization === 'string' ? [organization] : []), productId],
     }, bookingScheduleScopesQuery(organization, { query: 'SELECT ?', params: [productId] }),
     checkoutSellerQuery(typeof organization === 'string' ? { query: '?', params: [organization] } : { query: organization.sql, params: [] }), ...pagePlan.queries],
-    async read([published, originRow, locations, schedules, seller, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product, organizationCurrency?: string | null) {
+    async read([published, originRow, locations, schedules, sellerRows, ...pageRows]: D1Result[], db: DbClient, env: CloudflareEnv, product: Product) {
       const organizationId = product.organization_id
       const siteProduct = hasSiteProductPage(product.kind)
       const path = siteProduct ? presentationForProduct(product).productPath('', product.slug) : product.page?.path ?? null
-      const scheduledScopes = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]).get(productId) ?? new Set<string | null>()
-      const readiness = product.kind === 'experience' || product.kind === 'stay' || product.booking
-        ? await productBookingReadiness(db, organizationId, product, { env, scheduledScopes,
-          paymentSetup: () => readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results)),
-          ...(organizationCurrency === undefined ? {} : { currency: checkedOrganizationCurrency(organizationId, organizationCurrency) }) }) : null
+      const seller = checkoutSellerFromRows(sellerRows!.results) ?? notFound('Organization not found')
+      let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
+      const booking = {
+        env, scheduledScopes: scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]).get(productId) ?? new Set<string | null>(),
+        paymentSetup: () => setup ??= readStripeCheckoutSetup(db, organizationId, env, seller),
+        currency: needsBookingReadiness(product) ? checkedOrganizationCurrency(organizationId, seller.default_currency) : undefined,
+      }
+      const readiness = needsBookingReadiness(product) ? await productBookingReadiness(db, organizationId, product, booking) : null
       const page = !siteProduct && product.page ? pagePlan.read(pageRows, organizationId, product.page.path) : null
-      const origin = published!.results.length ? originPlan.read([originRow!], env) : null
+      const siteOrigin = originPlan.read([originRow!], env)
+      const origin = published!.results.length ? siteOrigin : null
       const publicPath = siteProduct ? path && (!readiness || readiness.ready) ? path : null
         : page && page.id === product.page?.id && page.product_id === product.id ? page.path : null
       const publicUrls: Record<string, string> = {}
       if (origin && product.kind === 'dish') for (const location of locations!.results as { id: string; slug: string }[]) {
         publicUrls[location.id] = new URL(presentationForProduct(product).productPath(location.slug, product.slug), origin).toString()
       }
-      return { readiness, publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls }
+      return { readiness, listing_status: await offeringListingStatus(db, product, seller.status, booking), publicUrl: origin && publicPath ? new URL(publicPath, origin).toString() : null, publicUrls,
+        customLinkUrl: product.kind === 'stay' && siteOrigin && path ? new URL(path, siteOrigin).toString() : null }
+    },
+  }
+}
+
+/** Whether a guest books the offering, so what is stored for its booking decides whether they can. */
+const needsBookingReadiness = (product: Pick<Product, 'kind' | 'booking'>) => product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking)
+
+/** An offering is listed when the business's website is live, it is published and, if guests book it, can be booked; a home's status also reads its channels and is stored with it. */
+async function offeringListingStatus(db: DbClient, product: Product, status: string, booking: Pick<NonNullable<Parameters<typeof productBookingReadiness>[3]>, 'env' | 'paymentSetup' | 'currency' | 'scheduledScopes'>): Promise<ListingStatus> {
+  if (product.stay) return product.stay.listing_status
+  const organizationId = product.organization_id
+  const published = status === 'active' && product.publications.some(publication => publication.organization_id === organizationId && publication.published)
+  return listingStatus(published && (!needsBookingReadiness(product) || (await productBookingReadiness(db, organizationId, product, { ...booking, requireActive: true })).ready), null)
+}
+
+/** The listing status of each offering `ids` selects, as statements for the caller's batch. */
+export function prepareListingStatuses(organizationId: string | { sql: string }, ids: BatchQuery) {
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const params = typeof organizationId === 'string' ? [organizationId] : []
+  return {
+    queries: [
+      bookingScheduleScopesQuery(organizationId, ids),
+      checkoutSellerQuery({ query: org, params }),
+    ],
+    async read([schedules, sellerRows]: D1Result[], db: DbClient, env: CloudflareEnv, owner: string, products: Product[]): Promise<Map<string, ListingStatus>> {
+      if (!products.length) return new Map()
+      const seller = checkoutSellerFromRows(sellerRows!.results) ?? notFound('Organization not found')
+      const scheduledScopes = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[])
+      const currency = products.some(needsBookingReadiness) ? checkedOrganizationCurrency(owner, seller.default_currency) : undefined
+      let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
+      const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, owner, env, seller)
+      return new Map(await Promise.all(products.map(async product => [product.id, await offeringListingStatus(db, product, seller.status, {
+        env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(),
+      })] as const)))
     },
   }
 }
@@ -589,13 +649,12 @@ async function publicProductWindow(db: DbClient, organizationId: string, product
     return env
   }
   const paymentSetup = sharedPaymentSetup ?? (() => setup ??= readStripeCheckoutSetup(db, organizationId, requireEnv()))
-  const needsReadiness = (product: Product) => product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking)
-  const native = products.filter(product => needsReadiness(product) && !product.order_url)
+  const native = products.filter(product => needsBookingReadiness(product) && !product.order_url)
   const [currency, scheduledScopes] = await Promise.all([
     native.length ? prepared ? checkedOrganizationCurrency(organizationId, prepared.currency) : organizationDefaultCurrency(db, organizationId) : undefined,
     prepared?.scheduledScopes ?? bookingScheduleScopes(db, organizationId, native.filter(product => product.booking?.duration_minutes).map(product => product.id)),
   ])
-  const visible = await Promise.all(products.map(async product => !needsReadiness(product) || (await productBookingReadiness(db, organizationId, product, {
+  const visible = await Promise.all(products.map(async product => !needsBookingReadiness(product) || (await productBookingReadiness(db, organizationId, product, {
     env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(),
   })).ready))
   const published = products.filter((_, index) => visible[index])
@@ -615,6 +674,7 @@ interface OrganizationProductListInput extends ProductListInput {
 export interface ProductListResult {
   products: Product[]
   counts: { total: number; by_kind: Record<ProductKind, number> }
+  listing: Map<string, ListingStatus>
 }
 
 function productListCounts(rows: readonly { kind: ProductKind; count?: number }[]): ProductListResult['counts'] {
@@ -630,7 +690,7 @@ function organizationProductSelection(input: Omit<OrganizationProductListInput, 
   const location = input.locationId
   const selection = `FROM products p
     LEFT JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
-    WHERE p.organization_id = ${org} AND (? = 0 OR (${PUBLIC_PRODUCT_SQL}))${location ? ` AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ${typeof location === 'string' ? '?' : location.sql})` : ''}${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`
+    WHERE p.organization_id = ${org} AND ${presentProductSql('p')} AND (? = 0 OR (${PUBLIC_PRODUCT_SQL}))${location ? ` AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ${typeof location === 'string' ? '?' : location.sql})` : ''}${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`
   const params = [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), input.publishedOnly ? 1 : 0,
     ...(typeof location === 'string' ? [location] : location?.params ?? []),
     ...(input.productIds ? [d1JsonArray(input.productIds)] : []),
@@ -749,33 +809,50 @@ export function preparePublicExperiences(scope: string | { sql: string }) {
 }
 
 /** Catalog cards need offering facts, prices and one image. The editor reads the complete product. */
-export function prepareCatalogOfferings(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean }) {
+export function prepareCatalogOfferings(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean; page?: { size: number; after?: [string, string]; search?: string } }) {
   const { organizationId } = input
-  const { selection: base, params } = organizationProductSelection(input)
-  const selection = input.includeDishes ? base : `${base} AND p.kind <> 'dish'`
+  const { selection: base, params: baseParams } = organizationProductSelection(input)
+  const page = input.page
+  const internal = `(SELECT NULLIF(stay.internal_name, '') FROM product_stay_configs stay WHERE stay.organization_id = p.organization_id AND stay.product_id = p.id)`
+  const name = `COALESCE(${internal}, p.name)`
+  const match = page?.search ? searchMatchSql(page.search, hits => `
+    SELECT product.id, hit.word FROM ${hits} hit CROSS JOIN products product ON ${searchIndexMatch('products', 'product', 'hit')}
+    UNION ALL SELECT stay.product_id AS id, hit.word FROM ${hits} hit CROSS JOIN product_stay_configs stay ON ${searchIndexMatch('product_stay_configs', 'stay', 'hit')}`,
+  { sources: ['products', 'product_stay_configs'], organization: organizationId }) : null
+  const selection = `${base}${input.includeDishes ? '' : " AND p.kind <> 'dish'"}${match ? ` AND p.id IN (${match.sql})` : ''}${page?.after ? ` AND (${name}, p.id) > (?, ?)` : ''}
+    ${page ? `ORDER BY ${name}, p.id LIMIT ?` : ''}`
+  const params = [...baseParams, ...match?.params ?? [], ...page?.after ?? [], ...page ? [page.size + 1] : []]
+  // The page's offerings are selected once; the cards, their relationships and their pictures read that set in one statement.
   const ids = { query: `SELECT p.id ${selection}`, params }
-  const relationships = productHydrationQueries(organizationId, ids).slice(0, 6)
-  const queries = [
-    { query: `SELECT ${PRODUCT_COLUMNS}, c.internal_name AS stay_internal_name FROM (
-      SELECT ${PRODUCT_COLUMNS} ${selection}
-    ) p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-      AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
-    ORDER BY p.name, p.id`, params },
-    ...relationships,
-    mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: ids.query, params } }),
-  ]
+  const inSet = { query: `SELECT id FROM ${MERGED_SET}` }
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const listing = prepareListingStatuses(organizationId, inSet)
+  const merged = mergeStatements(ids, [
+    { query: `SELECT ${PRODUCT_COLUMNS}, NULLIF(c.internal_name, '') AS stay_internal_name FROM products p
+      LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
+        AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
+      WHERE p.organization_id = ${org} AND p.id IN (${inSet.query})
+      ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params: typeof organizationId === 'string' ? [organizationId] : [] },
+    // Grid membership and menu counts come from prepareCatalogMenu. Menu and editor reads still use each offering's collections.
+    ...productHydrationQueries(organizationId, inSet).slice(0, page ? 5 : 6),
+    mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: inSet.query, params: [] } }),
+    ...listing.queries,
+  ])
   return {
-    queries,
-    read: ([products, ...rest]: Awaited<ReturnType<typeof executeBatch>>) => {
+    queries: [merged.query],
+    read: ([result]: Awaited<ReturnType<typeof executeBatch>>) => {
+      const [products, ...related] = merged.read(result!)
+      const rest = related.slice(0, -listing.queries.length)
       const rows = products!.results as Row[]
       const images = groupMediaPlacements(rest.at(-1)!.results)
       const offerings = hydrateProductRows(rows.map(mapProductRow), rest.slice(0, -1), new Map(), new Map())
-      return offerings.map((product, index) => ({
+      const cards = offerings.map((product, index) => ({
         product,
         internalName: rows[index]!.stay_internal_name == null ? null
           : requireTrimmedProductString(rows[index]!.stay_internal_name, 'stay.internal_name', PRODUCT_LIMITS.name),
         image: images.get(product.id)?.[0],
       }))
+      return { offerings: cards, listing: (db: DbClient, env: CloudflareEnv, owner: string) => listing.read(related.slice(-listing.queries.length), db, env, owner, offerings) }
     },
   }
 }
@@ -783,7 +860,7 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
 export function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts: true }): Promise<ProductListResult>
 export function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: false }): Promise<Product[]>
 export async function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: boolean }): Promise<Product[] | ProductListResult> {
-  if (input.productIds?.length === 0) return input.withCounts ? { products: [], counts: productListCounts([]) } : []
+  if (input.productIds?.length === 0) return input.withCounts ? { products: [], counts: productListCounts([]), listing: new Map() } : []
   const requireReadiness = input.publishedOnly === true && input.ready !== false && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
   const window = requireReadiness ? undefined : input.window
   const { selection, params } = organizationProductSelection(input)
@@ -808,7 +885,7 @@ export async function listLocationProducts(db: DbClient, input: ProductListInput
     JOIN product_locations pl ON pl.product_id = p.id AND pl.organization_id = p.organization_id
     ${published ? `JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
       AND (${PUBLIC_PRODUCT_SQL})` : ''}
-    WHERE p.organization_id = ? AND pl.location_id = ?${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${published ? ' AND pl.published = 1' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${input.assignedUserId ? ` AND (${ASSIGNED_SERVICE_SQL})` : ''}`
+    WHERE p.organization_id = ? AND ${presentProductSql('p')} AND pl.location_id = ?${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${published ? ' AND pl.published = 1' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${input.assignedUserId ? ` AND (${ASSIGNED_SERVICE_SQL})` : ''}`
   const params = [input.organizationId, input.locationId,
     ...(input.productIds ? [d1JsonArray(input.productIds)] : []),
     ...(input.kind ? [input.kind] : []),
@@ -824,13 +901,17 @@ async function readProductList(db: DbClient, input: ProductListInput & { withCou
   })
   const count = input.withCounts && window
     ? { query: `SELECT p.kind, count(*) AS count ${selection} GROUP BY p.kind`, params } : null
-  const rows = await executeBatch(db, [...plan.queries, ...(count ? [count] : [])], { operation: 'Read product list' })
+  const { env } = input
+  if (input.withCounts && !env) throw new Error('The organization environment is required to read listing statuses')
+  const listing = input.withCounts ? prepareListingStatuses(input.organizationId, { query: `SELECT id FROM (${plan.queries[0]!.query})`, params: plan.queries[0]!.params }) : null
+  const rows = await executeBatch(db, [...plan.queries, ...listing?.queries ?? [], ...(count ? [count] : [])], { operation: 'Read product list' })
   const products = plan.read(rows.slice(0, plan.queries.length))
   const counts = count ? rows.at(-1)!.results as { kind: ProductKind; count: number }[] : undefined
 
-  if (!input.withCounts) return requireReadiness ? publicProductWindow(db, input.organizationId, products, input.window, input.env, input.paymentSetup) : products
+  if (!listing || !env) return requireReadiness ? publicProductWindow(db, input.organizationId, products, input.window, input.env, input.paymentSetup) : products
   const matching = requireReadiness ? await publicProductWindow(db, input.organizationId, products, undefined, input.env, input.paymentSetup) : products
-  return { products: requireReadiness && input.window ? matching.slice(input.window.offset, input.window.offset + input.window.limit + 1) : matching, counts: productListCounts(counts ?? matching) }
+  return { products: requireReadiness && input.window ? matching.slice(input.window.offset, input.window.offset + input.window.limit + 1) : matching, counts: productListCounts(counts ?? matching),
+    listing: await listing.read(rows.slice(plan.queries.length, plan.queries.length + listing.queries.length), db, env, input.organizationId, matching) }
 }
 
 export function prepareLocationProductSummary(organization: string | { sql: string }, location: string | { sql: string }) {
@@ -984,6 +1065,27 @@ export async function organizationDefaultCurrency(db: DbClient, organizationId: 
   return checkedOrganizationCurrency(organizationId, organization.default_currency)
 }
 
+/** What every product of an organization is planned against: the currency its prices default to and the kinds of offering its vertical sells. */
+export interface OrganizationProductFacts { currency: CurrencyCode; kinds: readonly ProductKind[] }
+
+export const ORGANIZATION_PRODUCT_FACTS_SQL = 'SELECT default_currency, vertical FROM organization WHERE id = ?'
+
+export function organizationProductFactsFrom(organizationId: string, row: { default_currency: string | null; vertical: string } | undefined): OrganizationProductFacts {
+  if (!row) notFound('Organization not found')
+  return { currency: checkedOrganizationCurrency(organizationId, row.default_currency), kinds: VERTICAL_PRODUCT_KINDS[normalizeVertical(row.vertical) as OrganizationVertical] }
+}
+
+/** A business offers the kinds its vertical sells: a restaurant has no practice areas, a law firm no dishes. */
+export function requireOfferedKind(organization: OrganizationProductFacts, kind: ProductKind, locale = 'en') {
+  if (organization.kinds.includes(kind)) return
+  throw new HTTPError({ statusCode: 400, statusMessage: platformText(locale, 'cms.kind_outside_vertical', { value_1: productKindLabels(locale)[kind] }),
+    data: { code: 'PRODUCT_KIND_OUTSIDE_VERTICAL', field: 'kind', kinds: organization.kinds } })
+}
+
+export async function organizationProductFacts(db: DbClient, organizationId: string): Promise<OrganizationProductFacts> {
+  return organizationProductFactsFrom(organizationId, await queryFirst<{ default_currency: string; vertical: string }>(db, ORGANIZATION_PRODUCT_FACTS_SQL, [organizationId]) ?? undefined)
+}
+
 export function checkedOrganizationCurrency(organizationId: string, currency: string | null) {
   if (!isCurrencyCode(currency)) throw new Error(`Organization ${organizationId} has an unsupported default currency`)
   return currency
@@ -1065,7 +1167,7 @@ interface PlannedProduct {
   variants: PlannedVariant[]
   details: Record<string, ProductDetailValue>
   source: ProductSource
-  stay: Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null
+  stay: Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live' | 'listing_status'> | null
 }
 
 const STAY_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -1078,7 +1180,7 @@ function stayUnitLabel(kind: ProductKind, unitLabel: string | null): string | nu
 }
 
 /** A place to stay is at one location of this organization, with stay settings the calendar and channels enforce. */
-async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null }): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live'> | null> {
+async function planStayConfig(db: DbClient, organizationId: string, kind: ProductKind, value: unknown, stored?: { assigned_member_id: string | null; calendar_rules?: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }, locale = 'en'): Promise<Omit<ProductStayConfig, 'photo_rooms' | 'accessibility' | 'live' | 'listing_status'> | null> {
   if (kind !== 'stay') {
     if (value !== undefined && value !== null) invalid('Only a place to stay takes stay settings')
     return null
@@ -1093,6 +1195,9 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
   const checkInEnd = stay.check_in_end_time ?? null
   if (checkInEnd !== null && (typeof checkInEnd !== 'string' || !STAY_TIME.test(checkInEnd))) invalidStayField('check_in_end_time', 'stay.check_in_end_time must be a 24-hour HH:MM time, or null for a flexible end')
   if (checkInEnd !== null && checkInEnd === stay.check_in_time) invalidStayField('check_in_end_time', 'stay.check_in_end_time must differ from stay.check_in_time')
+  const confirmationMode = stay.confirmation_mode === undefined
+    ? stored?.confirmation_mode ?? 'instant'
+    : isLodgingConfirmationMode(stay.confirmation_mode) ? stay.confirmation_mode : invalidStayField('confirmation_mode', 'Choose Instant Book or Approve all reservations')
   const maxGuests = stay.max_guests
   if (typeof maxGuests !== 'number' || !Number.isInteger(maxGuests) || maxGuests < 1 || maxGuests > 99) invalid('stay.max_guests must be a whole number from 1 to 99')
   const minNights = stay.min_nights
@@ -1100,11 +1205,12 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
   const depositMinor = stay.deposit_minor ?? null
   if (depositMinor !== null && (!Number.isSafeInteger(depositMinor) || (depositMinor as number) <= 0)) invalidStayField('deposit_minor', 'stay.deposit_minor must be a positive whole amount in the smallest currency unit, or null for none')
   let calendarRules: ProductStayConfig['calendar_rules']
-  try { calendarRules = parseStayCalendarRules(stay.calendar_rules ?? null) }
+  try { calendarRules = parseStayCalendarRules(stay.calendar_rules ?? null, stored?.calendar_rules?.weekend_adjustment_percent) }
   catch (error) {
-    if (!(error instanceof TypeError)) throw error
-    invalidStayField('calendar_rules', error.message)
+    if (!(error instanceof StayCalendarRuleError)) throw error
+    invalidStayField(error.field, error.readerMessage(locale))
   }
+  calendarRules = stayRequestRules(confirmationMode, calendarRules)
   if (!stored) calendarRules = { max_days_notice: -1, ...calendarRules }
   const location = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, locationId])
   if (!location) notFound('That location is not in this organization')
@@ -1117,7 +1223,7 @@ async function planStayConfig(db: DbClient, organizationId: string, kind: Produc
     if (!(error instanceof FormQuestionDefinitionError)) throw error
     invalidStayField('questions', error.message)
   }
-  return { internal_name: requireTrimmedProductString(stay.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name), location_id: locationId, check_in_time: stay.check_in_time as string | null, check_in_end_time: checkInEnd as string | null, check_out_time: stay.check_out_time as string | null, max_guests: maxGuests, min_nights: minNights, calendar_rules: calendarRules, deposit_minor: depositMinor as number | null,
+  return { internal_name: requireTrimmedProductString(stay.internal_name, 'stay.internal_name', PRODUCT_LIMITS.name), location_id: locationId, check_in_time: stay.check_in_time as string | null, check_in_end_time: checkInEnd as string | null, check_out_time: stay.check_out_time as string | null, max_guests: maxGuests, confirmation_mode: confirmationMode, min_nights: minNights, calendar_rules: calendarRules, deposit_minor: depositMinor as number | null,
     ...planStayListing(stay), assigned_member_id: assignedMember, questions, questions_revision: formQuestionsRevision(questions) }
 }
 
@@ -1182,7 +1288,15 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
     amenity_answers: answers,
     cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(stayCancellationPolicies())),
     long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(stayLongTermCancellationPolicies())),
+    non_refundable_option: stay.non_refundable_option === undefined ? false
+      : typeof stay.non_refundable_option === 'boolean' ? stay.non_refundable_option
+        : invalidStayField('non_refundable_option', 'stay.non_refundable_option must be true or false'),
   }
+}
+
+export function readStayAdditionalCancellationOption(value: unknown): boolean {
+  if (value === 0 || value === 1) return value === 1
+  throw new Error('Invalid stored non_refundable_option')
 }
 
 /**
@@ -1215,6 +1329,7 @@ function storedStayListing(row: Row): Pick<ProductStayConfig, StayListingField> 
     amenity_answers: answers,
     cancellation_policy: row.cancellation_policy === null ? null : String(row.cancellation_policy) as StayCancellationPolicy,
     long_term_cancellation_policy: row.long_term_cancellation_policy === null ? null : String(row.long_term_cancellation_policy) as StayLongTermCancellationPolicy,
+    non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
   }
 }
 
@@ -1312,21 +1427,25 @@ async function planProduct(
   input: CreateProductInput,
   context: {
     organizationId?: string
+    locale?: string
     existingId?: string
     existingSlug?: string
-    defaultCurrency?: CurrencyCode | null
+    /** A batch reads its organization's facts once and hands them down. */
+    organization?: OrganizationProductFacts
     takenSlugs?: Set<string>
     /** Preloaded answers for a batch: same rules, one round trip instead of per product. */
     idOwners?: SuppliedIdOwners
     knownSlugs?: ReadonlyMap<string, string>
     /** An edited place to stay's saved responsibility, which the edit keeps unless it names another. */
-    stayResponsibility?: { assigned_member_id: string | null }
+    stayResponsibility?: { assigned_member_id: string | null; calendar_rules: StayCalendarRules | null; confirmation_mode: ProductStayConfig['confirmation_mode'] }
   },
 ): Promise<PlannedProduct> {
   if (!context.existingId && input.stay && Object.hasOwn(input.stay, 'accessibility')) invalid('Use the home accessibility operation to author accessibility information')
   let kind: ProductKind
   try { kind = assertProductKind(input.kind); validateProductDetails(kind, input.details ?? {}) }
   catch (error) { if (!(error instanceof ProductDetailError)) throw error; invalid(error.message) }
+  const organization = context.organization ?? await organizationProductFacts(db, organizationId)
+  requireOfferedKind(organization, kind, context.locale)
   const name = requireTrimmedProductString(input.name, 'name', PRODUCT_LIMITS.name)
   const variants = input.variants === undefined
     ? [{ name, sku: null, active: true, sort_order: 0, ...validateVariantGoods({}, 'variants[0]') } satisfies NormalizedProductVariant]
@@ -1334,11 +1453,7 @@ async function planProduct(
 
   await assertSuppliedIdsBelongHere(db, organizationId, context.existingId ?? null, variants, context.idOwners)
 
-  // One site has one default currency: a batch resolves it once and hands it
-  // down, rather than asking the same question for every product in it.
-  const defaultCurrency = context.defaultCurrency !== undefined
-    ? context.defaultCurrency
-    : context.organizationId ? await organizationDefaultCurrency(db, organizationId) : null
+  const defaultCurrency = organization.currency
   const declaredVariants = input.variants ?? []
   const plannedVariants: PlannedVariant[] = variants.map((variant, index) => ({
     id: variant.id ?? crypto.randomUUID(),
@@ -1353,8 +1468,15 @@ async function planProduct(
   // A variant's photo is one of this organization's images; the foreign key alone would admit another's.
   const variantPhotos = [...new Set(plannedVariants.flatMap(variant => variant.media_asset_id ? [variant.media_asset_id] : []))]
   await hydrateMediaAssetRefs(db, { organizationId, refs: variantPhotos.map(asset_id => ({ asset_id })), allowedKinds: ['image'], fieldName: 'variants.media_asset_id' })
-  const stay = await planStayConfig(db, organizationId, kind, input.stay && { ...input.stay, internal_name: Object.hasOwn(input.stay, 'internal_name') ? input.stay.internal_name : name }, context.stayResponsibility)
+  const stay = await planStayConfig(db, organizationId, kind, input.stay && { ...input.stay, internal_name: Object.hasOwn(input.stay, 'internal_name') ? input.stay.internal_name : name }, context.stayResponsibility, context.locale)
   if (stay) {
+    const adjustment = stay.calendar_rules?.weekend_adjustment_percent
+    if (defaultCurrency && adjustment !== undefined && adjustment >= STAY_WEEKEND_ADJUSTMENT_MIN && adjustment <= STAY_WEEKEND_ADJUSTMENT_MAX) {
+      const base = selectPrice(plannedVariants.filter(variant => variant.active).flatMap(variant => variant.prices), { currency: defaultCurrency, location_id: stay.location_id })
+      if (base && stayWeekendPrice(base.unit_amount, adjustment, defaultCurrency)! <= 0) {
+        invalidStayField('calendar_rules.weekend_adjustment_percent', 'Set a base price or weekend adjustment that gives a positive weekend price')
+      }
+    }
     try { validateStayAlarmDetails(input.details ?? {}, stay.amenity_answers) }
     catch (error) { if (!(error instanceof ProductDetailError)) throw error; invalid(error.message) }
   }
@@ -1385,7 +1507,7 @@ async function planProduct(
 }
 
 /** A home's stay settings that are how it is booked: its booking configuration's, unit nights. */
-const STAY_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'assigned_member_id', 'questions', 'deposit_minor'] as const
+const STAY_BOOKING_FIELDS = ['confirmation_mode', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option', 'assigned_member_id', 'questions', 'deposit_minor'] as const
 
 /**
  * A home's booking settings, through the one booking-configuration writer, in
@@ -1395,7 +1517,7 @@ const STAY_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_ti
 async function stayBookingWrites(db: DbClient, input: {
   organizationId: string; planned: PlannedProduct; actorId: string; env?: CloudflareEnv
   /** Absent on creation; an edit's named stay fields, with the questions as sent and the revision they replace. */
-  edit?: { fields: readonly string[]; windowOnly: boolean; questions?: unknown; expectedQuestionsRevision?: unknown }
+  edit?: { fields: readonly string[]; questions?: unknown; expectedQuestionsRevision?: unknown }
 }): Promise<BatchQuery[]> {
   const stay = input.planned.stay
   if (!stay) return []
@@ -1403,34 +1525,19 @@ async function stayBookingWrites(db: DbClient, input: {
   if (input.edit && !STAY_BOOKING_FIELDS.some(named)) return []
   const { NIGHTS_BOOKING_FIELDS, prepareProductBookingConfig } = await import('~/server/utils/availability')
   const patch: Parameters<typeof prepareProductBookingConfig>[1]['patch'] = {}
-  for (const field of NIGHTS_BOOKING_FIELDS) if (named(field)) Object.assign(patch, { [field]: stay[field] })
+  for (const field of NIGHTS_BOOKING_FIELDS) if (field !== 'weekend_adjustment_percent' && named(field)) Object.assign(patch, { [field]: stay[field] })
   if (named('calendar_rules')) {
-    const { weekend_price_minor: _weekendPrice, ...bookingRules } = stay.calendar_rules ?? {}
+    const { weekend_adjustment_percent, ...bookingRules } = stay.calendar_rules ?? {}
     patch.calendar_rules = parseStayCalendarRules(bookingRules)
+    patch.weekend_adjustment_percent = weekend_adjustment_percent ?? null
   }
+  if (named('confirmation_mode')) patch.confirmation_mode = stay.confirmation_mode
   if (named('max_guests')) patch.default_capacity = stay.max_guests
   if (named('assigned_member_id')) patch.assigned_member_id = stay.assigned_member_id
   if (named('deposit_minor')) patch.deposit_minor = stay.deposit_minor
   if (input.edit?.fields.includes('questions')) Object.assign(patch, { questions: input.edit.questions, expected_questions_revision: input.edit.expectedQuestionsRevision })
   else if (!input.edit && stay.questions.length) Object.assign(patch, { questions: stay.questions, expected_questions_revision: formQuestionsRevision([]) })
   const { queries } = await prepareProductBookingConfig(db, { organizationId: input.organizationId, productId: input.planned.id, actorId: input.actorId, env: input.env, productInSameBatch: !input.edit, productKind: 'stay', patch })
-  if (!named('calendar_rules') || input.edit?.windowOnly) return queries
-  const [variant] = input.planned.variants
-  if (!variant || input.planned.variants.length !== 1) throw new Error('A home must have exactly one variant before setting its weekend price')
-  const amount = stay.calendar_rules?.weekend_price_minor
-  if (amount === undefined) {
-    if (input.edit) queries.push({ query: 'DELETE FROM prices WHERE organization_id = ? AND product_variant_id = ? AND weekend = 1', params: [input.organizationId, variant.id] })
-    return queries
-  }
-  const currency = await organizationDefaultCurrency(db, input.organizationId)
-  if (!currency) invalid('Set the organization currency before setting its weekend price')
-  queries.push({
-    query: `INSERT INTO prices (id, organization_id, product_variant_id, weekend, currency, unit_amount, created_by, updated_by)
-      VALUES (?, ?, ?, 1, ?, ?, ?, ?)
-      ON CONFLICT (product_variant_id) WHERE weekend = 1 DO UPDATE SET currency = excluded.currency, unit_amount = excluded.unit_amount,
-        updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-    params: [crypto.randomUUID(), input.organizationId, variant.id, currency, amount, input.actorId, input.actorId],
-  })
   return queries
 }
 
@@ -1617,6 +1724,46 @@ function productPageInput(product: Pick<CreateProductInput, 'kind' | 'name' | 'd
     : undefined)
 }
 
+export async function prepareWorkspaceHomeBookingMethod(db: DbClient, env: CloudflareEnv, organizationId: string, actorId: string, confirmation_mode: ProductStayConfig['confirmation_mode']) {
+  const homes = await listOrganizationProducts(db, { organizationId, kind: 'stay' })
+  const { airbnbUnsyncedProductSave, pushStayHomeChannel } = await import('~/server/domain/stays')
+  const { assertBookingBatchWrite } = await import('~/server/utils/availability')
+  const patch = { stay: { confirmation_mode } }
+  const actor = { actorId }
+  const now = new Date().toISOString()
+  const changedIds: string[] = []
+  const channelSettings = new Map<string, AirbnbSettingSections>()
+  const airbnb_unsynced: Array<AirbnbUnsynced[number] & { product_id: string }> = []
+  const writes: BatchQuery[] = [assertBookingBatchWrite({
+    query: `NOT EXISTS (SELECT 1 FROM products p WHERE p.organization_id = ? AND p.kind = 'stay'
+      AND ${presentProductSql('p')} AND p.id NOT IN (SELECT value FROM json_each(?)))`,
+    params: [organizationId, d1JsonArray(homes.map(home => home.id))],
+  })]
+  for (const current of homes) {
+    const plan = await planProductUpdate(db, { organizationId, current, patch, actor, env, now, cacheInvalidations: [] })
+    writes.push(...plan.writes)
+    if (!plan.changedFields.length) continue
+    changedIds.push(current.id)
+    if (plan.airbnbSettings) channelSettings.set(current.id, plan.airbnbSettings)
+    const saved = { ...current, stay: { ...current.stay!, confirmation_mode } }
+    const notices = await airbnbUnsyncedProductSave(db, env, { organizationId, actorId, manage: true }, saved, current, patch)
+    airbnb_unsynced.push(...notices.map(notice => ({ ...notice, product_id: current.id })))
+    writes.push(organizationEventQuery({ organizationId, actorId, eventType: 'product.updated', entityType: 'product', entityId: current.id,
+      beforeState: { confirmation_mode: current.stay!.confirmation_mode }, afterState: { confirmation_mode },
+      metadata: { operation: 'updated', changed_fields: ['stay'], evidence_basis: 'persisted_change' } }))
+  }
+  return { writes, changed: changedIds.length > 0, airbnb_unsynced, async complete() {
+    if (!changedIds.length) return
+    const products = await readProductBatch(db, organizationId, changedIds)
+    await publishStayProducts(env, products)
+    await Promise.all(products.flatMap(product => {
+      const settings = channelSettings.get(product.id)
+      return settings ? [pushStayHomeChannel(db, env, { organizationId, actorId, manage: true }, product, { nights: false, settings })
+        .then(result => completeChannelPush(result, { product_id: product.id, updated_at: product.updated_at }, async () => ({})))] : []
+    }))
+  } }
+}
+
 export async function publishStayProducts(env: CloudflareEnv, products: readonly Product[]): Promise<void> {
   for (const product of products) {
     if (product.kind !== 'stay') continue
@@ -1744,7 +1891,8 @@ export async function createProduct(db: DbClient, input: {
       writes.push(...await prepareProductBookingSetup(db, { organizationId: input.organizationId, productId: planned.id, actorId: input.actor.actorId, env: input.booking.env, now, booking: input.booking.data, productInSameBatch: true, productKind: planned.kind }))
     }
     if (input.publication?.published && planned.kind === 'experience' && !input.booking && !planned.order_url) invalid('Provide booking details or an external booking destination before publishing an experience')
-    if (input.publication?.published) await assertStayBookable(db, input.organizationId, planned)
+    // A home's photos are attached to the saved home, so it is published after it is created.
+    if (input.publication?.published) assertStayPhotos(planned.kind, 0)
     const page = await prepareProductPageCreate(db, { organizationId: input.organizationId, product: planned, actor: input.actor, page: pageInput, env })
     if (page) writes.push(...page.queries)
     if (input.publication && input.organizationId) {
@@ -1872,7 +2020,7 @@ export async function planProductCreateWrites(db: DbClient, input: {
     loadSuppliedIdOwners(db, input.products.flatMap(product => (product.variants ?? []).map(variant => variant.id).filter((id): id is string => Boolean(id)))),
   ])
   for (const [slug, id] of knownSlugs) if (input.replacedProductIds?.has(id)) knownSlugs.delete(slug)
-  const defaultCurrency = input.organizationId ? await organizationDefaultCurrency(db, input.organizationId) : null
+  const organization = await organizationProductFacts(db, input.organizationId)
   const queries: BatchQuery[] = []
   const ids: string[] = []
   const pages: Array<{ variantId: string; path: string }> = []
@@ -1882,7 +2030,7 @@ export async function planProductCreateWrites(db: DbClient, input: {
   // batch both take the same free slug.
   const taken = new Set<string>()
   for (const product of input.products) {
-    const planned = await planProduct(db, input.organizationId, product, { organizationId: input.organizationId, defaultCurrency, takenSlugs: taken, knownSlugs, idOwners })
+    const planned = await planProduct(db, input.organizationId, product, { organizationId: input.organizationId, organization, takenSlugs: taken, knownSlugs, idOwners })
     assertVariantPricesConsistent(planned)
     if (input.publication?.published && planned.kind === 'experience' && !planned.order_url) invalid('Create experiences with booking details before publishing them')
     queries.push(...productWrites(input.organizationId, planned, input.actor, input.now, 'insert'), ...await stayBookingWrites(db, { organizationId: input.organizationId, planned, actorId: input.actor.actorId, env: input.env }))
@@ -1907,6 +2055,17 @@ export async function planProductCreateWrites(db: DbClient, input: {
   return { ids, queries, pages }
 }
 
+async function readProductBatch(db: DbClient, organizationId: string, ids: string[]): Promise<Product[]> {
+  const plan = prepareProductRead(organizationId, {
+    query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id=? AND p.id IN (SELECT value FROM json_each(?))`,
+    params: [organizationId, d1JsonArray(ids)],
+  })
+  const products = plan.read(await executeBatch(db, plan.queries, { operation: 'Read catalog products' }))
+  if (products.length !== ids.length) throw new HTTPError({ statusCode: 410, statusMessage: 'A product from this completed catalog operation has been removed' })
+  const byId = new Map(products.map(product => [product.id, product]))
+  return ids.map(id => byId.get(id)!)
+}
+
 /** The channel work planned before the Product commit, retained for completion retries. */
 function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id' | 'updated_at'>): Parameters<typeof pushStayHomeChannel>[4] {
   const invalidPlan = new HTTPError({ statusCode: 503, message: 'The home was saved, but its channel completion plan is missing or invalid. Its saved receipt requires repair before completion.',
@@ -1918,10 +2077,10 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   if (typeof plan.settings !== 'object' || Array.isArray(plan.settings)) throw invalidPlan
   const settings = plan.settings as Record<string, unknown>
   // A plan saved before a home's discounts and listing settings were sent names neither.
-  const sections = ['booking', 'cancellation', 'availability', 'discounts'] as const
+  const sections = ['booking', 'cancellation', 'availability', 'discounts', 'non_refundable'] as const
   const listing = settings.listing ?? false
-  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || (typeof listing !== 'boolean' && listing !== 'window') || (!listing && sections.every(section => !settings[section]))) throw invalidPlan
-  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing } }
+  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || (typeof listing !== 'boolean' && listing !== 'window' && listing !== 'availability') || (!listing && sections.every(section => !settings[section]))) throw invalidPlan
+  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing, non_refundable: settings.non_refundable === true } }
 }
 
 /**
@@ -1942,13 +2101,16 @@ async function planProductUpdate(db: DbClient, input: {
   now: string
   env?: CloudflareEnv
   booking?: ProductBookingSetupInput
+  homeEdit?: { submittedRules: unknown }
+  partialRules?: StayCalendarRules
   /** Product-owned child changes committed in the same transaction. */
   additionalChangedFields?: string[]
-  defaultCurrency?: CurrencyCode | null
+  organization?: OrganizationProductFacts
   takenSlugs?: Set<string>
   idOwners?: SuppliedIdOwners
   knownSlugs?: ReadonlyMap<string, string>
   cacheInvalidations: BatchQuery[]
+  locale?: string
 }): Promise<{ writes: BatchQuery[]; keptVariants: string; product: PlannedProduct; airbnbSettings: AirbnbSettingSections | null; changedFields: string[]; updatedAt: string }> {
   const { current, organizationId } = input
   const { patch } = input
@@ -1957,9 +2119,10 @@ async function planProductUpdate(db: DbClient, input: {
     if (typeof patch.slug !== 'string') invalid('slug must be a string')
     nextSlug = slugifyTitle(patch.slug)
     if (!nextSlug) invalid('slug must contain at least one letter or digit')
+    if (nextSlug.length > PRODUCT_LIMITS.slug) invalid(`slug must be at most ${PRODUCT_LIMITS.slug} characters`)
     if (nextSlug !== current.slug) {
       const collision = await queryFirst<{ id: string }>(db, 'SELECT id FROM products WHERE organization_id = ? AND slug = ? AND id <> ? LIMIT 1', [organizationId, nextSlug, current.id])
-      if (collision) conflict(`Product slug "${nextSlug}" is already in use`)
+      if (collision) slugInUse(nextSlug)
     }
   }
   if (patch.updated_at !== undefined) {
@@ -2020,27 +2183,26 @@ async function planProductUpdate(db: DbClient, input: {
   const patchedLocation = (patch.stay as { location_id?: unknown } | undefined)?.location_id
   if (current.stay && patchedLocation !== undefined && patchedLocation !== current.stay.location_id) conflict('A place to stay keeps its location; create a new place to stay instead')
   if ((current.kind === 'stay') !== (merged.kind === 'stay')) invalid('A place to stay keeps its kind, and another kind cannot become one; create a new place to stay instead')
+  const kindBlock = productKindChangeBlock(current, merged.kind)
+  if (kindBlock) throw new HTTPError({ statusCode: 409, statusMessage: platformText(input.locale ?? 'en', kindBlock === 'bookings' ? 'cms.kind_unavailable_with_bookings' : 'cms.kind_unavailable_with_goods'),
+    data: { code: 'PRODUCT_KIND_CHANGE_BLOCKED', field: 'kind', product_id: current.id, reason: kindBlock } })
   const planned = await planProduct(db, organizationId, merged, {
-    organizationId: input.organizationId, existingId: productId, existingSlug: nextSlug, defaultCurrency: input.defaultCurrency,
+    organizationId: input.organizationId, locale: input.locale, existingId: productId, existingSlug: nextSlug, organization: input.organization,
     takenSlugs: input.takenSlugs,
     idOwners: input.idOwners ?? (variants.every(variant => !variant.id || current.variants.some(saved => saved.id === variant.id))
       ? new Map(current.variants.map(variant => [variant.id, `${organizationId}:${current.id}`])) : undefined),
     knownSlugs: input.knownSlugs,
-    stayResponsibility: current.stay ? { assigned_member_id: current.stay.assigned_member_id } : undefined,
+    stayResponsibility: current.stay ? { assigned_member_id: current.stay.assigned_member_id, calendar_rules: current.stay.calendar_rules, confirmation_mode: current.stay.confirmation_mode } : undefined,
   })
   planned.source = current.source
   assertVariantPricesConsistent(planned)
   const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
-  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? patch.stay?.calendar_rules : undefined)
-  await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings)
+  // Changing the direct booking method must not restate Airbnb's settings.
+  const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
+  const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? (input.homeEdit ? input.homeEdit.submittedRules : patch.stay?.calendar_rules) : undefined, resendListing, input.partialRules)
+  await requireAirbnbAcceptable(db, organizationId, current.id, planned, airbnbSettings, input.locale ?? 'en')
 
   if (current.publications.some(publication => publication.organization_id === organizationId && publication.published)) await assertStayBookable(db, organizationId, { ...current, ...planned })
-  const guardPublication = !input.booking && planned.kind === 'experience' && !planned.order_url
-  let readiness: Awaited<ReturnType<typeof productBookingReadiness>> | undefined
-  if (guardPublication && current.publications.some(publication => publication.organization_id === organizationId && publication.published)) {
-    readiness = await productBookingReadiness(db, organizationId, { ...current, ...planned }, { env: input.env, prepareAllocation: true })
-    if (!readiness.ready) throw new HTTPError({ statusCode: 409, statusMessage: 'This offering needs booking and payment setup before it can be published', data: { code: 'EXPERIENCE_BOOKING_INCOMPLETE', product_id: current.id, missing: readiness.missing } })
-  }
 
   const comparableCurrent: Record<string, unknown> = {
     ...current,
@@ -2053,6 +2215,8 @@ async function planProductUpdate(db: DbClient, input: {
   }
 
   const keptVariants = d1JsonArray(planned.variants.map(variant => variant.id))
+  const bookingFields = Object.keys(patch.stay ?? {})
+  if (!bookingFields.includes('calendar_rules') && STAY_REQUEST_EXCEPTION_FIELDS.some(field => planned.stay?.calendar_rules?.[field] !== current.stay?.calendar_rules?.[field])) bookingFields.push('calendar_rules')
 
   // A patch that says nothing about variants says nothing about money. Its
   // prices keep their rows, their identity and their scopes; only a caller
@@ -2091,7 +2255,7 @@ async function planProductUpdate(db: DbClient, input: {
     }),
     // A home's questions are replaced whole by the booking writer, against the revision the caller read.
     ...await stayBookingWrites(db, { organizationId, planned, actorId: input.actor.actorId, env: input.env,
-      edit: { fields: Object.keys(patch.stay ?? {}), windowOnly: airbnbSettings?.listing === 'window', questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
+      edit: { fields: bookingFields, questions: patch.stay?.questions, expectedQuestionsRevision: patch.stay?.expected_questions_revision } }),
   ] : [{
     // An unchanged save still names the Product it read, but must not
     // replace its revision, editor or child rows merely to check that fact.
@@ -2102,6 +2266,15 @@ async function planProductUpdate(db: DbClient, input: {
         SELECT 1 FROM products WHERE organization_id = ? AND id = ? AND updated_at = ?)`,
     params: [productId, organizationId, planned.kind, planned.name, planned.slug, input.actor.actorId, input.actor.actorId, organizationId, productId, current.updated_at],
   }]
+  if (patch.stock) {
+    // Stock counts ride the product's own batch: variants named by their option values get the ids this save plans for them.
+    const { inventoryLevelQueries } = await import('~/server/domain/goods')
+    writes.push(...inventoryLevelQueries({ organizationId, productId, actorId: input.actor.actorId, now, levels: patch.stock.levels.map((level, index) => {
+      const variant = planned.variants.find(entry => JSON.stringify(entry.option_values ?? []) === JSON.stringify(level.option_values))
+      if (!variant) invalid(`stock.levels[${index}] names a variant this product does not have`)
+      return { product_variant_id: variant.id, location_id: patch.stock!.location_id, available: level.available }
+    }) }))
+  }
   const slugRedirectQueries: BatchQuery[] = []
   if (nextSlug !== current.slug) {
     const locales = await queryAll<{ locale: string; is_source: number }>(db,
@@ -2143,12 +2316,15 @@ async function planProductUpdate(db: DbClient, input: {
     }
     if (pairs.length) slugRedirectQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
   }
+  // Its translations keep only the new kind's details, in the same write.
+  const otherKindPaths = planned.kind === current.kind ? [] : allProductDetailFields().filter(field => field.localizable && !field.kinds.includes(planned.kind)).map(field => `$.details.${field.key}`)
   writes.push(
-    ...(planned.kind === 'stay' && patch.stay && Object.hasOwn(patch.stay, 'beds') ? [stayBedAllocationGuardQuery(organizationId, productId)] : []),
-    ...(guardPublication ? [{
-      query: `UPDATE products SET updated_at=CASE WHEN NOT EXISTS (SELECT 1 FROM product_publications WHERE organization_id=? AND product_id=? AND published=1) ${readiness?.allocation ? `OR (${readiness.allocation.query})` : ''} THEN updated_at ELSE NULL END WHERE organization_id=? AND id=?`,
-      params: [organizationId, productId, ...(readiness?.allocation?.params ?? []), organizationId, productId],
+    ...(otherKindPaths.length ? [{
+      query: `UPDATE content_documents SET metadata_json = json_remove(metadata_json, ${otherKindPaths.map(() => '?').join(', ')}), updated_at = ?, updated_by = ?
+        WHERE organization_id = ? AND kind = 'resource' AND row_role = 'representation' AND resource_type = 'product' AND resource_id = ? AND (${otherKindPaths.map(() => 'json_type(metadata_json, ?) IS NOT NULL').join(' OR ')})`,
+      params: [...otherKindPaths, now, input.actor.actorId, organizationId, productId, ...otherKindPaths],
     }] : []),
+    ...(planned.kind === 'stay' && patch.stay && Object.hasOwn(patch.stay, 'beds') ? [stayBedAllocationGuardQuery(organizationId, productId)] : []),
     ...slugRedirectQueries,
     ...input.cacheInvalidations,
   )
@@ -2194,6 +2370,26 @@ function mapVariantGoods(row: Row): ProductVariantGoods {
  * (Shopify's): each variant names one value per option, every variant a
  * distinct combination. Other kinds are sold one way per variant name.
  */
+/** What only a physical item carries: options, shipping times, and variants with option values, stock or a parcel. */
+function carriesGoods(goods: { options: readonly unknown[]; processing_days: number | null; made_to_order_days: number | null }, variants: readonly Pick<ProductVariantGoods, 'option_values' | 'inventory_tracked' | 'weight_grams'>[]): boolean {
+  return goods.options.length > 0 || goods.processing_days !== null || goods.made_to_order_days !== null
+    || variants.some(variant => variant.option_values.length > 0 || variant.inventory_tracked || variant.weight_grams !== null)
+}
+
+const BOOKED_KINDS: readonly ProductKind[] = ['experience', 'service', 'table']
+/**
+ * Why a product cannot become another kind, or null when it can. Its details the
+ * new kind has no field for are removed in the same write; its bookings and its
+ * goods are not, because a table's seatings, a session's bookings and an item's
+ * stock mean nothing to another kind and are not this edit's to discard.
+ */
+export function productKindChangeBlock(product: Pick<Product, 'kind' | 'booking' | 'options' | 'processing_days' | 'made_to_order_days' | 'variants'>, kind: ProductKind): 'bookings' | 'goods' | null {
+  if (kind === product.kind) return null
+  if (product.booking && (!BOOKED_KINDS.includes(kind) || (kind === 'table') !== (product.kind === 'table'))) return 'bookings'
+  if (product.kind === 'item' && carriesGoods(product, product.variants)) return 'goods'
+  return null
+}
+
 function planGoods(kind: ProductKind, input: Pick<CreateProductInput, 'options' | 'processing_days' | 'made_to_order_days'>, variants: readonly ProductVariantGoods[]) {
   const parsedOptions = productOptionsSchema.safeParse(input.options ?? [])
   if (!parsedOptions.success) invalid(`options: ${parsedOptions.error.issues[0]?.message ?? 'invalid'}`)
@@ -2205,8 +2401,7 @@ function planGoods(kind: ProductKind, input: Pick<CreateProductInput, 'options' 
   }
   const goods = { options, processing_days: days(input.processing_days, 'processing_days'), made_to_order_days: days(input.made_to_order_days, 'made_to_order_days') }
   if (kind !== 'item') {
-    if (options.length || goods.processing_days !== null || goods.made_to_order_days !== null) invalid('Only a physical item has options and shipping times')
-    if (variants.some(variant => variant.option_values.length || variant.inventory_tracked || variant.weight_grams !== null)) invalid('Only a physical item has option values, stock and parcels')
+    if (carriesGoods(goods, variants)) invalid('Only a physical item has options, shipping times, stock and parcels')
     return goods
   }
   const seen = new Set<string>()
@@ -2257,6 +2452,11 @@ function mergeVariantPatch(supplied: ProductVariantPatchInput, current: ProductV
     const existing = price.id ? current.prices.find(candidate => candidate.id === price.id) : undefined
     const at = price.id ? prices.findIndex(candidate => candidate.id === price.id) : -1
     if (price.id && !existing) invalid(`${field}.prices[${index}].id ${price.id} does not belong to variant ${current.id}`)
+    // An empty amount is no price in that scope: it retires the one there and adds nothing.
+    if (price.unit_amount === null) {
+      if (existing) prices[at] = { ...priceInput(existing), active: false }
+      continue
+    }
     if (!existing && typeof price.unit_amount !== 'number') invalid(`${field}.prices[${index}].unit_amount is required for a new price`)
     const merged = existing ? { ...priceInput(existing), ...definedFields(price) } : price as PriceInput
     if (at < 0) prices.push(merged)
@@ -2312,13 +2512,15 @@ export async function updateProduct(db: DbClient, input: {
   organizationId: string
   productId: string
   patch: UpdateProductInput
+  /** An MCP edit names individual rules. The host editors submit complete snapshots. */
+  mergeCalendarRules?: boolean
   actor: Actor
   env: CloudflareEnv
   allowHomeActivation?: boolean
   booking?: { data: ProductBookingSetupInput; env: CloudflareEnv }
   idempotencyKey?: string
   /** updateStayHome completes once after its optional location timezone write. */
-  deferStayNightPush?: true
+  deferStayNightPush?: { nights: boolean; settings: AirbnbSettingSections | null; submittedRules: unknown }
   /** Only fields committed by this Product patch advance the import's edit guard. */
   stayImport?: StayImportWrite
   /** A home's photo rooms: added, removed, their details and their photos, all in this Product transaction. */
@@ -2329,6 +2531,8 @@ export async function updateProduct(db: DbClient, input: {
   bookingChange?: { patch: Parameters<typeof import('~/server/utils/availability').planBookingChange>[1]['patch']; weekly?: { locationId: string; slots: unknown } }
   /** Writes another part of this record planned for the same operation, such as a home's arrival guide, with the request they came from for the retry key. */
   additionalWrites?: { writes: BatchQuery[]; request: unknown }
+  /** The language a refusal of the write is told in: the dashboard reader's; the assistant and an import read English. */
+  locale?: string
 }): Promise<ProductUpdate> {
   const env = input.env
   if (input.patch.stay && Object.hasOwn(input.patch.stay, 'unit_with_product_id')) {
@@ -2338,7 +2542,7 @@ export async function updateProduct(db: DbClient, input: {
     const membership = await resolveMembership(env, { organizationId: input.organizationId, userId: input.actor.actorId })
     if (!membership) throw new HTTPError({ statusCode: 403, message: 'This operation requires access to both homes' })
     const access = await stayAccessFor(memberAccessPrincipal(membership, { env }))
-    const result = await setStayUnit(db, env, access, input.productId, input.patch.stay.unit_with_product_id)
+    const result = await setStayUnit(db, env, access, input.productId, input.patch.stay.unit_with_product_id, input.locale)
     return { ...await getProduct(db, input.organizationId, input.productId), airbnb_unsynced: result.airbnb_unsynced, channel_push: result.channel_push }
   }
   const rooms = input.stayRooms
@@ -2349,6 +2553,7 @@ export async function updateProduct(db: DbClient, input: {
   if (homeUpdate && (rooms || Object.keys(input.patch).length || input.booking || input.bookingChange || input.additionalWrites)) invalid('Home accessibility cannot be combined with unrelated product edits')
   if (homeUpdate && (!homeUpdate.answers.length || !homeUpdate.answers.every(isStayHomeAccessibility) || new Set(homeUpdate.answers.map(answer => answer.feature)).size !== homeUpdate.answers.length || typeof homeUpdate.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(homeUpdate.expectedUpdatedAt)))) invalid('Home accessibility needs a valid answer and the Product updated_at value')
   const { pushStayHomeChannel, airbnbUnsyncedProductSave } = await import('~/server/domain/stays')
+  const partialRules = input.mergeCalendarRules ? input.patch.stay?.calendar_rules ?? undefined : undefined
   let reprice = false
   let settings: AirbnbSettingSections | null = null
   let before: Product | null = null
@@ -2361,7 +2566,7 @@ export async function updateProduct(db: DbClient, input: {
     let channelPush: ChannelPushCompletion = null
     if (product.kind === 'stay' && (reprice || settings !== null) && !input.deferStayNightPush) {
       if (!env) throw new HTTPError({ statusCode: 503, message: 'The saved home requires its organization environment to update the channel', data: { code: 'ORGANIZATION_ENVIRONMENT_REQUIRED', field: 'env', committed: true, product_id: product.id, updated_at: product.updated_at } })
-      channelPush = await pushStayHomeChannel(db, env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, product, { nights: reprice, settings }, alreadyQueued)
+      channelPush = await pushStayHomeChannel(db, env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, product, { nights: reprice, settings, partial: partialRules }, alreadyQueued)
     }
     return completeChannelPush(channelPush, { product_id: product.id, updated_at: product.updated_at }, async () => {
       if (photoPlan) await photoPlan.complete()
@@ -2371,7 +2576,11 @@ export async function updateProduct(db: DbClient, input: {
     })
   }
   const dedupeKey = input.idempotencyKey ? `product-update:${input.organizationId}:${input.productId}:${input.idempotencyKey}` : null
-  const requestHash = dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(rooms ? { stayRooms: rooms } : {}), ...(input.bookingChange ? { bookingChange: input.bookingChange } : {}), ...(input.additionalWrites ? { additional: input.additionalWrites.request } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
+  // The host PATCH has no request key. Its product.updated receipt belongs to one saved revision.
+  const rulesEdit = !dedupeKey && !input.stayImport && input.patch.stay?.calendar_rules !== undefined
+  const rulesKey = (revision: string) => `product-rules:${input.organizationId}:${input.productId}:${revision}`
+  const requestHash = rulesEdit ? await creationRequestHash({ actor: input.actor.actorId, patch: { ...input.patch, updated_at: undefined } })
+    : dedupeKey ? await creationRequestHash({ patch: input.patch, booking: input.booking?.data ?? null, ...(rooms ? { stayRooms: rooms } : {}), ...(input.bookingChange ? { bookingChange: input.bookingChange } : {}), ...(input.additionalWrites ? { additional: input.additionalWrites.request } : {}), ...(homeUpdate ? { stayAccessibilityUpdate: homeUpdate } : {}) }) : null
   const replay = async () => {
     if (!dedupeKey) return null
     const record = await readCreationRecord(db, dedupeKey)
@@ -2390,12 +2599,12 @@ export async function updateProduct(db: DbClient, input: {
   if (earlier) return complete(earlier)
   if (input.booking && !dedupeKey) invalid('An idempotency key is required when configuring bookable sessions')
   const currentPlan = prepareOrganizationProduct(input.organizationId, input.productId)
-  const currentRows = await executeBatch(db, [...currentPlan.queries, {
-    query: 'SELECT default_currency FROM organization WHERE id = ?', params: [input.organizationId],
+  const currentRows = await executeBatch(db, [...currentPlan.queries, homeMessagesQuery(input.organizationId, input.productId), {
+    query: ORGANIZATION_PRODUCT_FACTS_SQL, params: [input.organizationId],
   }], { operation: 'Read product update facts' })
   const current = currentPlan.read(currentRows.slice(0, currentPlan.queries.length))[0] ?? notFound('Product not found')
   before = current
-  const defaultCurrency = checkedOrganizationCurrency(input.organizationId, (currentRows.at(-1)!.results[0] as { default_currency: string } | undefined)?.default_currency ?? null)
+  const organization = organizationProductFactsFrom(input.organizationId, currentRows.at(-1)!.results[0] as { default_currency: string; vertical: string } | undefined)
   const roomChanged = (): never => {
     throw new HTTPError({ statusCode: 409, statusMessage: 'The room or listing changed while you were editing. Nothing was changed; reload the room and try again.', data: { code: 'ROOM_DETAILS_CHANGED', field: 'expected_details_version', product_id: input.productId } })
   }
@@ -2424,8 +2633,15 @@ export async function updateProduct(db: DbClient, input: {
   // Only the current Product read supplies global facts. A room contributes
   // additions, never a stale replacement of the listing's amenity set.
   const roomAmenities = roomDetails.filter(detail => detail.amenities !== undefined)
-  const patch = !roomAmenities.length ? input.patch : {
+  const patch: UpdateProductInput = !roomAmenities.length ? { ...input.patch } : {
     stay: { amenities: [...new Set([...current.stay!.amenities, ...roomAmenities.flatMap(detail => detail.amenities!)])] },
+  }
+  // Merge against the same revision we write, after hashing the caller's unmodified request for replay.
+  if (partialRules && current.stay) {
+    const stored = current.stay.calendar_rules
+    const calendar_rules = { ...stored, ...partialRules }
+    if (partialRules.standard_fees) calendar_rules.standard_fees = { ...stored?.standard_fees, ...partialRules.standard_fees }
+    patch.stay = { ...patch.stay, calendar_rules }
   }
   const additionalChangedFields = input.booking ? ['booking'] : []
   for (const answer of homeUpdate?.answers ?? []) {
@@ -2439,11 +2655,24 @@ export async function updateProduct(db: DbClient, input: {
   // guard. Only room amenity assignments also author the Product's global set.
   const plan = rooms && !roomAmenities.length ? null : await planProductUpdate(db, {
     organizationId: input.organizationId, current, patch, actor: input.actor, now,
-    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency,
+    env: input.env, booking: input.booking?.data, additionalChangedFields, organization, locale: input.locale, homeEdit: input.deferStayNightPush, partialRules,
     cacheInvalidations: rooms ? [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')] : [publicResourceCacheInvalidationQuery(input.organizationId, 'product_updated')],
   })
   settings = plan?.airbnbSettings ?? null
   reprice = input.patch.variants !== undefined || settings?.availability === true
+  // An identical resubmission can follow a failed provider write. Keep the original scope, including removed discounts.
+  if (rulesEdit && settings?.listing === 'window' && plan?.changedFields.length === 0) {
+    const prior = await readCreationRecord(db, rulesKey(current.updated_at))
+    if (prior?.requestHash === requestHash && prior.entityId === current.id) {
+      const completion = readProductChannelCompletion(prior.metadata.channel_completion, current)
+      settings = completion.settings
+      reprice = completion.nights
+    }
+  }
+  if (input.deferStayNightPush) Object.assign(input.deferStayNightPush, { nights: reprice, settings })
+  if (plan?.product.stay && current.stay) {
+    requireUnusedHomeVariables({ stay: { ...current.stay }, details: current.details }, { stay: { ...plan.product.stay }, details: plan.product.details }, currentRows.at(-2)!.results as HomeMessageRow[], input.locale ?? 'en')
+  }
   const writes = plan ? plan.writes : [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')]
   const keptVariants = plan ? plan.keptVariants : d1JsonArray(current.variants.map(variant => variant.id))
   if (photoPlan) writes.push(...photoPlan.queries)
@@ -2579,7 +2808,8 @@ export async function updateProduct(db: DbClient, input: {
     if (roomsChanged) changedFields.push('stay.photo_rooms')
   }
   if (dedupeKey || changedFields.length) writes.push(organizationEventQuery({ organizationId: input.organizationId, actorId: input.actor.actorId,
-    eventType: 'product.updated', entityType: 'product', entityId: input.productId, ...(dedupeKey ? { dedupeKey } : {}),
+    eventType: 'product.updated', entityType: 'product', entityId: input.productId,
+    dedupeKey: dedupeKey ?? (rulesEdit && plan && plan.updatedAt !== current.updated_at ? rulesKey(plan.updatedAt) : undefined),
     beforeState: { updated_at: current.updated_at }, afterState: { updated_at: plan?.updatedAt ?? current.updated_at },
     metadata: { operation: changedFields.length ? 'updated' : 'unchanged', changed_fields: changedFields, evidence_basis: 'persisted_change', request_hash: requestHash, channel_completion: { nights: reprice, settings } } }))
   const importWrittenIndex = writes.length
@@ -2599,11 +2829,15 @@ export async function updateProduct(db: DbClient, input: {
   // it was, and the merchant is told why rather than reading a constraint name.
   const results = await executeProductWrites(db, env, input.organizationId, writes, { operation: 'Update product', action: 'turn it on', stay: current.kind === 'stay', allowHomeActivation: input.allowHomeActivation }).catch(async (error: unknown) => {
     if (isUniqueDedupeConflict(error) && await replay()) return
+    if (/UNIQUE constraint failed: products\.organization_id, products\.slug/.test(error instanceof Error ? error.message + String(error.cause ?? '') : String(error)) && plan && plan.product.slug !== current.slug) slugInUse(plan.product.slug)
     const evidenceError = stayAccessibilityEvidenceWriteError(error)
     if (evidenceError !== error) throw evidenceError
     const photoError = photoPlan?.writeError(error)
     if (photoPlan && photoError !== error) throw photoError
-    if (isStayBedAllocationConflict(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'The listing bed total must cover its assigned room beds. Reduce room quantities or update the listing total.', data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: rooms ? 'sleeping_arrangements' : 'stay.beds', product_id: input.productId }, cause: error })
+    if (isStayBedAllocationConflict(error)) {
+      const message = 'The listing bed total must cover its assigned room beds. Reduce room quantities or update the listing total.'
+      throw new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: rooms ? 'sleeping_arrangements' : 'stay.beds', product_id: input.productId }, cause: error })
+    }
     if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) {
       if (await replay()) return
       if (rooms) roomChanged()
@@ -2626,60 +2860,84 @@ export async function updateProduct(db: DbClient, input: {
   return complete(await getProduct(db, input.organizationId, input.productId), Boolean(results))
 }
 
+/**
+ * Delete a product, or remove a home. A home is let go of its channels first:
+ * each Airbnb listing it syncs stops, its Channex property is deleted and its
+ * mappings are forgotten, so the listing reads not imported until the host
+ * imports it again. A home with stays or guest conversations is then kept so
+ * they stay readable where they appear, but turned off, unpublished and
+ * marked removed, which takes it out of every list, picker, calendar, editor
+ * and count (`deleted: false`); any other product is deleted. A location
+ * nothing else uses goes with its home, the same way. A home with a
+ * stay still to come, or an active checkout, is refused.
+ */
 export async function deleteProduct(db: DbClient, input: {
-  organizationId: string; productId: string; env: CloudflareEnv
-}): Promise<void> {
+  organizationId: string; productId: string; env: CloudflareEnv; actorId: string
+}): Promise<{ deleted: boolean }> {
   const product = await getProduct(db, input.organizationId, input.productId)
-  const bound = await queryAll<{ id: string; updated_at: string }>(db, `
-    SELECT id, updated_at FROM content_documents WHERE organization_id = ? AND product_id = ? AND kind='page' AND row_role='root'
-  `, [input.organizationId, input.productId])
+  const stay = product.kind === 'stay'
+  const now = new Date().toISOString()
+  const locations = product.stay ? await import('~/server/utils/location-management') : null
+  const [booked, upcoming, threads, written] = await executeBatch(db, [
+    { query: 'SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
+    { query: "SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ? AND status <> 'cancelled' AND ends_at > ?", params: [input.organizationId, input.productId, now] },
+    { query: 'SELECT count(*) AS n FROM channel_threads WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
+    ...(locations ? [locations.homeLocationHistoryQuery(input.organizationId, input.productId)] : []),
+  ], { operation: 'Read product history' })
+  const count = (result: D1Result | undefined) => Number((result?.results[0] as { n: number } | undefined)?.n ?? 0)
   // The same rule an edit follows: a product anything was ever booked on is
   // not deleted. Its variants and sessions cascade, and the bookings hanging
-  // off both would go with them — silently for a booking with no thread, and
-  // as a raw foreign-key error for one that has a thread holding it.
-  const booked = await queryFirst<{ n: number }>(db, `
-    SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ?
-  `, [input.organizationId, input.productId])
-  if ((booked?.n ?? 0) > 0) {
-    conflict('This product has bookings or stays. Cancel them, or turn the product off instead of deleting it.')
-  }
+  // off both would go with them. A home is kept, removed, for its history.
+  if (!stay && count(booked) > 0) conflict('This product has bookings. Cancel them, or turn the product off instead of deleting it.')
+  if (stay && count(upcoming) > 0) conflict('This home has stays still to come. Cancel or move them before removing it.')
   if (await queryFirst(db, "SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [input.organizationId, input.productId])) {
     conflict('This product has an active checkout. Turn it off instead of deleting it.')
   }
-  // A home's provider conversations and saved-reply schedules name it; deleting
-  // it would orphan their history and schedules.
-  if (await queryFirst(db, 'SELECT 1 FROM channel_threads WHERE organization_id = ? AND product_id = ? LIMIT 1', [input.organizationId, input.productId])) {
-    conflict('This home has guest conversations from its channel. Turn it off instead of deleting it.')
+  if (await queryFirst(db, "SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.product_ids') home WHERE t.organization_id = ? AND t.schedule_json IS NOT NULL AND home.value = ? LIMIT 1", [input.organizationId, input.productId])) {
+    conflict('An automatic message is sent for this home. Remove the home from that message first.')
   }
-  // A home imported from a channel is that channel's property; deleting the home would leave the property on the
-  // connected account with no home, which the connection refuses to read past.
-  if (await queryFirst(db, 'SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND property_id IS NOT NULL LIMIT 1', [input.organizationId, input.productId])) {
-    conflict('This home is connected to a channel. Turn it off instead of deleting it.')
-  }
-  if (await queryFirst(db, "SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.productIds') home WHERE t.organization_id = ? AND t.schedule_json IS NOT NULL AND home.value = ? LIMIT 1", [input.organizationId, input.productId])) {
-    conflict('An automatic message is sent for this home. Remove the home from that message before deleting it.')
-  }
-  const pages = await Promise.all(bound.map(page => prepareTenantPageDelete(db, page.id, { scope: { organizationId: input.organizationId }, expectedUpdatedAt: page.updated_at })))
-  // A home deleted is one fewer home, and its location, if still active, is a
-  // location again: guarded as one, since Basic may already have the locations it includes.
+  const { ChannexConnection } = await import('~/server/integrations/channex/channel-connection')
+  const released = stay ? await new ChannexConnection(db, input.env, input.organizationId, input.actorId).releaseHome(input.productId) : []
+  const leftUnit = stay ? await (await import('~/server/domain/stays')).unitHomeRemovalQueries(db, input.organizationId, input.productId) : []
+  const kept = stay && (count(booked) > 0 || count(threads) > 0 || count(written) > 0)
+  const removal = kept ? [
+    { query: 'UPDATE products SET active = 0, removed_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND removed_at IS NULL', params: [now, now, input.organizationId, input.productId] },
+    { query: 'UPDATE product_publications SET published = 0, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?', params: [now, input.actorId, input.organizationId, input.productId] },
+    { query: 'UPDATE product_locations SET active = 0, published = 0 WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
+  ] : await productDeletionWrites(db, input)
   await executeProductWrites(db, input.env, input.organizationId, [
-    { query: `UPDATE products SET updated_at=NULL WHERE organization_id=? AND id=? AND (EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND product_id=?)
-      OR EXISTS(SELECT 1 FROM channel_threads WHERE organization_id=? AND product_id=?)
-      OR EXISTS(SELECT 1 FROM product_channel_mappings WHERE organization_id=? AND product_id=? AND property_id IS NOT NULL)
-      OR EXISTS(SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.productIds') home WHERE t.organization_id=? AND t.schedule_json IS NOT NULL AND home.value=?)
-      OR EXISTS(SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))`, params: [input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId] },
-    ...(product.kind === 'stay' ? await (await import('~/server/domain/stays')).unitHomeRemovalQueries(db, input.organizationId, input.productId) : []),
-    ...pages.flatMap(page => page.queries),
-    ...resourceLocalizationDeletionQueries('product', { query: 'SELECT ?', params: [input.productId] }),
+    ...released,
+    ...leftUnit,
+    ...removal,
+    ...(locations ? await locations.unusedLocationRemovalQueries(input.organizationId, product.stay!.location_id) : []),
     publicResourceCacheInvalidationQuery(input.organizationId, 'product_deleted'),
-    // Its pictures go with it; the assets stay in the library.
-    deleteProductMediaPlacementsQuery(input.organizationId, [input.productId]),
-    { query: 'DELETE FROM products WHERE organization_id = ? AND id = ?', params: [input.organizationId, input.productId] },
-  ], { operation: 'Delete product', action: 'delete it', stay: product.kind === 'stay' }).catch((error: unknown) => {
-    if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) conflict('This product received a booking, stay, guest conversation, schedule or checkout while you were deleting it. Turn it off instead of deleting it.')
+  ], { operation: kept ? 'Remove home' : 'Delete product', action: kept ? 'remove it' : 'delete it', stay }).catch((error: unknown) => {
+    if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) conflict('This product received a booking, guest conversation, schedule or checkout while you were deleting it. Try again.')
     throw error
   })
   await publishStayProducts(input.env, [product])
+  return { deleted: !kept }
+}
+
+/** The writes that delete a product with no history: its pages, translations and pictures, then the product, guarded against anything that arrived since it was read. */
+async function productDeletionWrites(db: DbClient, input: { organizationId: string; productId: string }): Promise<BatchQuery[]> {
+  const bound = await queryAll<{ id: string; updated_at: string }>(db, `
+    SELECT id, updated_at FROM content_documents WHERE organization_id = ? AND product_id = ? AND kind='page' AND row_role='root'
+  `, [input.organizationId, input.productId])
+  const pages = await Promise.all(bound.map(page => prepareTenantPageDelete(db, page.id, { scope: { organizationId: input.organizationId }, expectedUpdatedAt: page.updated_at })))
+  // A home deleted is one fewer home, and a location it leaves behind is a
+  // location again: guarded as one, since Basic may already have the locations it includes.
+  return [
+    { query: `UPDATE products SET updated_at=NULL WHERE organization_id=? AND id=? AND (EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND product_id=?)
+      OR EXISTS(SELECT 1 FROM channel_threads WHERE organization_id=? AND product_id=?)
+      OR EXISTS(SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.product_ids') home WHERE t.organization_id=? AND t.schedule_json IS NOT NULL AND home.value=?)
+      OR EXISTS(SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))`, params: [input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId] },
+    ...pages.flatMap(page => page.queries),
+    ...resourceLocalizationDeletionQueries('product', { query: 'SELECT ?', params: [input.productId] }),
+    // Its pictures go with it; the assets stay in the library.
+    deleteProductMediaPlacementsQuery(input.organizationId, [input.productId]),
+    { query: 'DELETE FROM products WHERE organization_id = ? AND id = ?', params: [input.organizationId, input.productId] },
+  ]
 }
 
 // ---------------------------------------------------------------------------
@@ -2825,14 +3083,18 @@ export async function productBookingReadiness(db: DbClient, organizationId: stri
 }
 
 export async function prepareProductPublication(db: DbClient, input: {
-  organizationId: string; productId: string; published: boolean; actor: Actor & { actorType?: 'system' }; env: CloudflareEnv; allowHomeActivation?: boolean
+  organizationId: string; productId: string; published: boolean; actor: Actor & { actorType?: 'system' }; env: CloudflareEnv; allowHomeActivation?: boolean; locale?: string
   /** The product as the same batch leaves it, when earlier writes in it change its locations. */
   product?: Product
 }) {
   const product = input.product ?? await requireOrganizationProduct(db, input)
   if (input.published) await assertStayBookable(db, input.organizationId, product)
   const alreadyPublished = product.publications.some(publication => publication.organization_id === input.organizationId && publication.published)
-  if (input.published && !alreadyPublished) await assertHostForPublication(db, input.organizationId, product)
+  if (input.published && !alreadyPublished) {
+    await assertHostForPublication(db, input.organizationId, product)
+    const photos = product.kind === 'stay' ? (await readProductPhotos(db, { organizationId: input.organizationId, productIds: [product.id] })).get(product.id) ?? [] : []
+    assertStayPhotos(product.kind, photos.filter(photo => photo.kind === 'image').length, input.locale)
+  }
   let readiness: Awaited<ReturnType<typeof productBookingReadiness>> | undefined
   if (input.published && (product.kind === 'experience' || product.booking)) {
     readiness = await productBookingReadiness(db, input.organizationId, product, { requireAllocation: !alreadyPublished, env: input.env })
@@ -3022,7 +3284,7 @@ function collectionRows(rows: Row[], images: Awaited<ReturnType<typeof readMedia
 
 interface CollectionReadScope { organizationId: string; locationId?: string | null; assignedUserId?: string; collectionIds?: readonly string[] }
 
-export function prepareCollectionList(input: { organizationId: string | { sql: string }; locationId?: string | null; assignedUserId?: OfferingReadScope; collectionIds?: readonly string[] | BatchQuery }) {
+export function prepareCollectionList(input: { organizationId: string | { sql: string }; locationId?: string | null; assignedUserId?: OfferingReadScope; collectionIds?: readonly string[] | BatchQuery; includeImages?: boolean }) {
   const assignment = input.assignedUserId ? assignedOfferingCondition(input.assignedUserId) : null
   const org = typeof input.organizationId === 'string' ? '?' : input.organizationId.sql
   const selection = `
@@ -3034,15 +3296,48 @@ export function prepareCollectionList(input: { organizationId: string | { sql: s
         WHERE cp.collection_id = collections.id AND cp.organization_id = collections.organization_id AND (${assignment.sql})))` : ''}
   `
   const params = [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), input.locationId === undefined ? 0 : 1, input.locationId ?? null, ...(input.collectionIds ? Array.isArray(input.collectionIds) ? [d1JsonArray(input.collectionIds)] : (input.collectionIds as BatchQuery).params ?? [] : []), ...assignment?.params ?? []]
+  const includeImages = input.includeImages !== false
   return {
     queries: [
-      { query: `SELECT * ${selection} ORDER BY sort_order, name, id`, params },
-      mediaPlacementsQuery({ organizationId: input.organizationId, ownerType: 'collection', slot: 'image',
-        owners: { sql: `SELECT id ${selection}`, params } }),
+      { query: `SELECT ${tableColumnsSql(schema.collections, 'collections')} ${selection} ORDER BY sort_order, name, id`, params },
+      ...(includeImages ? [mediaPlacementsQuery({ organizationId: input.organizationId, ownerType: 'collection', slot: 'image',
+        owners: { sql: `SELECT id ${selection}`, params } })] : []),
     ],
     read: ([rows, media]: Awaited<ReturnType<typeof executeBatch>>) =>
-      collectionRows(rows!.results as Row[], groupMediaPlacements(media!.results)),
+      collectionRows(rows!.results as Row[], includeImages ? groupMediaPlacements(media!.results) : new Map()),
   }
+}
+
+/**
+ * The catalog's offerings and sections as one location sees them, and its menu: the sections holding nothing but dishes, shared or at that
+ * location, and whether any menu is there at all. The Catalog and Add read the same answer.
+ */
+export function prepareCatalogMenu(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, locationId: string | null, includeImages = true) {
+  const assignment = scope.assignedUserId ? assignedOfferingCondition(scope.assignedUserId) : null
+  const org = typeof scope.organizationId === 'string' ? '?' : scope.organizationId.sql
+  const scopeParams = [...typeof scope.organizationId === 'string' ? [scope.organizationId] : [], ...assignment?.params ?? []]
+  const collectionRead = prepareCollectionList({ ...scope, includeImages })
+  const queries: BatchQuery[] = [{ query: `
+      SELECT p.id, p.kind,
+        EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id) AS has_location,
+        EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?) AS at_location,
+        (SELECT json_group_array(json_object('id', cp.collection_id, 'position', cp.sort_order)) FROM collection_products cp WHERE cp.organization_id = p.organization_id AND cp.product_id = p.id) AS memberships
+      FROM products p WHERE p.organization_id = ${org} AND ${presentProductSql('p')}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`,
+    params: [locationId, ...scopeParams] }, ...collectionRead.queries]
+  return { queries, read([identityRows, ...collectionRows]: Awaited<ReturnType<typeof executeBatch>>) {
+    const products = (identityRows!.results as { id: string; kind: ProductKind; has_location: number; at_location: number; memberships: string }[]).map(product => {
+      if (!PRODUCT_KINDS.includes(product.kind)) throw new Error('The catalog contains an invalid offering kind')
+      const memberships = JSON.parse(product.memberships) as { id: string; position: number }[]
+      return { ...product, memberships, collection_ids: memberships.map(membership => membership.id) }
+    })
+    const collections = collectionRead.read(collectionRows)
+    const scopedProducts = locationId ? products.filter(product => product.at_location) : products
+    const scopedCollections = locationId ? collections.filter(section => section.location_id === null || section.location_id === locationId) : collections
+    const occupied = new Set(products.flatMap(product => product.collection_ids))
+    const dishSections = new Set(products.filter(product => product.kind === 'dish').flatMap(product => product.collection_ids))
+    const menu = scopedCollections.filter(section => !occupied.has(section.id) || dishSections.has(section.id))
+    return { products, collections, scopedProducts, scopedCollections, menu, hasMenu: menu.length > 0 || scopedProducts.some(product => product.kind === 'dish') }
+  } }
 }
 
 export function prepareEditorCatalog(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string }) {
@@ -3067,7 +3362,7 @@ export function prepareEditorCatalog(input: { organizationId: string | { sql: st
       collections: collections.read(rows.slice(cards.queries.length, -1)).map(row => ({
         ...row, product_count: counts.get(row.id)?.product_count ?? 0, dish_count: counts.get(row.id)?.dish_count ?? 0,
       })),
-      products: cards.read(rows.slice(0, cards.queries.length)).map(({ product, internalName, image }): CatalogProduct => ({
+      products: cards.read(rows.slice(0, cards.queries.length)).offerings.map(({ product, internalName, image }): CatalogProduct => ({
         id: product.id, name: product.name, kind: product.kind, active: product.active, variants: product.variants,
         collections: product.collections, locations: product.locations, publications: product.publications, image: image ?? null,
         stay: internalName === null ? null : { internal_name: internalName },
@@ -3370,7 +3665,7 @@ async function planMenuProducts(db: DbClient, input: {
     loadProductSlugs(db, input.organizationId),
     listProductsByIds(db, input.organizationId, requestedIds),
   ])
-  const defaultCurrency = input.organizationId ? await organizationDefaultCurrency(db, input.organizationId) : null
+  const organization = await organizationProductFacts(db, input.organizationId)
   const idOwners = await loadSuppliedIdOwners(db, input.products.flatMap(entry => (entry.variants ?? []).map(variant => variant.id).filter((id): id is string => Boolean(id))))
   const byId = new Map(existingProducts.map(product => [product.id, product]))
 
@@ -3390,7 +3685,7 @@ async function planMenuProducts(db: DbClient, input: {
     if (current) {
       const planned = await planProductUpdate(db, {
         organizationId: input.organizationId, current, patch: rest, actor: input.actor, now,
-        defaultCurrency, takenSlugs: taken, idOwners, knownSlugs,
+        organization, takenSlugs: taken, idOwners, knownSlugs,
         // One invalidation per site at the end of the batch, not one per product.
         cacheInvalidations: [],
       })
@@ -3400,7 +3695,7 @@ async function planMenuProducts(db: DbClient, input: {
       continue
     }
     const planned = await planProduct(db, input.organizationId, rest as CreateProductInput, {
-      organizationId: input.organizationId, existingId: productId, defaultCurrency, takenSlugs: taken, idOwners, knownSlugs,
+      organizationId: input.organizationId, existingId: productId, organization, takenSlugs: taken, idOwners, knownSlugs,
     })
     assertVariantPricesConsistent(planned)
     plannedProducts.push(planned)

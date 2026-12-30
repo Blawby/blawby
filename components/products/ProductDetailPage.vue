@@ -248,7 +248,7 @@
                 <div class="min-w-0">
                   <p class="font-semibold text-default">{{ locationName }}</p>
                   <p v-if="addressLine" class="mt-1 text-sm text-muted">{{ addressLine }}</p>
-                  <p v-if="isStay && location?.stay_map_sharing && mapEmbedUrl" class="mt-2 text-sm leading-6 text-muted">{{ t(location.public_area?.approximate ? 'stay.general_location_notice' : 'stay.specific_location_notice') }}</p>
+                  <p v-if="isStay && location?.stay_map_sharing && (publicArea || mapEmbedUrl)" class="mt-2 text-sm leading-6 text-muted">{{ t(location.public_area?.approximate ? 'stay.general_location_notice' : 'stay.specific_location_notice') }}</p>
                   <p v-if="location?.phone" class="mt-1 text-sm text-muted">{{ formatPhone(location.phone) }}</p>
                   <p v-if="meetingPoint" class="mt-3 whitespace-pre-line text-sm leading-6 text-default">{{ meetingPoint }}</p>
                   <a
@@ -263,8 +263,15 @@
                   </a>
                 </div>
               </div>
+              <!-- A home shared at its general location shows its approximate area, the circle the host previewed, and never a pin. -->
+              <StayAreaMap
+                v-if="publicArea"
+                :center="publicArea.center"
+                :radius-meters="publicArea.radius_meters"
+                :title="locationName"
+              />
               <iframe
-                v-if="mapEmbedUrl"
+                v-else-if="mapEmbedUrl"
                 :src="mapEmbedUrl"
                 :title="locationName"
                 class="h-56 w-full border-t border-default"
@@ -350,6 +357,7 @@
                 <template #content><StayGuestFields :controller="stayBooking" class="w-80 p-4 text-default" /></template>
               </UPopover>
             </div>
+            <StayRateChoice v-if="isStay && canBook" :controller="stayBooking" />
 
             <div v-if="!cardListsSessions" class="pt-1">
               <TenantButton v-if="canOrderExternally" block :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
@@ -524,8 +532,8 @@ import { ga4Major } from '~/utils/ga4-projection'
 import { productLocationCollectionPath, staySpecLabels } from '~/utils/product-presentation'
 import { extractDietarySchemaUrls, type ProductCollectionSibling } from '~/utils/product-seo'
 import type { ProductDetailValue } from '~/shared/product-details'
-import { EXPERIENCE_ATTRIBUTE_HANDLES, productDetailFields, productDetailKey, PRICING_NOTE_HANDLE, STAY_DESCRIPTION_DETAIL_KEYS, STAY_HOUSE_RULE_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS } from '~/shared/product-details'
-import { STAY_SAFETY_DETAIL_KEYS, staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
+import { EXPERIENCE_ATTRIBUTE_HANDLES, productDetailFields, productDetailKey, PRICING_NOTE_HANDLE, STAY_DESCRIPTION_DETAIL_KEYS, stayHouseRuleDetailKeys, STAY_LOCATION_DETAIL_KEYS } from '~/shared/product-details'
+import { staySafetyDetailKeys, staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import type { PublicProductBooking, PublicProductLocation, PublicProductReview, PublicProductSession } from '~/server/utils/public-products'
 import type { PublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { addressPlaceName, formatPostalAddress, schemaPostalAddress } from '~/utils/postal-address'
@@ -537,6 +545,7 @@ import StayBookingSteps from '~/components/booking/StayBookingSteps.vue'
 import StayDatePicker from '~/components/booking/StayDatePicker.vue'
 import StayGuestFields from '~/components/booking/StayGuestFields.vue'
 import StayPriceSummary from '~/components/booking/StayPriceSummary.vue'
+import StayRateChoice from '~/components/booking/StayRateChoice.vue'
 import StayDatesStep from '~/components/booking/StayDatesStep.vue'
 import { useStayBooking } from '~/composables/useStayBooking'
 import BookingTimezoneSelect from '~/components/booking/BookingTimezoneSelect.vue'
@@ -546,6 +555,7 @@ import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import { fetchSessionAvailability, useSessionBooking } from '~/composables/useSessionBooking'
 import MediaGallery from '~/components/MediaGallery.vue'
 import StayFeatureList from '~/components/products/StayFeatureList.vue'
+import StayAreaMap from '~/components/products/StayAreaMap.vue'
 import ProductVariantPrices from '~/components/products/ProductVariantPrices.vue'
 import MembershipJoinPanel from '~/components/products/MembershipJoinPanel.vue'
 import { isMembershipProduct } from '~/shared/memberships'
@@ -635,7 +645,7 @@ const stayPropertyFacts = computed(() => {
   ]
 })
 
-const stayCancellationTerms = computed(() => stayBooking.quote.value ? bookedPolicyTerms(stayBooking.quote.value.cancellation_policy, locale.value) : null)
+const stayCancellationTerms = computed(() => stayBooking.quote.value ? bookedPolicyTerms(stayBooking.quote.value.cancellation_policy, 'guest', locale.value) : null)
 
 const AMENITIES_SHOWN = 10
 // The full list in Airbnb's groups, each amenity once, under the first group that names it.
@@ -889,7 +899,7 @@ const visibleDetails = computed(() => productDetailFields(props.product.kind, re
   const handle = productDetailKey(definition)
   // The pricing note is shown where the price goes, so it is not repeated in
   // the attribute list underneath it.
-  if (handle === PRICING_NOTE_HANDLE || definition.value_type === 'boolean' || (STAY_HOUSE_RULE_DETAIL_KEYS as readonly string[]).includes(handle) || (STAY_SAFETY_DETAIL_KEYS as readonly string[]).includes(handle)) return []
+  if (handle === PRICING_NOTE_HANDLE || definition.value_type === 'boolean' || (stayHouseRuleDetailKeys() as readonly string[]).includes(handle) || (staySafetyDetailKeys() as readonly string[]).includes(handle)) return []
   const value = props.product.details[handle]
   if (value === undefined || value === null) return []
   const values = Array.isArray(value) ? value : [String(value)]
@@ -1007,6 +1017,11 @@ const stayPlaceName = computed(() => props.location?.public_area?.locality || pr
 const locationName = computed(() => props.location?.public_area?.label || props.location?.title || props.organizationName)
 // A map from the coordinates the branch already has; no key, no second source.
 const mapEmbedUrl = computed(() => props.location?.map_embed_url ?? null)
+// The approximate area a home shared at its general location is drawn as: the public center and radius, the same the dashboard's preview draws.
+const publicArea = computed(() => {
+  const area = props.location?.public_area
+  return area?.approximate && area.center && area.radius_meters ? { center: area.center, radius_meters: area.radius_meters } : null
+})
 
 
 function recordExternalOrderClick() {

@@ -1,7 +1,7 @@
 import type { Subscription } from '@better-auth/stripe'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
-import type { stripe_connected_accounts } from '~/server/db/schema'
+import { executeBatch, queryAll, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { getPlanEntitlements, type EntitlementsMap } from '~/server/utils/billing-entitlements'
 
@@ -86,8 +86,8 @@ export async function readCheckoutSeller(db: DbClient, organizationId: string) {
 export function checkoutSellerQuery(organization: BatchQuery): BatchQuery {
   return {
     query: `SELECT ${tableColumnsSql(schema.stripe_connected_accounts, 'a')}, o.id AS seller_id, o.slug AS seller_slug, o.subdomain AS seller_subdomain,
-      o.stripeCustomerId AS seller_customer_id,
-      EXISTS (SELECT 1 FROM payment_servicing_tenants ps WHERE ps.organization_id=o.id) AS servicing,
+      o.stripeCustomerId AS seller_customer_id, o.status AS seller_status, o.default_currency AS seller_currency,
+      EXISTS (SELECT 1 FROM payment_servicing_tenants ps WHERE ps.organization_id=o.id AND ps.stripe_account_id=a.stripe_account_id AND ps.livemode=a.livemode) AS servicing,
       s.id AS subscription_id, s.plan AS subscription_plan, s.status AS subscription_status, s.periodEnd AS period_end,
       s.stripeCustomerId AS subscription_customer_id, s.stripeSubscriptionId AS subscription_stripe_id
       FROM organization o LEFT JOIN stripe_connected_accounts a ON a.organization_id=o.id
@@ -98,8 +98,9 @@ export function checkoutSellerQuery(organization: BatchQuery): BatchQuery {
 }
 
 export function checkoutSellerFromRows(rows: unknown[]) {
-  type Row = typeof stripe_connected_accounts.$inferSelect & {
+  type Row = typeof schema.stripe_connected_accounts.$inferSelect & {
     seller_id: string; seller_slug: string; seller_subdomain: string | null; seller_customer_id: string | null; servicing: number
+    seller_status: string; seller_currency: string | null
     subscription_id: string | null; subscription_plan: string; subscription_status: string; period_end: number | null
     subscription_customer_id: string | null; subscription_stripe_id: string | null
   }
@@ -111,10 +112,10 @@ export function checkoutSellerFromRows(rows: unknown[]) {
     periodEnd: row.period_end === null ? null : new Date(row.period_end * 1000),
     stripeCustomerId: row.subscription_customer_id, stripeSubscriptionId: row.subscription_stripe_id,
   }] : []))
-  const { seller_id, seller_slug, seller_subdomain, seller_customer_id, servicing,
+  const { seller_id, seller_slug, seller_subdomain, seller_customer_id, seller_status, seller_currency, servicing,
     subscription_id: _subscriptionId, subscription_plan: _plan, subscription_status: _status,
     period_end: _periodEnd, subscription_customer_id: _customerId, subscription_stripe_id: _stripeId, ...account } = seller
-  return { organizationId: seller_id, slug: seller_slug, subdomain: seller_subdomain,
+  return { organizationId: seller_id, slug: seller_slug, subdomain: seller_subdomain, status: seller_status, default_currency: seller_currency,
     stripeCustomerId: seller_customer_id, servicing: Boolean(servicing), account: account.id ? account : null,
     subscription: current, plan: subscriptionPlan(current) }
 }
@@ -178,15 +179,16 @@ export async function getOrganizationPlan(
   return plan.read(result!)
 }
 
-export type OrganizationSubscriptionTerms = EntitlementRow & { stripeCustomerId: string | null; stripeSubscriptionId: string | null; cancelAtPeriodEnd: boolean; billingInterval: string | null; stripeScheduleId: string | null }
+export type OrganizationSubscriptionTerms = EntitlementRow & { stripeCustomerId: string | null; stripeSubscriptionId: string | null; cancelAtPeriodEnd: boolean; cancelAt: Date | null; billingInterval: string | null; stripeScheduleId: string | null; trialEnd: Date | null }
 
 /** The subscription facts a live homes quote needs, read beside its usage. */
 export function prepareOrganizationSubscriptionTerms(organizationId: string | { sql: string }) {
-  return { query: { query: `SELECT id, referenceId, plan, status, periodEnd, stripeCustomerId, stripeSubscriptionId, cancelAtPeriodEnd, billingInterval, stripeScheduleId FROM subscription
+  return { query: { query: `SELECT id, referenceId, plan, status, periodEnd, stripeCustomerId, stripeSubscriptionId, cancelAtPeriodEnd, cancelAt, billingInterval, stripeScheduleId, trialEnd FROM subscription
     WHERE referenceId = ${typeof organizationId === 'string' ? '?' : organizationId.sql}`, params: typeof organizationId === 'string' ? [organizationId] : [] },
     read(result: D1Result): OrganizationSubscriptionTerms[] {
-      const rows = result.results as Array<Omit<OrganizationSubscriptionTerms, 'periodEnd'> & { periodEnd: number | null }>
-      return rows.map(row => ({ ...row, periodEnd: row.periodEnd === null ? null : new Date(row.periodEnd * 1000), cancelAtPeriodEnd: Number(row.cancelAtPeriodEnd) === 1 }))
+      const rows = result.results as Array<Omit<OrganizationSubscriptionTerms, 'periodEnd' | 'trialEnd' | 'cancelAt'> & { periodEnd: number | null; trialEnd: number | null; cancelAt: number | null }>
+      return rows.map(row => ({ ...row, periodEnd: row.periodEnd === null ? null : new Date(row.periodEnd * 1000), trialEnd: row.trialEnd === null ? null : new Date(row.trialEnd * 1000),
+        cancelAt: row.cancelAt === null ? null : new Date(row.cancelAt * 1000), cancelAtPeriodEnd: Number(row.cancelAtPeriodEnd) === 1 }))
     } }
 }
 

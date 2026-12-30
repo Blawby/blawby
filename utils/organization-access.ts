@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, ownerAc } from 'better-auth/plugins/organization/access'
@@ -60,7 +60,7 @@ const adminStatements = {
   integrations: ['read', 'create', 'update', 'delete'],
 } as const
 
-export const listingAccessDefinitions = useMemoize((locale: string = 'en') => ({
+export const listingAccessDefinitions = memoize((locale: string = 'en') => ({
   tasks: platformText(locale, 'cms_metadata.notifications.tasks'),
   calendar: platformText(locale, 'cms.calendar'),
   calendar_and_messaging: platformText(locale, 'cms_metadata.registry.calendar_and_messaging_ffbedb'),
@@ -80,13 +80,6 @@ const manager = {
 } as const
 
 export const organizationRoles = {
-  member: organizationAccessControl.newRole({
-    ...staff,
-    scheduling: ['own'],
-    products: ['assigned'],
-    locations: ['assigned'],
-    operations: ['assigned', 'listing_calendar', 'listing_reply', 'listing_update'],
-  }),
   owner: organizationAccessControl.newRole({
     ...adminStatements,
     ...ownerAc.statements,
@@ -105,43 +98,63 @@ export const organizationRoles = {
     operations: ['assigned', 'listing_calendar', 'listing_reply', 'listing_update'],
   }),
   paralegal: organizationAccessControl.newRole({ ...staff, operations: ['listing_calendar', 'listing_reply'] }),
+  // General (legal) staff close the list: a workspace offers its own named roles first, owner down.
+  member: organizationAccessControl.newRole({
+    ...staff,
+    scheduling: ['own'],
+    products: ['assigned'],
+    locations: ['assigned'],
+    operations: ['assigned', 'listing_calendar', 'listing_reply', 'listing_update'],
+  }),
 }
 
 export type OrganizationRole = keyof typeof organizationRoles
-type RoleCard = { label: string; description: string; vertical?: string; access: readonly ListingAccess[] }
+/** `vertical` names the one vertical a role belongs to; `not_in` a vertical that has no such work, as a law office has no maintenance. */
+type RoleCard = { label: string; description: string; vertical?: string; not_in?: string; access: readonly ListingAccess[] }
 const allAccess = ['tasks', 'calendar', 'calendar_and_messaging', 'operations'] as const
-export const organizationRoleDefinitions = useMemoize((locale: string = 'en'): Record<OrganizationRole, RoleCard> => ({
-  member: { label: platformText(locale, 'cms_metadata.registry.general_staff_099e79'), description: platformText(locale, 'cms_metadata.registry.work_on_assigned_tasks_and_get_access_to_selected_listings_408f3d'), access: allAccess },
+/** A role's name and description in the workspace's vertical: a law office's general staff are its legal staff, described in its own words. */
+export const organizationRoleDefinitions = memoize((locale: string = 'en', vertical: string | null = null): Record<OrganizationRole, RoleCard> => ({
+  member: vertical === 'service'
+    ? { label: platformText(locale, 'cms_metadata.registry.legal_staff'), description: platformText(locale, 'cms_metadata.registry.legal_staff_description'), access: allAccess }
+    : { label: platformText(locale, 'cms_metadata.registry.general_staff_099e79'), description: platformText(locale, 'cms_metadata.registry.work_on_assigned_tasks_and_get_access_to_selected_listings_408f3d'), access: allAccess },
   owner: { label: platformText(locale, 'site.qa_page.owner'), description: platformText(locale, 'cms_metadata.registry.manage_the_workspace_its_team_and_billing_c5f18e'), access: [] },
   admin: { label: platformText(locale, 'cms_metadata.registry.admin_c1c224'), description: platformText(locale, 'cms_metadata.registry.manage_the_workspace_and_its_team_10d4b8'), access: [] },
   property_manager: { label: platformText(locale, 'cms_metadata.registry.property_manager_a8fc5e'), vertical: 'lodging', description: platformText(locale, 'cms_metadata.registry.manage_bookings_calendars_guest_messages_and_tasks_across_the_workspace_424d0b'), access: [] },
   cleaner: { label: platformText(locale, 'cms_metadata.registry.cleaner_8fdf1a'), vertical: 'lodging', description: platformText(locale, 'cms_metadata.registry.see_assigned_cleaning_work_and_claim_available_jobs_at_selected_homes_609461'), access: ['tasks'] },
-  maintenance: { label: platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), description: platformText(locale, 'cms_metadata.registry.see_and_finish_the_repair_work_assigned_to_you_a01688'), access: ['tasks'] },
+  maintenance: { label: platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), not_in: 'service', description: platformText(locale, 'cms_metadata.registry.see_and_finish_the_repair_work_assigned_to_you_a01688'), access: ['tasks'] },
   restaurant_manager: { label: platformText(locale, 'cms_metadata.registry.restaurant_manager_a063ba'), vertical: 'restaurant', description: platformText(locale, 'cms_metadata.registry.manage_reservations_calendars_guest_messages_and_tasks_across_the_workspace_bcb0e7'), access: [] },
   kitchen: { label: platformText(locale, 'cms_metadata.registry.kitchen_d98e82'), vertical: 'restaurant', description: platformText(locale, 'cms_metadata.registry.see_the_menu_and_work_on_assigned_and_available_kitchen_tasks_ea24f4'), access: ['tasks'] },
   host: { label: platformText(locale, 'vertical.host'), vertical: 'restaurant', description: platformText(locale, 'cms_metadata.registry.handle_table_reservations_and_guest_messages_for_selected_tables_cae1da'), access: allAccess },
   attorney: { label: platformText(locale, 'vertical.service.assignee'), vertical: 'service', description: platformText(locale, 'cms_metadata.registry.manage_your_schedule_and_handle_consultations_and_client_intake_for_selected_offerings_fce68e'), access: allAccess },
   paralegal: { label: platformText(locale, 'cms_metadata.registry.paralegal_5bd061'), vertical: 'service', description: platformText(locale, 'cms_metadata.registry.prepare_consultations_handle_document_tasks_and_message_clients_where_granted_374274'), access: ['tasks', 'calendar', 'calendar_and_messaging'] },
-}), { getKey: (locale: string = 'en') => locale })
+}), { getKey: (locale: string = 'en', vertical: string | null = null) => `${locale}:${vertical === 'service' ? vertical : ''}` })
 
 export function isOrganizationRole(role: string): role is OrganizationRole {
   return Object.hasOwn(organizationRoles, role)
 }
 
-/** Better Auth stores a membership's roles as one comma-separated value; every one is named. */
-export function organizationRoleLabel(roles: string, locale = 'en'): string {
-  return roles.split(',').map((value) => {
+/** Better Auth stores a membership's roles as one comma-separated value; every one is named, in its workspace's vertical's words. */
+export function organizationRoleLabel(roles: string, locale: string, vertical: string | null): string {
+  const definitions = organizationRoleDefinitions(locale, vertical)
+  const labels = roles.split(',').map((value) => {
     const role = value.trim()
     if (!isOrganizationRole(role)) throw new Error(`Unknown organization role: ${role}`)
-    return role === 'member' ? platformText(locale, 'cms_metadata.registry.organization_team_member') : organizationRoleDefinitions(locale)[role].label
-  }).join(', ')
+    return definitions[role].label
+  })
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(labels)
 }
 
+/** Every role a workspace accepts: invitations, role changes and task claims are checked against this, whatever the screens offer. */
 export function rolesForVertical(vertical: string | null): OrganizationRole[] {
   return (Object.keys(organizationRoles) as OrganizationRole[]).filter(role => {
     const card = organizationRoleDefinitions()[role]
     return !card.vertical || card.vertical === vertical
   })
+}
+
+/** The roles the invite screen and role editor offer: a vertical's own work, so a law office is not offered maintenance. */
+export function rolesOfferedForVertical(vertical: string | null): OrganizationRole[] {
+  return rolesForVertical(vertical).filter(role => organizationRoleDefinitions()[role].not_in !== vertical)
 }
 
 export function rolesAllowing(permissions: OrganizationPermissions): OrganizationRole[] {

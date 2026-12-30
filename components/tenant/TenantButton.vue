@@ -43,12 +43,13 @@
     @click="handleClick"
   >
     <TenantIcon v-if="loading" name="arrow-path" class="size-4 animate-spin" />
-    <slot v-else name="leading"><TenantIcon v-if="contact" name="envelope" solid class="size-4" aria-hidden="true" /></slot>
+    <slot v-else name="leading"><TenantIcon v-if="contact" name="envelope" class="size-4" aria-hidden="true" /></slot>
     <slot />
   </component>
 </template>
 
 <script setup lang="ts">
+import { siteHref } from '~/shared/site-link'
 import { NuxtLink } from '#components'
 
 defineOptions({ inheritAttrs: false })
@@ -84,7 +85,7 @@ const emit = defineEmits<{
   click: [event: Event]
 }>()
 
-const targetUrl = computed(() => props.to || props.href || '')
+const targetUrl = computed(() => siteHref(props.to || props.href || ''))
 const isButton = computed(() => props.as === 'button' || (!targetUrl.value && !props.controlId))
 const isHttp = computed(() => /^https?:\/\//i.test(targetUrl.value))
 const isExternal = computed(() => !isButton.value && (isHttp.value || targetUrl.value.startsWith('mailto:') || targetUrl.value.startsWith('tel:')))

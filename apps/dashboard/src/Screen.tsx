@@ -1,15 +1,27 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
-import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
-import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
+import { ReadFailure } from './ReadFailure'
+import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { DocumentReadAddress, useMessage, Said } from './catalog/ink'
+import { type Pressable, type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { Text } from './Typography'
+import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
+import type { TodayScreenResponse } from '../../../shared/today-screen'
+import type { DashboardLayoutAction, DashboardLayoutNode, LayoutDocument } from '../../../shared/dashboard-layout'
+import { appendLayoutPage, findLayoutNode, matchesExpectedFields, nextLayoutPage } from './layout-actions'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
-import { Layout } from './Layout'
+import { DeviceView, Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
-import { DocumentForm } from './DocumentForm'
+import { dialogOpen, DialogsHidden } from './Dialog'
+import { FieldScroll } from './KeyboardSpace'
+import { usePull } from './pull'
+// A form's code is the catalog's, which the browser downloads when a form first opens.
+import { FormSheet, loadLayoutReader } from './screens'
+import { SurfaceBack, SurfaceFit } from './SaveBar'
+import { inkOf } from './ink'
+import { useBreakpoints } from './shell/breakpoints'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
-const parse = (screen: DashboardProps['screen'], value: unknown): ScreenDocument =>
-  screen === 'today' ? todayScreenResponseSchema.parse(value) : layoutDocumentSchema.parse(value)
+type LayoutRoute = Extract<DashboardLayoutAction, { kind: 'route' }>
 function routeKey(path: string, origin: string) {
   const url = new URL(path, origin)
   url.searchParams.sort()
@@ -26,88 +38,189 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
   }
 }
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
-export function Screen({ host, screen: kind, documentPath, route, initialDocument, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
+export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme }: DashboardProps) {
+  const say = useMessage(undefined, host)
+  const paneDismiss = useContext(SurfaceBack)
+  const fitted = useContext(SurfaceFit)
+  const paneDocument = useContext(DocumentReadAddress)
+  const { lg } = useBreakpoints()
+  // The height of what floats over the content, which scrolls clear of it.
+  const [floatingHeight, setFloatingHeight] = useState(0)
   const [path, setPath] = useState(documentPath)
-  const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
-    initialDocument === undefined ? undefined : parse(kind, initialDocument))
+  // The inline document draws before the decoder downloads and is read by it once drawn. Every other document is read before it draws.
+  const webReader = Platform.OS === 'web' && initialDocument !== undefined && !served ? loadLayoutReader() : undefined
+  const seedReader = initialDocument !== undefined && !served
+    ? webReader ? webReader.exports ?? use(webReader)
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      : require('./layout-reader') as typeof import('./layout-reader')
+    : undefined
+  const readSeed = () => seedReader ? seedReader.readLayout(kind, initialDocument) : initialDocument as ScreenDocument | undefined
+  const [address, setAddress] = useState(documentPath)
+  const [document, setDocument] = useState<ScreenDocument | undefined>(readSeed)
+  const lastRead = useRef(initialDocument)
   const pages = useRef(1)
+  const views = useRef(new Map<string, { pages: number; offset: number }>())
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const offset = useRef(0)
+  const restoreOffset = useRef<number | undefined>(undefined)
   const [device, setDevice] = useState<DeviceSnapshot>()
-  const [documentError, setDocumentError] = useState('')
-  const [deviceError, setDeviceError] = useState('')
-  const [actionError, setActionError] = useState('')
+  // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
+  const [documentError, setDocumentError] = useState<string | null>(null)
+  const [deviceError, setDeviceError] = useState(false)
+  const [pageError, setPageError] = useState('')
+  const [actionError, setActionError] = useState<{ detail: string } | null>(null)
+  const [failures, setFailures] = useState<ReadonlyMap<string, ItemFailure>>(new Map())
   const [nativeDialogRoute, setNativeDialogRoute] = useState(route)
-  const [busy, setBusy] = useState(false)
-  const lock = useRef(false)
-  const pendingSearch = useRef<{ url: URL; key: string; timer: ReturnType<typeof setTimeout> }>(undefined)
-  const cancelSearch = useCallback(() => {
-    const pending = pendingSearch.current
-    clearTimeout(pending?.timer)
-    pendingSearch.current = undefined
-    return pending
-  }, [])
-  useLayoutEffect(() => {
-    if (Platform.OS === 'web') window.addEventListener('popstate', cancelSearch)
-    return () => {
-      if (Platform.OS === 'web') window.removeEventListener('popstate', cancelSearch)
-      cancelSearch()
-    }
-  }, [host, cancelSearch])
+  // Each running action holds the control it started from; another card or row on the screen stays usable meanwhile.
+  const [acting, setActing] = useState<ReadonlySet<string>>(new Set())
+  const running = useRef(new Set<string>())
   const latest = useRef(0)
-  const seededScope = useRef(initialDocument === undefined ? undefined : { host, path })
-  const shownHost = useRef(host)
+  // The refresh in flight, which an appended page supersedes and then repeats.
+  const refreshing = useRef(0)
+  // The read an append started last: it reads the document again once its page joins.
+  const appended = useRef(0)
+  const seededPath = useRef(initialDocument === undefined || revalidate ? undefined : path)
+  const loadedPath = useRef(initialDocument === undefined ? undefined : path)
+  const wasServed = useRef(served)
+  const currentHost = useRef(host)
+  currentHost.current = host
+  const { subscribeRefresh } = host
   const painted = useRef(false)
   const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
-  useEffect(() => { pages.current = 1; setPath(documentPath) }, [documentPath])
+  if (address !== documentPath) {
+    views.current.set(path, { pages: pages.current, offset: offset.current })
+    const previous = views.current.get(documentPath)
+    pages.current = previous?.pages ?? 1
+    restoreOffset.current = previous?.offset ?? offset.current
+    setAddress(documentPath)
+    setPath(documentPath)
+    lastRead.current = initialDocument
+    seededPath.current = initialDocument !== undefined && !revalidate && pages.current === 1 ? documentPath : undefined
+    loadedPath.current = initialDocument !== undefined && pages.current === 1 ? documentPath : undefined
+    if (initialDocument !== undefined) setDocument(readSeed())
+  }
+  useLayoutEffect(() => {
+    if (loadedPath.current !== path || restoreOffset.current === undefined) return
+    scroll.current?.scrollTo({ y: restoreOffset.current, animated: false })
+    restoreOffset.current = undefined
+  }, [document, path])
+  const covered = useContext(DialogsHidden)
+  const origin = host.apiBaseUrl
+  const routeUrl = route ? new URL(route, origin) : undefined
+  const searchOpen = routeUrl?.searchParams.get('search') === '1' || Boolean(routeUrl?.searchParams.get('q'))
+  const searchRoute = searchOpen && route ? routeKey(route, origin) : undefined
+  const pendingSearch = useRef<{
+    key: string
+    to: string
+    sentTo?: string
+    timer?: ReturnType<typeof setTimeout>
+    apply(target: LayoutRoute): LayoutRoute
+  }>(undefined)
+  const cancelSearch = useCallback(() => {
+    const pending = pendingSearch.current
+    pendingSearch.current = undefined
+    clearTimeout(pending?.timer)
+    return pending
+  }, [])
+  useLayoutEffect(() => {
+    // Discard the edit as soon as browser history moves, before the restored route commits.
+    if (Platform.OS === 'web' && searchOpen && !covered) window.addEventListener('popstate', cancelSearch)
+    return () => {
+      if (Platform.OS === 'web' && searchOpen && !covered) window.removeEventListener('popstate', cancelSearch)
+      cancelSearch()
+    }
+  }, [cancelSearch, covered, routeUrl?.pathname, searchOpen])
+  useLayoutEffect(() => {
+    const pending = pendingSearch.current
+    if (pending && pending.sentTo !== searchRoute) cancelSearch()
+  }, [cancelSearch, searchRoute])
+  const due = useRef<string | undefined>(undefined)
   const refresh = useCallback(async () => {
+    due.current = undefined
     const read = ++latest.current
+    refreshing.current = read
     try {
-      let parsed = parse(kind, await host.request(path))
+      const reader = currentHost.current
+      const response = await reader.request(path)
+      if (pages.current === 1 && lastRead.current === response) {
+        if (latest.current === read) setDocumentError(null)
+        return
+      }
+      const { readLayout } = await loadLayoutReader()
+      let parsed = readLayout(kind, response)
       // A refresh keeps the pages already loaded, in their current order.
       for (let count = 1; count < pages.current && latest.current === read; count++) {
         const next = nextLayoutPage(parsed.screen.layout.body)
         if (!next) break
-        parsed = appendLayoutPage(parsed, layoutDocumentSchema.parse(await host.request(next.document.endpoint)), next)
+        parsed = appendLayoutPage(parsed, readLayout('layout', await reader.request(next.document.endpoint)), next)
       }
-      if (latest.current === read) { setDocument(parsed); setDocumentError('') }
-    } catch (cause) {
       if (latest.current === read) {
-        if (cause instanceof Error && 'statusCode' in cause && (cause.statusCode === 401 || cause.statusCode === 403 || cause.statusCode === 404)) {
-          setDocument(undefined)
-        }
-        setDocumentError(cause instanceof Error ? cause.message : String(cause))
+        const shown = lastRead.current !== undefined
+        lastRead.current = response
+        loadedPath.current = path
+        if (shown) startTransition(() => setDocument(parsed))
+        else setDocument(parsed)
+        setDocumentError(null)
       }
-    }
-  }, [host, kind, path])
-  useEffect(() => { if (document) host.loaded?.(document) }, [host, document])
+    } catch (cause) {
+      if (latest.current === read) setDocumentError(say(cause, 'document'))
+    } finally { if (refreshing.current === read) refreshing.current = 0 }
+  }, [kind, path, say])
+  useEffect(() => {
+    if (document && loadedPath.current === documentPath) currentHost.current.loaded?.(document)
+  }, [document, documentPath])
   // A late action completion refreshes whatever document is on screen now.
   const current = useRef({ refresh, readDevice: async () => {}, available: false })
   useEffect(() => {
-    if (seededScope.current?.host !== host || seededScope.current.path !== path) {
-      // A new host is a new session and shows nothing it has not read; a new path keeps the current screen until its read lands.
-      if (shownHost.current !== host) setDocument(undefined)
-      shownHost.current = host
-      seededScope.current = undefined
+    // A seed the host stops serving (a write changed its document) is read again.
+    const expired = wasServed.current && !served
+    wasServed.current = served
+    if (seededPath.current !== path || expired) {
+      seededPath.current = undefined
       void refresh()
+    } else if (served) {
+      const read = latest.current
+      loadLayoutReader().then(({ readLayout }) => readLayout(kind, lastRead.current)).catch((cause: unknown) => {
+        if (latest.current === read) setDocumentError(say(cause, 'document'))
+      })
     }
+    return () => { latest.current++ }
+  }, [path, refresh, served, kind, say])
+  useEffect(() => {
     // A signal that arrives during a read is read once, when that read ends.
     let subscribed = true, reading = false, stale = false
     async function signalled() {
       if (reading) { stale = true; return }
       reading = true
-      do { stale = false; await current.current.refresh() } while (stale && subscribed)
+      do {
+        stale = false
+        const pending = refresh()
+        const read = latest.current
+        await pending
+        // An append that started during this read reads again once its page joins; another read now would drop that page.
+        if (appended.current > read) break
+      } while (stale && subscribed)
       reading = false
     }
-    const unsubscribe = host.subscribeRefresh(() => void signalled())
-    return () => { subscribed = false; latest.current++; unsubscribe() }
-  }, [host, refresh])
+    const unsubscribe = subscribeRefresh(() => void signalled())
+    return () => { subscribed = false; unsubscribe() }
+  }, [subscribeRefresh, refresh])
+  // A visit stays mounted behind the next route. Keep its cadence and catch up once on return.
+  const onInterval = useEffectEvent(() => {
+    if (covered) due.current = path
+    else if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh()
+  })
+  useEffect(() => {
+    if (!covered && due.current === path) void refresh()
+  }, [covered, path, refresh])
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds
     if (!interval) return
-    const timer = setInterval(() => { if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh() }, interval * 1000)
+    const timer = setInterval(() => onInterval(), interval * 1000)
     return () => clearInterval(timer)
-  }, [document?.screen.refresh_interval_seconds, refresh])
+  }, [document?.screen.refresh_interval_seconds, path])
   const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])
@@ -115,17 +228,18 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const read = ++deviceRevision.current
     try {
       const snapshot = await host.device('notificationState', retry)
-      if (read === deviceRevision.current) { setDevice(snapshot); setDeviceError('') }
+      if (read === deviceRevision.current) { setDevice(snapshot); setDeviceError(false) }
     } catch (cause) {
       if (read === deviceRevision.current) {
         setDevice(undefined)
-        setDeviceError(cause instanceof Error ? cause.message : String(cause))
+        setDeviceError(true)
+        void host.reportError(cause, 'Check browser notifications')
       }
     }
   }, [host])
   useEffect(() => { current.current = { refresh, readDevice, available } }, [refresh, readDevice, available])
   useEffect(() => {
-    if (!available) { setDevice(undefined); setDeviceError(''); return }
+    if (!available) { setDevice(undefined); setDeviceError(false); return }
     const unsubscribe = host.subscribeDevice(() => void readDevice())
     void readDevice()
     return () => { deviceRevision.current++; unsubscribe() }
@@ -138,144 +252,221 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     ? findDialog(document.screen.layout.header, routeKey(dialogRoute, host.apiBaseUrl), host.apiBaseUrl)
     : undefined
 
-  async function act(run: () => Promise<void>) {
-    if (lock.current) return
-    lock.current = true
-    setBusy(true)
-    setActionError('')
+  async function act(run: () => Promise<void>, node = 'screen', failure?: { item: string; title: string; dismiss: string }) {
+    if (running.current.has(node)) return
+    running.current.add(node)
+    setActing(new Set(running.current))
+    // A change made from an item says its failure on that item, until the item is acted on again; anything else says it over the screen.
+    if (failure) setFailures(current => { const next = new Map(current); next.delete(failure.item); return next })
+    else setActionError(null)
     try { await run() }
-    catch (cause) { setActionError(cause instanceof Error ? cause.message : String(cause)) }
-    finally { lock.current = false; setBusy(false) }
+    catch (cause) {
+      const detail = say(cause, failure ? 'write' : undefined)
+      if (failure) setFailures(current => new Map(current).set(failure.item, { title: failure.title, detail, dismiss: failure.dismiss }))
+      else setActionError({ detail })
+    }
+    finally { running.current.delete(node); setActing(new Set(running.current)) }
   }
-  function search(node: DashboardLayoutNode, value: string, mode: 'edit' | 'submit') {
-    if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')
-    cancelSearch()
-    const key = node.input_key
-    const url = new URL(node.action.to, host.apiBaseUrl)
-    const query = value.trim()
-    if (query) url.searchParams.set(key, query)
-    else url.searchParams.delete(key)
-    const action = { ...node.action, to: url.pathname + url.search + url.hash, replace: true }
-    const navigate = () => { void perform(action) }
-    if (mode === 'edit') pendingSearch.current = { url, key, timer: setTimeout(navigate, 250) }
-    else navigate()
-  }
-  function perform(action: DashboardLayoutAction, keepsSearch = false) {
-    if (action.kind === 'route') {
-      const pending = cancelSearch()
-      const webAgenda = Platform.OS === 'web' && action.document?.kind === 'agenda'
-      const url = webAgenda || (keepsSearch && action.document) ? new URL(action.to, host.apiBaseUrl) : undefined
-      const taskDetail = webAgenda && url?.searchParams.has('task_id')
-        && (url.searchParams.get('view') === 'tasks' || url.searchParams.has('category'))
-      if (url && (keepsSearch || taskDetail)) {
-        // The URL already has the committed query even while its document is loading.
-        const agendaRoute = webAgenda && route ? new URL(route, host.apiBaseUrl) : undefined
-        const source = pending?.url ?? (agendaRoute?.searchParams.get('view') === 'tasks' ? agendaRoute : undefined)
-        if (source) {
-          const key = pending?.key ?? 'q'
-          const query = source.searchParams.get(key)
-          // A count's unfiltered detail omits the view and may omit the range it requires.
-          if ((query || taskDetail) && source.searchParams.get('view') === 'tasks' && !url.searchParams.has('view')) {
-            url.searchParams.set('view', 'tasks')
-            const range = source.searchParams.get('range')
-            if (taskDetail && range && !url.searchParams.has('range')) url.searchParams.set('range', range)
-          }
-          if (taskDetail) {
-            if (source.searchParams.get('search') === '1') url.searchParams.set('search', '1')
-            if (pending || query !== url.searchParams.get(key)) url.searchParams.delete('after')
-          }
-          if (query) url.searchParams.set(key, query)
-          else url.searchParams.delete(key)
-          action = { ...action, to: url.pathname + url.search + url.hash }
-        }
-      }
+  function perform(action: DashboardLayoutAction, node?: string, item?: string) {
+    // Released native hosts switch agenda ranges in place. The Expo shell follows the URL and retains each visit for Back.
+    const embeddedAgenda = paneDocument === undefined && Platform.OS !== 'web' && action.kind === 'route' && action.document?.kind === 'agenda' ? action.document : undefined
+    if (action.kind === 'route' && action.presentation === 'page' && !embeddedAgenda) {
+      if (actionError) setActionError(null)
+      return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
     }
     return act(async () => {
       if (action.kind === 'route') {
-        if (action.document?.kind === 'agenda') {
-          if (Platform.OS === 'web') await host.openRoute(action)
-          else setPath(action.document.endpoint)
+        if (embeddedAgenda && route && new URL(action.to, host.apiBaseUrl).pathname === new URL(route, host.apiBaseUrl).pathname) {
+          setPath(embeddedAgenda.endpoint)
         } else if (action.document && action.presentation === 'dialog') {
           if (Platform.OS === 'web') await host.openRoute(action)
           else setNativeDialogRoute(action.to)
-        } else await host.openRoute(action)
+        } else {
+          await host.openRoute(action)
+        }
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
-        if (!matchesExpectedFields(response, action.expect)) throw new Error('The server did not confirm the requested change')
+        if (!matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
+        const task = action.expect.task
+        const workspace = route?.split('?')[0]?.split('/').slice(0, 3).join('/')
+        const documents = workspace && task && typeof task === 'object' && typeof task.id === 'string'
+          ? resolveDashboardLevels(`${workspace}/tasks/${encodeURIComponent(task.id)}`).map(level => level.documentPath)
+          : []
+        host.changed?.({ documents })
         await current.current.refresh()
       } else if (action.kind === 'append') {
         const first = document
         if (!first) return
-        // The page joins the document on screen now; a refresh landing first would be overwritten, so it is superseded.
+        // The page joins the document on screen now; a refresh landing first would be overwritten, so it is superseded,
+        // and read again once the page has joined, so a change it was carrying (an archived conversation) still shows.
+        const interrupted = refreshing.current !== 0
         const read = ++latest.current
-        const next = layoutDocumentSchema.parse(await host.request(action.document.endpoint))
+        appended.current = read
+        setPageError('')
+        let raw: unknown
+        try { raw = await host.request(action.document.endpoint) }
+        catch (cause) { if (latest.current === read) setPageError(say(cause, 'read')); return }
+        const { readLayout } = await loadLayoutReader()
+        const next = readLayout('layout', raw)
         if (latest.current !== read) return
         setDocument(appendLayoutPage(first, next, action))
         pages.current++
+        if (interrupted) await current.current.refresh()
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
-    })
+    }, node, action.kind === 'submit' ? { item: item ?? node ?? 'screen', title: action.failure.title, dismiss: action.failure.dismiss } : undefined)
   }
   async function updateDevice(command: DeviceCommand) {
     const revision = ++deviceRevision.current
-    const snapshot = await host.device(command, command === 'notificationState')
-    if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError('') }
+    const snapshot = await host.device(command)
+    if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError(false) }
     else if (current.current.available) await current.current.readDevice()
   }
   function deviceAction(command: DeviceCommand) {
-    return act(() => updateDevice(command))
+    return act(() => command === 'notificationState' ? readDevice(true) : updateDevice(command), 'device')
   }
   const screen = document?.screen
-  async function closeDialog(returnTo: string | undefined, saved?: boolean) {
+  async function closeDialog(returnTo: string | undefined, saved?: boolean, onCancelled?: () => void) {
     if (Platform.OS === 'web') {
       if (!returnTo) throw new Error('The dialog has no return route')
-      await host.openRoute({ to: returnTo, presentation: 'page', replace: true })
+      await host.openRoute({ to: returnTo, presentation: 'page', replace: true, onCancelled })
     } else setNativeDialogRoute(undefined)
     if (saved) await refresh()
   }
-  const ink = screen?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const ink = screen && inkOf(screen.presentation, scheme === 'dark' ? 'dark' : 'light')
+  // The layout's nodes draw again only for props of their own, so what the screen hands them keeps its identity across the screen's own renders:
+  // its colours, and handlers that run the screen's latest actions.
+  const layoutInk = useMemo(() => ink && { ...ink, error: ink.accent }, [ink])
+  const handlers = useRef({ perform, deviceAction })
+  handlers.current = { perform, deviceAction }
+  const layoutHandlers = useMemo(() => ({
+    action: (value: DashboardLayoutAction, node: DashboardLayoutNode, item?: string) => {
+      if (value.kind === 'route') {
+        const pending = cancelSearch()
+        if (pending && value.presentation === 'page') {
+          if (node.kind === 'text' && (node.selected !== undefined || node.input_key === pending.key)) value = pending.apply(value)
+          else {
+            const destination = resolveDashboardRoute(value.to)
+            if (destination?.id === 'organization-task' || (destination?.id === CONVERSATION_LEVEL_ID && destination.over !== undefined)) {
+              // A task or linked job in the previous results carries that search's Back target.
+              const detail = new URL(value.to, origin)
+              const results = new URL(pending.to, origin)
+              if (results.searchParams.has('category')) detail.searchParams.set('back', pending.to)
+              else detail.search = results.search
+              value = { ...value, to: detail.pathname + detail.search }
+            }
+          }
+        }
+      }
+      void handlers.current.perform(value, node.id, item)
+    },
+    search: (target: LayoutRoute, key: string, query: string, immediate: boolean) => {
+      const previous = cancelSearch()
+      const text = query.trim()
+      // A URL with only a query can open the field too. Keep it open when a chip applies a cleared query.
+      const open = new URL(target.to, origin).searchParams.get('search')
+      const withQuery = (address: string) => {
+        const url = new URL(address, origin)
+        if (open !== null) url.searchParams.delete('search')
+        if (text) url.searchParams.set(key, text)
+        else url.searchParams.delete(key)
+        if (open !== null) url.searchParams.set('search', open)
+        return url.pathname + url.search
+      }
+      const apply = (route: LayoutRoute): LayoutRoute => ({
+        ...route, to: withQuery(route.to),
+        ...(route.document && { document: { ...route.document, endpoint: withQuery(route.document.endpoint) } }),
+      })
+      const next = apply({ ...target, replace: true })
+      const pending: NonNullable<typeof pendingSearch.current> = { key, to: next.to, apply, sentTo: previous?.sentTo }
+      pendingSearch.current = pending
+      const navigate = () => {
+        pending.timer = undefined
+        pending.sentTo = routeKey(next.to, origin)
+        void handlers.current.perform(next)
+      }
+      if (immediate) navigate()
+      else pending.timer = setTimeout(navigate, 250)
+    },
+    deviceAction: (command: DeviceCommand) => void handlers.current.deviceAction(command),
+    dismissFailure: (item: string) => setFailures(current => { const next = new Map(current); next.delete(item); return next }),
+  }), [cancelSearch, origin])
+  const deviceView = useMemo(() => ({ device, states: sheet?.states }), [device, sheet?.states])
+  const head = screen?.layout.header
+  const searchButton = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const searchToggle = head && findLayoutNode(head, node => node.kind === 'icon' && Boolean(node.input_key) && node.action?.kind === 'route')
+  const isSearchField = (node: DashboardLayoutNode) => node.kind === 'search' && node.input_key === searchToggle?.input_key
+  const searchField = screen && searchToggle &&
+    (findLayoutNode(screen.layout.header, isSearchField) || findLayoutNode(screen.layout.body, isSearchField))
+  const searchExpanded = Boolean(searchOpen && searchField)
+  const routeQuery = searchField?.input_key ? routeUrl?.searchParams.get(searchField.input_key) ?? '' : undefined
+  useLayoutEffect(() => {
+    // The address can commit while the previous results and their actions are still on screen.
+    const pending = pendingSearch.current
+    if (pending?.sentTo && pending.timer === undefined && pending.sentTo === searchRoute && searchField?.text === routeQuery) cancelSearch()
+  }, [cancelSearch, routeQuery, searchField?.text, searchRoute])
+  const searchTrigger = useMemo(() => searchToggle && { id: searchToggle.id, ref: searchButton, expanded: searchExpanded }, [searchToggle, searchExpanded])
   function renderNode(node: DashboardLayoutNode) {
-    if (!screen || !ink) return null
+    if (!screen || !layoutInk) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
-      busy={busy} suggestedReplies={host.suggestedReplies} action={perform} search={search} deviceAction={deviceAction} />
+      ink={layoutInk} origin={origin} here={routeUrl?.pathname} embeddingOrigin={host.embeddingOrigin}
+      acting={acting} failures={failures} suggestedReplies={host.suggestedReplies} searchTrigger={node === head ? searchTrigger : undefined} {...layoutHandlers} />
   }
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
     painted.current = true
-    host.rendered?.().catch(cause => setActionError(cause instanceof Error ? cause.message : String(cause)))
+    host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
+  const pull = usePull(refresh, ink?.secondary)
+  const formEndpoint = dialog?.document?.endpoint
+  const [formOpened, setFormOpened] = useState(false)
+  if (formEndpoint && !formOpened) setFormOpened(true)
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
+  // The search field can sit below the pushed header. React Native Web stops its key events from bubbling.
+  const closeSearch = searchToggle?.action
+  const searchKeys = Platform.OS === 'web' && searchExpanded && searchToggle && closeSearch && !covered && !showSheet && !dialog ? {
+    onKeyDownCapture: (event: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDownCapture']>>[0]) => {
+      const { nativeEvent } = event
+      if (nativeEvent.key !== 'Escape' || dialogOpen() || ('isComposing' in nativeEvent && nativeEvent.isComposing)) return
+      event.preventDefault()
+      event.stopPropagation()
+      searchButton.current?.focus()
+      layoutHandlers.action(closeSearch, searchToggle)
+    },
+  } : undefined
   const alertStyle = { color: ink?.text, padding: 16 }
+  const deviceReadFailure = deviceError && sheet?.states.check_failed
   const alerts = <>
-    {!!documentError && <Pressable accessibilityRole="button" onPress={() => void refresh()}>
-      <Text accessibilityRole="alert" style={alertStyle}>{documentError}</Text>
-    </Pressable>}
-    {!!deviceError && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
-      <Text accessibilityRole="alert" style={alertStyle}>{deviceError}</Text>
-    </Pressable>}
-    {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError}</Text>}
+    {documentError && <View style={{ padding: 16 }}><ReadFailure message={documentError} color={ink?.text} retry={() => void refresh()} /></View>}
+    {deviceReadFailure && <ReadFailure message={deviceReadFailure.detail} color={ink?.text} retry={() => void readDevice(true)} label={deviceReadFailure.actions[0]?.label} />}
+    {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
-  return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
-    {!showSheet && alerts}
-    {screen?.dismiss_label && dismiss && <Pressable accessibilityRole="button" onPress={dismiss} style={{ alignSelf: 'flex-end', padding: 16 }}>
-      <Text style={{ color: ink?.text }}>{screen.dismiss_label}</Text></Pressable>}
-    {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
-      {renderNode(screen.layout.header)}
+  const column = <>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+      {head && (screen.header_dismiss ? <View style={{ width: '100%', ...screen.beside ? { paddingTop: 16 } : { paddingLeft: 16, alignItems: 'center', flexDirection: 'row' } }}>
+        {screen.beside ? <View style={{ paddingHorizontal: 16, alignItems: 'flex-start' }}>{paneDismiss}</View> : paneDismiss}
+        <View style={screen.beside ? null : { flex: 1, minWidth: 0 }}>{renderNode(head)}</View>
+      </View> : renderNode(head))}
       {renderNode(screen.layout.body)}
-    </ScrollView> : !documentError && <ActivityIndicator />}
-    {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} busy={busy}
-      dismiss={() => void perform(sheet.dismiss_action)}>
-      {renderNode(sheet.content)}
-      {alerts}
-    </DocumentSheet>}
-    {dialog?.document?.kind === 'layout' && <Modal visible animationType="slide" presentationStyle="pageSheet"
-      onRequestClose={() => void act(() => closeDialog(dialog.return_to))}>
-      <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
-        dismiss={() => void act(() => closeDialog(dialog.return_to))} />
-    </Modal>}
-    {dialog?.document && dialog.document.kind !== 'layout' && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
-      close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} />}
-  </View>
+      {pageError && <ReadFailure message={pageError} color={ink.accent} retry={() => { const next = nextLayoutPage(screen.layout.body); if (next) void perform(next) }} />}
+    </FieldScroll> : documentError === null && <ActivityIndicator />}
+    {screen?.floating && <SafeAreaView edges={['bottom']} pointerEvents="box-none" onLayout={event => setFloatingHeight(event.nativeEvent.layout.height)}
+      style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}><View pointerEvents="box-none" style={{ alignItems: 'center', paddingTop: 12, paddingBottom: 24 }}>{renderNode(screen.floating)}</View></SafeAreaView>}
+  </>
+  return <DeviceView.Provider value={deviceView}><View {...searchKeys} style={{ ...fitted?.column ?? { flex: 1 }, backgroundColor: ink?.background, minHeight: 0 }}>
+    {!showSheet && alerts}
+    {screen?.beside ? <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
+      <View style={{ minHeight: 0, ...lg ? { width: 480, borderRightWidth: 1, borderRightColor: ink?.border } : { flex: 1 } }}>{column}</View>
+      {lg ? <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>{renderNode(screen.beside)}</View> : null}
+    </View> : column}
+    <DocumentSheet visible={Boolean(showSheet)} sheet={sheet} ink={ink} surface="card" busy={acting.size > 0}
+      dismiss={() => { if (sheet) void perform(sheet.dismiss_action) }}>
+      {/* The installed iPhone builds draw the title from the content; here the sheet's header says it. */}
+      {() => <>{sheet ? renderNode({ ...sheet.content, children: sheet.content.children?.filter(child => child.role !== 'heading') }) : null}{alerts}</>}
+    </DocumentSheet>
+    {/* The form's code is loaded the first time a form opens; from then the sheet stays mounted, so iOS reports its dismissal (Dialog.tsx). */}
+    {formOpened ? <Suspense fallback={<ActivityIndicator />}><FormSheet host={host} colorScheme={colorScheme} endpoint={formEndpoint} refresh={refresh}
+      close={(returnTo, saved, onCancelled) => closeDialog(returnTo ?? dialog?.return_to, saved, onCancelled)} /></Suspense> : null}
+  </View></DeviceView.Provider>
 }

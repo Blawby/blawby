@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["WDXU8XZ7J6.com.krabiclaw.app"],
+        "components": [
+          { "/": "/dashboard/*" },
+          { "/": "/accept-invitation/*" },
+          { "/": "/auth/team-notification/*" }
+        ]
+      }
+    ]
+  }
+}

@@ -1,112 +1,174 @@
 import { expect, test } from '@playwright/test'
-import { E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
-import { waitForNuxtHydration } from './helpers'
+import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { testBaseUrl } from './test-env'
-import { addLocalDays, localDateAt } from '../../utils/timezone'
+import { teamScreenEndpoint } from '../../shared/catalog-routes'
+import type { CatalogScreenDocument } from '../../shared/catalog-screen'
+import { homeCalendarScopeSchema } from '../../shared/home-calendar-viewport'
+import { addLocalDays } from '../../utils/timezone'
 
 const writableEnvironment = ['localhost', '127.0.0.1'].includes(new URL(testBaseUrl()).hostname)
 test.skip(!writableEnvironment, 'Invitations write only local disposable data')
 
-test('the email link returns through normal sign-in and only the invited account can join', async ({ page, request, baseURL, browser }) => {
+test('the email link offers mailbox verification and only the invited account can join', async ({ page, request, baseURL, browser }, testInfo) => {
   test.setTimeout(60_000)
   const restaurant = seededTenant('restaurant')
   const invitee = findE2eAuthFixture('user-e2e-lodging-invitee')
   const other = findE2eAuthFixture('user-e2e-oauth-private-cimd')
   await loginAs(request, baseURL!)
-  for (const [key, specialtyRoles] of [['legal', ['attorney', 'paralegal']], ['experience', []]] as const) {
+  // A law office is offered its own roles and its legal staff, not maintenance; another vertical is offered general staff and maintenance.
+  // Owner leads and general (legal) staff close the list.
+  for (const [key, roles] of [['legal', ['owner', 'admin', 'attorney', 'paralegal', 'member']], ['experience', ['owner', 'admin', 'maintenance', 'member']]] as const) {
     const workspace = seededTenant(key)
-    const form = await request.get('/api/dashboard/members', { params: { org: workspace.slug, view: 'invite' } })
+    const form = await request.get('/api/dashboard/members/invitations', { params: { org: workspace.slug } })
     expect(form.status(), await form.text()).toBe(200)
-    const { organization_id, roles } = await form.json() as { organization_id: string; roles: Array<{ value: string }> }
-    expect(organization_id).toBe(workspace.organizationId)
-    expect(roles.map(role => role.value).sort()).toEqual(['member', 'owner', 'admin', 'maintenance', ...specialtyRoles].sort())
+    const { fields } = await form.json() as { fields: Array<{ key: string; choices?: Array<{ value: string }> }> }
+    expect(fields.find(field => field.key === 'role')!.choices!.map(role => role.value)).toEqual(roles)
   }
-  const owner = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 } })
+  const owner = await browser.newContext({ baseURL, viewport: { width: 375, height: 812 } })
   let invitationId: string
   try {
     await loginAs(owner.request, baseURL!)
     const team = await owner.newPage()
     await team.goto('/dashboard/' + restaurant.slug + '/team')
-    await waitForNuxtHydration(team)
     await expect(team.getByRole('heading', { name: 'Members', exact: true })).toBeVisible()
     await expect(team.getByRole('heading', { name: 'Pending invitations', exact: true })).toBeVisible()
     await team.getByRole('link', { name: 'Invite a team member' }).click()
+    // The invitation opens over Team, and Send invite waits until there is a valid address and a role.
+    await expect(team.getByRole('dialog', { name: 'Invite a team member', exact: true })).toBeVisible()
+    const send = team.getByRole('button', { name: 'Send invite', exact: true })
+    await expect(send).toBeDisabled()
+    await team.getByLabel('Email address').fill('not-an-address')
+    await team.getByLabel('Email address').blur()
+    await expect(team.getByLabel('Email address')).toHaveAccessibleDescription('Please enter a valid email address.')
     await team.getByLabel('Email address').fill(invitee.email)
-    // The role is its own step, never under the keyboard of the email field.
-    await expect(team.getByRole('checkbox', { name: /^General Staff/ })).toHaveCount(0)
-    await team.getByRole('button', { name: 'Next', exact: true }).click()
-    // Nothing is chosen for the owner: Send waits for a role.
-    await expect(team.getByRole('checkbox', { name: /^General Staff/ })).not.toBeChecked()
-    await expect(team.getByRole('button', { name: 'Send invite', exact: true })).toBeDisabled()
+    await expect(team.getByLabel('Email address')).toHaveAttribute('aria-invalid', 'false')
+    // Nothing is chosen for the owner: a role is required, so an address alone sends nothing.
+    const generalStaff = team.getByRole('checkbox', { name: 'General Staff', exact: true })
+    await expect(generalStaff).not.toBeChecked()
+    await expect(send).toBeDisabled()
+    const role = team.getByRole('group', { name: 'Role', exact: true })
+    const unsent = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
+    expect(unsent.status()).toBe(200)
+    expect((await unsent.json() as Array<{ email: string }>).some(invitation => invitation.email === invitee.email)).toBe(false)
     await expect(team.getByRole('checkbox', { name: /^Restaurant Manager/ })).toBeVisible()
     await expect(team.getByRole('checkbox', { name: /^Cleaner/ })).toHaveCount(0)
-    await team.getByRole('checkbox', { name: /^Kitchen/ }).check()
+    await team.getByRole('checkbox', { name: /^Kitchen/ }).click()
+    // Choosing a role answers the Role field, and Send invite is ready.
+    await expect(role).toHaveAttribute('aria-invalid', 'false')
+    await expect(send).toBeEnabled()
     // A member can hold several roles; Better Auth stores them together.
-    await team.getByRole('checkbox', { name: /^Host/ }).check()
+    await team.getByRole('checkbox', { name: /^Host/ }).click()
+    await generalStaff.click()
     const table = Object.values(restaurant.products).find(product => product.kind === 'table')
     if (!table) throw new Error('No restaurant table in the fixture')
     await team.getByRole('combobox', { name: table.name, exact: true }).click()
     await team.getByRole('option', { name: 'Tasks', exact: true }).click()
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
-    const pending = team.getByRole('listitem').filter({ hasText: invitee.email })
-    await expect(pending).toContainText('Email: recorded locally')
-    await expect(pending).toContainText('Kitchen, Host')
-    const pendingActions = pending.getByRole('button', { name: `Actions for ${invitee.email}` })
-    await expect(pendingActions).toBeVisible()
+    // A pending invitation is a row with its own •••, which resends or revokes it; the row opens nothing.
+    const pending = team.locator('[data-testid^="catalog-"]').filter({ hasText: invitee.email }).first()
+    // Its row says the role, when its email went and when it expires, and only an email that was not sent adds a line.
+    await expect(pending.getByText(/^Kitchen, Host, and General Staff · Sent \w+ \d+, \d{4} · Expires \w+ \d+, \d{4}$/)).toBeVisible()
+    await pending.scrollIntoViewIfNeeded()
+    await team.screenshot({ path: testInfo.outputPath('menu-parity-team-invitation-375.png'), animations: 'disabled' })
+    await expect(pending).not.toContainText('The invitation email wasn’t sent.')
     const list = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(list.status()).toBe(200)
     const sent = (await list.json() as Array<{ email: string; id: string; status: string; role: string }>).find(invitation => invitation.email === invitee.email)
-    expect(sent).toMatchObject({ status: 'pending', role: 'kitchen,host' })
+    expect(sent).toMatchObject({ status: 'pending', role: 'kitchen,host,member' })
     if (!sent) throw new Error('Better Auth did not return the invitation sent by Team')
     invitationId = sent.id
-    const teamRefresh = team.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/members')
-    await pendingActions.click()
-    await team.getByRole('menuitem', { name: 'Resend invitation' }).click()
-    const refreshed = await teamRefresh
-    expect(refreshed.status()).toBe(200)
-    const roster = await refreshed.json() as { invitations: unknown[] }
-    expect(roster.invitations).toContainEqual(expect.objectContaining({
-      id: invitationId, email: invitee.email, delivery: { sent: true, failed: false, message: 'Email: recorded locally' },
-    }))
-    await expect(pending).toContainText('Email: recorded locally')
+    const roster = async () => {
+      const read = await owner.request.get('/api/dashboard/members', { params: { org: restaurant.slug } })
+      expect(read.status(), await read.text()).toBe(200)
+      return (await read.json() as { invitations: Array<{ id: string; email: string; expiresAt: string; delivery: unknown }> }).invitations
+    }
+    const invitedUntil = (await roster()).find(invitation => invitation.id === invitationId)?.expiresAt
+    if (!invitedUntil) throw new Error('Team did not list the invitation it sent')
+    // Better Auth keeps the expiry in whole seconds and a resend restarts it, so a resend a second later moves it.
+    await team.waitForTimeout(1000)
+    await team.getByRole('button', { name: `Options for ${invitee.email}`, exact: true }).click()
+    const resent = team.waitForResponse(response => response.url().endsWith('/api/auth/organization/invite-member') && response.request().method() === 'POST')
+    await team.getByRole('menuitem', { name: 'Resend invitation', exact: true }).click()
+    expect((await resent).status()).toBe(200)
+    await expect(team).toHaveURL(url => url.pathname === `/dashboard/${restaurant.slug}/team`)
+    const resentInvitation = (await roster()).find(invitation => invitation.id === invitationId)
+    expect(resentInvitation).toMatchObject({ email: invitee.email, delivery: { sent: true, failed: false } })
+    expect(Date.parse((resentInvitation!.delivery as { sent_at: string }).sent_at)).toBeGreaterThan(0)
+    expect(Date.parse(resentInvitation!.expiresAt)).toBeGreaterThan(Date.parse(invitedUntil))
+    await expect(pending).toBeVisible()
+    await expect(pending).not.toContainText('The invitation email wasn’t sent.')
+
+    // Revoking is asked first, through the invitation's own •••, and takes the invitation out of Better Auth.
+    const withdrawn = `withdrawn-${Date.now()}@playwright.example`
+    const second = await owner.request.post('/api/auth/organization/invite-member', { data: { organizationId: restaurant.organizationId, email: withdrawn, role: 'kitchen' }, headers: { origin: baseURL! } })
+    expect(second.status(), await second.text()).toBe(200)
+    const withdrawnId = (await second.json() as { id: string }).id
+    await team.reload()
+    await team.getByRole('button', { name: `Options for ${withdrawn}`, exact: true }).click()
+    await team.getByRole('menuitem', { name: 'Revoke invitation', exact: true }).click()
+    const confirm = team.getByRole('dialog', { name: 'Revoke invitation', exact: true })
+    await expect(confirm).toContainText(withdrawn)
+    const cancelled = team.waitForResponse(response => response.url().endsWith('/api/auth/organization/cancel-invitation') && response.request().method() === 'POST')
+    await confirm.getByRole('button', { name: 'Revoke invitation', exact: true }).click()
+    expect((await cancelled).status()).toBe(200)
+    await expect(team.getByRole('button', { name: `Options for ${withdrawn}`, exact: true })).toHaveCount(0)
+    const remaining = await roster()
+    expect(remaining.map(invitation => invitation.id)).not.toContain(withdrawnId)
+    expect(remaining.map(invitation => invitation.id)).toContain(invitationId)
   } finally {
     await owner.close()
   }
   const path = '/accept-invitation/' + invitationId
 
+  await page.setViewportSize({ width: 375, height: 812 })
   const unsigned = await page.goto(path)
   expect(unsigned?.status()).toBe(200)
-  await expect(page.getByRole('heading', { name: 'Join a workspace' })).toBeVisible()
+  const invitation = page.getByRole('heading', { name: `${findE2eAuthFixture(E2E_ADMIN_ID).name} invited you to join ${restaurant.name}`, exact: true })
+  await expect(invitation).toBeVisible()
   await expect(page.getByText(invitee.email)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
-  const signup = new URL(await page.getByRole('link', { name: 'Create an account' }).getAttribute('href') ?? '', baseURL)
-  expect(signup.pathname).toBe('/signup')
-  expect(signup.searchParams.get('redirect')).toBe(path)
+  const masked = invitee.email[0] + '•••@•••'
+  await expect(page.getByText(`Continue to send a sign-in code to ${masked}.`)).toBeVisible()
 
   await loginAs(page.request, baseURL!, other.id)
   await page.goto(path)
   await waitForNuxtHydration(page)
-  await expect(page.getByText('Use the account that received the invitation.', { exact: false })).toBeVisible()
+  await expect(invitation).toBeVisible()
+  await expect(page.getByText(`Continue to send a sign-in code to ${masked}.`)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Use a different account' }).click()
-  await expect(page).toHaveURL(url => url.pathname === '/login' && url.searchParams.get('redirect') === path)
-  await waitForNuxtHydration(page)
-  await page.getByLabel('Email', { exact: true }).fill(invitee.email)
-  await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD)
-  await page.getByRole('button', { name: /^Sign in with email/ }).click()
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-mailbox-375.png')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByText(`Enter the sign-in code we sent to ${masked}.`)).toBeVisible()
+  await expect(invitation).toBeVisible()
+  await expect(page.getByLabel('Verification code')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-code-375.png')
+  // The CI email transport does not retain the message body. The D1 test
+  // exercises OTP confirmation, and this browser continues with the seeded session.
+  await loginAs(page.request, baseURL!, invitee.id)
+  await page.goto(path)
   await expect(page).toHaveURL(path)
-  await expect(page.getByRole('heading', { name: 'Join ' + restaurant.name })).toBeVisible()
-
+  await expect(invitation).toBeVisible()
+  await expect(page.getByText('Your role will be Kitchen, Host, and General Staff.', { exact: false })).toBeVisible()
+  await saveDashboardFixesEvidence(page, testInfo, 'invitation-accept-375.png')
   await page.context().grantPermissions(['notifications'])
   await page.getByRole('button', { name: 'Accept invitation' }).click()
   await expect(page.getByRole('heading', { name: "You've joined " + restaurant.name })).toBeVisible()
   const organizations = await page.request.get('/api/account/organizations')
   expect(organizations.status()).toBe(200)
   expect(await organizations.json()).toMatchObject({ organizations: expect.arrayContaining([
-    expect.objectContaining({ id: restaurant.organizationId, role: 'kitchen,host' }),
+    expect.objectContaining({ id: restaurant.organizationId, role: 'kitchen,host,member' }),
   ]) })
+  const members = await request.get(teamScreenEndpoint(restaurant.slug, 'index'))
+  expect(members.status(), await members.text()).toBe(200)
+  const member = (await members.json() as CatalogScreenDocument).rows.find(row => row.summary === invitee.email)
+  expect(member?.lines).toEqual(['Kitchen, Host, and General Staff'])
+  const detail = await request.get(teamScreenEndpoint(restaurant.slug, 'member', { member_id: member!.id }))
+  expect(detail.status(), await detail.text()).toBe(200)
+  expect((await detail.json() as CatalogScreenDocument).rows.find(row => row.id === 'role')?.summary).toBe('Kitchen, Host, and General Staff')
   const catalog = await page.request.get('/api/dashboard/catalog', { params: { org: restaurant.slug, location_id: restaurant.locations.brooklyn!.id } })
   expect(catalog.status(), await catalog.text()).toBe(200)
   expect(await catalog.json()).toMatchObject({
@@ -125,10 +187,10 @@ test('the email link returns through normal sign-in and only the invited account
   expect(teamData.invitations).toEqual([])
   expect(teamData.members.length).toBeGreaterThan(0)
   expect(teamData.members.every(member => !member.canRemove && !member.roleChoices.length)).toBe(true)
-  const ownInviteForm = await page.request.get('/api/dashboard/members', { params: { org: restaurant.slug, view: 'invite' } })
+  const ownInviteForm = await page.request.get('/api/dashboard/members/invitations', { params: { org: restaurant.slug } })
   expect(ownInviteForm.status(), await ownInviteForm.text()).toBe(403)
   for (const key of ['legal', 'experience'] as const) {
-    const foreignInviteForm = await page.request.get('/api/dashboard/members', { params: { org: seededTenant(key).slug, view: 'invite' } })
+    const foreignInviteForm = await page.request.get('/api/dashboard/members/invitations', { params: { org: seededTenant(key).slug } })
     expect(foreignInviteForm.status(), await foreignInviteForm.text()).toBe(404)
   }
   const reopened = await page.request.get('/api/auth/organization/get-invitation', { params: { id: invitationId } })
@@ -139,9 +201,9 @@ test('the email link returns through normal sign-in and only the invited account
 test('a cleaner sees assigned homes in Calendar and can reply to their guests', async ({ page, request, baseURL }, testInfo) => {
   const workspace = seededTenant('lodging')
   const cleaner = findE2eAuthFixture('user-e2e-lodging-invitee')
-  const today = localDateAt(new Date(), workspace.timezone)
+  const today = workspace.seedDay
   const calendarHome = `/dashboard/${workspace.slug}/calendar`
-  const calendar = `${calendarHome}/${addLocalDays(today, 3)}`
+  const turnover = addLocalDays(today, 3)
   await loginAs(request, baseURL!)
   const invite = await request.post('/api/auth/organization/invite-member', {
     headers: authRequestHeaders(baseURL!),
@@ -168,59 +230,41 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   await page.getByRole('button', { name: /^Sign in with email/ }).click()
   expect((await landing).status()).toBe(200)
   await expect(page).toHaveURL(calendarHome)
-  expect((await page.goto(calendar))?.status()).toBe(200)
-  await expect(page.getByText('Cabin 01', { exact: true }).filter({ visible: true })).toBeVisible()
-  await expect(page.getByText(/Checking out.*Mali/).filter({ visible: true })).toBeVisible()
-  await expect(page.getByText('Cabin 42', { exact: true }).filter({ visible: true })).toBeVisible()
-  await expect(page.getByText('Cabin 08', { exact: true }).filter({ visible: true })).toHaveCount(0)
+  expect((await page.goto(`${calendarHome}?date=${addLocalDays(today, 1)}`))?.status()).toBe(200)
 
-  const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: calendar } })
+  const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'scope', org: workspace.slug } })
   expect(response.status(), await response.text()).toBe(200)
-  const document = await response.json() as { rows: Array<{ label: string; to?: string; summary: string }> }
-  expect(document.rows).toMatchObject([
-    { label: 'Cabin 01', summary: expect.stringMatching(/Checking out.*Mali/),
-      to: expect.stringMatching(new RegExp(`^/dashboard/${workspace.slug}/messages/[^/]+$`)) },
-    { label: 'Cabin 42', summary: expect.stringMatching(/Checking in.*Arun/),
-      to: expect.stringMatching(new RegExp(`^/dashboard/${workspace.slug}/messages/[^/]+$`)) },
-  ])
-  const native = { org: workspace.slug, from: today, to: addLocalDays(today, 5) }
-  const list = await page.request.get('/api/dashboard/bookings', { params: native })
-  expect(list.status(), await list.text()).toBe(200)
-  const agenda = await list.json()
-  expect(agenda).toMatchObject({ manage: false, calendar: { default_mode: 'bookings' } })
-  expect(new Set(agenda.bookings.map((booking: { product_id: string }) => booking.product_id))).toEqual(new Set([
-    workspace.products['cabin-01']!.id, workspace.products['cabin-42']!.id,
-  ]))
-  expect(agenda.bookings).toEqual(expect.arrayContaining([
-    expect.objectContaining({ guest_name: 'Mali', name: 'Cabin 01', check_out_date: addLocalDays(today, 3) }),
-    expect.objectContaining({ guest_name: 'Arun', name: 'Cabin 42', check_in_date: addLocalDays(today, 3) }),
-  ]))
-  const arun = agenda.bookings.find((booking: { guest_name: string }) => booking.guest_name === 'Arun')
-  expect(arun).not.toHaveProperty('total_minor')
-  const search = await page.request.get('/api/dashboard/bookings/search', { params: { org: workspace.slug, q: 'arun cabin' } })
-  expect(search.status(), await search.text()).toBe(200)
-  expect((await search.json()).bookings).toMatchObject([{ booking_id: arun.booking_id, guest_name: 'Arun', channel: null }])
-  const privateSearch = await page.request.get('/api/dashboard/bookings/search', { params: { org: workspace.slug, q: arun.booking_id } })
-  expect(privateSearch.status(), await privateSearch.text()).toBe(200)
-  expect((await privateSearch.json()).bookings).toEqual([])
-  const detail = await page.request.get(`/api/dashboard/bookings/${arun.booking_id}`, { params: { org: workspace.slug } })
-  expect(detail.status(), await detail.text()).toBe(200)
-  const turnover = await detail.json()
-  expect(turnover).toMatchObject({ manage: false, booking: { guest_name: 'Arun', check_in_date: addLocalDays(today, 3) },
-    home: { internal_name: 'Cabin 42', check_in_instructions: null } })
-  expect(turnover.booking).not.toHaveProperty('guest_email')
-  expect(turnover.booking).not.toHaveProperty('total_minor')
+  const { all_homes: grid, all_homes_window: calendar } = homeCalendarScopeSchema.parse(await response.json())
+  expect(calendar.homes.map(({ home }) => home.internal_name)).toEqual(['Cabin 01', 'Cabin 42'])
+  expect(calendar.homes.map(({ home, night_editor }) => [home.base_price_minor, night_editor])).toEqual([[null, undefined], [null, undefined]])
+  expect([...new Set(calendar.homes.flatMap(({ nights }) => nights.map(night => night.price_minor)))]).toEqual([null])
+  expect(calendar.homes.map(({ home }) => home.min_nights)).toEqual([undefined, undefined])
+  expect(calendar.homes.flatMap(({ nights }) => nights).filter(night => night.min_stay_arrival !== undefined || night.max_stay !== null || night.minimum_gap)).toEqual([])
+  expect([grid.add_stay_to, grid.settings_to]).toEqual([undefined, undefined])
+  const thread = expect.stringMatching(new RegExp(`^/dashboard/${workspace.slug}/messages/[^/]+$`))
+  const leaving = calendar.bookings.filter(stay => stay.check_out_date === turnover), arriving = calendar.bookings.filter(stay => stay.check_in_date === turnover)
+  expect(leaving).toEqual([expect.objectContaining({ product_id: workspace.products['cabin-01']!.id, label: 'Mali', guest_name: 'Mali', to: thread })])
+  expect(arriving).toEqual([expect.objectContaining({ product_id: workspace.products['cabin-42']!.id, label: 'Arun', guest_name: 'Arun', to: thread })])
+  for (const stay of [...leaving, ...arriving]) expect(stay).not.toHaveProperty('total_minor')
 
-  const threadPath = document.rows[1]!.to!
+  const rows = page.getByTestId('all-homes-grid')
+  await expect(rows.getByTestId(/^calendar-home-/)).toHaveText([/Cabin 01/, /Cabin 42/])
+  await expect(rows.getByTestId(`stay-${leaving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 01, .+, Mali$/)
+  await expect(rows.getByTestId(`stay-${arriving[0]!.booking_id}`)).toHaveAccessibleName(/^Cabin 42, .+, Arun$/)
+  await expect(rows).not.toContainText(/[$฿]|No price|Min \d|Complete steps to publish/)
+  await expect(page.getByRole('link', { name: 'Add stay', exact: true }).or(page.getByRole('button', { name: 'Add stay', exact: true }))).toHaveCount(0)
+  // A home's name opens nothing for a cleaner, so it is not a control.
+  await expect(rows.getByRole('link', { name: 'Cabin 01', exact: true }).or(rows.getByRole('button', { name: 'Cabin 01', exact: true }))).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('calendar-cleaner.png') })
+  await rows.getByTestId(`stay-${arriving[0]!.booking_id}`).click()
+  const threadPath = arriving[0]!.to!
+  await expect(page).toHaveURL(threadPath)
   const threadId = threadPath.split('/').at(-1)!
   const messages = await page.request.get(`/api/messages/${threadId}`)
   expect(messages.status(), await messages.text()).toBe(200)
   const transcript = await messages.json()
   expect(transcript.conversation).toMatchObject({ id: threadId, booking_id: null })
   expect(transcript.conversation.reservation).toBeUndefined()
-  await page.screenshot({ path: testInfo.outputPath('cleaner-calendar.png') })
-  await page.getByRole('link', { name: /Cabin 42/ }).filter({ visible: true }).click()
-  await expect(page).toHaveURL(threadPath)
 
   const reply = 'Cabin 42 is ready for your arrival.'
   const sent = await page.request.post(`/api/messages/${threadId}`, {
@@ -239,6 +283,7 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   expect(revoked.status(), await revoked.text()).toBe(200)
   const noLongerAssigned = await page.request.get(`/api/messages/${threadId}`)
   expect(noLongerAssigned.status()).toBe(404)
-  const removedTurnover = await page.request.get(`/api/dashboard/bookings/${arun.booking_id}`, { params: { org: workspace.slug } })
-  expect(removedTurnover.status()).toBe(404)
+  const remaining = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'scope', org: workspace.slug } })
+  expect(remaining.status(), await remaining.text()).toBe(200)
+  expect(homeCalendarScopeSchema.parse(await remaining.json()).all_homes_window.homes.map(({ home }) => home.internal_name)).toEqual(['Cabin 01'])
 })

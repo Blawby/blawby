@@ -1,0 +1,2 @@
+ALTER TABLE `product_booking_configs` ADD `restricted_checkin_weekdays` text DEFAULT '[]' NOT NULL;--> statement-breakpoint
+ALTER TABLE `product_booking_configs` ADD `restricted_checkout_weekdays` text DEFAULT '[]' NOT NULL;

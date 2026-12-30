@@ -31,9 +31,7 @@
           <TenantButton variant="soft" @click="markHelpful">
             Helpful / {{ helpfulCount }}
           </TenantButton>
-          <TenantButton variant="outline" @click="shareReview">
-            Share
-          </TenantButton>
+          <ShareButton :title="String(review?.title || 'Review')" :url="shareUrl" />
         </div>
       </TenantReviewCard>
     </section>
@@ -43,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import ShareButton from '~/components/tenant/ShareButton.vue'
 const { localePath } = useI18n()
 definePageMeta({ layout: 'tenant' })
 
@@ -119,15 +118,7 @@ async function markHelpful() {
   helpfulCount.value = result.helpful_count
 }
 
-async function shareReview() {
-  if (!import.meta.client) return
-  const url = window.location.href
-  if (navigator.share) {
-    await navigator.share({ title: String(review.value?.title || 'Review'), url }).catch(() => undefined)
-    return
-  }
-  await navigator.clipboard?.writeText(url)
-}
+const shareUrl = useRequestURL().href
 
 useSocialMetadata(() => ({
   path: `/locations/${slug.value}/reviews/${reviewId.value}`,

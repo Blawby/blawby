@@ -1,4 +1,5 @@
-import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
+import { replyThroughMeta, type MetaProvider, type MetaThreadAddress } from './meta-messages'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, type MessageLink } from '~/shared/messages-contract'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
@@ -10,7 +11,7 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbCl
 import { shouldSendRealEmail } from '~/server/utils/email-delivery'
 import type { ReplyEmailEnv } from '~/server/utils/submission-messages'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
-import { bookingDay, getGuestRequest, getThreadOperationalRecord, noStayRequestPaymentInFlightSql, requestActions, requestSummary, stayRequestPayBySql, stayRequestRespondBySql, validateGuestRequest, type GuestRequest, type ThreadOperationalRecord } from '~/server/domain/requests'
+import { bookingDay, GUEST_ACCOUNT_READABLE_SQL, getGuestRequest, getThreadOperationalRecord, noStayRequestPaymentInFlightSql, requestActions, requestSummary, stayRequestPayBySql, stayRequestRespondBySql, validateGuestRequest, type GuestRequest, type ThreadOperationalRecord } from '~/server/domain/requests'
 import type { StayAccess } from '~/server/domain/stays'
 import { bookingReviewDueAt, revokeReviewRequestQuery } from '~/server/utils/review-requests'
 import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome } from './deliveries'
@@ -18,13 +19,12 @@ import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, MessageDedupeConflictError
 import { listMessagePhotos, MessagePhotoRejection, messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { conversationTaskQueries } from './repository'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { guestThreadReplyMessage, guestThreadStatusMessage, visitWhat } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import { getPlatformDomain, buildBuyerRequestActivityUrl } from '~/server/utils/dashboard-notification-links'
 import { isBookingComplete, isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { creationRequestHash } from '~/server/utils/organization-events'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { guestPresentation } from '~/server/utils/notifications'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -39,6 +39,11 @@ import type {
   GuestThreadRow,
 } from './types'
 
+// Modules only some paths use, loaded by the path that needs one.
+const loadStays = () => import('~/server/domain/stays')
+const loadEmailRender = () => import('~/server/emails/render')
+const loadScheduledGuestMessages = () => import('~/server/domain/scheduled-guest-messages')
+
 type SuccessfulOperationOutcome = { ok: true; status: 200; thread: GuestThreadRow; availableActions: string[] }
 
 export type OperationFailure =
@@ -49,7 +54,7 @@ export type OperationFailure =
   | { ok: false; status: 409; reason: 'guest_unreachable'; code: 'GUEST_UNREACHABLE'; field: 'conversation_id'; message: string }
   | { ok: false; status: 400; reason: 'missing_idempotency_key' }
   | { ok: false; status: 400; reason: 'invalid_photo'; message: string }
-  | { ok: false; status: 409 | 502; reason: 'delivery_failed'; code: string; field: string; message: string; mutation_applied?: true; operation_completed?: false; conversation_id?: string; record?: ThreadOperationalRecord; retry_with_same_idempotency_key?: boolean; provider_error?: ChannexError['data'] }
+  | { ok: false; status: 409 | 502; reason: 'delivery_failed'; code: 'DELIVERY_FAILED' | 'GUEST_EMAIL_REQUIRED' | 'CHANNEL_REPLY_FAILED' | 'SESSION_EMAIL_FAILED'; field: string; message: string; mutation_applied?: true; operation_completed?: false; conversation_id?: string; record?: ThreadOperationalRecord; retry_with_same_idempotency_key?: boolean; provider_error?: ChannexError['data'] }
 
 export type OperationOutcome = SuccessfulOperationOutcome | OperationFailure
 type ReplyOutcome = { ok: true; status: 200; message: MessageRow } | OperationFailure
@@ -155,7 +160,7 @@ async function sourceMutationPlan(context: ThreadContext, action: string, now: s
     if (action === 'cancel' && context.record.payment_processing) return null
     if (action === 'reject' || action === 'cancel') return { kind, action, beforeStatus, afterStatus: 'cancelled' }
     if (action !== 'confirm') return null
-    const { stayRequestDeadline } = await import('~/server/domain/stays')
+    const { stayRequestDeadline } = await loadStays()
     const payBy = stayRequestDeadline(now, context.record.starts_at, context.record.timezone)
     return payBy > now ? { kind, action, beforeStatus, afterStatus: 'pending', payBy } : null
   }
@@ -182,7 +187,7 @@ async function operationEntryQueries(
   financialGuard: BatchQuery | null = null,
 ): Promise<BatchQuery[]> {
   const record = context.record!
-  const stay = record.unit === 'nights' ? await import('~/server/domain/stays') : null
+  const stay = record.unit === 'nights' ? await loadStays() : null
   const inventory = stay && plan.payBy ? stay.stayNightsHeldFirst({
     organizationId: record.organization_id, productId: record.product_id, bookingId: record.id, channelHolds: true,
     checkIn: bookingDay(record.starts_at, record.timezone), checkOut: bookingDay(record.ends_at, record.timezone),
@@ -290,7 +295,7 @@ export async function renderMemberReply(env: ReplyEmailEnv & MediaLinkEnv, db: D
     buildBuyerRequestActivityUrl(env, db, { organizationId, threadId }),
   ])
   const photos = photoRows?.get(entry.id) ?? []
-  return renderNotificationEmail(guestThreadReplyMessage({
+  return (await loadEmailRender()).renderNotificationEmail(guestThreadReplyMessage({
     locale: guest.locale,
     organizationName: guest.organizationName,
     organizationLogoUrl,
@@ -330,7 +335,7 @@ async function renderStatusUpdate(env: ReplyEmailEnv, db: DbClient, context: Thr
   const organizationLogoUrl = await organizationLogo(db, context.thread.organization_id)
   const manageUrl = await buildBuyerRequestActivityUrl(env, db, { organizationId: context.thread.organization_id, threadId: context.thread.id })
   if (payBy && !manageUrl) throw new Error('A stay request has no guest activity link')
-  const email = await renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, subject, heading, body,
+  const email = await (await loadEmailRender()).renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, subject, heading, body,
     ...(payBy ? { actionUrl: manageUrl, actionLabel: labels['booking.stay_request_pay'] } : { manageUrl }),
   }), { platformDomain: getPlatformDomain(env) })
   return { to, fromName, locale: guest.locale, subject, body, email }
@@ -355,10 +360,10 @@ export async function deliverBookingStatusUpdate(env: CloudflareEnv, event: Extr
   const record = context.record
   await recordBookingOutcome(db, context, { organizationId: event.organization_id, actorUserId: entry.author_user_id, action }, entry.occurred_at)
   if (record.unit === 'nights') {
-    const { publishStayRequest } = await import('~/server/domain/stays')
+    const { publishStayRequest } = await loadStays()
     await publishStayRequest(db, env, event.organization_id, record.id)
   } else {
-    const { planSourceMessages } = await import('~/server/domain/scheduled-guest-messages')
+    const { planSourceMessages } = await loadScheduledGuestMessages()
     await planSourceMessages(db, event.organization_id, record.id)
     if (action === 'confirm' && record.status === 'confirmed') {
       const due = bookingReviewDueAt(record.ends_at)
@@ -449,7 +454,7 @@ async function executeSourceMutation(
       payments: await queryAll<Payment>(db, refundPayment.query, refundPayment.params),
       actorRole: async () => (await queryFirst<{ role: string }>(db, 'SELECT role FROM member WHERE organizationId=? AND userId=?', [input.organizationId, input.actorUserId]))?.role ?? null,
     }) : { queries: [], guard: null }
-  const stay = nightly ? await import('~/server/domain/stays') : null
+  const stay = nightly ? await loadStays() : null
   const nightRelease = stay && plan.afterStatus === 'cancelled'
     ? stay.stayNightReleaseQueries(context.record, input.organizationId, now)
     : []
@@ -480,11 +485,19 @@ async function executeSourceMutation(
 }
 
 /** A member reply, or a scheduled message the workspace saved (no member actor). */
+export interface MessageFacts { links: MessageLink[]; request_note?: string }
+
 type ReplyInput = Pick<ExecuteOperationInput, 'conversation' | 'threadId' | 'organizationId' | 'env' | 'idempotencyKey'> & {
   actorUserId: string | null
   body: string
   photos?: MessagePhotoInput
   retryMessageId?: string
+  /** An Instagram or Facebook comment in this conversation to answer publicly, under its post. */
+  replyTo?: string
+  /** The links Blawby wrote in the body, and the host's own words in a request for money. */
+  facts?: MessageFacts
+  /** What the message announces, written in the message's own batch. */
+  extra?: BatchQuery[]
 }
 
 /** The outbound provider prepares one canonical write and decides when dispatch may commit it. */
@@ -515,7 +528,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   if (!thread) return { ok: false, status: 404, reason: 'thread_not_found' }
   if (thread.id !== threadId || thread.organization_id !== organizationId) throw new Error('The authorized conversation does not match the reply')
   const guard = conversationMessageGuard(thread, actorUserId, 'member')
-  if (scheduledId !== null && (!scheduled || !['sending', 'failed', 'needs_review', 'sent'].includes(scheduled.status)
+  if (scheduledId !== null && (!scheduled || !['sending', 'failed', 'sent'].includes(scheduled.status)
     || scheduled.body !== body || scheduled.author_user_id !== (recorded?.author_user_id ?? actorUserId)
     || (recorded && (recorded.conversation_id !== threadId || recorded.event_name !== MEMBER_REPLY_EVENT))
     || (scheduled.message_id !== null && scheduled.message_id !== recorded?.id))) {
@@ -528,31 +541,45 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   const mapped = recorded?.channel === 'airbnb' ? channelFacts?.mapping ?? null : null
   if (recorded?.channel === 'airbnb' && !mapped) throw new Error(`Reply ${recorded.id} was recorded on Airbnb but its conversation has no channel mapping`)
   const channel = recorded ? mapped : destination.channel === 'airbnb' ? destination.mapping : null
+  const socialRecorded = recorded?.channel === 'instagram' || recorded?.channel === 'facebook'
+  if (socialRecorded && !channelFacts?.social) throw new Error(`Reply ${recorded!.id} was recorded on ${recorded!.channel} but its conversation has no social address`)
+  const social = recorded ? socialRecorded ? channelFacts!.social!.address : null
+    : destination.channel === 'instagram' || destination.channel === 'facebook' ? destination.address : null
+  // The comment a public reply answers is part of what was asked: a retry answers the recorded one, and the same key cannot answer another.
+  const recordedReplyTo = recorded ? parseMessagePayload(recorded).comment_reply_to : undefined
+  if (recordedReplyTo !== undefined && typeof recordedReplyTo !== 'string') throw new Error(`Reply ${recorded!.id} records a comment it answers that cannot be read`)
+  const replyTo = recorded ? recordedReplyTo : input.replyTo
+  const { links, request_note: requestNote } = recorded ? parseMessagePayload(recorded) : input.facts ?? {}
+  if (replyTo !== undefined && !social) throw new HTTPError({ statusCode: 422, message: 'Only an Instagram or Facebook comment can be answered publicly', data: { code: 'COMMENT_NOT_FOUND', field: 'reply_to' } })
+  if (social && photoCount) throw new HTTPError({ statusCode: 400, message: `Send text to ${social.provider === 'instagram' ? 'Instagram' : 'Facebook'}; photos are not sent there from Blawby`, data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
   if (channel && (photoCount > 1 || (photoCount && body))) throw new HTTPError({ statusCode: 400, message: 'Send one Airbnb photo at a time, separately from text', data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
   if (recorded?.channel === 'airbnb' && typeof parseMessagePayload(recorded).request_hash !== 'string') {
     throw new HTTPError({ statusCode: 500, message: 'The channel reply intent has no recorded request hash', data: { code: 'CHANNEL_REPLY_INTENT_INVALID', field: 'payload.request_hash' } })
   }
-  if (recorded && (recorded.author_user_id !== recordedAuthor || !entryMatchesRequest(recorded, eventName, body) || parseMessagePayload(recorded).request_hash !== requestHash)) {
+  if (recorded && (recorded.author_user_id !== recordedAuthor || !entryMatchesRequest(recorded, eventName, body) || parseMessagePayload(recorded).request_hash !== requestHash
+    || ((!retryMessageId || input.replyTo !== undefined) && input.replyTo !== recordedReplyTo))) {
     if (recorded.channel === 'airbnb') throw new HTTPError({ statusCode: 409, message: 'The reply key was already used for a different message', data: { code: 'IDEMPOTENCY_CONFLICT', field: 'idempotencyKey' } })
     return conflict()
   }
-  const deliveryId = channel ? `guest-thread-channex:${threadId}:${idempotencyKey}` : deliveryDedupeKey(input)
+  const deliveryId = channel ? `guest-thread-channex:${threadId}:${idempotencyKey}` : social ? `guest-thread-meta:${threadId}:${idempotencyKey}` : deliveryDedupeKey(input)
   const delivered = recorded && recorded.channel !== 'web' ? await getDeliveryById(db, deliveryId) : null
   if (destination.channel === null && !(delivered && isDeliverySent(delivered))) return { ok: false, status: 409, reason: 'guest_unreachable', code: 'GUEST_UNREACHABLE', field: 'conversation_id', message: destination.reason }
   if (recorded && recorded.channel !== 'web' && (!delivered || delivered.message_id !== recorded.id)) {
     throw new Error('Reply delivery receipt does not match its message')
   }
   const guestEmail = destination.channel === 'email' || destination.channel === 'account' ? destination.email : null
-  const messageChannel = recorded?.channel ?? (channel ? 'airbnb' : guestEmail ? 'email' : 'web')
+  const messageChannel = recorded?.channel ?? (channel ? 'airbnb' : social ? social.provider : guestEmail ? 'email' : 'web')
   // If another request wrote this key first, the append returns that request’s message ID.
   const messageId = crypto.randomUUID()
-  const commit = () => append(db, {
+  const commit = (metaTarget?: Record<string, unknown>) => append(db, {
     id: messageId, conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
-    channel: messageChannel, body: messageChannel === 'airbnb' ? body : body || null, eventName, payload: { request_hash: requestHash }, dedupeKey,
+    channel: messageChannel, body: messageChannel === 'airbnb' || social ? body : body || null, eventName,
+    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), meta_target: recorded ? parseMessagePayload(recorded).meta_target : metaTarget, links, request_note: requestNote }, dedupeKey,
   }, {
-    env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId,
+    env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId, extra: input.extra,
     receipt: messageChannel === 'web' ? undefined : {
-      id: deliveryId, channel: messageChannel === 'airbnb' ? 'airbnb' : 'email', provider: messageChannel === 'airbnb' ? 'channex' : emailProvider(input.env), purpose,
+      id: deliveryId, channel: messageChannel === 'airbnb' || messageChannel === 'instagram' || messageChannel === 'facebook' ? messageChannel : 'email',
+      provider: messageChannel === 'airbnb' ? 'channex' : social ? 'meta' : emailProvider(input.env), purpose,
     },
   })
   const sentReply = async (message: MessageRow): Promise<ReplyOutcome> => {
@@ -578,6 +605,10 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
       const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, deliveryId, messageId, photoCount, commit })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
+    if (social) {
+      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, messageId, commit, replyTo })
+      return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
+    }
     if (recorded && delivered && isDeliverySent(delivered) && !delivered.error) {
       entry = await commit()
       return sentReply(entry)
@@ -588,7 +619,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     if (error instanceof MessagePhotoRejection) return { ok: false, status: 400, reason: 'invalid_photo', message: error.message }
     if (error instanceof MessageStateConflictError) return { ok: false, status: 404, reason: 'thread_not_found' }
     if (error instanceof MessageDedupeConflictError) {
-      if (channel) throw new HTTPError({ statusCode: 409, message: 'The reply key was already used for a different message', data: { code: 'IDEMPOTENCY_CONFLICT', field: 'idempotencyKey' } })
+      if (channel || social) throw new HTTPError({ statusCode: 409, message: 'The reply key was already used for a different message', data: { code: 'IDEMPOTENCY_CONFLICT', field: 'idempotencyKey' } })
       return conflict()
     }
     throw error
@@ -643,6 +674,7 @@ const GUEST_DISCONNECTED_MESSAGE = 'This home is disconnected from Airbnb, so it
 /** Where a member's reply to the guest goes, or why it cannot go anywhere. */
 export type GuestReplyDestination =
   | { channel: 'airbnb'; mapping: ChannelThreadMapping & { property_id: string | null } }
+  | { channel: MetaProvider; address: MetaThreadAddress }
   | { channel: 'email'; email: string }
   | { channel: 'account'; email: string | null }
   | { channel: null; reason: string }
@@ -660,7 +692,7 @@ export type GuestReplyAccount = { email: string | null; readable: number }
  */
 export function guestReplyAccountQuery(user: BatchQuery): BatchQuery {
   return { query: `SELECT CASE WHEN "emailVerified" = 1 AND COALESCE("isAnonymous", 0) = 0 THEN email END AS email,
-      COALESCE("isAnonymous", 0) = 0 OR EXISTS (SELECT 1 FROM session WHERE session."userId" = user.id) AS readable FROM user WHERE id IN (${user.query})`, params: user.params }
+      ${GUEST_ACCOUNT_READABLE_SQL} AS readable FROM user WHERE id IN (${user.query})`, params: user.params }
 }
 
 export async function guestReplyDestination(
@@ -672,6 +704,9 @@ export async function guestReplyDestination(
   const facts = channelFacts === undefined ? await guestThreadChannel(db, thread.id, thread.organization_id) : channelFacts
   if (!facts) throw new Error(`Conversation ${thread.id} has no channel facts`)
   if (facts.mapping) return facts.connected ? { channel: 'airbnb', mapping: facts.mapping } : { channel: null, reason: GUEST_DISCONNECTED_MESSAGE }
+  // An Instagram or Facebook conversation is answered there, while its account is still connected.
+  if (facts.social) return facts.social.connected ? { channel: facts.social.address.provider, address: facts.social.address }
+    : { channel: null, reason: `This ${facts.social.address.provider === 'instagram' ? 'Instagram account' : 'Facebook Page'} is disconnected, so this conversation cannot be replied to here.` }
   // A channel's reservation is answered on its channel: until that conversation exists there is nowhere to reply.
   if (facts.booking && isChannelManagedStay(facts.booking)) return { channel: null, reason: `This ${STAY_CHANNEL_LABELS[facts.booking.channel]} stay has no conversation to reply in yet.` }
   const email = thread.payload.guest.email?.trim() || null
@@ -745,7 +780,7 @@ export async function executeBookingStatus(db: DbClient, input: Omit<ExecuteOper
     throw new HTTPError({ statusCode: 403, message: 'Organization access required' })
   }
   if (record.unit === 'nights' && input.action === 'cancel' && (!record.respond_by || record.status === 'confirmed')) {
-    const { cancelStay } = await import('~/server/domain/stays')
+    const { cancelStay } = await loadStays()
     const stay = await cancelStay(db, input.env, input.stayAccess!, input.bookingId, {
       version: input.version, reason: input.reason ?? input.body, authorization_id: input.financialAuthorizationId, financial_writes_allowed: input.financialWritesAllowed, actorRole: input.actorRole,
     })
@@ -768,7 +803,7 @@ export async function executeGuestThreadOperation(db: DbClient, input: ExecuteOp
  * A reply nobody is sending right now: an automatic message (no author), or a
  * member's send-later message, sent as that member's own reply.
  */
-export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
+export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
   const outcome = await sendGuestThreadReply(db, { ...input, actorUserId: input.actorUserId ?? null })
   if (outcome.ok) return { outcome, messageId: outcome.message.id }
   const entry = await findMessageByDedupeKey(db, operationDedupeKey(input))

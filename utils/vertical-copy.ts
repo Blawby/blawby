@@ -39,6 +39,7 @@ export type VerticalCopy = {
   reservationExploreRoute: string
   experiencesPageTitle: string
   staysPageTitle: string
+  listingCatalogTitle: string
   locationGroupLine: (count: number) => string
   otherLocationsHeading: string
   seoReservationDescription: (name: string) => string
@@ -63,6 +64,10 @@ export type VerticalCopy = {
   locationLabel: string
   thankYouLabel: (name: string) => string
   callUsLabel: (phone: string) => string
+  /** Why a page wants its photo, in the words for the people who visit it. */
+  pagePhotosReason: string
+  /** What an empty page is for, in the same words. */
+  pageEmptyReason: string
 }
 
 type Route = "ctaRoute" | "reservationExploreRoute"
@@ -78,6 +83,7 @@ const shared = {
   temporarilyUnavailableLabel: "site.common.temporarily_unavailable",
   goodToKnowKicker: "site.location.good_to_know",
   staysPageTitle: "site.footer.stays",
+  listingCatalogTitle: "cms.catalog",
   thankYouLabel: "vertical.thank_you",
 } as const satisfies Partial<VerticalKeys>
 
@@ -110,6 +116,8 @@ const experience: VerticalKeys = {
   locationGroupLine: "vertical.experience.location_group",
   otherLocationsHeading: "vertical.experience.other_locations",
   seoReservationDescription: "vertical.experience.seo_description",
+  pagePhotosReason: "vertical.experience.page_photos",
+  pageEmptyReason: "vertical.experience.page_empty",
   visitLocationCta: "vertical.experience.visit_location",
   locationLabel: "vertical.experience.location",
 }
@@ -127,6 +135,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     locationGroupLine: "vertical.restaurant.location_group",
     otherLocationsHeading: "vertical.restaurant.other_locations",
     seoReservationDescription: "vertical.restaurant.seo_description",
+    pagePhotosReason: "vertical.restaurant.page_photos",
+    pageEmptyReason: "vertical.restaurant.page_empty",
     visitLocationCta: "vertical.restaurant.visit_location",
     locationLabel: "vertical.restaurant.location",
   },
@@ -134,6 +144,7 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
   // Lodging lists homes at /stays; business address records are not properties.
   lodging: {
     ...experience,
+    listingCatalogTitle: "cms.stay_your_listings",
     contactSubtitle: "vertical.lodging.contact_subtitle",
     contactSubjectCatering: "vertical.lodging.contact_subject",
     reserveCta: "stay.check_availability",
@@ -142,6 +153,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     reservationWord: "vertical.lodging.word",
     reservationExploreLabel: "vertical.lodging.explore",
     seoReservationDescription: "vertical.lodging.seo_description",
+    pagePhotosReason: "vertical.lodging.page_photos",
+    pageEmptyReason: "vertical.lodging.page_empty",
   },
   // A legal practice books consultations from its practice areas; it has no
   // table or class to reserve, so it has no reserve action.
@@ -160,6 +173,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     locationGroupLine: "vertical.service.location_group",
     otherLocationsHeading: "vertical.service.other_locations",
     seoReservationDescription: "vertical.service.seo_description",
+    pagePhotosReason: "vertical.service.page_photos",
+    pageEmptyReason: "vertical.service.page_empty",
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.service.visit_location",
     whatGuestsSayLabel: "vertical.service.what_clients_say",
@@ -190,6 +205,8 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     locationGroupLine: "vertical.agency.location_group",
     otherLocationsHeading: "vertical.agency.other_locations",
     seoReservationDescription: "vertical.agency.seo_description",
+    pagePhotosReason: "vertical.agency.page_photos",
+    pageEmptyReason: "vertical.agency.page_empty",
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.agency.visit_location",
     whatGuestsSayLabel: "vertical.agency.what_clients_say",
@@ -250,6 +267,7 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     reservationExploreLabel: text(keys.reservationExploreLabel),
     experiencesPageTitle: text(keys.experiencesPageTitle),
     staysPageTitle: text(keys.staysPageTitle),
+    listingCatalogTitle: text(keys.listingCatalogTitle),
     locationGroupLine: (count: number) => t(keys.locationGroupLine, { count }),
     otherLocationsHeading: text(keys.otherLocationsHeading),
     seoReservationDescription: (name: string) => t(keys.seoReservationDescription, { name }),
@@ -274,6 +292,8 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     locationLabel: text(keys.locationLabel),
     thankYouLabel: (name: string) => t(keys.thankYouLabel, { name }),
     callUsLabel: (phone: string) => t(keys.callUsLabel, { phone }),
+    pagePhotosReason: text(keys.pagePhotosReason),
+    pageEmptyReason: text(keys.pageEmptyReason),
   }
 }
 
@@ -287,6 +307,12 @@ export function getBusinessSchemaTypes(vertical: string | null | undefined): str
   if (v === "lodging") return ["LodgingBusiness", "LocalBusiness"]
   if (v === "agency") return ["Organization"]
   return ["LocalBusiness"]
+}
+
+/** What a review with no name is signed as, on the dashboard and the public site alike: a guest where people stay, eat or book, and anonymous for an agency or a law practice, which have no guests. */
+export function unnamedReviewerKey(vertical: string | null | undefined): "site.reviews.anonymous" | "site.qa.guest" {
+  const normalized = normalizeVertical(vertical)
+  return normalized === "agency" || normalized === "service" ? "site.reviews.anonymous" : "site.qa.guest"
 }
 
 /** Google Review Snippets reject Organization as a parent node; LocalBusiness subtypes are valid. */

@@ -5,7 +5,6 @@ import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { getResendClient, resendData, type ResendEnv } from '~/server/utils/resend'
 import { getPlatformDomain } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal, sendEmail } from '~/server/utils/email-delivery'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { readNewsletterSettings, type NewsletterSettings } from '~/shared/newsletter'
 import { getClientIp, hashClientIp, incrementHourlyRateLimit, HOUR_MS, DEFAULT_IP_HOURLY_LIMIT } from '~/server/utils/hourly-rate-limit'
 import { isPlatformSite } from '~/utils/site-routing'
@@ -22,12 +21,13 @@ export interface NewsletterOrganization {
   id: string
   name: string
   public_url: string | null
+  subdomain: string | null
   newsletter_json: unknown
   theme_id: string
 }
 
 export function newsletterOrganizationQuery(organizationId: string | { sql: string }) {
-  return { query: `SELECT id, name, theme_id, json_extract(settings_json, '$.newsletter') AS newsletter_json
+  return { query: `SELECT id, name, theme_id, subdomain, json_extract(settings_json, '$.newsletter') AS newsletter_json
     FROM organization WHERE id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}`,
   params: typeof organizationId === 'string' ? [organizationId] : [] }
 }
@@ -83,38 +83,9 @@ export async function newsletterDomain(env: ResendEnv, settings: NewsletterSetti
   return domain
 }
 
-/** Resend bills retained contacts, including opt-outs. One paginated segment read, no per-contact calls. */
-export async function newsletterContactCount(env: ResendEnv, settings: Pick<NewsletterSettings, 'segment_id'>): Promise<number | null> {
-  // No audience has been created while the sending domain awaits verification.
-  if (!settings.segment_id) return null
-  const resend = getResendClient(env)
-  let count = 0
-  let after: string | undefined
-  for (;;) {
-    const page = await resendData('contacts.list', () => resend.contacts.list({ segmentId: settings.segment_id!, limit: 100, ...(after ? { after } : {}) }))
-    count += page.data.length
-    if (!page.has_more) return count
-    const last = page.data.at(-1)
-    if (!last) throw new Error('Resend returned an empty contacts page with has_more=true')
-    after = last.id
-  }
-}
-
 export async function readNewsletterScreen(env: CloudflareEnv, organization: NewsletterOrganization) {
   const settings = resolvedNewsletterSettings(env, organization)
-  if (!settings) return { settings: null, domain: null, contacts: await newsletterIndexCount(env, organization) }
-  const [domain, contacts] = await Promise.all([newsletterDomain(env, settings), newsletterContactCount(env, settings)])
-  return { settings, domain, contacts }
-}
-
-export async function newsletterIndexCount(env: ProductNewsEnv, organization: Pick<NewsletterOrganization, 'theme_id' | 'newsletter_json'>) {
-  const settings = resolvedNewsletterSettings(env, organization)
-  if (settings) return newsletterContactCount(env, settings)
-  if (isPlatformSite({ themeId: organization.theme_id })) {
-    if (!env.RESEND_PRODUCT_NEWS_SEGMENT_ID && !env.RESEND_PRODUCT_NEWS_TOPIC_ID) return null
-    return newsletterContactCount(env, { segment_id: productNewsProvider(env).segmentId })
-  }
-  return null
+  return { settings, domain: settings ? await newsletterDomain(env, settings) : null }
 }
 
 /** The domain, audience and consent topic are provider resources; only their explicit selection is saved here. */
@@ -208,13 +179,15 @@ export async function requestNewsletterSubscription(event: H3Event, env: Cloudfl
   await internalAdapter.createVerificationValue({ identifier: `newsletter:${organization.id}:${token}`, value: JSON.stringify({ organization_id: organization.id, email, consent: block.consent }), expiresAt: new Date(Date.now() + 24 * HOUR_MS) })
   const url = new URL('/newsletter/confirm', organization.public_url)
   url.searchParams.set('token', token)
-  const message = await renderNotificationEmail({
+  const message = await (await import('~/server/emails/render')).renderNotificationEmail({
     emailPurpose: 'transactional', category: 'product_news', emailReason: `You asked to receive ${organization.name}’s newsletter.`,
     organizationName: organization.name, subject: `Confirm your subscription to ${organization.name}’s newsletter`, title: 'Confirm your subscription', preheader: `Receive ${organization.name}’s newsletter`, hero: null, facts: [],
     intro: `Confirm that you want to receive ${organization.name}’s newsletter.`, primaryAction: { label: 'Confirm subscription', url: url.toString() }, finePrint: 'This link expires in 24 hours. If you did not request this newsletter, ignore this email.',
   }, { platformDomain: getPlatformDomain(env) })
-  const delivery = await sendEmail({ ...env, EMAIL_FROM: `${organization.name.replace(/[<>\r\n]/g, '')} <${settings.from_email}>` }, { to: email, subject: message.subject, html: message.html, text: message.text, emailPurpose: 'transactional', idempotencyKey: `newsletter-confirm:${token}` })
+  const demo = isDemoOrganization(organization)
+  const delivery = await sendEmail({ ...env, ...(demo && { EMAIL_DELIVERY_MODE: 'log_only' }), EMAIL_FROM: `${organization.name.replace(/[<>\r\n]/g, '')} <${settings.from_email}>` }, { to: email, subject: message.subject, html: message.html, text: message.text, emailPurpose: 'transactional', idempotencyKey: `newsletter-confirm:${token}` })
   if (delivery.status === 'failed') throw new HTTPError({ statusCode: 502, message: delivery.error, data: { code: delivery.code } })
+  if (demo) console.info('email_delivery_log_only', { organizationId: organization.id, template: 'newsletter_confirmation', providerMessageId: delivery.messageId })
   return { confirmation_required: true }
 }
 

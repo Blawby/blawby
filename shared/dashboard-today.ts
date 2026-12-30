@@ -1,13 +1,14 @@
 import { platformText } from '~/shared/platform-locales'
-import { z } from 'zod'
+import { z } from 'zod/mini'
+import './zod'
 import type { AgendaItem } from '~/server/utils/dashboard-agenda'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { TaskPerson } from '~/server/domain/tasks'
 
 /** One of the visits a guest account has booked, as the account's Today lists it. The business's Today is `TodayItem`. */
 export const todayCardSchema = z.object({
-  id: z.string(), to: z.string(), eyebrow: z.string(), headline: z.string(), description: z.string().nullable(),
-  image_url: z.string().nullable(), image_icon: z.string(),
+  id: z.string(), to: z.string(), eyebrow: z.string(), headline: z.string(), description: z.nullable(z.string()),
+  image_url: z.nullable(z.string()), image_icon: z.string(),
 })
 export type TodayCard = z.infer<typeof todayCardSchema>
 export const todayFeedSchema = z.object({ cards: z.array(todayCardSchema), resolved_at: z.string() })
@@ -36,7 +37,7 @@ export const UPCOMING_RESERVATION_DAYS = 30
 
 export type TodayRange = 'today' | 'upcoming'
 
-export const TODAY_CATEGORY_LABELS = {
+export const todayCountKeys = {
   reservation: { today: 'cms_metadata.today.count_reservation_count_reservations', upcoming: 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations' },
   consultation: { today: 'cms_metadata.today.count_consultation_count_consultations', upcoming: 'cms_metadata.today.count_upcoming_consultation_count_upcoming_consultations' },
   class: { today: 'cms_metadata.today.count_class_count_classes', upcoming: 'cms_metadata.today.count_upcoming_class_count_upcoming_classes' },
@@ -46,23 +47,35 @@ export const TODAY_CATEGORY_LABELS = {
   change: { today: 'cms_metadata.today.count_change_request_count_change_requests', upcoming: 'cms_metadata.today.count_upcoming_change_request_count_upcoming_change_requests' },
   message: { today: 'cms_metadata.today.count_message_that_didn_t_send_count_messages_that_didn_t_send', upcoming: 'cms_metadata.today.count_upcoming_message_that_didn_t_send_count_upcoming_messages_that_didn_t_send' },
   task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
-  listing_issue: { today: 'cms_metadata.today.count_listing_issue_count_listing_issues', upcoming: 'cms_metadata.today.count_upcoming_listing_issue_count_upcoming_listing_issues' },
   payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
+  listing_issue: { today: 'cms_metadata.today.count_listing_issue_count_listing_issues', upcoming: 'cms_metadata.today.count_listing_issue_count_listing_issues' },
 } as const
 
-export type TodayCategory = keyof typeof TODAY_CATEGORY_LABELS
-export type TodayHeadingPart = string | { category: TodayCategory; label: string }
+export type TodayCategory = keyof typeof todayCountKeys
+export const isTodayCategory = (value: unknown): value is TodayCategory => typeof value === 'string' && Object.hasOwn(todayCountKeys, value)
+
+export function workspaceTodayPath(slug: string, range: TodayRange, category?: TodayCategory) {
+  const query = new URLSearchParams()
+  if (range === 'upcoming') query.set('range', range)
+  if (category) query.set('category', category)
+  return `/dashboard/${encodeURIComponent(slug)}${query.size ? `?${query}` : ''}`
+}
+
+export type TodayHeadingPart = { text: string; category?: TodayCategory }
+export type TodayHeadingSection = { id: string; title: string | null; count: number; parts?: TodayHeadingPart[] }
 
 /** Business Today tiles supported by released native clients. */
 export type TodayIcon = 'i-lucide-house' | 'i-lucide-ticket' | 'i-lucide-scale' | 'i-lucide-utensils'
   | 'i-lucide-calendar-check' | 'i-lucide-list-checks' | 'i-lucide-credit-card' | 'i-lucide-package'
+/** What a card's action row ends in: what tapping it does. */
+export type TodayGlyph = TodayIcon | 'i-lucide-messages-square' | 'i-lucide-pencil' | 'i-lucide-star' | 'i-lucide-brush-cleaning' | 'i-lucide-wrench' | 'i-lucide-circle-check'
 const PRODUCT_TODAY_ICONS: Record<string, TodayIcon> = { stay: 'i-lucide-house', experience: 'i-lucide-ticket', service: 'i-lucide-scale', table: 'i-lucide-utensils', dish: 'i-lucide-utensils' }
 export const todayIcon = (kind: string | null): TodayIcon => (kind && PRODUCT_TODAY_ICONS[kind]) || 'i-lucide-calendar-check'
 
-/** Who and how many, as a card names them: "Eva’s group of 4", "Ana", "a group of 2". */
-export function guestGroup(name: string | null, party: number, locale: string = 'en'): string {
+/** Who and how many, as a card names them: "Eva’s group of 4", "Ana", "a group of 2", "a guest"; at a law firm, "a client". */
+export function guestGroup(name: string | null, party: number, locale: string = 'en', legal = false): string {
   const first = name?.trim().split(/\s+/)[0] || null
-  if (!first) return party === 1 ? platformText(locale, 'cms_metadata.today.a_guest') : platformText(locale, 'cms_metadata.today.a_group_of_count', { count: party })
+  if (!first) return party === 1 ? platformText(locale, legal ? 'cms_metadata.today.a_client' : 'cms_metadata.today.a_guest') : platformText(locale, 'cms_metadata.today.a_group_of_count', { count: party })
   return party > 1 ? platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: first, count: party }) : first
 }
 
@@ -86,15 +99,17 @@ export interface TodayItem {
   when: string | null
   /** The home's or offering's own picture; a table's location. */
   image_url: string | null
+  /** Who the card is about, drawn in a circle in place of that picture: their own photo, or the initial of their name. */
+  guest: { image_url: string | null; initial: string } | null
   /** The small round tile drawn instead when there is no picture. */
   icon: TodayIcon
   /** "Eva’s group of 4 checks in", "Pottery wheel class for 6", "Clean up after Parity’s group of 2". */
   headline: string
   /** "Ao Nang Pool Villa · $1,240 paid", "Family law · Online · free". */
   line: string | null
-  /** "Share info about your place" / "Help Eva get ready". */
-  action: { title: string; detail: string }
-  /** The conversation about it, its record when the viewer has no seat in one, or the editor that finishes a setup step; none for a task someone added. */
+  /** "Say hello to your guest", with the glyph of what the tap does at the row's end. */
+  action: { title: string; detail: string; icon: TodayGlyph }
+  /** The conversation, its record, or the editor that finishes a setup step. */
   to: string | null
   destination: TodayDestination | null
   /** The welcome the conversation opens with, for the owner to review and send. */
@@ -114,7 +129,8 @@ export interface BusinessToday {
   claim_options?: { roles: Array<{ value: string; label: string }>; listings: Array<{ listing_id: string; label: string }> }
   resolved_at: string
   actions: { add_task: boolean; add_stay: boolean }
-  home_context: { homes: import('~/server/domain/stays').StayHome[]; manage: boolean }
+  /** The homes installed native clients draw, on the native response only. */
+  home_context?: { homes: import('~/server/domain/stays').StayHome[]; manage: boolean }
   website: { address: string; preview_url: string; preview_label: string; status_label: string;
     action: { type: 'publish' | 'visit'; label: string; to: string } } | null
 }

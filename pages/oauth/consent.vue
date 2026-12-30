@@ -1,11 +1,14 @@
 <template>
   <div>
 
+      <AuthOAuthClientPairing :client-name="clientName" :client-icon="clientIcon" />
+
       <!-- Header -->
       <div class="mb-6">
-        <img src="/platform/blawby.svg" :alt="$t('cms.blawby_logo')" width="32" height="32" class="h-8 mb-4">
-        <h1 class="text-2xl font-bold text-default tracking-tight mt-0.5">
+        <h1 class="text-2xl font-semibold tracking-tight text-highlighted">
           {{ $t('cms.value_1_wants_to_access_your_blawby_account', { value_1: clientName || $t('cms.this_app') }) }} </h1>
+        <!-- A CIMD client names itself; the host of its client_id is the part nobody else can claim. -->
+        <p v-if="clientHost" class="mt-1 text-sm text-muted">{{ clientHost }}</p>
       </div>
 
       <!-- Signed-in account -->
@@ -36,13 +39,13 @@
             <PlatformIcon :name="group.icon" class="size-5 text-default shrink-0 mt-0.5" />
             <div>
               <p class="text-sm font-bold text-default">{{ group.title }}</p>
-              <ul class="mt-1 space-y-0.5">
+              <ul class="mt-1 space-y-0.5 list-disc pl-4">
                 <li
                   v-for="item in group.items"
                   :key="item"
                   class="text-sm text-muted"
                 >
-                  • {{ item }}
+                  {{ item }}
                 </li>
               </ul>
             </div>
@@ -53,15 +56,12 @@
       <!-- Actions -->
       <UAlert v-if="error" role="alert" class="mb-4" color="error" variant="soft" :description="error" />
 
-      <PlatformButton id="oauth-consent-agree" size="lg" block :loading="accepting" :disabled="denying || switchingAccount" @click="accept"> {{ $t('cms.agree') }} </PlatformButton>
+      <UButton id="oauth-consent-agree" size="lg" block :loading="accepting" :disabled="denying || switchingAccount" @click="accept"> {{ $t('cms.agree') }} </UButton>
 
-      <PlatformButton id="oauth-consent-cancel" variant="ghost" size="sm" block class="mt-3" :loading="denying" :disabled="accepting || switchingAccount" @click="deny"> {{ $t('cms.cancel') }} </PlatformButton>
+      <UButton id="oauth-consent-cancel" color="neutral" variant="ghost" size="sm" block class="mt-3" :loading="denying" :disabled="accepting || switchingAccount" @click="deny"> {{ $t('cms.cancel') }} </UButton>
 
-      <!-- Legal footnotes -->
-      <div class="mt-6 space-y-2">
-        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.you_can_remove_this_access_at_any_time_in_your_content_1" scope="global"><template #content_1><NuxtLink href="/dashboard/account/profile" class="underline underline-offset-2 hover:text-default transition-colors">{{ $t('cms.account_settings_487f83') }}</NuxtLink></template></i18n-t> </p>
-        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.to_learn_more_about_how_value_1_collects_uses_shares_and_protects" scope="global"><template #value_1>{{ clientName || $t('cms.this_app_d2c823') }}</template><template #content_1><span class="font-medium">{{ $t('cms.value_1_privacy_policy', { value_1: clientName ? `${clientName}'s` : $t('cms.the_app_s') }) }}</span></template></i18n-t> </p>
-      </div>
+      <!-- The client's own policy, when it registered one; Blawby's terms are on the sign-in screen. -->
+      <p v-if="clientPolicy" class="mt-6 text-xs text-dimmed"> <i18n-t keypath="cms.to_learn_more_about_how_value_1_collects_uses_shares_and_protects" scope="global"><template #value_1>{{ clientName || $t('cms.this_app_d2c823') }}</template><template #content_1><a :href="clientPolicy" target="_blank" rel="noopener noreferrer" class="font-medium underline underline-offset-2 hover:text-default transition-colors">{{ $t('cms.value_1_privacy_policy', { value_1: clientName || $t('cms.this_app') }) }}</a></template></i18n-t> </p>
 
   </div>
 </template>
@@ -70,7 +70,7 @@
 import { $fetch } from 'ofetch'
 import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 import { authClient } from '~/lib/auth-client'
-import { fetchOAuthClientPrelogin, oauthContinuationDestination } from '~/shared/auth/oauth-login'
+import { fetchOAuthClientPrelogin, isLapsedOAuthRequest, oauthContinuationDestination } from '~/shared/auth/oauth-login'
 const { t } = useI18n()
 
 
@@ -79,69 +79,73 @@ definePageMeta({ layout: 'access', auth: false })
 useSeoMeta({ robots: 'noindex, nofollow' })
 
 const route = useRoute()
+const nuxtApp = useNuxtApp()
 
 // ── Client metadata ───────────────────────────────────────────────────────────
 const clientName = ref<string | null>(null)
+const clientIcon = ref<string | null>(null)
+const clientPolicy = ref<string | null>(null)
 const session = authClient.useSession()
 const currentUser = computed(() => session.value.data?.user ?? null)
+const clientHost = computed(() => {
+  const clientId = route.query.client_id
+  return typeof clientId === 'string' && URL.canParse(clientId) ? new URL(clientId).host : null
+})
 
 onMounted(async () => {
-  const client = await fetchOAuthClientPrelogin(route.query.client_id, window.location.search.slice(1))
-  clientName.value = client?.clientName ?? null
+  try {
+    const client = await fetchOAuthClientPrelogin(route.query.client_id, window.location.search.slice(1))
+    clientName.value = client?.clientName ?? null
+    clientIcon.value = client?.logoUri ?? null
+    clientPolicy.value = client?.policyUri ?? null
+  } catch (cause) {
+    // A tab opened after its request lapsed cannot name the app; it says at once how to start again.
+    if (isLapsedOAuthRequest(cause)) {
+      error.value = t('cms.oauth_consent_restart_from_original_app')
+      return
+    }
+    error.value = t('cms.something_went_wrong_please_try_again')
+    await nuxtApp.callHook('vue:error', cause, null, 'oauth-consent-client')
+  }
 })
 
 // ── Permission groups ─────────────────────────────────────────────────────────
+// Better Auth writes the scope it will grant into this query before redirecting here
+// (the client's or the provider's list when the request named none), so the page never guesses one.
 const requestedScopes = computed(() => {
   const raw = route.query.scope
-  if (!raw || typeof raw !== 'string') return ['openid', 'tenant']
-  return raw.split(' ').filter(Boolean)
+  return typeof raw === 'string' ? raw.split(' ').filter(Boolean) : []
 })
 
 const permissionGroups = computed(() => {
   const scopes = new Set(requestedScopes.value)
   const groups: Array<{ icon: PlatformIconName, title: string, items: string[] }> = []
 
-  if (scopes.has('openid')) {
+  if (scopes.has('openid') || scopes.has('email')) {
     groups.push({
-      icon: 'fingerprint',
+      icon: 'shield-user',
       get title() { return t('cms.verify_your_identity') },
-      items: ['Confirm you are who you say you are'],
+      get items() { return [scopes.has('openid') && t('cms.oauth_scope_identity'), scopes.has('email') && t('cms.oauth_scope_email')].filter((item): item is string => Boolean(item)) },
     })
   }
 
   if (scopes.has('tenant')) {
     groups.push({
-      icon: 'layout-dashboard',
+      icon: 'layout-grid',
       get title() { return t('cms.access_your_blawby_workspace') },
-      items: [
-        'Read and edit your website, products, prices, articles, translations, and location settings',
-        'Save attachments as public media and publish to your website or connected Facebook and Instagram accounts',
-        'Read customer inquiries, reservations, booking details, names, contact information, and messages',
-        'Create and manage bookings, cancel reservations, and email guests about confirmations, cancellations, and proposed changes',
-        'Read payment reports, transactions, balances, payout history, and usage invoices; payment collection and refunds require the dashboard',
-        'Read reviews and manage authored Q&A, team schedules, calendar availability, and saved workspace selections',
-      ],
+      get items() { return [t('cms.oauth_scope_content'), t('cms.oauth_scope_media'), t('cms.oauth_scope_customers'), t('cms.oauth_scope_bookings'), t('cms.oauth_scope_payments'), t('cms.oauth_scope_reviews')] },
     })
   }
 
   if (scopes.has('offline_access')) {
     groups.push({
-      icon: 'key',
+      icon: 'key-round',
       get title() { return t('cms.keep_this_connection_active') },
-      items: ['Continue accessing these permissions when you are not signed in, until you revoke access'],
+      get items() { return [t('cms.oauth_scope_offline')] },
     })
   }
 
-  const known = new Set(['openid', 'tenant', 'offline_access'])
-  const unknown = [...scopes].filter(s => !known.has(s))
-  if (unknown.length) {
-    groups.push({
-      icon: 'key',
-      get title() { return t('cms.additional_permissions') },
-      items: unknown,
-    })
-  }
-
+  // Better Auth refuses any scope the provider does not list (openid, email, offline_access, tenant) before consent.
   return groups
 })
 
@@ -164,7 +168,7 @@ async function switchAccount() {
     // past it lands the user on a sign-in form with their session intact.
     const { error: signOutError } = await authClient.signOut()
     if (signOutError) {
-      error.value = signOutError.message || t('cms.could_not_sign_out_please_try_again')
+      error.value = t('cms.could_not_sign_out_please_try_again')
       switchingAccount.value = false
       return
     }
@@ -190,14 +194,15 @@ async function submitConsent(accept: boolean) {
     }
     window.location.href = destination
   } catch (cause) {
-    const message = getErrorMessage(cause, t('cms.something_went_wrong_please_try_again'))
-    if (message === 'invalid_signature') {
-      error.value = clientName.value
-        ? t('cms.oauth_consent_restart_from_client', { client: clientName.value })
-        : t('cms.oauth_consent_restart_from_original_app')
+    // Better Auth's other answers are protocol codes, never shown as they are.
+    if (!isLapsedOAuthRequest(cause)) {
+      error.value = t('cms.something_went_wrong_please_try_again')
+      await nuxtApp.callHook('vue:error', cause, null, 'oauth-consent-decision')
       return
     }
-    error.value = message
+    error.value = clientName.value
+      ? t('cms.oauth_consent_restart_from_client', { client: clientName.value })
+      : t('cms.oauth_consent_restart_from_original_app')
   }
 }
 

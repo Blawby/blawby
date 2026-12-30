@@ -1,5 +1,6 @@
+import { PAYMENTS_FEE_TERMS_HEADING, PAYMENTS_FEE_TERMS_PATH, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 import { HTTPError } from 'nitro';
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import {
   contentBlocksQuery,
@@ -26,17 +27,18 @@ import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
 import { assertExactCanonicalLocale, getPersistedSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
+import { localizationError } from '~/server/utils/localization-errors'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { buildMediaPlacementReplacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
+import { mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-contract'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries, type CoverMedia } from '~/server/utils/content/cover'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { assertLocationGridSupported, loadOrganizationSite } from '~/server/utils/content/publishing'
-import { resolveSocialImageFromMedia } from '~/utils/social-metadata'
 import { siteAllowsPageDocumentAt, sitePageDocumentPaths } from '~/shared/tenant-page-paths'
-import { hasPublicLocationPages, isPublicLocationPath, resolvePublicSite, type PublicSiteDefinition } from '~/utils/site-routing'
+import { PLATFORM_SITE, hasPublicLocationPages, isPlatformSite, isPublicLocationPath, resolvePublicSite, type PublicSiteDefinition } from '~/utils/site-routing'
 import { CLAIMED_PUBLIC_ROUTES } from '#claimed-public-routes'
-import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
+import { formatTenantLocalePath, localePath } from '~/utils/tenant-locale-path'
 import { creationRequestHash, organizationEventQuery } from '~/server/utils/organization-events'
 import { qaListQuery } from '~/server/utils/location-qa'
 import type { QaDocument } from '~/server/utils/location-qa'
@@ -261,42 +263,46 @@ export interface TenantPageScope {
   organizationId: string
 }
 
-function pageRepresentationQuery(
-  target: string | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
-  organization?: string | { sql: string }, editor = false,
+export function pageRepresentationQuery(
+  target: string | BatchQuery | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
+  organization?: string | { sql: string }, authoring?: 'editor' | 'write',
 ): BatchQuery {
   const scope = typeof organization === 'string' ? '?' : organization?.sql
-  const publication = editor ? `,
+  const publication = authoring === 'editor' ? `,
     CASE WHEN ${publicTenantPageSql('p')} AND EXISTS (SELECT 1 FROM organization_locales l
       WHERE l.organization_id = v.organization_id AND l.locale = v.locale
         AND (v.row_role = 'root' OR l.status = 'published'))
-      THEN v.path END AS public_path` : ''
-  const where = typeof target === 'string' ? 'v.id = ?'
-    : `${'product_id' in target ? 'p.product_id' : 'v.path'} = ? AND v.locale = ${typeof target.locale === 'string' ? '?' : target.locale.sql}
-        ${target.preview ? '' : `AND ${publicTenantPageSql('p')}`}`
+      THEN p.path END AS public_path` : ''
+  const byRoute = typeof target !== 'string' && 'locale' in target
+  const where = byRoute ? {
+    query: `${'product_id' in target ? 'p.product_id' : 'p.path'} = ? AND v.locale = ${typeof target.locale === 'string' ? '?' : target.locale.sql}
+        ${target.preview ? '' : `AND ${publicTenantPageSql('p')}`}`,
+    params: ['product_id' in target ? target.product_id : target.path, ...(typeof target.locale === 'string' ? [target.locale] : target.locale.params ?? [])],
+  } : bound(target)
   return {
-    query: `SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, v.path, p.path AS source_path,
+    query: `SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path, p.path AS source_path,
       v.title, v.summary, p.product_id, v.kind, v.row_role, v.root_id, v.created_at,
+      ${authoring ? '(SELECT theme_id FROM organization WHERE id = p.organization_id) AS theme_id,' : ''}
       json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at, ${COVER_SELECT}${publication}
       FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id)
         AND p.row_role = 'root' AND p.kind = 'page' AND p.organization_id = v.organization_id
       ${coverJoinSql('v')}
-      WHERE v.row_role IN ('root','representation') AND v.kind = 'page' AND ${where} ${scope ? `AND v.organization_id = ${scope}` : ''} LIMIT 1`,
-    params: [...(typeof target === 'string' ? [target] : ['product_id' in target ? target.product_id : target.path, ...(typeof target.locale === 'string' ? [target.locale] : target.locale.params ?? [])]),
-      ...(typeof organization === 'string' ? [organization] : [])],
+      WHERE v.row_role IN ('root','representation') AND v.kind = 'page' AND ${byRoute ? where.query : `v.id = ${where.query}`} ${scope ? `AND v.organization_id = ${scope}` : ''} LIMIT 1`,
+    params: [...where.params, ...(typeof organization === 'string' ? [organization] : [])],
   }
+}
+
+function configuredPageLocaleQuery(organizationId: string | { sql: string }, locale: string): BatchQuery {
+  const org = typeof organizationId === 'string' ? bound(organizationId) : { query: organizationId.sql, params: [] }
+  // Authoring can read and write a configured language before it is published.
+  return { query: `SELECT locale FROM organization_locales WHERE organization_id = ${org.query} AND locale = ?`, params: [...org.params, locale] }
 }
 
 async function resolveLocale(db: DbClient, organizationId: string, locale?: string | null): Promise<string> {
   if (locale?.trim()) {
     const exactLocale = assertExactCanonicalLocale(locale)
-    const row = await queryFirst<{ locale: string } | null>(
-      db,
-      // Authoring: a language being translated is `disabled` until it is
-      // published, and its pages have to be writable before then.
-      'SELECT locale FROM organization_locales WHERE organization_id = ? AND locale = ? LIMIT 1',
-      [organizationId, exactLocale],
-    )
+    const { query, params } = configuredPageLocaleQuery(organizationId, exactLocale)
+    const row = await queryFirst<{ locale: string } | null>(db, query, params)
     if (!row) notFound('Locale is not configured for this organization')
     return row.locale
   }
@@ -324,10 +330,10 @@ export async function assertTenantPagePathAvailable(
   }
   const row = await queryFirst<{ id: string } | null>(db, [
     'SELECT id FROM content_documents',
-    `WHERE row_role IN ('root','representation') AND kind = 'page' AND organization_id = ? AND locale = ? AND path = ?`,
+    `WHERE row_role = 'root' AND kind = 'page' AND organization_id = ? AND path = ?`,
     '  AND (? IS NULL OR id <> ?) LIMIT 1',
-  ].join('\n'), [input.organizationId, input.locale, path, input.excludeVariantId ?? null, input.excludeVariantId ?? null])
-  if (row) conflict('A tenant page already uses this path for the selected locale')
+  ].join('\n'), [input.organizationId, path, input.excludeVariantId ?? null, input.excludeVariantId ?? null])
+  if (row) conflict('A tenant page already uses this path')
   const redirect = await queryFirst<{ id: string } | null>(db, `
     SELECT id FROM organization_redirects
      WHERE organization_id = ? AND locale = ? AND from_path = ?
@@ -381,17 +387,6 @@ function pageDto(row: PageRepresentationRow, document: TenantPageDocument, block
   }
 }
 
-export interface PageTask {
-  id: string
-  page_id: string
-  title: string
-  headline: string
-  reason: string
-  action_label: string
-  to: string
-  image_url?: string | null
-}
-
 export async function listTenantPages(db: DbClient, organizationId: string, opts: { locale?: string | null } = {}) {
   const plan = prepareTenantPages(organizationId, opts.locale)
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read website pages and images' }), organizationId).pages
@@ -405,15 +400,18 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
     AND locale = ${locale ? '?' : `(SELECT locale FROM organization_locales WHERE organization_id = ${org} AND is_source = 1)`}`
   const params = [...orgParams, ...(locale ? [locale] : orgParams)]
   const pages = [
-    'SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, v.path,',
+    'SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path,',
     '       v.title, v.summary, p.product_id,',
     `       json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at,`,
-    '       (SELECT COUNT(*) FROM content_blocks cb WHERE cb.document_id = v.id) AS section_count',
+    '       (SELECT COUNT(*) FROM content_blocks cb WHERE cb.document_id = v.id) AS section_count,',
+    // A customer site draws a page's cover on the cards of a pages grid that links to it; its hero draws the hero's own pictures.
+    "       EXISTS (SELECT 1 FROM content_documents gd JOIN content_blocks gb ON gb.document_id = gd.id AND gb.type = 'page_grid'",
+    "          CROSS JOIN json_each(gb.data_json, '$.page_ids') pick WHERE gd.organization_id = p.organization_id AND pick.value = p.id) AS draws_cover",
     `  FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id) AND p.row_role = 'root' AND p.kind = 'page'`,
     ` WHERE v.id IN (SELECT id FROM content_documents WHERE ${representations}) ORDER BY p.sort_order ASC, v.title ASC`,
   ].join('\n')
   const queries = [
-    locale ? { query: `SELECT locale FROM organization_locales WHERE organization_id = ${org} AND locale = ?`, params: [...orgParams, locale] } : sourceLocaleQuery(organizationId),
+    locale ? configuredPageLocaleQuery(organizationId, locale) : sourceLocaleQuery(organizationId),
     { query: `SELECT theme_id FROM organization WHERE id = ${org}`, params: orgParams },
     { query: pages, params },
     mediaPlacementsQuery({ organizationId, ownerType: 'content_document', owners: {
@@ -430,11 +428,13 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
     const siteRow = organization!.results[0] as { theme_id: string } | undefined
     if (!siteRow) notFound('Organization not found')
     const fixedPaths = sitePageDocumentPaths(resolvePublicSite({ themeId: siteRow.theme_id }))
-    const rows = documents!.results as (PageRepresentationRow & { section_count: number })[]
+    const rows = documents!.results as (PageRepresentationRow & { section_count: number; draws_cover: number })[]
+    // Blawby's own site draws no page covers: its marketing heroes carry their own art and it has no pages grid.
+    const platform = isPlatformSite({ themeId: siteRow.theme_id })
     const media = groupMediaPlacements(placements!.results)
     const orgMedia = groupMediaPlacements(organizationPlacements!.results).get(id) ?? []
 
-    return { source_locale, pages: rows.map(row => ({
+    return { source_locale, media, pages: rows.map(row => ({
       id: row.id,
       page_id: row.page_id,
       locale: row.locale,
@@ -445,46 +445,16 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
       sort_order: row.sort_order,
       updated_at: row.updated_at,
       section_count: row.section_count ?? 0,
-      image_url: (row.path === '/'
-        ? resolveSocialImageFromMedia('organization', orgMedia, orgMedia)
-        : resolveSocialImageFromMedia('content_document', media.get(row.id) ?? [], orgMedia))?.url ?? null,
+      // The page's own photo: the home page's is the site's sharing photo, any other page's its cover. Never the generated social card.
+      image_url: mediaStillUrl(row.path === '/'
+        ? orgMedia.find(item => item.slot === 'social_share' && mediaStillUrl(item)) ?? null
+        : resolveOwnerPicture('content_document', media.get(row.id) ?? [], [])),
+      /** Whether visitors see the page's cover anywhere on the site, so a missing one is worth adding. */
+      draws_cover: !platform && row.draws_cover === 1,
       product_id: row.product_id,
       removable: !fixedPaths.includes(normalizeTenantPagePath(row.path)),
     })) }
   }
-}
-
-export function pageTasks(pages: Awaited<ReturnType<typeof listTenantPages>>): PageTask[] {
-  const tasks: PageTask[] = []
-
-  // Pages that are empty, or a main page without a photo.
-  for (const page of pages) {
-    if (page.section_count === 0) {
-      tasks.push({
-        id: `task-empty-${page.id}`,
-        page_id: page.id,
-        title: page.title,
-        headline: `Add content: ${page.title}`,
-        reason: `This page is empty. Add sections so visitors learn about your practice and offerings.`,
-        action_label: 'Add sections',
-        to: `/dashboard/[orgSlug]/website/pages/${page.id}`,
-        image_url: page.image_url,
-      })
-    } else if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) {
-      tasks.push({
-        id: `task-photo-${page.id}`,
-        page_id: page.id,
-        title: page.title,
-        headline: `Add photo: ${page.title}`,
-        reason: `Pages with photos build client trust and appear in search result previews.`,
-        action_label: 'Add photo',
-        to: `/dashboard/[orgSlug]/website/pages/${page.id}`,
-        image_url: null,
-      })
-    }
-  }
-
-  return tasks
 }
 
 // The representation row this page is built from IS its content document row,
@@ -515,14 +485,40 @@ function tenantPageBlocksFromRows([blocks, media]: Awaited<ReturnType<typeof exe
 }
 
 export function prepareTenantPageEditorSnapshot(variantId: string, organization?: string | { sql: string }, editor = false) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor), editor)
+  return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor ? 'editor' : 'write'), editor ? 'editor' : 'page')
+}
+
+/** The page editor's source and requested representation, including unpublished authoring material. */
+export function prepareTenantPageTranslation(organization: string | { sql: string }, pageId: string, requestedLocale: string) {
+  const source = prepareTenantPageSnapshot(pageRepresentationQuery(pageId, organization), 'translation')
+  const translation = prepareTenantPageSnapshot(pageRepresentationQuery({
+    query: "(SELECT id FROM content_documents WHERE root_id = ? AND row_role = 'representation' AND locale = ?)",
+    params: [pageId, requestedLocale],
+  }, organization), 'translation')
+  const queries = [sourceLocaleQuery(organization), ...source.queries,
+    configuredPageLocaleQuery(organization, requestedLocale), ...translation.queries]
+
+  return {
+    queries,
+    read(results: D1Result[], organizationId: string) {
+      const sourceLocale = sourceLocaleFromRows(organizationId, results[0]!.results).locale
+      const localeIndex = 1 + source.queries.length
+      const page = source.read(results.slice(1, localeIndex))?.page
+      if (!page || page.id !== page.page_id || page.locale !== sourceLocale) throw new HTTPError({ statusCode: 404, message: 'The source page is unavailable.' })
+      const locale = assertExactCanonicalLocale(requestedLocale)
+      if (locale === sourceLocale) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
+      if (!results[localeIndex]!.results.length) notFound('Locale is not configured for this organization')
+      const variant = translation.read(results.slice(localeIndex + 1))?.page ?? null
+      return { source: page, variant }
+    },
+  }
 }
 
 export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), false)
+  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), 'page')
 }
 
-function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
+function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | 'translation') {
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const pageWithFaq = { sql: `(SELECT path FROM page_scope WHERE EXISTS (
@@ -530,7 +526,8 @@ function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
       AND json_extract(b.data_json, '$.source') = 'page_qa'))` }
   const locale = { sql: '(SELECT locale FROM page_scope)' }
   const material = tenantPageBlockQueries(scoped, document)
-  if (editor) material.push(qaListQuery(scoped, null, locale, true, pageWithFaq), publicLocalizationsQuery(scoped, locale))
+  if (mode !== 'page') material.push(qaListQuery(scoped, null, locale, true, pageWithFaq))
+  if (mode === 'editor') material.push(publicLocalizationsQuery(scoped, locale))
   return {
     statement: page,
     queries: [
@@ -542,14 +539,14 @@ function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
     ],
     // Public readers append their own statements to this batch, so only the editor's own FAQ read is read here.
     read([result, blockRows, mediaRows, faqRows, localizationRows]: D1Result[]) {
-      const row = result!.results[0] as (PageRepresentationRow & ContentDocumentRow & { public_path?: string | null; source_path: string | null }) | undefined
+      const row = result!.results[0] as (PageRepresentationRow & ContentDocumentRow & { public_path?: string | null; source_path: string | null; theme_id: string | null }) | undefined
       if (!row) return null
       const blocks = tenantPageBlocksFromRows([blockRows!, mediaRows!])
-      if (editor && row.id !== row.page_id) {
+      if (mode === 'editor' && row.id !== row.page_id) {
         const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
         for (const block of blocks) block.media = projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations)
       }
-      const faq = editor ? faqRows!.results as QaDocument[] : undefined
+      const faq = mode !== 'page' ? faqRows!.results as QaDocument[] : undefined
       if (faq?.length) for (const block of blocks) {
         if (block.type === 'faq' && block.data.source === 'page_qa' && (!Array.isArray(block.data.items) || !block.data.items.length)) {
           block.data.items = faq.map(qa => ({ title: qa.question, description: qa.answer ?? '' }))
@@ -570,6 +567,20 @@ async function readTenantPageSnapshot(db: DbClient, variantId: string, scope?: T
 
 export async function getTenantPageById(db: DbClient, variantId: string, scope?: TenantPageScope): Promise<TenantPageDto> {
   return (await readTenantPageSnapshot(db, variantId, scope, true)).page
+}
+
+/** Enrollment recognizes the version in the published Blawby Terms document at its source URL. */
+export const publishedPaymentTermsQuery: BatchQuery = {
+  query: `SELECT 1 AS published FROM organization o
+    JOIN content_documents p ON p.organization_id = o.id AND p.kind = 'page' AND p.row_role = 'root'
+    JOIN organization_locales l ON l.organization_id = o.id AND l.locale = p.locale AND l.is_source = 1 AND l.status = 'published'
+    JOIN content_blocks b ON b.document_id = p.id AND b.type = 'markdown'
+    WHERE o.slug = ? AND o.theme_id = ? AND o.status = 'active' AND o.onboarding_status = 'active' AND p.path = ?
+      AND ${publicTenantPageSql('p')} AND instr(json_extract(b.data_json, '$.markdown'), ?) > 0
+    GROUP BY p.id
+    HAVING count(*) = 1 AND max(instr(json_extract(b.data_json, '$.markdown'), ?)) > 0`,
+  params: [PLATFORM_SITE.slug, PLATFORM_SITE.themeId, PAYMENTS_FEE_TERMS_PATH, `## ${PAYMENTS_FEE_TERMS_HEADING}\n`,
+    `## ${PAYMENTS_FEE_TERMS_HEADING}\n\nVersion ${PAYMENTS_FEE_TERMS_VERSION}\n`],
 }
 
 export async function getPublishedTenantPage(db: DbClient, organizationId: string, path: string, locale?: string | null): Promise<TenantPageDto | null> {
@@ -611,17 +622,15 @@ export async function createTenantPagesBatch(
   },
 ) {
   const locale = await resolveLocale(db, input.organizationId)
-  const { site } = await loadOrganizationSite(db, input.organizationId)
+  const { site, isPlatform } = await loadOrganizationSite(db, input.organizationId)
   const localeRow = await queryFirst<{ is_source: number } | null>(db, `
     SELECT is_source FROM organization_locales WHERE organization_id = ? AND locale = ? LIMIT 1
   `, [input.organizationId, locale])
   if (!localeRow?.is_source) badRequest('Translated tenant-page variants must reference an existing source page')
 
   const existingVariants = await queryAll<{ path: string; }>(db, `
-    SELECT path
-      FROM content_documents
-     WHERE row_role IN ('root','representation') AND kind = 'page' AND organization_id = ? AND locale = ?
-  `, [input.organizationId, locale])
+    SELECT path FROM content_documents WHERE row_role = 'root' AND kind = 'page' AND organization_id = ?
+  `, [input.organizationId])
   const existingPaths = new Set<string>()
   for (const row of existingVariants) {
     existingPaths.add(normalizeTenantPagePath(row.path))
@@ -655,7 +664,7 @@ export async function createTenantPagesBatch(
     }
     const effectiveData: TenantPageEditorInput = { ...data, locale, path, page_type: pageType }
     const metadata = metadataForInput(effectiveData, locale, path)
-    const blocks = normalizeTenantPageBlocks(effectiveData.blocks)
+    const blocks = normalizeTenantPageBlocks(effectiveData.blocks, { platform: isPlatform, path, recipe: metadata.recipe })
     await assertTenantPageSupport(input.env, db, input.organizationId, effectiveData, blocks)
 
     const pageId = effectiveData.id ?? crypto.randomUUID()
@@ -696,6 +705,7 @@ export interface OnboardingTenantPageInput {
 
 interface OnboardingPageRepresentationRow extends PageRepresentationRow {
   created_at: string
+  theme_id: string | null
 }
 
 export async function applyOnboardingTenantPages(
@@ -719,13 +729,14 @@ export async function applyOnboardingTenantPages(
   const locale = await resolveLocale(db, input.organizationId)
   const existingRows = await queryAll<OnboardingPageRepresentationRow>(db, `
     SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale,
-           v.path, v.title, v.summary, json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe,
+           p.path, v.title, v.summary, json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe,
            p.sort_order, v.updated_at,
-           v.created_at
+           v.created_at, o.theme_id
       FROM content_documents v
       JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id) AND p.row_role = 'root' AND p.kind = 'page'
+      JOIN organization o ON o.id = v.organization_id
      WHERE v.row_role IN ('root','representation') AND v.kind = 'page'  AND v.organization_id = ? AND v.locale = ?
-       AND v.path IN (SELECT value FROM json_each(?))
+       AND p.path IN (SELECT value FROM json_each(?))
   `, [ input.organizationId, locale, d1JsonStringSet(paths)])
   const existingByPath = new Map<string, OnboardingPageRepresentationRow>()
   for (const row of existingRows) {
@@ -750,7 +761,7 @@ export async function applyOnboardingTenantPages(
       recipe: row.recipe,
     }
     const metadata = metadataForInput(effectiveData, locale, page.path)
-    const blocks = normalizeTenantPageBlocks(page.blocks)
+    const blocks = normalizeTenantPageBlocks(page.blocks, { platform: isPlatformSite({ themeId: row.theme_id }), path: page.path, recipe: metadata.recipe })
     await assertTenantPageSupport(input.env, db, input.organizationId, effectiveData, blocks)
 
     const document = {
@@ -835,8 +846,8 @@ type TenantPageCreateInput = {
 export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCreateInput): Promise<{ variantId: string; path: string; queries: BatchQuery[] }> {
   const locale = await resolveLocale(db, input.organizationId, input.data.locale)
   const existingPage = input.data.page_id
-    ? await queryFirst<{ id: string; organization_id: string; page_type: TenantPageType; recipe: string | null } | null>(db, `
-        SELECT id, organization_id, json_extract(metadata_json, '$.page_type') AS page_type, json_extract(metadata_json, '$.recipe') AS recipe
+    ? await queryFirst<{ id: string; organization_id: string; path: string; page_type: TenantPageType; recipe: string | null } | null>(db, `
+        SELECT id, organization_id, path, json_extract(metadata_json, '$.page_type') AS page_type, json_extract(metadata_json, '$.recipe') AS recipe
           FROM content_documents
          WHERE row_role = 'root' AND kind = 'page' AND id = ? AND organization_id = ? 
          LIMIT 1
@@ -874,8 +885,12 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
   }
   const existingSystemPage = existingPage?.page_type === 'system'
   if (effectiveData.page_type === 'system' && !input.trustedSystemPage && !existingSystemPage) badRequest('System pages are managed by the site')
-  const { site } = await loadOrganizationSite(db, input.organizationId)
-  const path = await assertTenantPagePathAvailable(db, {
+  const { site, isPlatform } = await loadOrganizationSite(db, input.organizationId)
+  // A translation is addressed by its source page's path in its own locale.
+  if (existingPage && input.data.path !== undefined && normalizeTenantPagePath(input.data.path) !== existingPage.path) {
+    badRequest('A translation uses its source page\'s path; change the path on the source page')
+  }
+  const path = existingPage ? existingPage.path : await assertTenantPagePathAvailable(db, {
     organizationId: input.organizationId,
     locale,
     path: input.data.path,
@@ -883,7 +898,7 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
     excludeVariantId: input.pathOwnerDeletedInSameBatch,
   })
   const metadata = metadataForInput(effectiveData, locale, path)
-  const blocks = normalizeTenantPageBlocks(effectiveData.blocks)
+  const blocks = normalizeTenantPageBlocks(effectiveData.blocks, { platform: isPlatform, path, recipe: metadata.recipe })
   await assertTenantPageSupport(input.env, db, input.organizationId, effectiveData, blocks, { checkCustomPageEntitlement: !existingPage })
   const pageId = existingPage?.id ?? effectiveData.id ?? crypto.randomUUID()
   const variantId = existingPage ? effectiveData.id ?? crypto.randomUUID() : pageId
@@ -897,10 +912,10 @@ export async function prepareTenantPageCreate(db: DbClient, input: TenantPageCre
     // It used to be accepted and dropped: a caller that asked for a position got
     // 0 and no error.
     ...(existingPage ? { rowRole: 'representation', rootId: pageId, locale } : {
-      rowRole: 'root', locale, metadata: { page_type: metadata.pageType, recipe: metadata.recipe }, source: 'pages', productId,
+      rowRole: 'root', locale, path, metadata: { page_type: metadata.pageType, recipe: metadata.recipe }, source: 'pages', productId,
       ...(typeof effectiveData.sort_order === 'number' ? { sortOrder: effectiveData.sort_order } : {}),
     }),
-    path, title: metadata.title, summary: metadata.summary, createdBy: input.userId, updatedBy: input.userId,
+    title: metadata.title, summary: metadata.summary, createdBy: input.userId, updatedBy: input.userId,
   }
   const prepared = prepareContentDocumentWithBlocks(representation, blocksAsInputs(blocks), { additionalQueriesAfter: [...placementQueries, ...coverQueries] })
   return { variantId, path, queries: [...prepared.queries,
@@ -976,12 +991,13 @@ export async function prepareTenantPageDelete(db: DbClient, variantId: string, i
   // here, before the delete, which page would break. The deleted page's own
   // translations are not referrers: they go with it.
   const referrers = await queryAll<{ path: string }>(db, `
-    SELECT DISTINCT d.path
+    SELECT DISTINCT root.path
       FROM content_blocks b
       JOIN content_documents d ON d.id = b.document_id
+      JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id)
       JOIN json_each(b.data_json, '$.page_ids') ref
      WHERE b.type = 'page_grid' AND d.organization_id = ? AND COALESCE(d.root_id, d.id) <> ? AND ref.value = ?
-     ORDER BY d.path
+     ORDER BY root.path
   `, [row.organization_id, row.id, row.id])
   if (referrers.length > 0) {
     conflict(`${referrers.map(item => item.path).join(', ')} link${referrers.length === 1 ? 's' : ''} to this page; remove the link before deleting it`)
@@ -989,8 +1005,8 @@ export async function prepareTenantPageDelete(db: DbClient, variantId: string, i
 
   const sourceLocale = await resolveLocale(db, row.organization_id)
   const translations = row.id === row.page_id
-    ? await queryAll<{ id: string; locale: string; path: string; updated_at: string }>(db, `
-        SELECT id, locale, path, updated_at FROM content_documents
+    ? await queryAll<{ id: string; locale: string; updated_at: string }>(db, `
+        SELECT id, locale, updated_at FROM content_documents
          WHERE root_id = ? AND row_role = 'representation'  AND organization_id = ?
          ORDER BY locale
       `, [row.id, row.organization_id])
@@ -1000,7 +1016,7 @@ export async function prepareTenantPageDelete(db: DbClient, variantId: string, i
   // The same rule archiving applies: a redirect somebody else owns that lands
   // on a removed variant would land on nothing. The page's own redirects go
   // with it in the batch, so they are not counted.
-  const removed = [{ locale: row.locale, path: row.path }, ...translations]
+  const removed = [row, ...translations].map(variant => ({ locale: variant.locale, path: row.path }))
   const incoming = {
     sql: `FROM organization_redirects
          WHERE organization_id = ? AND behavior = 'redirect'
@@ -1080,7 +1096,8 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   // resolved above against the source-locale rule, not content the caller omits.
   const effectiveInput = { ...input.data, path, summary: input.data.summary === undefined ? row.summary : input.data.summary, page_type: pageType, recipe: identity.recipe }
   const metadata = metadataForInput(effectiveInput, row.locale, path)
-  const blocks = normalizeTenantPageBlocks(preserveOmittedBlockMedia(input.data.blocks, currentBlocks))
+  const blocks = normalizeTenantPageBlocks(preserveOmittedBlockMedia(input.data.blocks, currentBlocks),
+    { platform: isPlatformSite({ themeId: row.theme_id }), path, recipe: metadata.recipe })
   await assertTenantPageSupport(input.env, db, row.organization_id, effectiveInput, blocks, { checkCustomPageEntitlement: row.page_type !== 'custom' && pageType === 'custom' })
   const bindingQueries: BatchQuery[] = []
   if (input.data.product_id !== undefined && input.data.product_id !== row.product_id) {
@@ -1111,18 +1128,13 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   const blocksChanged = placementQueries.length > 0 || await creationRequestHash(blockValues(blocks)) !== await creationRequestHash(blockValues(currentBlocks))
   const pathRenameQueries: BatchQuery[] = []
   if (path !== row.path) {
-    const translations = await queryAll<{ id: string; locale: string; path: string }>(db,
-      "SELECT id, locale, path FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
+    // Translations are addressed by this page's path, so they move with it.
+    const translations = await queryAll<{ locale: string }>(db,
+      "SELECT locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
       [row.organization_id, row.page_id])
-    for (const tr of translations) {
-      pathRenameQueries.push({
-        query: 'UPDATE content_documents SET path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
-        params: [path, now, input.userId, tr.id, row.organization_id],
-      })
-    }
     const pairs: SlugRenamePair[] = [
       { locale: row.locale, oldPath: row.path, newPath: path },
-      ...translations.map(tr => ({ locale: tr.locale, oldPath: `/${tr.locale}${tr.path}`, newPath: `/${tr.locale}${path}` })),
+      ...translations.map(tr => ({ locale: tr.locale, oldPath: localePath(row.path, tr.locale), newPath: localePath(path, tr.locale) })),
     ]
     pathRenameQueries.push(...prepareSlugRenameRedirects({ organizationId: row.organization_id, pairs, now }))
   }
@@ -1142,14 +1154,14 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
     return { page: input.snapshot?.page ?? await getTenantPageById(db, variantId, input.scope) }
   }
   const updateVariant: BatchQuery = {
-    query: 'UPDATE content_documents SET path = ?, title = ?, summary = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
-    params: [path, metadata.title, metadata.summary, input.userId, variantId, input.scope.organizationId],
+    query: `UPDATE content_documents SET title = ?, summary = ?, updated_by = ? WHERE id = ? AND organization_id = ?`,
+    params: [metadata.title, metadata.summary, input.userId, variantId, input.scope.organizationId],
   }
   const updatePage: BatchQuery = {
     query: `UPDATE content_documents SET metadata_json = json_set(metadata_json, '$.page_type', ?, '$.recipe', ?),
-      sort_order = ?, updated_by = ?
+      path = ?, sort_order = ?, updated_by = ?
       WHERE row_role = 'root' AND kind = 'page' AND id = ? AND organization_id = ? AND id = ?`,
-    params: [metadata.pageType, metadata.recipe, sortOrder, input.userId,
+    params: [metadata.pageType, metadata.recipe, path, sortOrder, input.userId,
       row.page_id, input.scope.organizationId, variantId],
   }
   const updateResult = await updateContentDocument(db, row, {
@@ -1200,11 +1212,11 @@ export function publicTenantPageSql(root: string): string {
 
 export function publishedTenantPagePathsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }) {
   return { query: `
-    SELECT v.id, v.path, v.title, v.summary, p.sort_order, v.updated_at
+    SELECT v.id, p.path, v.title, v.summary, p.sort_order, v.updated_at
       FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id)
      WHERE v.row_role IN ('root','representation') AND v.kind = 'page'
        AND v.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND v.locale = ${typeof locale === 'string' ? '?' : locale.sql}
        AND ${publicTenantPageSql('p')}
-     ORDER BY v.path ASC
+     ORDER BY p.path ASC
   `, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(typeof locale === 'string' ? [locale] : [])] }
 }

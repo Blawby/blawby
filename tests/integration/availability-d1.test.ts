@@ -153,6 +153,8 @@ test('a table is seated through its location\'s current hours and closing preser
   const { runtime, db, env } = await boot()
   try {
     const ZONE = 'Asia/Bangkok'
+    // Tables are a restaurant's.
+    await db.prepare("UPDATE organization SET vertical = 'restaurant' WHERE id = ?").bind(ORG).run()
     await db.prepare("INSERT INTO member (id, organizationId, userId, role) VALUES ('member-actor', ?, ?, 'owner')").bind(ORG, ACTOR).run()
     const hours = (close: number) => ({ periods: [0, 2, 3, 4, 5, 6].map(day => ({ open: { day, hour: 17, minute: 0 }, close: { day, hour: close, minute: 0 } })) })
     // The dining room opens Tuesday to Sunday, 17:00–21:00; Monday is its closed day. Bangkok keeps no daylight saving.
@@ -644,6 +646,8 @@ test('new legal consultations require an eligible named attorney while experienc
     const day = addLocalDays(localNow('UTC').date, 3)
     const startsAt = `${day}T09:00:00.000Z`
     const endsAt = `${day}T10:00:00.000Z`
+    // Consultations are a law firm's; the class booked before it became one keeps its own semantics.
+    await db.prepare("UPDATE organization SET vertical = 'service' WHERE id = ?").bind(ORG).run()
     await db.prepare("INSERT INTO member (id,organizationId,userId,role) VALUES ('member-actor',?,?,'owner')").bind(ORG, ACTOR).run()
     for (const [id, name, published] of [['morgan', 'Attorney Morgan', 1], ['riley', 'Attorney Riley', 0]] as const) {
       await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,1,1)').bind(`${id}-user`, name, `${id}@example.test`).run()

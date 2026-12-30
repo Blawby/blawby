@@ -1,0 +1,1 @@
+ALTER TABLE `bookings` ADD `rent_settings_json` text;

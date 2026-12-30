@@ -10,13 +10,15 @@ import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } 
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DashboardInvalidation } from '../../shared/dashboard-invalidations.ts'
 import { requestInsertQueries } from '../../server/domain/requests.ts'
-import { appendMessage } from '../../server/domain/conversations.ts'
+import { appendMessage, resolveConversationAccess } from '../../server/domain/conversations.ts'
+import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { applyResendEmailEvent, createDeliveryReceipt, recordDeliveryOutcome } from '../../server/domain/guest-threads/deliveries.ts'
 import { sendGuestThreadReply, operationDedupeKey } from '../../server/domain/guest-threads/operations.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
+import { conversationPageFor } from './support/conversation-page.ts'
 
 // Every confirmed stay is sent its home's check-in instructions on its own, and
 // a member's send-later reply goes out as their reply at its time, visible only
@@ -93,7 +95,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     // Removing the instructions cancels the plan; bringing them back plans it again.
     await updateStayHome(env, db, manager, cabin.id, { check_in_instructions: null })
     await queue.drain(env, 'stay.guide_changed')
-    assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.reason], ['cancelled', 'The home has no check-in instructions.'])
+    assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.error_code], ['cancelled', 'missing_check_in_instructions'])
     await updateStayHome(env, db, manager, cabin.id, { check_in_instructions: 'The lockbox code is 4821.' })
     await queue.drain(env, 'stay.guide_changed')
     assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.body], ['pending', 'The lockbox code is 4821.'])
@@ -106,7 +108,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     const boPlan = (await checkIn(bo.id))!
     assert.equal(boPlan.status, 'pending')
     assert.ok(boPlan.due_at! <= minutes(1))
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 1, failed: 0, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 1, failed: 0 })
     assert.equal((await checkIn(bo.id))?.status, 'sent')
 
     // Every stay has its guest conversation to send them through.
@@ -114,12 +116,15 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     await queue.drain(env, 'stay.changed')
     assert.equal((await checkIn(cy.id))?.status, 'pending')
 
-    // The automatic message's name is reserved, and every automatic message needs a schedule.
+    // The built-in scheduled name is reserved. A saved message can explicitly be unscheduled.
     await assert.rejects(saveMessageTemplate(db, env, manager, null, { title: 'Check-in instructions', body: 'x', schedule: { trigger: 'check_in', offset_days: 0, local_time: '09:00', product_ids: [cabin.id] } }), { data: { code: 'MESSAGE_TITLE_RESERVED', field: 'title' } })
-    await assert.rejects(saveMessageTemplate(db, env, manager, null, { title: 'Hello', body: 'x', schedule: null }), { data: { code: 'MESSAGE_SCHEDULE_REQUIRED', field: 'schedule' } })
+    const unscheduled = await saveMessageTemplate(db, env, manager, null, { title: 'Hello', body: 'x', schedule: null })
+    assert.deepEqual(await db.prepare('SELECT schedule_json, schedule_enabled_at FROM message_templates WHERE id = ?').bind(unscheduled.id).first(), { schedule_json: null, schedule_enabled_at: null })
+    assert.equal(await db.prepare('SELECT count(*) AS count FROM scheduled_guest_messages WHERE template_id = ?').bind(unscheduled.id).first<number>('count'), 0)
+    await assert.rejects(saveMessageTemplate(db, env, manager, null, { title: 'Hello', body: 'x' }), { data: { code: 'MESSAGE_SCHEDULE_REQUIRED', field: 'schedule' } })
 
     // Ana's arrives on time through her conversation, as the business.
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, `${day(4)}T23:59:00.000Z`), { sent: 1, failed: 0, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, `${day(4)}T23:59:00.000Z`), { sent: 1, failed: 0 })
     const sent = (await checkIn(ana.id))!
     assert.equal(sent.status, 'sent')
     assert.deepEqual(await db.prepare('SELECT conversation_id, author_kind, author_user_id, body FROM messages WHERE id = ?').bind(sent.message_id).first(), {
@@ -154,7 +159,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     const cancelledEvent = (await publications()).at(-1)!
     assert.equal(cancelledEvent.type, 'MESSAGE_UPDATE')
     assert.equal(cancelledEvent.scheduled, true)
-    assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').bind(cancelled.id).first(), { status: 'cancelled', reason: 'Cancelled by its author.' })
+    assert.deepEqual(await db.prepare('SELECT status, reason, error_code FROM scheduled_guest_messages WHERE id = ?').bind(cancelled.id).first(), { status: 'cancelled', reason: null, error_code: 'cancelled_by_author' })
 
     // A committed schedule whose dashboard publication failed is reported as
     // committed, so the caller reloads it instead of creating a duplicate.
@@ -173,16 +178,16 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     await db.prepare("DELETE FROM member WHERE userId = ?").bind(ADMIN).run()
 
     // Not yet due, nothing goes out; at its time the owner's goes out as the owner's own reply.
-    assert.deepEqual(await sendDueOutbox(db, env, ORG, minutes(10)), { sent: 0, failed: 0, needs_review: 0, next: orphaned.due_at })
+    assert.deepEqual(await sendDueOutbox(db, env, ORG, minutes(10)), { sent: 0, failed: 0, next: orphaned.due_at })
     const beforeSending = (await publications()).length
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(31)), { sent: 1, failed: 1, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(31)), { sent: 1, failed: 1 })
     const delivered = await db.prepare('SELECT * FROM scheduled_guest_messages WHERE id = ?').bind(edited.id).first<Record<string, string | null>>()
     assert.equal(delivered?.status, 'sent')
     assert.deepEqual(await db.prepare('SELECT conversation_id, author_kind, author_user_id, body FROM messages WHERE id = ?').bind(delivered?.message_id).first(), {
       conversation_id: ana.conversation_id, author_kind: 'member', author_user_id: OWNER, body: 'Enjoy the hot tub!',
     })
     const refused = await db.prepare('SELECT status, error_code, message_id FROM scheduled_guest_messages WHERE id = ?').bind(orphaned.id).first()
-    assert.deepEqual(refused, { status: 'failed', error_code: 'SEND_LATER_ACCESS_REVOKED', message_id: null })
+    assert.deepEqual(refused, { status: 'failed', error_code: 'DELIVERY_FAILED', message_id: null })
     const sendEvents = (await publications()).slice(beforeSending)
     assert.ok(sendEvents.some(event => event.type === 'MESSAGE_UPDATE' && event.scheduled && event.conversation_id === ana.conversation_id), 'a failure without a transcript message updates the outbox')
     assert.ok(sendEvents.some(event => event.type === 'MESSAGE_CREATE' && !event.scheduled && event.conversation_id === ana.conversation_id), 'a delivered reply reaches the transcript')
@@ -191,26 +196,26 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     assert.equal(await db.prepare('SELECT count(*) n FROM tasks WHERE subject_id = ?').bind(orphaned.id).first('n'), 0)
 
     // A repeated run sends nothing again.
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(40)), { sent: 0, failed: 0, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(40)), { sent: 0, failed: 0 })
 
     // Automatic schedule changes reach the outbox for their conversation.
     const threadChanges = (events: DashboardInvalidation[]) => events.flatMap(event => event.type === 'MESSAGE_UPDATE' && event.scheduled ? [event.conversation_id] : [])
     let beforeChange = (await publications()).length
-    const automatic = await saveMessageTemplate(db, env, manager, null, { title: 'After your stay', body: 'Thanks for staying.',
-      schedule: { trigger: 'check_out', offset_days: 7, local_time: '09:00', product_ids: [cabin.id] } })
+    const automatic = await saveMessageTemplate(db, env, manager, null, { title: 'Before you leave', body: 'Thanks for staying.',
+      schedule: { trigger: 'check_out', offset_days: -1, local_time: '09:00', product_ids: [cabin.id] } })
     const automaticRow = await db.prepare('SELECT id, status FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(cy.id, automatic.id).first<{ id: string; status: string }>()
     assert.equal(automaticRow?.status, 'pending')
     assert.ok(threadChanges((await publications()).slice(beforeChange)).includes(cy.conversation_id))
     beforeChange = (await publications()).length
-    const updatedAutomatic = await saveMessageTemplate(db, env, manager, automatic.id, { title: 'After your stay', body: 'Thank you for visiting.', version: automatic.version,
-      schedule: { trigger: 'check_out', offset_days: 7, local_time: '09:00', product_ids: [cabin.id] } })
+    const updatedAutomatic = await saveMessageTemplate(db, env, manager, automatic.id, { title: 'Before you leave', body: 'Thank you for visiting.', version: automatic.version,
+      schedule: { trigger: 'check_out', offset_days: -1, local_time: '09:00', product_ids: [cabin.id] } })
     assert.equal(await db.prepare('SELECT body FROM scheduled_guest_messages WHERE id = ?').bind(automaticRow!.id).first('body'), 'Thank you for visiting.')
     assert.ok(threadChanges((await publications()).slice(beforeChange)).includes(cy.conversation_id))
     // One outbox: the owner's own reply in Cy's conversation is listed beside the automatic message, through the one list.
     const cyReply = await scheduleGuestReply(db, owner, cy.conversation_id!, { body: 'Your hot tub is ready.', due_at: minutes(90) })
     const cyCheckIn = (await checkIn(cy.id))!.id!
     assert.deepEqual((await outbox(db, owner, cy.conversation_id!)).filter(message => message.status === 'pending').map(message => [message.id, message.author_user_id, message.template_title]).sort(),
-      [[automaticRow!.id, null, 'After your stay'], [cyCheckIn, null, 'Check-in instructions'], [cyReply.id, OWNER, null]].sort())
+      [[automaticRow!.id, null, 'Before you leave'], [cyCheckIn, null, 'Check-in instructions'], [cyReply.id, OWNER, null]].sort())
     const firstOutboxPage = await listScheduledGuestMessages(db, owner, { limit: 2, offset: 0 }, cy.conversation_id!)
     assert.equal(firstOutboxPage.pagination.next_offset, 2)
     const nextOutboxPage = await listScheduledGuestMessages(db, owner, { limit: 2, offset: 2 }, cy.conversation_id!)
@@ -227,10 +232,10 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     // One cancel operation cancels either kind; each is read back through the database.
     beforeChange = (await publications()).length
     await cancelScheduledGuestMessage(db, env, manager, automaticRow!.id)
-    assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').bind(automaticRow!.id).first(), { status: 'cancelled', reason: 'Cancelled by a workspace manager.' })
+    assert.deepEqual(await db.prepare('SELECT status, reason, error_code FROM scheduled_guest_messages WHERE id = ?').bind(automaticRow!.id).first(), { status: 'cancelled', reason: null, error_code: 'cancelled_by_manager' })
     assert.deepEqual(threadChanges((await publications()).slice(beforeChange)), [cy.conversation_id])
     await cancelScheduledGuestMessage(db, env, await stayAccessFor(owner), cyReply.id)
-    assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').bind(cyReply.id).first(), { status: 'cancelled', reason: 'Cancelled by its author.' })
+    assert.deepEqual(await db.prepare('SELECT status, reason, error_code FROM scheduled_guest_messages WHERE id = ?').bind(cyReply.id).first(), { status: 'cancelled', reason: null, error_code: 'cancelled_by_author' })
     assert.deepEqual((await outbox(db, owner, cy.conversation_id!)).map(item => [item.id, item.status]).sort(),
       [[automaticRow!.id, 'cancelled'], [cyCheckIn, 'pending'], [cyReply.id, 'cancelled']].sort())
     await assert.rejects(cancelScheduledGuestMessage(db, env, manager, cyReply.id), { status: 409, data: { code: 'SCHEDULED_MESSAGE_NOT_PENDING', field: 'status' } })
@@ -241,11 +246,16 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
 
     // When the note is due it goes out through each stay's own conversation: Ana's, Bo's and Cy's.
     const afterCheckout = await saveMessageTemplate(db, env, manager, null, { title: 'After checkout', body: 'We hope you enjoyed your stay.',
-      schedule: { trigger: 'check_out', offset_days: 7, local_time: '11:00', product_ids: [cabin.id] } })
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, `${day(18)}T23:59:00.000Z`), { sent: 3, failed: 0, needs_review: 0 })
+      schedule: { trigger: 'check_out', offset_days: 0, local_time: '11:00', product_ids: [cabin.id] } })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, `${day(18)}T23:59:00.000Z`), { sent: 3, failed: 0 })
     const cySent = await db.prepare('SELECT status, message_id FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(cy.id, afterCheckout.id).first<{ status: string; message_id: string }>()
     assert.equal(cySent?.status, 'sent')
     assert.deepEqual(await db.prepare('SELECT conversation_id, body FROM messages WHERE id = ?').bind(cySent!.message_id).first(), { conversation_id: cy.conversation_id, body: 'We hope you enjoyed your stay.' })
+
+    // A host's reply to a booked guest can close a task or a suggestion, so Today hears of it.
+    beforeChange = (await publications()).length
+    await sendConversationMessage(env, { ...await resolveConversationAccess(db, OWNER, cy.conversation_id!), userId: OWNER, senderName: 'Owner', body: 'See you soon.', photos: [], idempotencyKey: 'today-hears-1' })
+    assert.deepEqual((await publications()).slice(beforeChange).flatMap(event => event.type === 'MESSAGE_CREATE' ? [event.chat] : []), [undefined])
   } finally {
     await runtime.dispose()
   }
@@ -298,17 +308,25 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
 
     // Resend refuses the send: the job is failed with Resend's error and its exact entry, not left Sending.
     const reply = await schedule('Your request is handled.')
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(2)), { sent: 0, failed: 1, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(2)), { sent: 0, failed: 1 })
     const failed = (await saved(reply.id))!
     assert.equal(failed.status, 'failed')
     assert.match(failed.reason!, /Resend is unavailable/u)
     assert.equal(failed.error_code, 'DELIVERY_FAILED')
     assert.ok(failed.message_id)
+    const deliveryDiagnostic = await db.prepare("SELECT error FROM guest_thread_deliveries WHERE message_id = ? AND status = 'failed'")
+      .bind(failed.message_id).first<string>('error')
+    assert.match(deliveryDiagnostic ?? '', /Resend is unavailable/u)
+    const { entries } = await conversationPageFor(db, env, owner, reply.threadId)
+    const entry = entries.find(item => item.type === 'message' && item.id === failed.message_id)
+    assert.ok(entry?.type === 'message')
+    assert.equal(entry.deliveries.length, 1)
+    assert.partialDeepStrictEqual(entry.deliveries[0], { channel: 'email', status: 'failed', error: 'Not delivered' })
     const message = await db.prepare('SELECT author_user_id, body, dedupe_key FROM messages WHERE id = ?').bind(failed.message_id).first<{ author_user_id: string; body: string; dedupe_key: string }>()
     assert.deepEqual(message, { author_user_id: OWNER, body: reply.body, dedupe_key: operationDedupeKey({ threadId: reply.threadId, idempotencyKey: `send-later:${reply.id}` }) })
     assert.equal((await ownReplies(db, owner, reply.threadId))[0]?.message_id, failed.message_id)
     assert.equal(posts.length, 0)
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 0, failed: 0, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 0, failed: 0 })
     assert.equal(posts.length, 0, 'a failed job is not resent by the next run')
 
     // Inbox Retry sends the same reply under the same key. Another admin can
@@ -341,10 +359,10 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
     const invalid = await schedule('Cannot use corrupt metadata.')
     await assert.rejects(sendDueOutbox(db, env, ORG, minutes(2)), /Received conversation email has invalid threading metadata/u)
     const refused = (await saved(invalid.id))!
-    assert.deepEqual([refused.status, refused.reason, refused.error_code], ['failed', 'Received conversation email has invalid threading metadata', 'SCHEDULED_MESSAGE_DELIVERY_FAILED'])
+    assert.deepEqual([refused.status, refused.reason, refused.error_code], ['failed', 'Received conversation email has invalid threading metadata', 'DELIVERY_FAILED'])
     assert.ok(refused.message_id)
     assert.equal(await db.prepare('SELECT body FROM messages WHERE id = ?').bind(refused.message_id).first('body'), invalid.body)
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 0, failed: 0, needs_review: 0 })
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 0, failed: 0 })
     assert.equal(posts.length, 1)
   } finally {
     await runtime.dispose()

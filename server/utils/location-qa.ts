@@ -153,7 +153,6 @@ export function qaListQuery(organizationId: string | { sql: string }, locationId
 
 export function prepareDashboardQa(locationId: string | null, query: Record<string, unknown>) {
   const organization = { sql: BATCH_VIEWER.organization }
-  const qaId = typeof query.id === 'string' ? query.id : null
   const path = locationId === null && typeof query.page_path === 'string' ? query.page_path : null
   const includeScopes = locationId === null && query.scopes === '1'
   const queries = [
@@ -162,7 +161,7 @@ export function prepareDashboardQa(locationId: string | null, query: Record<stri
         WHERE bl.organization_id = ${organization.sql} AND bl.id = ? AND ${locationAccessSql(BATCH_VIEWER, 'bl')}`,
       params: [locationId],
     }]),
-    qaListQuery(organization, locationId, { sql: 'root.locale' }, false, path, qaId),
+    qaListQuery(organization, locationId, { sql: 'root.locale' }, false, path),
     ...(includeScopes ? [qaPageScopesQuery(organization)] : []),
   ]
   return {

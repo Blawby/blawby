@@ -2,9 +2,10 @@ import { HTTPError, defineHandler  } from 'nitro';
 
 // GET /api/post-login — resolve where an authenticated account should start.
 import { getQuery, redirect } from 'nitro/h3';
+import { executeBatch } from '~/server/db'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
-import { getAuthSession } from '~/server/utils/auth'
-import { resolvePostLoginRoute } from '~/server/utils/post-login-routing'
+import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
+import { preparePostLoginRoute } from '~/server/utils/post-login-routing'
 import { activateSessionOrganization } from '~/server/utils/session-organization'
 import { isNewSalePlan } from '~/shared/billing-model'
 import { buildLoginUrl, buildPostLoginUrl, isDashboardAppPath, resolveDashboardAppTarget, validatedInternalPath } from '~/shared/auth/return-target'
@@ -18,8 +19,17 @@ export default defineHandler(async (event) => {
   if (plan !== undefined && !isNewSalePlan(plan)) {
     throw new HTTPError({ statusCode: 400, message: 'Unknown checkout plan' })
   }
-  const session = await getAuthSession(event, env)
   const redirectTarget = validatedInternalPath(requestedRedirect)
+  const invalidJSONQuery = asJSON && (plan !== undefined || requestedRedirect !== undefined)
+  const directRedirect = redirectTarget && !isDashboardAppPath(redirectTarget) ? redirectTarget : null
+  let routing: ReturnType<typeof preparePostLoginRoute> | undefined
+  const document: DashboardAuthRead = {
+    queries(token) {
+      routing = preparePostLoginRoute(dashboardSessionUserQuery(token))
+      return routing.queries
+    },
+  }
+  const session = await getAuthSession(event, env, invalidJSONQuery || directRedirect ? {} : { document })
 
   if (!session?.user?.id) {
     if (asJSON) throw new HTTPError({ statusCode: 401, message: 'Authentication required' })
@@ -27,10 +37,10 @@ export default defineHandler(async (event) => {
     return redirect(buildLoginUrl(returnTarget ? { redirect: returnTarget } : {}), 302)
   }
 
-  if (asJSON && (plan !== undefined || requestedRedirect !== undefined)) {
+  if (invalidJSONQuery) {
     throw new HTTPError({ statusCode: 400, message: 'The account destination does not take a plan or redirect' })
   }
-  if (redirectTarget && !isDashboardAppPath(redirectTarget)) return redirect(redirectTarget, 302)
+  if (directRedirect) return redirect(directRedirect, 302)
 
   if (!db) {
     throw new HTTPError({ statusCode: 503, message: 'Database not available' })
@@ -38,10 +48,9 @@ export default defineHandler(async (event) => {
 
   try {
     const sessionRecord = session.session as typeof session.session & { activeOrganizationId?: string | null }
-    const route = await resolvePostLoginRoute(env, {
-      userId: session.user.id,
-      activeOrganizationId: typeof sessionRecord.activeOrganizationId === 'string' ? sessionRecord.activeOrganizationId : null,
-    })
+    routing ??= preparePostLoginRoute(session.user.id)
+    const results = document.results ?? await executeBatch(db, routing.queries, { operation: 'Read post-login destination' })
+    const route = routing.read(sessionRecord.activeOrganizationId ?? null, results)
 
     if (asJSON) return jsonResponse({ destination: route.destination }, { headers: { 'Cache-Control': 'private, no-store' } })
 

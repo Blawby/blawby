@@ -86,8 +86,9 @@ export async function loadPublicShellSource(
   const resolvedLanguage = readPublicOrganizationLanguage(event, db, organization.id, locale ?? sourceLocale, source)
   // The language, the shell rows and the bookable experiences depend on the
   // site alone; they were three sequential round trips on every cold shell.
+  // The language is awaited for its answer: a language the site has not published is not found.
   const [
-    language,
+    ,
     { results: shellResults, indexes: shellIndexes, experiences },
     { consultation: sourceConsultation, can_schedule },
     sourceCompliance,
@@ -137,13 +138,8 @@ export async function loadPublicShellSource(
       localizations,
     }),
     count: shellResults[shellIndexes.locations]?.results?.length ?? 0,
-    platform_messages: language.platform_messages,
   }
   if (locale && locale !== sourceLocale) {
-    if (!language.platform_messages) {
-      throw new HTTPError({ statusCode: 500, statusMessage: 'Published platform locale messages are unavailable' })
-    }
-    payload.platform_messages = language.platform_messages
     // The shell reads the site and its locations; neither carries details,
     // so no definition is in scope here.
     const organizationLocalization = localizations?.find(item => item.resourceType === 'organization' && item.resourceId === organizationId)

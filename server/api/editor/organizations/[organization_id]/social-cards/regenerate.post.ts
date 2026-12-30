@@ -1,7 +1,7 @@
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { advanceOrganizationSocialCardRefresh, regenerateOrganizationSocialCards } from '~/server/utils/social-card'
-import { summarizeSocialCardRefreshResults } from '~/utils/social-card-refresh'
+import { summarizeSocialCardRefreshResults } from '~/server/utils/social-card-refresh'
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 

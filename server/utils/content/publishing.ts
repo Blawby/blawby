@@ -1,3 +1,4 @@
+import { localePath } from '~/utils/tenant-locale-path'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { blogEditorPath } from '~/server/utils/dashboard-links'
 import { HTTPError } from 'nitro';
@@ -26,31 +27,29 @@ import {
   projectLocalizedMediaAlt,
 } from '~/server/utils/public-localization'
 import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
-import { slugifyTitle } from '~/utils/post-slugs'
+import { slugifyTitle } from '~/server/utils/post-slugs'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
-import { normalizeBlogSlug } from '~/utils/blog-editor'
+import { normalizeBlogSlug } from '~/server/utils/blog-editor'
 import { creationDedupeKey, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
-import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries } from '~/server/utils/content/cover'
 import { attachPageQa } from '~/server/utils/location-qa'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { assertPublicOrganizationLanguage } from '~/server/utils/localization'
+import { assertPublicOrganizationLanguage, getPersistedSourceLocale } from '~/server/utils/localization'
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
-import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS } from '~/server/utils/preview-token'
+import { createPreviewToken, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { getPublishedTenantPage } from '~/server/utils/content/pages'
+import { resolvePublishedTenantPageIdentity } from '~/server/utils/content/pages'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { ARTICLE_CATEGORY_SELECT, articleCategoriesQuery, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
-import { renderContentBlocksForLlm } from '~/server/utils/platform-llm'
+import { ARTICLE_CATEGORY_SELECT, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
 import { badRequest, notFound } from '~/server/utils/api-response'
 
 const BLOG_TITLE_MAX = 200
@@ -170,7 +169,7 @@ function normalizeSlugFromTitle(title: string, fallbackPrefix: 'post') {
 function isUniqueConstraintError(err: unknown) {
   const message = String((err as ApiValue)?.message || err || '')
   const normalized = message.replace(/["'`]/g, '')
-  return normalized.includes('content_documents.slug') && normalized.includes('content_documents.locale')
+  return normalized.includes('content_documents.slug')
 }
 
 function assertStringLength(value: string | null | undefined, max: number, field: string) {
@@ -210,21 +209,22 @@ async function normalizeEditorContentBlocks(
   db: D1Database,
   blocks: Array<ContentBlockInput & { id?: string }>,
   scope: { organizationId: string },
-  existing?: ReadonlyMap<string, readonly BlockPlacement[]>,
+  existing: ReadonlyMap<string, readonly BlockPlacement[]>,
 ): Promise<NormalizedEditorBlock[]> {
   await assertLocationGridSupported(db, scope.organizationId, blocks)
   return await Promise.all(blocks.map(async (block): Promise<NormalizedEditorBlock> => {
     if (!block || typeof block !== 'object' || !block.data || typeof block.data !== 'object' || Array.isArray(block.data)) badRequest('Every content block requires an object data payload')
     if (block.type === 'heading' && (typeof block.data.text !== 'string' || !block.data.text.trim())) badRequest('Heading blocks require non-empty data.text')
     const id = block.id ?? crypto.randomUUID()
-    const media = Array.isArray(block.media) ? block.media : []
+    // A block that sends no media keeps the media it has.
+    const media: Array<Partial<BlockPlacement>> = Array.isArray(block.media) ? block.media : [...existing.get(id) ?? []]
     if (block.type === 'image' && media.length > 1) badRequest('Image blocks accept one media asset')
     const placementMedia = media.map((item, index) => {
       const assetId = typeof item?.asset_id === 'string' ? item.asset_id.trim() : ''
       if (!assetId) badRequest(`blocks media[${index}].asset_id is required`)
       return { asset_id: assetId, slot: typeof item.slot === 'string' && item.slot.trim() ? item.slot.trim() : block.type === 'gallery' ? 'gallery' : 'media' }
     })
-    const previous = existing?.get(id) ?? []
+    const previous = existing.get(id) ?? []
     if (placementMedia.length !== previous.length || placementMedia.some((item, index) =>
       item.asset_id !== previous[index]?.asset_id || item.slot !== previous[index]?.slot)) {
       await hydrateMediaPlacementRefs(db, {
@@ -239,23 +239,23 @@ async function normalizeEditorContentBlocks(
   }))
 }
 
-async function contentBlockPlacementQueries(
-  db: DbClient,
+/** The media of those of the blocks that are saved, by block. */
+async function savedBlockPlacements(db: DbClient, organizationId: string, blocks: ReadonlyArray<{ id?: string }>) {
+  const ids = blocks.flatMap(block => block?.id ? [block.id] : [])
+  if (!ids.length) return new Map<string, readonly BlockPlacement[]>()
+  const [saved, media] = await Promise.all([
+    queryAll<{ id: string }>(db, `SELECT id FROM content_blocks WHERE id IN (SELECT value FROM json_each(?))`, [d1JsonStringSet(ids)]),
+    getMediaPlacements(db, { organizationId, ownerType: 'content_block', ownerIds: ids }),
+  ])
+  return new Map<string, readonly BlockPlacement[]>(saved.map(({ id }) => [id, media.get(id) ?? []]))
+}
+
+function contentBlockPlacementQueries(
   blocks: NormalizedEditorBlock[],
   scope: { organizationId: string },
-  now?: string,
-  existing?: ReadonlyMap<string, readonly BlockPlacement[]>,
+  now: string,
+  placements: ReadonlyMap<string, readonly BlockPlacement[]>,
 ) {
-  if (!blocks.length) return []
-  const placements = existing ?? await readExistingPlacements()
-  async function readExistingPlacements() {
-    const ids = blocks.map(block => block.id)
-    const [saved, media] = await Promise.all([
-      queryAll<{ id: string }>(db, `SELECT id FROM content_blocks WHERE id IN (SELECT value FROM json_each(?))`, [d1JsonStringSet(ids)]),
-      getMediaPlacements(db, { organizationId: scope.organizationId, ownerType: 'content_block', ownerIds: ids }),
-    ])
-    return new Map(saved.map(({ id }) => [id, media.get(id) ?? []]))
-  }
   const queries: BatchQuery[] = []
   for (const block of blocks) {
     const bySlot = new Map<string, Array<{ asset_id: string }>>()
@@ -300,12 +300,14 @@ export async function prepareTenantBlogContentBlocks(
   blocks: Array<ContentBlockInput & { id?: string }>,
   organizationId: string,
   now = new Date().toISOString(),
+  saved?: ReadonlyMap<string, readonly BlockPlacement[]>,
 ) {
-  const normalizedBlocks = await normalizeEditorContentBlocks(db, blocks, { organizationId })
   const placementScope = { organizationId }
+  const existing = saved ?? await savedBlockPlacements(db, organizationId, blocks)
+  const normalizedBlocks = await normalizeEditorContentBlocks(db, blocks, placementScope, existing)
   return {
     blocks: normalizedBlocks,
-    placementQueries: await contentBlockPlacementQueries(db, normalizedBlocks, placementScope, now),
+    placementQueries: contentBlockPlacementQueries(normalizedBlocks, placementScope, now, existing),
   }
 }
 
@@ -321,15 +323,6 @@ function renderCanonicalBlogBody(blocks: Array<ContentBlockInput & { id?: string
 
 function attachPublished(record: ApiRecord, published: boolean) {
   return { ...record, published }
-}
-
-async function normalizeCanonicalBlogBlocks(
-  db: D1Database,
-  input: Pick<PlatformBlogCreateInput, 'blocks'>,
-  scope: { organizationId: string },
-) {
-  if (!Array.isArray(input.blocks) || !input.blocks.length) badRequest('blocks are required')
-  return await normalizeEditorContentBlocks(db, input.blocks, scope)
 }
 
 export interface ContentReviewContext { orgSlug: string; publicOrigin: string | null }
@@ -352,7 +345,7 @@ async function contentReviewUrls(
   let previewUrl: string | null = null
   if (!publicUrl && publicPath) {
     if (!env?.PREVIEW_SECRET) throw new HTTPError({ statusCode: 500, statusMessage: 'Preview signing is not configured' })
-    const token = await createPreviewToken(env.PREVIEW_SECRET, organizationId, Date.now() + PREVIEW_TOKEN_TTL_MS)
+    const token = await createPreviewToken(env.PREVIEW_SECRET, organizationId)
     previewUrl = `${publicPath}?${PREVIEW_TOKEN_QUERY}=${encodeURIComponent(token)}`
   }
 
@@ -367,12 +360,12 @@ async function contentReviewUrls(
 }
 
 const ARTICLE_SITE_COLUMNS = `o.slug AS editor_slug, o.subdomain AS editor_subdomain, o.name AS editor_name,
-  o.theme_id AS editor_theme, json_extract(o.settings_json, '$.config.palette') AS editor_palette,
+  o.theme_id AS editor_theme,
   CASE WHEN ${publicTenantVisibilitySql('o', false)} THEN
     (SELECT d.domain FROM organization_domains d WHERE d.organization_id = o.id AND d.role = 'canonical' AND d.status = 'active')
   END AS editor_domain`
 
-type ArticleSite = { editor_slug: string; editor_subdomain: string | null; editor_name: string; editor_theme: string | null; editor_palette: string | null; editor_domain: string | null }
+type ArticleSite = { editor_slug: string; editor_subdomain: string | null; editor_name: string; editor_theme: string | null; editor_domain: string | null }
 
 function articleSiteContext(site: ArticleSite, env?: CloudflareEnv): ContentReviewContext | undefined {
   if (!env) throw new Error('CloudflareEnv is required to resolve tenant organization context')
@@ -397,6 +390,9 @@ function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 
   if (unknown) badRequest(unknown + ' is not writable through article ' + operation)
   if ('visibility' in input && input.visibility !== undefined && !['listed', 'unlisted'].includes(String(input.visibility))) badRequest('visibility must be listed or unlisted')
   if (input.title !== undefined) assertStringLength(input.title, BLOG_TITLE_MAX, 'title')
+  // A form with the field emptied has none.
+  if (input.excerpt === '') input.excerpt = null
+  if (input.seo_keywords === '') input.seo_keywords = null
   if (input.excerpt !== undefined) assertStringLength(input.excerpt ?? null, BLOG_EXCERPT_MAX, 'excerpt')
   if (input.seo_keywords !== undefined) assertStringLength(input.seo_keywords ?? null, BLOG_SEO_KEYWORDS_MAX, 'seo_keywords')
 }
@@ -434,7 +430,7 @@ export async function listPublishedArticles(db: DbClient, env: CloudflareEnv, or
   await assertPublicOrganizationLanguage(db, organizationId, locale)
   const sql = `
     SELECT
-      root.id, p.title, p.slug, p.summary AS excerpt, (root.metadata_json ->> '$.collection') AS collection,
+      root.id, p.title, root.slug, p.summary AS excerpt, (root.metadata_json ->> '$.collection') AS collection,
       ${ARTICLE_CATEGORY_SELECT}, p.seo_keywords,
       root.published_at, p.updated_at, root.sort_order, ${COVER_SELECT}
     FROM content_documents root
@@ -466,7 +462,7 @@ export async function listArticleCollectionRepresentations(env: CloudflareEnv, d
  * collection's name alone.
  */
 export async function getArticleCollectionIndex(db: DbClient, organizationId: string, collection: ArticleCollection, locale: string) {
-  const page = await getPublishedTenantPage(db, organizationId, ARTICLE_COLLECTIONS[collection].pathPrefix, locale)
+  const page = await resolvePublishedTenantPageIdentity(db, organizationId, ARTICLE_COLLECTIONS[collection].pathPrefix, locale)
   return page ? { title: page.title, summary: page.summary } : null
 }
 
@@ -612,14 +608,6 @@ export async function listBlogPosts(
 
 const articleDocumentId = { sql: '(SELECT COALESCE(by_id, by_slug) FROM article_ref WHERE by_id IS NULL OR by_slug IS NULL OR by_id = by_slug)' }
 
-export function blogPostCategoriesQuery(identifier: string, organization: { sql: string }): BatchQuery {
-  const article = articleIdentityQuery(identifier, organization)
-  const categories = articleCategoriesQuery(organization, {
-    sql: `(SELECT COALESCE(json_extract(p.metadata_json, '$.collection'), 'blog') FROM content_documents p WHERE p.id = ${articleDocumentId.sql})`,
-  })
-  return { query: `WITH article_ref AS (${article.query}) ${categories.query}`, params: article.params }
-}
-
 export function prepareBlogPost(identifier: string, organization: string | { sql: string }) {
   const identity = articleIdentityQuery(identifier, organization)
   const documentId = articleDocumentId
@@ -643,17 +631,16 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
   async function read(rows: D1Result[], env?: CloudflareEnv) {
     const { article, document, rawBlocks, blocks } = readBlogSnapshot(rows)
     const { organization_id, kind: _kind, row_role: _rowRole, root_id: _rootId, locale: _locale, editor_slug, editor_subdomain,
-      editor_name, editor_theme, editor_palette, editor_domain, ...post } = article
-    const context = articleSiteContext({ editor_slug, editor_subdomain, editor_name, editor_theme, editor_palette, editor_domain }, env)
+      editor_name, editor_theme, editor_domain, ...post } = article
+    const context = articleSiteContext({ editor_slug, editor_subdomain, editor_name, editor_theme, editor_domain }, env)
     const surface = resolvePublicSite({ themeId: editor_theme }).slug
     return {
       ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(post, Boolean(post.published_at)))),
         typeof post.slug === 'string' && post.slug ? tenantBlogPostPath(post.slug, articleCollectionOf(post.collection)) : null, String(organization_id), context, env),
       author: articleAuthor(post),
-      body: renderContentBlocksToMarkdown(rawBlocks),
+      get body() { return renderContentBlocksToMarkdown(rawBlocks) },
       content_document: { document, blocks },
       editor_surface: surface,
-      editor_colors: surface === 'platform' ? null : resolveSitePalette(editor_palette == null ? undefined : parseSitePalette(JSON.parse(editor_palette))).light,
       editor_organization_name: editor_name,
     }
   }
@@ -675,39 +662,6 @@ export async function getBlogPost(db: DbClient, postIdOrSlug: string, organizati
   return editor.read(await executeBatch(db, editor.queries, { operation: 'Read an article and its editor' }), env)
 }
 
-async function getPublicOrganizationBlogPost(db: DbClient, organizationId: string, collection: ArticleCollection, slug: string, env: CloudflareEnv, previewAuthorized = false) {
-  const post = await queryFirst<ApiRecord>(db, `
-    SELECT
-      p.id, p.title, p.slug, p.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, p.seo_keywords, p.visibility,
-      p.published_at, p.created_at, p.updated_at,
-      p.site_author_id, a.name AS author_name, a.image AS author_image,
-      ${COVER_SELECT}
-    FROM content_documents p
-    ${articleAuthorJoinSql('p')}
-    ${coverJoinSql('p')}
-    ${articleCategoryJoinSql('p')}
-    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
-      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
-    LIMIT 1
-  `, [slug, organizationId, collection])
-
-  if (!post) return null
-
-  const loadedBlocks = await getContentBlocksForDocument(db, String(post.id))
-  if (!loadedBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Blog content document is missing' })
-  const articlePath = tenantBlogPostPath(slug, collection)
-  const contentBlocks = await attachPageQa(db, organizationId, articlePath, loadedBlocks)
-  const socialMedia = (await loadPublicSocialMedia(db, organizationId, 'content_document', [String(post.id)])).get(String(post.id))
-  const { site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = post
-  return {
-    ...attachArticleCategory(attachCoverMedia({ ...postRecord, blocks: contentBlocks,
-      body: renderContentBlocksForLlm(contentBlocks) })),
-    media: socialMedia?.media ?? [],
-    social_image: socialMedia?.social_image ?? null,
-    author: articleAuthor(post),
-  }
-}
-
 /**
  * One published article of a collection, by slug, in the locale asked for —
  * the read behind every article page on every site. An article is found
@@ -722,61 +676,56 @@ export async function getPublishedBlogPost(
   env: CloudflareEnv,
   previewAuthorized = false,
 ) {
-  const pathOf = (articleSlug: string) => tenantBlogPostPath(articleSlug, collection)
-  if (locale === await getSourceLocale(db, organizationId)) {
-    const post = await getPublicOrganizationBlogPost(db, organizationId, collection, slug, env, previewAuthorized)
-    if (!post || typeof post.id !== 'string') return post
-    // The page renders blocks. The Markdown body is for the Markdown
-    // and LLM mirrors; in the page payload it doubled the MCP reference (824 KB).
-    const { body: _body, ...article } = post
-    return {
-      ...article,
-      locale_representations: await listPublicLocaleRepresentations(env, db, {
-        organizationId,
-        sourcePath: pathOf(slug),
-        documentId: post.id,
-      }),
-    }
-  }
+  const sourceLocale = await getPersistedSourceLocale(db, organizationId)
+  const localizations = locale === sourceLocale.locale ? null : await loadExactPublicLocalizations(env, db, organizationId, locale)
+  const post = await queryFirst<ApiRecord & { id: string; article_id: string }>(db, `
+    SELECT
+      d.id, p.id AS article_id, d.title, p.slug, d.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, d.seo_keywords, p.visibility,
+      p.published_at, p.created_at, d.updated_at,
+      p.site_author_id, a.name AS author_name, a.image AS author_image,
+      ${COVER_SELECT}
+    FROM content_documents p
+    JOIN content_documents d ON ${localizations
+      ? "d.root_id = p.id AND d.row_role = 'representation' AND d.organization_id = p.organization_id AND d.locale = ?"
+      : 'd.id = p.id'}
+    ${articleAuthorJoinSql('p')}
+    ${coverJoinSql('p')}
+    ${articleCategoryJoinSql('p')}
+    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
+      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
+    LIMIT 1
+  `, [...(localizations ? [locale] : []), slug, organizationId, collection])
+  if (!post) return null
 
-  const localizations = await loadExactPublicLocalizations(env, db, organizationId, locale)
-  const row = await queryFirst<{ id: string; root_id: string; title: string | null; summary: string | null;
-    seo_keywords: string | null;
-    source_slug: string; updated_at: string }>(db, `
-    SELECT d.id, d.root_id, d.title, d.summary, d.seo_keywords,
-           d.updated_at, root.slug AS source_slug
-      FROM content_documents d JOIN content_documents root ON root.id = d.root_id
-     WHERE d.organization_id = ? AND d.locale = ? AND d.path = ? AND d.row_role = 'representation'
-       AND root.kind = 'article' AND root.row_role = 'root' AND (root.metadata_json ->> '$.collection') = ?
-       ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1
-  `, [organizationId, locale, pathOf(slug), collection])
-  if (!row) return null
-  const canonical = await getPublicOrganizationBlogPost(db, organizationId, collection, row.source_slug, env, previewAuthorized)
-  if (!canonical) return null
-  const [outlineBlocks, social] = await Promise.all([
-    getContentBlocksForDocument(db, row.id),
-    loadPublicSocialMedia(db, organizationId, 'content_document', [row.id]),
+  const { article_id, site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = attachCoverMedia(post)
+  const article = attachArticleCategory(postRecord)
+  const sourcePath = tenantBlogPostPath(slug, collection)
+  const [outlineBlocks, social, locale_representations, localizedArticles] = await Promise.all([
+    getContentBlocksForDocument(db, post.id),
+    loadPublicSocialMedia(db, organizationId, 'content_document', [post.id]),
+    listPublicLocaleRepresentations(env, db, { organizationId, sourcePath, documentId: article_id, sourceLocale }),
+    localizations ? localizeArticleCategories(env, db, organizationId, locale, [article], localizations) : [article],
   ])
-  if (!outlineBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Documentation content document is missing' })
-  const contentBlocks = (await attachPageQa(db, organizationId, pathOf(row.source_slug), outlineBlocks, locale))
-    .map(block => ({ ...block, media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations) }))
-  const { body: _canonicalBody, ...canonicalArticle } = canonical
-  return { ...canonicalArticle, id: row.id, title: row.title, excerpt: row.summary, slug,
-    seo_keywords: row.seo_keywords,
-    category: (await localizeArticleCategories(env, db, organizationId, locale, [canonical]))[0]!.category,
-    updated_at: row.updated_at,
-    blocks: contentBlocks,
-    media: projectLocalizedMediaAlt(social.get(row.id)?.media ?? [], localizations),
-    social_image: social.get(row.id)?.social_image ?? null,
-    locale_representations: await listPublicLocaleRepresentations(env, db, { organizationId,
-      sourcePath: pathOf(row.source_slug), documentId: row.root_id }),
+  if (!outlineBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Article content is unavailable' })
+  const blocks = await attachPageQa(db, organizationId, sourcePath, outlineBlocks, localizations ? locale : undefined)
+  const socialMedia = social.get(post.id)
+  const media = socialMedia?.media ?? []
+  return {
+    ...localizedArticles[0]!,
+    author: articleAuthor(post),
+    blocks: localizations ? blocks.map(block => ({ ...block,
+      media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations),
+    })) : blocks,
+    media: localizations ? projectLocalizedMediaAlt(media, localizations) : media,
+    social_image: socialMedia?.social_image ?? null,
+    locale_representations,
   }
 }
 
 /**
- * Creates a draft article. Publication is `updateBlogLifecycle`'s alone. The
- * idempotency key makes a repeat of the same request return the article it
- * made; a different request under the key conflicts; a deleted one is gone.
+ * Creates an article as a draft. The idempotency key makes a repeat of the
+ * same request return the article it made; a different request under the key
+ * is refused with that article and its revision; a deleted one is gone.
  */
 export async function createBlogPost(
   db: D1Database,
@@ -798,15 +747,14 @@ export async function createBlogPost(
   const replay = async () => {
     const record = await readCreationRecord(db, dedupeKey)
     if (!record) return null
-    if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different article' })
-    const existing = await queryFirst<{ id: string }>(db, "SELECT id FROM content_documents WHERE id = ? AND kind = 'article' AND row_role = 'root'", [record.entityId])
+    const existing = await queryFirst<{ id: string; updated_at: string }>(db, "SELECT id, updated_at FROM content_documents WHERE id = ? AND kind = 'article' AND row_role = 'root'", [record.entityId])
     if (!existing) throw new HTTPError({ statusCode: 410, statusMessage: 'The article this idempotency_key created has been deleted; it is not created again' })
+    if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different article', data: { code: 'ARTICLE_ALREADY_CREATED', ...existing } })
     await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: record.entityId }, actorId })
     return await createdArticleResult(db, record.entityId, organizationId, env)
   }
   const earlier = await replay()
   if (earlier) return earlier
-  const placementScope = { organizationId }
   const id = crypto.randomUUID()
   const now = new Date().toISOString()
   let collection: ArticleCollection
@@ -819,10 +767,12 @@ export async function createBlogPost(
     await validateSiteAuthor(db, organizationId, article.site_author_id)
     collection = articleCollectionOf(article.collection)
     customSlug = typeof article.slug === 'string' && article.slug.trim() ? normalizeBlogSlug(article.slug) : null
-    canonicalBlocks = await normalizeCanonicalBlogBlocks(db, article, placementScope)
+    if (!Array.isArray(article.blocks)) badRequest('blocks are required')
+    const prepared = await prepareTenantBlogContentBlocks(db, article.blocks, organizationId, now)
+    canonicalBlocks = prepared.blocks
     additionalQueriesAfter = [
       ...(article.category_id === undefined ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: id, collection, categoryId: article.category_id })]),
-      ...await contentBlockPlacementQueries(db, canonicalBlocks, placementScope, now),
+      ...prepared.placementQueries,
       ...await documentCoverQueries(db, { organizationId, documentId: id, assetId: article.cover_asset_id, now }),
       organizationEventQuery({ organizationId, actorId, eventType: 'article.created', entityType: 'article', entityId: id,
         metadata: { request_hash: requestHash, evidence_basis: 'persisted_change', public_visibility: 'unverified' }, dedupeKey }),
@@ -867,7 +817,7 @@ async function createdArticleResult(db: DbClient, id: string, organizationId: st
     success: true,
     id,
     slug: post.slug,
-    published_at: null,
+    published_at: post.published_at,
     admin_edit_url: post.admin_edit_url,
     edit_url: post.edit_url,
     public_path: post.public_path,
@@ -897,11 +847,11 @@ export async function updateBlogLifecycle(
   if (source.status !== 'draft' && source.status !== 'published') throw new Error('Article has an invalid publication status')
   if (source.status === 'published') return { id: source.id, status: 'published', published_at: source.published_at, updated_at: source.updated_at, changed: false }
   if (source.updated_at !== input.updated_at) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   }
   // A published article is always in a category: its index, sidebar and breadcrumb are built from them.
   const categorized = await queryFirst<{ category_id: string }>(db, 'SELECT category_id FROM article_category_articles WHERE article_id = ?', [source.id])
-  if (!categorized) badRequest('Choose a category before publishing (category_id)')
+  if (!categorized) badRequest('Choose a category before publishing.')
   const committedAt = new Date(Math.max(Date.now(), Date.parse(source.updated_at) + 1)).toISOString()
   const [result] = await executeBatch(db, [{ query: `UPDATE content_documents SET
     published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?),
@@ -913,7 +863,7 @@ export async function updateBlogLifecycle(
     metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' }, onlyIfPreviousChangedOneRow: true }),
   publicResourceCacheInvalidationQuery(organizationId, 'article-publication')])
   if (Number(result?.meta.changes ?? 0) !== 1) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   }
   return { id: source.id, status: 'published', published_at: source.published_at ?? committedAt, updated_at: committedAt, changed: true }
 }
@@ -941,20 +891,20 @@ export async function updateBlogPost(
   if (input.blocks !== undefined && !input.updated_at) badRequest('updated_at is required with blocks')
   if (input.status !== undefined && !input.updated_at) badRequest('updated_at is required with status')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer' })
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   }
   const effectiveCollection = articleCollectionOf(input.collection === undefined ? current.collection : input.collection)
   // Its category belongs to its collection, so moving an article to the other
   // collection names the category it goes into there.
   if (effectiveCollection !== articleCollectionOf(current.collection) && input.category_id === undefined) {
-    badRequest(`Moving an article to ${effectiveCollection} needs a category_id from ${effectiveCollection}`)
+    badRequest(`Choose a category in ${ARTICLE_COLLECTIONS[effectiveCollection].label} before moving this article there.`)
   }
   const categoryMembership = input.category_id === undefined || input.category_id === current.category_id ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: postId, collection: effectiveCollection, categoryId: input.category_id })]
   const placementScope = { organizationId }
   const media = new Map(blocks.map(block => [block.id, block.media]))
   const normalizedBlocks = input.blocks === undefined ? undefined : await normalizeEditorContentBlocks(db, input.blocks, placementScope, media)
   const now = new Date().toISOString()
-  const placementQueries = normalizedBlocks === undefined ? [] : await contentBlockPlacementQueries(db, normalizedBlocks, placementScope, now, media)
+  const placementQueries = normalizedBlocks === undefined ? [] : contentBlockPlacementQueries(normalizedBlocks, placementScope, now, media)
   const coverQueries = await documentCoverQueries(db, { organizationId, documentId: postId, assetId: input.cover_asset_id, now, current: typeof current.cover_asset_id === 'string' ? current.cover_asset_id : null })
   let blocksChanged = false
   if (normalizedBlocks !== undefined) {
@@ -1020,17 +970,12 @@ export async function updateBlogPost(
     const representations = await queryAll<{ id: string; locale: string }>(db,
       "SELECT id, locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
       [organizationId, postId])
+    // Translations are addressed by this article's slug, so they move with it.
     routeQueries.push(assertRepresentationCountQuery(postId, now, representations.length))
-    for (const rep of representations) {
-      routeQueries.push({
-        query: 'UPDATE content_documents SET slug = ?, path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
-        params: [nextSlug, newArticlePath, now, actorId, rep.id, organizationId],
-      })
-    }
     if (current.status === 'published') {
       const pairs: SlugRenamePair[] = [
         { locale: document.locale, oldPath: oldArticlePath, newPath: newArticlePath },
-        ...representations.map(rep => ({ locale: rep.locale, oldPath: `/${rep.locale}${oldArticlePath}`, newPath: `/${rep.locale}${newArticlePath}` })),
+        ...representations.map(rep => ({ locale: rep.locale, oldPath: localePath(oldArticlePath, rep.locale), newPath: localePath(newArticlePath, rep.locale) })),
       ]
       routeQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
     }
@@ -1052,7 +997,7 @@ export async function updateBlogPost(
     }
     const post = await getBlogPost(db, postId, organizationId, env)
     if (!changed && post.updated_at !== document.updated_at) {
-      throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer' })
+      throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
     }
     // Title, excerpt and cover are drawn on the card. An unchanged retry still
     // finishes a card refresh that may have failed after an earlier edit
@@ -1066,7 +1011,7 @@ export async function updateBlogPost(
     return { success: true, changed, admin_edit_url: post.admin_edit_url, edit_url: post.edit_url,
       public_path: post.public_path, public_url: post.public_url, preview_url: post.preview_url, post }
   } catch (error) {
-    if (isUniqueConstraintError(error)) badRequest('Slug already in use')
+    if (isUniqueConstraintError(error)) throw new HTTPError({ statusCode: 400, statusMessage: 'Slug already in use', data: { code: 'SLUG_IN_USE', field: 'slug' } })
     if (orderQueries.length && /NOT NULL constraint failed: content_documents\.updated_at/.test(String(error))) {
       throw new HTTPError({ statusCode: 409, statusMessage: `The ${effectiveCollection} changed while this article was being placed; reload and try again`, cause: error })
     }

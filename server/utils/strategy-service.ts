@@ -57,6 +57,11 @@ export async function readStrategy(env: CloudflareEnv, db: DbClient, organizatio
   return strategyFromSubscription(found?.subscription ?? null, Boolean(agreement))
 }
 
+/** The strategy service as the business agreed to it: the catalog price the consent stated, which `strategyPrice` requires Stripe to charge. */
+export function strategyFromAgreement(agreement: { agreed_at: string } | undefined) {
+  return agreement ? { amount: SERVICE_PRICES.strategy.monthly, currency: 'USD', interval: 'month', since: agreement.agreed_at } : null
+}
+
 export function strategyFromSubscription(subscription: Stripe.Subscription | null, agreement: boolean): StrategyService | null {
   const item = subscription ? strategyItem(subscription) : null
   if (!item) {

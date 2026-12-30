@@ -1,16 +1,16 @@
-import { useMemoize } from '@vueuse/core'
-import { platformText } from '~/shared/platform-locales'
+import { memoize } from './memoize'
+import { platformText } from './platform-locales.ts'
+import { PRODUCT_KINDS } from './product-kinds.ts'
 import { PRODUCT_LIMITS } from './product-limits.ts'
-import { staySafetyDetailFields, staySafetyFields, STAY_SAFETY_DETAIL_KEYS } from './stay-safety.ts'
+import { staySafetyDetailFields, staySafetyFields, staySafetyDetailKeys } from './stay-safety.ts'
 import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 
-/** Named product facts shared by validation, CMS, MCP, localization and templates. */
-export const PRODUCT_KINDS = ['dish', 'experience', 'service', 'stay', 'table', 'item'] as const
 
-export function editableProductKinds(kind?: ProductKind) {
-  return PRODUCT_KINDS.filter(value => kind === undefined || (value === 'stay') === (kind === 'stay'))
+/** The types a product may become: the ones its business's vertical offers (`VERTICAL_PRODUCT_KINDS`), a place to stay staying one. */
+export function editableProductKinds(kind: ProductKind, offered: readonly ProductKind[]) {
+  return offered.filter(value => (value === 'stay') === (kind === 'stay'))
 }
-export const productKindLabels = useMemoize((locale: string = 'en') => ({ dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'), experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'), service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'), stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'), table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'), item: platformText(locale, 'cms_metadata.registry.physical_item_9768ab') } as const), { getKey: (locale: string = 'en') => locale })
+export const productKindLabels = memoize((locale: string = 'en') => ({ dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'), experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'), service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'), stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'), table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'), item: platformText(locale, 'cms_metadata.registry.physical_item_9768ab') } as const), { getKey: (locale: string = 'en') => locale })
 export type ProductKind = typeof PRODUCT_KINDS[number]
 /** The recognizable kind choices used by the CMS. */
 export const PRODUCT_KIND_ICONS = {
@@ -46,7 +46,7 @@ export interface ProductDetailField {
   kinds: readonly ProductKind[]
 }
 /** Public house rules. A missing choice means the host has not said. */
-export const stayHouseRuleToggles = useMemoize((locale: string = 'en') => ({
+export const stayHouseRuleToggles = memoize((locale: string = 'en') => ({
   pets_allowed: { name: platformText(locale, 'cms_metadata.registry.pets_allowed_855f4b'), description: platformText(locale, 'cms_metadata.registry.let_guests_know_if_they_can_bring_pets_0570bc'), allowedLabel: platformText(locale, 'cms_metadata.registry.pets_allowed_855f4b'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_pets_6308a8'), value_type: 'boolean', kinds: ['stay'] },
   events_allowed: { name: platformText(locale, 'cms_metadata.registry.events_allowed_f55f24'), description: platformText(locale, 'cms_metadata.registry.whether_guests_may_host_events_at_the_property_f6fbc7'), allowedLabel: platformText(locale, 'cms_metadata.registry.events_allowed_f55f24'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_events_2197f6'), value_type: 'boolean', kinds: ['stay'] },
   smoking_allowed: { name: platformText(locale, 'cms_metadata.registry.smoking_vaping_e_cigarettes_allowed_92fd8f'), description: platformText(locale, 'cms_metadata.registry.whether_guests_may_smoke_or_vape_at_the_property_0348f6'), allowedLabel: platformText(locale, 'cms_metadata.registry.smoking_vaping_and_e_cigarettes_allowed_bbc0ec'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_smoking_vaping_or_e_cigarettes_f968d4'), value_type: 'boolean', kinds: ['stay'] },
@@ -55,10 +55,10 @@ export const stayHouseRuleToggles = useMemoize((locale: string = 'en') => ({
 } as const), { getKey: (locale: string = 'en') => locale })
 export const STAY_QUIET_HOUR_TIMES = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`)
 
-const detailFields = useMemoize((locale: string = 'en') => ({
+const detailFields = memoize((locale: string = 'en') => ({
   pricing_note: { name: platformText(locale, 'cms.price_wording'), description: platformText(locale, 'cms_metadata.registry.an_explicitly_stated_price_such_as_market_price_use_only_when_no_2c94b7'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
   tagline: { name: platformText(locale, 'cms.short_introduction'), description: platformText(locale, 'cms_metadata.registry.a_short_sentence_shown_below_the_product_title_3bca29'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
-  featured: { name: platformText(locale, 'site.posts.featured'), description: platformText(locale, 'cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993'), value_type: 'boolean', kinds: PRODUCT_KINDS },
+  featured: { name: platformText(locale, 'site.posts.featured'), description: platformText(locale, 'cms.featured_description'), value_type: 'boolean', kinds: PRODUCT_KINDS },
   dietary_notes: { icon: 'i-lucide-leaf', name: platformText(locale, 'cms_metadata.registry.dietary_information_edf9fa'), description: platformText(locale, 'cms_metadata.registry.merchant_stated_dietary_facts_displayed_with_a_dish_66837c'), value_type: 'list.single_line_text', kinds: ['dish'] },
   allergens: { icon: 'i-lucide-triangle-alert', name: platformText(locale, 'cms_metadata.registry.allergens_7e0b7d'), description: platformText(locale, 'cms_metadata.registry.allergens_the_merchant_states_this_dish_contains_fd02eb'), value_type: 'list.single_line_text', kinds: ['dish'] },
   ingredients: { icon: 'i-lucide-carrot', name: platformText(locale, 'cms_metadata.registry.ingredients_87675d'), description: platformText(locale, 'cms_metadata.registry.ingredients_shown_in_the_dish_details_4f97f0'), value_type: 'list.single_line_text', kinds: ['dish'] },
@@ -86,12 +86,12 @@ export type ProductDetailKey = keyof ReturnType<typeof detailFields>
 /** The additional sections of a home's Description; its introduction is Product.description. */
 export const STAY_DESCRIPTION_DETAIL_KEYS = ['your_property', 'guest_access', 'interaction_with_guests', 'other_details_to_note'] as const satisfies readonly ProductDetailKey[]
 export const STAY_LOCATION_DETAIL_KEYS = ['neighborhood_description', 'getting_around'] as const satisfies readonly ProductDetailKey[]
-export const STAY_HOUSE_RULE_DETAIL_KEYS = [...Object.keys(stayHouseRuleToggles()) as Array<keyof ReturnType<typeof stayHouseRuleToggles>>, 'quiet_hours_start', 'quiet_hours_end', 'house_rules'] as const satisfies readonly ProductDetailKey[]
-const STAY_FOCUSED_DETAIL_KEYS: ReadonlySet<string> = new Set([...STAY_DESCRIPTION_DETAIL_KEYS, ...STAY_HOUSE_RULE_DETAIL_KEYS, ...STAY_LOCATION_DETAIL_KEYS, ...STAY_SAFETY_DETAIL_KEYS])
-export function isStayFocusedDetail(key: string): boolean { return STAY_FOCUSED_DETAIL_KEYS.has(key) }
-export const allProductDetailFields = useMemoize((locale: string = 'en'): readonly ProductDetailField[] => (Object.entries(detailFields(locale)).map(([key, { service_name: _service, ...field }]: [string, ReturnType<typeof detailFields>[keyof ReturnType<typeof detailFields>] & { service_name?: string }]) => ({ ...field, id: key, key: key as ProductDetailKey, localizable: 'localizable' in field ? field.localizable : field.value_type !== 'boolean', validations: 'validations' in field ? field.validations : {} }))), { getKey: (locale: string = 'en') => locale })
+export const stayHouseRuleDetailKeys = memoize((): readonly ProductDetailKey[] => [...Object.keys(stayHouseRuleToggles()) as Array<keyof ReturnType<typeof stayHouseRuleToggles>>, 'quiet_hours_start', 'quiet_hours_end', 'house_rules'], { getKey: () => 'en' })
+const stayFocusedDetailKeys = memoize((): ReadonlySet<string> => new Set([...STAY_DESCRIPTION_DETAIL_KEYS, ...stayHouseRuleDetailKeys(), ...STAY_LOCATION_DETAIL_KEYS, ...staySafetyDetailKeys()]), { getKey: () => 'en' })
+export function isStayFocusedDetail(key: string): boolean { return stayFocusedDetailKeys().has(key) }
+export const allProductDetailFields = memoize((locale: string = 'en'): readonly ProductDetailField[] => (Object.entries(detailFields(locale)).map(([key, { service_name: _service, ...field }]: [string, ReturnType<typeof detailFields>[keyof ReturnType<typeof detailFields>] & { service_name?: string }]) => ({ ...field, id: key, key: key as ProductDetailKey, localizable: 'localizable' in field ? field.localizable : field.value_type !== 'boolean', validations: 'validations' in field ? field.validations : {} }))), { getKey: (locale: string = 'en') => locale })
 /** A legal practice area names the shared consultation fields in a law office's words. */
-const serviceDetailNames = useMemoize((locale: string = 'en'): Partial<Record<ProductDetailKey, string>> => (Object.fromEntries(Object.entries(detailFields(locale)).flatMap(([key, field]) => 'service_name' in field ? [[key, field.service_name]] : []))), { getKey: (locale: string = 'en') => locale })
+const serviceDetailNames = memoize((locale: string = 'en'): Partial<Record<ProductDetailKey, string>> => (Object.fromEntries(Object.entries(detailFields(locale)).flatMap(([key, field]) => 'service_name' in field ? [[key, field.service_name]] : []))), { getKey: (locale: string = 'en') => locale })
 export const PRICING_NOTE_HANDLE = 'pricing_note'
 export const EXPERIENCE_ATTRIBUTE_HANDLES = { tagline: 'tagline', meetingPoint: 'meeting_point', includedItems: 'included_items', whatToBring: 'what_to_bring' } as const
 export function productDetailFields(kind: ProductKind, locale = 'en'): ProductDetailField[] {
@@ -121,8 +121,16 @@ export function validateProductDetails(kind: ProductKind, value: unknown, locali
   return result
 }
 
-/** The canonical detail update: replacement by default, or an explicit focused merge. */
-export function patchProductDetails(kind: ProductKind, current: ProductDetails, patch?: ProductDetailsPatch, mode?: 'merge' | 'replace'): ProductDetails {
+/** The filled-in details another kind has no field for: a change to that kind removes them in the same write. */
+export function detailsOutsideKind(kind: ProductKind, details: ProductDetails): ProductDetailKey[] {
+  const fields = new Set(productDetailFields(kind).map(field => field.key))
+  return (Object.keys(details) as ProductDetailKey[]).filter(key => !fields.has(key))
+}
+
+/** The canonical detail update: replacement by default, or an explicit focused merge. Under a new kind, only its own details are kept. */
+export function patchProductDetails(kind: ProductKind, saved: ProductDetails, patch?: ProductDetailsPatch, mode?: 'merge' | 'replace'): ProductDetails {
+  const current = { ...saved }
+  for (const key of detailsOutsideKind(kind, saved)) Reflect.deleteProperty(current, key)
   if (mode !== undefined && mode !== 'merge' && mode !== 'replace') throw new ProductDetailError('details_mode must be merge or replace')
   if (patch === undefined) {
     if (mode !== undefined) throw new ProductDetailError('details_mode requires details')

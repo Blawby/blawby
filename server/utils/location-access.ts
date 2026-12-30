@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro';
 
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { getAuthSession, type CloudflareEnv } from '~/server/utils/auth'
+import { getAuthSession, type CloudflareEnv, type DashboardAuthRead } from '~/server/utils/auth'
 import { queryFirst, type DbClient } from '~/server/db'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { assertLocationAccess, assertOrganizationWideAccess, assertProductAccess, memberAccessPrincipal, resolveMembership, resolveOrganizationMembership, type ResolvedMembership } from '~/server/utils/member-access'
@@ -104,12 +104,12 @@ export async function requireLocationAccess(event: H3Event, organizationId: stri
   return { env, db, session, organization, location }
 }
 
-export async function organizationSession(event: H3Event) {
+export async function organizationSession(event: H3Event, document?: DashboardAuthRead) {
   const env = cloudflareEnv(event)
   const db = env.DB
   if (!db) throw new HTTPError({ statusCode: 500, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } })
 
-  const session = await getAuthSession(event, env)
+  const session = await getAuthSession(event, env, { document })
   if (!session?.user?.id) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
 
   return { env, db, session }
@@ -147,11 +147,7 @@ export async function requireProductAccess(event: H3Event, organizationId: strin
 export async function requireRequestedOrganizationWideAccess(event: H3Event, explicitOrganizationId?: string | null) {
   if (explicitOrganizationId) return requireOrganizationAccess(event, explicitOrganizationId)
 
-  const context = await getDashboardContext(event, { requireOrganization: true })
-  if (!context.organization) {
-    throw new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
-  }
-  await assertOrganizationWideAccess(context.db, memberAccessPrincipal(context.organization, { env: context.env }))
+  const context = await getDashboardContext(event)
   return {
     env: context.env,
     db: context.db,
@@ -168,10 +164,7 @@ export async function requireRequestedOrganizationWideAccess(event: H3Event, exp
 export async function requireRequestedLocationAccess(event: H3Event, locationId: string, explicitOrganizationId?: string | null) {
   if (explicitOrganizationId) return requireLocationAccess(event, explicitOrganizationId, locationId)
 
-  const context = await getDashboardContext(event, { requireOrganization: true })
-  if (!context.organization) {
-    throw new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
-  }
+  const context = await getDashboardContext(event)
   await assertLocationAccess(context.db, {
     ...memberAccessPrincipal(context.organization, { env: context.env }),
     locationId,

@@ -1,47 +1,8 @@
-import {defineHandler,HTTPError} from 'nitro'
+import {defineHandler} from 'nitro'
 import {getQuery} from 'nitro/h3'
-import {getDashboardContext} from '~/server/utils/dashboard-context'
 import {jsonResponse} from '~/server/utils/api-response'
-import {listPayments,paymentSummary,readPaymentDetails,authorizePayments} from '~/server/domain/payments'
-import {paymentPayoutExport,payoutFilters,paymentPayoutDetail,paymentPayouts,paymentTransactionDestination} from '~/server/domain/payments/earnings'
-import { readDashboardTransactions, readDashboardBookingValue, readDashboardEarnings, readDashboardEarningsOverview, readDashboardPayoutAccount } from '~/server/utils/dashboard-earnings'
-import {queryAll,queryFirst} from '~/server/db'
+import {readPaymentsView} from '~/server/utils/dashboard-earnings'
 export default defineHandler(async event=>{
- const query=getQuery(event)
- if(query.view==='transactions' && typeof query.payment_id!=='string')return jsonResponse(await readDashboardTransactions(event,query),{headers:{'cache-control':'private, no-store'}})
- if(query.view==='booking_value')return jsonResponse(await readDashboardBookingValue(event,query),{headers:{'cache-control':'private, no-store'}})
- if(query.view==='overview')return jsonResponse(await readDashboardEarningsOverview(event,query),{headers:{'cache-control':'private, no-store'}})
- if(query.view==='performance' && typeof query.payment_id!=='string' && (query.after===undefined || (typeof query.after==='string' && query.after))) return jsonResponse(await readDashboardEarnings(event,query))
- if(query.view==='payouts'||query.view==='payout'||query.view==='payout_export'){
-  if(query.after!==undefined&&(typeof query.after!=='string'||!query.after))throw new HTTPError({statusCode:400,statusMessage:'Valid page cursor is required'})
-  const filters=payoutFilters(query)
-  const {db,env,principal,account}=await readDashboardPayoutAccount(event)
-  if(query.view==='payout_export')return new Response(await paymentPayoutExport(env,principal,account,filters),{headers:{'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="payouts.csv"','cache-control':'private, no-store'}})
-  if(query.view==='payout'){
-   if(typeof query.payout_id!=='string'||!query.payout_id)throw new HTTPError({statusCode:400,statusMessage:'Payout is required'})
-   return jsonResponse(await paymentPayoutDetail(db,env,principal,account,query.payout_id))
-  }
-  return jsonResponse(await paymentPayouts(env,principal,account,typeof query.after==='string'?query.after:undefined,filters))
- }
- const {db,env,organization,userId}=await getDashboardContext(event,{})
- const principal={organizationId:organization.id,userId,role:organization.role}
- const now=new Date(),from=typeof query.from==='string'?query.from:new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString(),to=typeof query.to==='string'?query.to:now.toISOString()
- await authorizePayments(principal,'read')
- if(query.after!==undefined&&(typeof query.after!=='string'||!query.after))throw new HTTPError({statusCode:400,statusMessage:'Valid page cursor is required'})
- const after=typeof query.after==='string'?query.after:undefined
- if(typeof query.payment_id==='string'){
-  if(query.view==='destination')return jsonResponse(await paymentTransactionDestination(db,organization.id,organization.slug,query.payment_id))
-  return jsonResponse(await readPaymentDetails(db,env,organization.id,query.payment_id))
- }
-
- if(query.view==='refunds' || query.view==='disputes'){
-  if(query.view==='disputes') await authorizePayments(principal,'disputes')
-  const table=query.view==='refunds'?'payment_refunds':'payment_disputes'
-  const cursor=after?await queryFirst<{id:string;updated_at:string}>(db,`SELECT r.id,r.updated_at FROM ${table} r JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=? AND r.id=?`,[organization.id,after]):null
-  if(after&&!cursor)throw new HTTPError({statusCode:404,statusMessage:'Financial page cursor not found'})
-  const rows=await queryAll<{id:string}>(db,`SELECT r.*,p.currency,p.subject_type,p.subject_id FROM ${table} r JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=?${cursor?' AND (r.updated_at<? OR (r.updated_at=? AND r.id<?))':''} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`,[organization.id,...(cursor?[cursor.updated_at,cursor.updated_at,cursor.id]:[])])
-  return jsonResponse({rows:rows.slice(0,100),next_cursor:rows.length>100?rows[99]!.id:null,source:'Stripe authenticated projections',refreshed_at:new Date().toISOString()})
- }
- // The business's own currency, which is what a period with nothing earned yet is stated in.
- return jsonResponse({summary:await paymentSummary(db,principal,from,to),currency:organization.default_currency,...await listPayments(db,principal,{from,to,after})})
+ const result=await readPaymentsView(event,getQuery(event))
+ return result instanceof Response?result:jsonResponse(result,{headers:{'cache-control':'private, no-store'}})
 })

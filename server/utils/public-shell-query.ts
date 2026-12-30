@@ -237,6 +237,7 @@ export function preparePublicShellRows(
   const shellLength = queries.length
   const experienceStart = shellLength + (collection?.queries.length ?? 0)
   return {
+    indexes,
     queries: [...queries, ...collection?.queries ?? [], ...experiences.queries],
     async read(db: DbClient, env: CloudflareEnv, organization: PublicBase['organization'], results: D1Result[]) {
       return {
@@ -366,7 +367,6 @@ export function buildPublicShellPayload(
   if (organization.search_console_verification) config.search_console_verification = organization.search_console_verification
 
   return {
-    platform_messages: null,
     organization: {
       name: organization.name,
       brand_description: organization.brand_description,

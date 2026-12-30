@@ -20,7 +20,6 @@ const textEncoder = new TextEncoder()
 export const PREVIEW_COOKIE_NAME = 'kc_preview'
 /** The query parameter that mints the cookie. */
 export const PREVIEW_TOKEN_QUERY = 'preview_token'
-export const PREVIEW_TOKEN_TTL_MS = 12 * 60 * 60 * 1000
 export const PUBLIC_WEBSITE_QUERY = '?view=public'
 
 const previewCookie = { httpOnly: true, secure: true, sameSite: 'none', partitioned: true, path: '/' } as const
@@ -35,7 +34,7 @@ const base64UrlEncode = (bytes: ArrayBuffer) =>
     .replace(/\//g, '_')
     .replace(/=+$/g, '')
 
-async function signPreviewPayload(secret: string, payload: string) {
+export async function createPreviewToken(secret: string, organizationId: string) {
   const key = await crypto.subtle.importKey(
     'raw',
     textEncoder.encode(secret),
@@ -43,35 +42,15 @@ async function signPreviewPayload(secret: string, payload: string) {
     false,
     ['sign'],
   )
-  const signature = await crypto.subtle.sign('HMAC', key, textEncoder.encode(payload))
+  const signature = await crypto.subtle.sign('HMAC', key, textEncoder.encode(`preview:organization:${organizationId}`))
   return base64UrlEncode(signature)
 }
 
-export async function createPreviewToken(secret: string, organizationId: string, expiresAt: number) {
-  const signature = await signPreviewPayload(secret, `organization:${organizationId}.${expiresAt}`)
-  return `${expiresAt}.${signature}`
-}
-
-export async function verifyPreviewToken(secret: string, organizationId: string, token: string) {
-  const [expiresAtRaw, signature] = token.split('.')
-  const expiresAt = Number(expiresAtRaw)
-
-  if (!Number.isFinite(expiresAt) || !signature) return false
-  if (Date.now() > expiresAt) return false
-
-  const expected = await createPreviewToken(secret, organizationId, expiresAt)
-
+async function verifyPreviewToken(secret: string, organizationId: string, token: string) {
   const tokenBuf = textEncoder.encode(token)
-  const expectedBuf = textEncoder.encode(expected)
+  const expectedBuf = textEncoder.encode(await createPreviewToken(secret, organizationId))
 
-  // Always compare equal-length buffers to avoid timing leaks
-  if (tokenBuf.length !== expectedBuf.length) {
-    // Perform a dummy comparison to prevent early exit timing differences
-    timingSafeEqual(expectedBuf, expectedBuf)
-    return false
-  }
-
-  return timingSafeEqual(tokenBuf, expectedBuf)
+  return tokenBuf.length === expectedBuf.length && timingSafeEqual(tokenBuf, expectedBuf)
 }
 
 /**
@@ -89,14 +68,11 @@ export async function resolvePreviewAuthorization(
 ): Promise<boolean> {
   if (!previewSecret) return false
 
-  const queryToken = getQuery(event)[PREVIEW_TOKEN_QUERY]
-  const token = typeof queryToken === 'string' && queryToken ? queryToken : null
-  if (token) {
+  const token = getQuery(event)[PREVIEW_TOKEN_QUERY]
+  if (token !== undefined) {
+    if (typeof token !== 'string' || !token) return false
     if (!await verifyPreviewToken(previewSecret, organizationId, token)) return false
-    setCookie(event, PREVIEW_COOKIE_NAME, token, {
-      ...previewCookie,
-      maxAge: Math.floor(PREVIEW_TOKEN_TTL_MS / 1000),
-    })
+    setCookie(event, PREVIEW_COOKIE_NAME, token, previewCookie)
     return true
   }
 

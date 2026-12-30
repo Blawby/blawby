@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { createTenantPage } from '../../server/utils/content/pages.ts'
+import { PAYMENTS_FEE_TERMS_VERSION } from '../../shared/billing-model.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { captureEvents } from './support/events.ts'
@@ -7,8 +10,10 @@ import { hashPassword } from 'better-auth/crypto'
 import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
+import connectDashboardRoute from '../../server/api/dashboard/connect/dashboard.post.ts'
 import connectStatusRoute from '../../server/api/dashboard/connect/status.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import menuRoute from '../../server/api/dashboard/menu.get.ts'
 import { processStripeWebhookEvent } from '../../server/utils/stripe-webhook-events.ts'
 import { createProduct, getProduct, updateProduct } from '../../server/utils/product-management.ts'
@@ -58,7 +63,7 @@ test('connected account reservation is organization-scoped and claimed by one st
     assert.equal(await db.prepare("SELECT country FROM stripe_connected_accounts WHERE organization_id='org'").first('country'), null)
     await assert.rejects(
       reserveStripeConnectedAccount(db, { organizationId: 'org', livemode: true }),
-      /different Stripe mode/i,
+      /payments account can’t be used in this mode/i,
     )
   })
 })
@@ -115,19 +120,23 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
     const principal = memberAccessPrincipal(membership, { env })
     // What Today suggests the owner, by id: before Stripe, the payment setup.
     const suggested = async () => (await listOpportunities(db, principal)).opportunities.map(item => item.id)
-    assert.deepEqual(await suggested(), ['payments.connect:org', `product.photo:${free.id}`, `product.photo:${paid.id}`])
+    // Each experience asks for its photos and its description, one card each.
+    const details = (...ids: string[]) => ids.flatMap(id => [`product.photo:${id}`, `product.description:${id}`])
+    assert.deepEqual(await suggested(), ['payments.connect:org', ...details(free.id, paid.id)])
     // An experience with no price cannot be booked until it has one; one booked on another site needs none.
     const unpriced = await createProduct(db, { organizationId: 'org', actor: { actorId: 'owner' }, env, product: { kind: 'experience', name: 'Unpriced Walk' } })
     const partner = await createProduct(db, { organizationId: 'org', actor: { actorId: 'owner' }, env, product: { kind: 'experience', name: 'Partner Tour', order_url: 'https://partner.example/tour' } })
-    assert.deepEqual(await suggested(), ['payments.connect:org', `product.readiness:${unpriced.id}`, `product.photo:${free.id}`, `product.photo:${partner.id}`, `product.photo:${unpriced.id}`, `product.photo:${paid.id}`])
+    assert.deepEqual(await suggested(), ['payments.connect:org', `product.readiness:${unpriced.id}`, ...details(free.id, partner.id, unpriced.id, paid.id)])
     await updateProduct(db, { organizationId: 'org', actor: { actorId: 'owner' }, env, productId: unpriced.id, patch: { active: false, updated_at: unpriced.updated_at } })
-    const photos = [`product.photo:${free.id}`, `product.photo:${partner.id}`, `product.photo:${paid.id}`]
+    const photos = details(free.id, partner.id, paid.id)
     assert.deepEqual(await suggested(), ['payments.connect:org', ...photos], 'an inactive experience needs neither a price nor photos')
     const app = new H3()
     app.post('/api/dashboard/connect', connectStartRoute)
     app.post('/api/dashboard/connect/status', connectStatusRoute)
+    app.post('/api/dashboard/connect/dashboard', connectDashboardRoute)
     app.get('/api/dashboard/payments', paymentsRoute)
     app.get('/api/dashboard/menu', menuRoute)
+    app.get('/api/dashboard/catalog', catalogRoute)
     app.put('/api/editor/organizations/:organization_id/products/:product_id/booking', bookingConfigRoute)
     const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@example.test', password: 'PayoutsProof123!' }, asResponse: true })
     const token = login.headers.get('set-auth-token')!
@@ -162,6 +171,8 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       if (method === 'POST' && url.pathname === '/v2/core/accounts') {
         assert.equal(created, false, 'Stripe is asked to create the account once')
         const input = JSON.parse(String(request instanceof Request ? await request.text() : init?.body))
+        assert.equal(input.dashboard, 'express')
+        assert.deepEqual(input.defaults.responsibilities, { fees_collector: 'application', losses_collector: 'stripe' })
         assert.equal(input.identity.country, 'US', 'Stripe receives the country the merchant selected')
         assert.deepEqual(input.metadata, { blawby_organization_id: 'org' })
         created = true
@@ -179,15 +190,19 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         if (url.pathname === '/v1/payouts/po_auto') return Response.json(automatic)
         if (url.pathname === '/v1/balance_transactions') {
           assert.equal(url.searchParams.get('payout'), automatic.id)
-          return Response.json({ object: 'list', data: [], has_more: false })
+          return Response.json({ object: 'list', data: [{ id: 'txn_rent', object: 'balance_transaction', amount: 5000, fee: 200, net: 4800, currency: 'usd', type: 'charge', source: 'ch_rent' }], has_more: false })
         }
         return Response.json({ id: 'ba_paid', object: 'bank_account', bank_name: 'Fixture Bank', last4: '9021' })
       }
+      if (method === 'POST' && url.pathname === '/v1/accounts/acct_payouts/login_links') {
+        payoutCalls.push(url.pathname)
+        return Response.json({ object: 'login_link', url: 'https://connect.stripe.com/express/acct_payouts/proof' })
+      }
       if (method === 'GET' && url.pathname === '/v2/core/accounts/acct_payouts') return Response.json(account)
-      if (method === 'GET' && url.pathname === '/v1/subscriptions/sub_payouts') return Response.json({ id: 'sub_payouts', object: 'subscription', customer: 'cus_payouts', livemode: false,
+      if (method === 'GET' && url.pathname === '/v1/subscriptions/sub_payouts') return Response.json({ id: 'sub_payouts', object: 'subscription', customer: 'cus_payouts', livemode: false, status: 'active',
         items: { object: 'list', data: [
           { id: 'si_business', price: { id: 'price_business', product: { id: 'prod_business', metadata: { plan_id: 'business' } }, currency: 'usd', billing_scheme: 'per_unit', unit_amount: 14900, recurring: { interval: 'month', usage_type: 'licensed' } } },
-          ...[['captured_volume', '0.014'], ['stripe_cost', '1']].map(([family, amount]) => ({ id: `si_${family}`, price: { id: `price_${family}`, product: { id: `prod_${family}`, metadata: { product_family: family } }, currency: 'usd', billing_scheme: 'per_unit', unit_amount_decimal: amount, recurring: { interval: 'month', usage_type: 'metered' } } })),
+          ...[['captured_volume', '0.014'], ['stripe_cost', '1']].map(([family, amount]) => ({ id: `si_${family}`, price: { id: `price_${family}`, product: { id: `prod_${family}`, metadata: { product_family: family } }, currency: 'usd', billing_scheme: 'per_unit', unit_amount_decimal: amount, recurring: { interval: 'month', usage_type: 'metered', meter: `mtr_${family}` } } })),
         ] } })
       if (method === 'GET' && url.pathname === '/v1/tax/settings') return Response.json({ status: 'inactive' })
       if (method === 'GET' && url.pathname === '/v1/tax/registrations') return Response.json({ data: [] })
@@ -198,19 +213,57 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       }
       throw new Error(`unexpected Stripe request ${method} ${url.pathname}`)
     })
+    // How the business gets paid, as the sheet opened from the Menu reads it: the first row, and what may be pressed.
+    const payoutSheet = async (from = 'menu', returned = '') => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/catalog?org=cliff&document=true&view=payments&leaf=payout-method&from=${encodeURIComponent(from)}${returned}`, { headers: { cookie } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const document = await response.json() as { rows?: Array<{ label: string }>; save_label?: string; done_label?: string; pinned_action?: { to: string }; data?: { field: string } }
+      return response.status === 200 ? [document.rows![0]!.label, document.save_label ?? document.pinned_action?.to, document.done_label] : [response.status, document.data?.field]
+    }
     try {
+      assert.deepEqual(await payoutSheet('nowhere'), [422, 'from'])
+      assert.deepEqual(await payoutSheet('messages/%'), [422, 'from'])
       // Before onboarding there is no account to refresh: a coded refusal.
-      assert.deepEqual(await call('/status', app_), { status: 409, body: { status: 409, statusText: 'Stripe onboarding has not started', message: 'Stripe onboarding has not started', data: { code: 'CONNECT_NOT_STARTED' } } })
+      assert.deepEqual(await call('/status', app_), { status: 409, body: { status: 409, statusText: 'Payment setup has not started', message: 'Payment setup has not started', data: { code: 'CONNECT_NOT_STARTED' } } })
       // A cookie session still needs a same-origin browser request; the app's bearer session does not.
       assert.equal((await call('', { cookie })).status, 403)
       assert.equal((await call('', app_, { return_to: 'web' })).status, 422)
+      for (const [selection, field] of [
+        [{ accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }, 'fee_mode'],
+        [{ fee_mode: 'separate', accept_fee_terms: false, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }, 'accept_fee_terms'],
+        [{ fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: '2026-12-20' }, 'accept_fee_terms'],
+      ] as const) {
+        const refused = await call('', app_, { country: 'US', return_to: 'app', ...selection })
+        assert.equal(refused.status, 422)
+        assert.deepEqual(refused.body.data, { code: 'VALIDATION_ERROR', field })
+      }
       assert.equal(created, false)
-      const unsupported = await call('', app_, { country: 'VN', return_to: 'app' })
+      const accepted = { fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION }
+      const unpublished = await call('', app_, { ...accepted, country: 'US' })
+      assert.equal(unpublished.status, 409)
+      assert.equal(created, false)
+      await db.batch([
+        db.prepare("INSERT INTO organization (id,name,slug,theme_id,status,onboarding_status,vertical,default_currency,timezone) VALUES ('platform','Blawby','platform','blawby-theme-v1','active','active','agency','USD','UTC')"),
+        db.prepare("INSERT INTO organization_locales (id,organization_id,locale,is_source,status) VALUES ('platform-en','platform','en',1,'published')"),
+      ])
+      await createTenantPage(db, { organizationId: 'platform', userId: null, env,
+        data: { path: '/policies/terms', title: 'Terms of Service', page_type: 'legal', locale: 'en',
+          blocks: [{ type: 'markdown', data: { markdown: readFileSync(new URL('../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' } }] },
+      })
+      const unsupported = await call('', app_, { country: 'VN', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
       assert.equal(unsupported.status, 422)
       assert.deepEqual(unsupported.body.data, { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' })
       assert.equal(created, false, 'An unsupported country is rejected before Stripe account creation')
-      const starting = call('', app_, { country: 'US', return_to: 'app' })
-      await createStarted
+      // A plan without payments is refused with checkout's reason before Stripe is asked anything, and its screen leads to the plan instead.
+      await db.prepare("UPDATE subscription SET plan='growth' WHERE id='sub'").run()
+      const unentitled = await call('', app_, { country: 'US', return_to: 'app', ...accepted })
+      assert.equal(unentitled.status, 403)
+      assert.deepEqual((unentitled.body.data as { missing: string[] }).missing, ['payments.entitlement', 'payments.account'])
+      assert.equal(created, false)
+      assert.equal((await payoutSheet())[1], '/dashboard/cliff/billing/payments?from=menu')
+      assert.deepEqual(await payoutSheet('menu', '&success=true'), ['Payment is processing. Your plan will activate after Blawby confirms the subscription.', undefined, undefined])
+      await db.prepare("UPDATE subscription SET plan='business' WHERE id='sub'").run()
+      const starting = call('', app_, { country: 'US', return_to: 'app', fee_mode: 'separate', accept_fee_terms: true, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION })
+      await Promise.race([createStarted, starting.then(result => assert.fail(`Stripe creation did not start: ${JSON.stringify(result)}`))])
       // A second Add payout method while Stripe is still creating the account is refused in words, not with Stripe's idempotency error.
       assert.deepEqual(await call('', app_, { return_to: 'app' }), { status: 409, body: { status: 409, statusText: 'Payout setup is already starting for this business. Finish it in the window where it opened, or try again in a minute.', message: 'Payout setup is already starting for this business. Finish it in the window where it opened, or try again in a minute.', data: { code: 'CONNECT_SETUP_IN_PROGRESS' } } })
       releaseCreate()
@@ -230,15 +283,22 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       const status = await call('/status', app_)
       assert.equal(status.status, 200)
       assert.deepEqual((status.body.account as { requirements: unknown }).requirements, [{ awaiting_action_from: 'user', deadline_status: 'currently_due', description: 'Provide a bank account for payouts', errors: [] }])
+      assert.deepEqual(await payoutSheet(), ['We need more information', 'Continue setup', undefined])
+      account.requirements.entries[0]!.minimum_deadline.status = 'eventually_due'
+      assert.equal((await call('/status', app_)).status, 200)
+      assert.deepEqual(await payoutSheet(), ['We need more information', 'Continue setup', undefined], 'what Stripe still asks the business for is not under review')
       account.requirements.entries = []
       const pending = await call('/status', app_)
       assert.equal(pending.status, 200)
       assert.equal((pending.body.account as { status: string }).status, 'pending_review')
-      assert.deepEqual(await suggested(), photos, 'Stripe review leaves only the existing photo suggestions')
+      assert.deepEqual(await suggested(), ['payments.connect:org', ...photos], 'payments stay offered while Stripe reviews them')
+      assert.deepEqual((await listOpportunities(db, { ...principal, role: 'property_manager' })).opportunities.map(item => item.id), photos, 'a reader without the plan is not sent to it')
+      assert.deepEqual(await payoutSheet(), ['Pending review', undefined, 'Done'])
       account.configuration.merchant.capabilities.card_payments.status = 'active'
       const ready = await call('/status', app_)
       assert.equal(ready.status, 200)
       assert.equal((ready.body.account as { status: string }).status, 'ready')
+      assert.deepEqual(await payoutSheet(), ['Ready', undefined, 'Done'])
       // Payments are ready: only the experience with a price above zero is offered taking payment at booking.
       assert.deepEqual(await suggested(), photos, 'ready payments leave only the existing photo suggestions')
 
@@ -249,17 +309,33 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         return await response.json() as Record<string, unknown>
       }
       const overview = await earnings('view=overview&year=2026&month=2026-11')
-      assert.deepEqual((overview.payouts as { payouts: unknown[] }).payouts, [automatic, manual])
-      assert.deepEqual(payoutCalls.splice(0), ['/v1/payouts'], 'The landing page reads payout previews without a balance it does not display')
+      assert.equal(overview.payouts, null)
+      assert.deepEqual(payoutCalls.splice(0), [], 'The Earnings landing page asks Stripe nothing')
+      const express = await call('/dashboard', { cookie, origin: 'https://proof.example' })
+      assert.deepEqual(express, { status: 200, body: { url: 'https://connect.stripe.com/express/acct_payouts/proof' } })
+      assert.deepEqual(payoutCalls.splice(0), ['/v1/accounts/acct_payouts/login_links'])
       const payouts = await earnings('view=payouts')
       assert.deepEqual(payouts.payouts, [automatic, manual])
       assert.deepEqual(payoutCalls.splice(0).sort(), ['/v1/balance', '/v1/payouts'])
 
+      // A released app decodes a booking's first day, last day and time zone together, so month-to-month rent keeps all three as stored.
+      const lease = { starts_at: '2026-01-01T15:00:00.000Z', ends_at: '2026-07-01T11:00:00.000Z', timezone: 'UTC' }
+      await db.batch([
+        db.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, status, policy_json, total_minor, currency, rent_settings_json)
+          VALUES ('lease', 'org', ?, ?, 'loc', ?, ?, ?, 1, 'confirmed', '{}', 30000, 'USD', '{"rent_schedule":{"last_due_on":null}}')`).bind(paid.id, paid.variants[0]!.id, lease.starts_at, lease.ends_at, lease.timezone),
+        db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, stripe_charge_id, price_snapshot_json, created_at, updated_at)
+          VALUES ('rent', 'org', 'acct_payouts', 0, 'booking', 'lease', 'USD', 5000, 5000, 'ch_rent', ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`)
+          .bind(JSON.stringify({ title: 'Rent · 2026-01-01 to 2026-02-01', installment: { period_start: '2026-01-01', period_end: '2026-02-01' } })),
+      ])
       assert.deepEqual(await earnings('view=payout&payout_id=po_auto'), {
         id: automatic.id, amount: 4800, currency: 'USD', status: 'paid', created: automatic.created, arrival_date: automatic.arrival_date,
-        bank: { bank_name: 'Fixture Bank', last4: '9021' }, items: [],
+        bank: { bank_name: 'Fixture Bank', last4: '9021' },
+        items: [{ payment_id: 'rent', title: 'Rent · 2026-01-01 to 2026-02-01', name: 'Wheel Class', image_url: null, buyer_name: null, gross_amount: 5000, fee_amount: 200, amount: 4800, currency: 'USD', ...lease }],
         failure_code: null, failure_message: null,
       })
+      const { payments: transactions } = await earnings('view=transactions&from=2026-01-01&through=2026-01-31') as { payments: Array<Record<string, unknown>> }
+      assert.deepEqual(transactions.map(({ id, title, starts_at, ends_at, timezone, paid_for }) => ({ id, title, starts_at, ends_at, timezone, paid_for })),
+        [{ id: 'rent', title: 'Rent · 2026-01-01 to 2026-02-01', ...lease, paid_for: undefined }])
       assert.deepEqual(payoutCalls.sort(), ['/v1/accounts/acct_payouts/external_accounts/ba_paid', '/v1/balance_transactions', '/v1/payouts/po_auto'])
       for (const page of ['first', 'later'] as const) {
         exportFailure = page

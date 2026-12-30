@@ -30,6 +30,7 @@
             <button type="button" class="rounded-lg bg-muted px-3 py-2 font-semibold" @click="editDates">{{ t('payment.change') }}</button>
           </div>
           <StayGuestFields v-if="!checkout" :controller="controller" class="mt-5 border-t border-default pt-2" />
+          <StayRateChoice :controller="controller" class="mt-5" />
           <TenantButton block class="mt-6" :disabled="quotePending" :to="checkout ? undefined : enquiryPath" @click="continueBooking">{{ actionLabel }}</TenantButton>
         </template>
       </div>
@@ -42,6 +43,7 @@ import { useMediaQuery } from '@vueuse/core'
 import { UDrawer, UPopover } from '#components'
 import type { StayBookingController } from '~/composables/useStayBooking'
 import StayGuestFields from './StayGuestFields.vue'
+import StayRateChoice from './StayRateChoice.vue'
 const props = defineProps<{ controller: StayBookingController; large?: boolean }>()
 const { actionLabel, quote, quotePending, priceSummary, breakdown, money, checkout, enquiryPath, checkIn, checkOut } = props.controller
 const { t, locale } = useI18n()

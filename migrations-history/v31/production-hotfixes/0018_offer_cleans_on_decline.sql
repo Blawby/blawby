@@ -1,0 +1,1 @@
+ALTER TABLE `product_stay_configs` ADD `offer_cleans_on_decline` integer DEFAULT 0 NOT NULL;

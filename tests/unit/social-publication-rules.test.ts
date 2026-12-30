@@ -1,3 +1,6 @@
+import { PLATFORM_LOCALES } from '../../shared/platform-locales.ts'
+import { publicationInstruction, publicationInstructions, type PublicationCode } from '../../server/utils/post-publication-feedback.ts'
+import { parsePostInput, providerCaption } from '../../shared/posts.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
@@ -44,4 +47,21 @@ test('a Meta callback names the app whose secret verified it, and a signature tw
   assert.equal(await verifyMetaSignedRequest(signedRequest('someone-else', { user_id: '42' }), apps), null)
   assert.equal(await verifyMetaSignedRequest(signedRequest('shared', { user_id: '42' }), [{ ...apps[0]!, appSecret: 'shared' }, { ...apps[1]!, appSecret: 'shared' }]), null)
   assert.equal(await verifyMetaSignedRequest(signedRequest('facebook-secret', { user_id: '42', algorithm: 'NONE' }), apps), null)
+})
+
+
+test('every publication outcome code has dashboard wording in every supported locale', () => {
+  for (const { locale } of PLATFORM_LOCALES) {
+    for (const code of Object.keys(publicationInstructions) as PublicationCode[]) {
+      assert.ok(publicationInstruction(locale, code, 'Instagram'), `${locale}: ${code}`)
+    }
+  }
+  assert.equal(publicationInstruction('en', 'connection_changed', 'Instagram'), 'Reconnect Instagram, then publish again.')
+})
+
+test('the normalized link uses part of the provider caption limit', () => {
+  const post = parsePostInput({ body: ' x ', call_to_action: { label: ' Call ', url: 'tel:+1 (202) 555-0123' } }, 'create')
+  const caption = providerCaption(post.body!, post.call_to_action!)
+  assert.equal(caption, 'x\n\nCall: tel:+12025550123')
+  assert.equal(formatViolation('discord', 'x'.repeat(2002 - caption.length) + caption, [])?.code, 'caption_too_long')
 })

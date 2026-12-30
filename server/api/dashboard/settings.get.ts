@@ -2,7 +2,8 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
-import { prepareSettingsPayload, prepareWebsiteSettings } from '~/server/utils/organization-settings'
+import { prepareSettingsPayload, prepareWebsiteSettings, serializeWebsiteSettings } from '~/server/utils/organization-settings'
+import { applicationLocale } from '~/server/utils/localization'
 import { readDashboardConnections } from '~/server/utils/dashboard-connections'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 
@@ -15,6 +16,8 @@ export default defineHandler(async event => {
   const plan = query.view === 'website' ? prepareWebsiteSettings({ sql: BATCH_VIEWER.organization }, env) : prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
   const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-  const result = await plan.read(rows, organization.slug)
-  return jsonResponse(query.view === 'website' ? result : { success: true, settings: result })
+  const result = await plan.read(rows, organization.slug, applicationLocale(event))
+  return jsonResponse('settings' in result
+    ? { ...result, settings: serializeWebsiteSettings(result.settings) }
+    : { success: true, settings: serializeWebsiteSettings(result) })
 })

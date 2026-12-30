@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { SeedClient } from '../client.ts'
 import { editPage } from './common.ts'
 
@@ -5,6 +6,11 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   const tool = <T>(name: string, args: Record<string, unknown>) => owner.tool<T>(platformOrganizationId, name, args)
 
   const { pages } = await tool<{ pages: Array<{ id: string; path: string }> }>('list_site_pages', { locale: 'en' })
+  const terms = pages.find(page => page.path === '/policies/terms')
+  if (!terms) throw new Error('The platform site has no Terms of Service page')
+  await editPage(tool, terms.id, blocks => [...blocks, {
+    type: 'markdown', data: { markdown: readFileSync(new URL('../../../../docs/operations/2729/payment-terms.md', import.meta.url), 'utf8'), editor_mode: 'source' },
+  }])
   const home = pages.find(page => page.path === '/')
   if (!home) throw new Error('The platform site has no home page')
   const { page } = await editPage(tool, home.id, (blocks) => {
@@ -16,6 +22,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   const hero = page.blocks.find(block => block.type === 'hero')!
 
   for (const [locale, title, heading] of [
+    ['de', 'Blawby Deutsch', 'Ihre Website in wenigen Minuten'],
     ['ja', 'Blawby 日本語', 'ウェブサイトを数分で公開'],
     ['zh-Hans', 'Blawby 简体中文', '几分钟内发布网站'],
     ['zh-Hant', 'Blawby 繁體中文', '幾分鐘內發佈網站'],
@@ -41,7 +48,7 @@ export async function seedPlatform(owner: SeedClient, platformOrganizationId: st
   await tool('update_blog_post', { post_id: reference.id, updated_at: reference.updated_at, status: 'published' })
 
   for (const [path, title] of [['/plugin', 'Blawby for your AI assistant'], ['/products', 'Your website is just the beginning']]) {
-    await tool('create_site_page', { path, title, page_type: 'custom', locale: 'en', blocks: [{ type: 'hero', data: { title } }] })
+    await tool('create_site_page', { path, title, page_type: 'custom', recipe: 'products', locale: 'en', blocks: [{ type: 'hero', data: { title } }] })
   }
   await tool('create_site_page', {
     path: '/pricing', title: 'Pricing', page_type: 'custom', locale: 'en',

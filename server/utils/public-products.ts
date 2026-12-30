@@ -18,7 +18,6 @@ import {
   projectExactLocalizedCollection,
   projectExactLocalizedResource,
   projectLocalizedMediaAlt,
-  resolveLocalizedRouteResourceId,
   type ExactPublicLocalization,
 } from '~/server/utils/public-localization'
 import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
@@ -29,7 +28,6 @@ import { selectProductCollectionSiblings, type ProductCollectionSibling } from '
 import { getPublicTenantPageForPath } from '~/server/utils/public-tenant-pages'
 import { resolvePublishedTenantPageIdentity } from '~/server/utils/content/pages'
 import type { LodgingConfirmationMode } from '~/shared/lodging-booking'
-import { readLodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -259,12 +257,12 @@ export async function loadPublicProductDetail(
   const source = await getSourceLocale(db, organizationId)
   const language = locale ?? source
   const localizations = language === source ? undefined : await loadExactPublicLocalizations(env, db, organizationId, language)
-  const localizedLocationId = localizations && resolveLocalizedRouteResourceId(localizations, 'business_location', `/${language}/locations/${locationSlug}`)
-  if (localizations && !localizedLocationId) return null
-  const sourceLocation = localizedLocationId
-    ? await queryFirst<{ slug: string }>(db, "SELECT slug FROM business_locations WHERE organization_id = ? AND id = ? AND status = 'active'", [organizationId, localizedLocationId])
-    : { slug: locationSlug }
-  if (!sourceLocation) return null
+  // A location's page in another language is its translation, at the same slug.
+  if (localizations) {
+    const location = await queryFirst<{ id: string }>(db, "SELECT id FROM business_locations WHERE organization_id = ? AND slug = ? AND status = 'active'", [organizationId, locationSlug])
+    if (!location || !localizations.some(item => item.resourceType === 'business_location' && item.resourceId === location.id)) return null
+  }
+  const sourceLocation = { slug: locationSlug }
   const collection = await loadPublicProductCollection(db, organizationId, routeKind, previewAuthorized, sourceLocation.slug, env, localizations, { slug: productSlug })
   const location = collection?.locations[0]
   const found = collection?.products.find(product => product.slug === productSlug)
@@ -374,11 +372,10 @@ async function projectPublicOffering(
 export async function publicProductDetailPayload(db: DbClient, env: CloudflareEnv, detail: PublicProductDetail, previewAuthorized = false): Promise<PublicProductDetailPayload> {
   const memberships = new Set(detail.product.collections.map(entry => entry.collection_id))
   const collection = detail.collections.find(collection => memberships.has(collection.id))
-  const [{ reviews, aggregate }, sessions, staySetup, stayPolicy] = await Promise.all([
+  const [{ reviews, aggregate }, sessions, staySetup] = await Promise.all([
     loadPublicProductReviews(db, detail),
     loadPublicProductSessions(db, detail, env, previewAuthorized),
     detail.product.kind === 'stay' ? readStripeCheckoutSetup(db, detail.organization.id, env) : null,
-    detail.product.kind === 'stay' ? readLodgingBookingPolicy(db, detail.organization.id) : null,
   ])
   return {
     product: detail.product, location: detail.location, locations: detail.locations,
@@ -390,7 +387,7 @@ export async function publicProductDetailPayload(db: DbClient, env: CloudflareEn
     collection_siblings: collection ? selectProductCollectionSiblings(detail.products, detail.product, collection.id, { currency: detail.currency, location_id: detail.location?.id ?? null, at: new Date().toISOString() }) : [],
     locale_representations: detail.locale_representations,
     stay_checkout_available: staySetup !== null && staySetup.missing.length === 0,
-    stay_confirmation_mode: stayPolicy?.confirmation_mode ?? null,
+    stay_confirmation_mode: detail.product.stay?.confirmation_mode ?? null,
   }
 }
 
@@ -470,11 +467,12 @@ export async function loadPublicProductReviews(
   db: DbClient,
   detail: PublicProductDetail,
 ): Promise<{ reviews: PublicProductReview[]; aggregate: PublicReviewAggregate | null }> {
-  const scope = `organization_id = ? AND location_id IS ?
-       AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))
-       AND author_name IS NOT NULL AND trim(author_name) <> ''
-       AND content IS NOT NULL AND trim(content) <> ''`
-  const params = [detail.organization.id, detail.location?.id ?? null, detail.product.id, detail.product.kind]
+  // A home's own page may have no selected visit location. Its reviews still name the home.
+  const homePage = detail.product.kind === 'stay' && detail.location === null
+  const scope = `organization_id = ? AND ${homePage ? 'product_id = ?' : `location_id IS ?
+       AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))`}
+       AND author_name IS NOT NULL AND trim(author_name) <> ''`
+  const params = [detail.organization.id, ...(homePage ? [detail.product.id] : [detail.location?.id ?? null, detail.product.id, detail.product.kind])]
   const [rows, ratings] = await executeBatch(db, [{ query: `
     SELECT id, author_name, rating, title, content, source, original_reference, google_review_metadata,
            original_review_date, created_at

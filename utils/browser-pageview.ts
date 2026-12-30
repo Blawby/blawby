@@ -1,3 +1,20 @@
+declare global {
+  interface Window {
+    zaraz?: {
+      track: (_eventName: string, _params?: Record<string, unknown>) => void
+      ecommerce?: (_eventName: string, _params?: Record<string, unknown>) => void
+      set: (_key: string, _value: string | undefined | Record<string, string>, _options?: { scope?: 'page' | 'session' | 'persist' }) => void
+      consent?: {
+        APIReady?: boolean
+        modal: boolean
+        set: (_preferences: Record<string, boolean>) => void
+        getAll: () => Record<string, boolean>
+        sendQueuedEvents: () => void
+      }
+    }
+  }
+}
+
 export type BrowserPageview = {
   eventId: string
   path: string

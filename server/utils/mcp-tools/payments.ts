@@ -5,6 +5,10 @@ import { getStripeConnectedAccount } from '~/server/utils/stripe-connect'
 import { paymentPayouts, paymentTransactions } from '~/server/domain/payments/earnings'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { isRecord } from '~/server/utils/type-guards'
+import { queryFirst } from '~/server/db'
+import { hasPayments } from '~/shared/offers'
+import { platformText } from '~/shared/platform-locales'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { organizationTool, type McpToolDefinition } from './shared'
 import { cancelMembership, organizationMemberships } from '~/server/domain/memberships'
 import { MEMBERSHIP_STATES } from '~/shared/memberships'
@@ -18,7 +22,7 @@ const period = {
 const nullableString = { type: ['string', 'null'] }
 const integer = { type: 'integer' }
 const amount = { type: 'object', properties: { currency: string, amount: integer }, required: ['currency', 'amount'] }
-const payment = { type: 'object', properties: { id: string, created_at: string, currency: string, amount: integer, captured_amount: integer, refunded_amount: integer, title: string, image_url: nullableString, buyer_name: nullableString, starts_at: nullableString, ends_at: nullableString, timezone: nullableString, to: string }, required: ['id', 'currency', 'amount', 'captured_amount', 'refunded_amount', 'title', 'to'], additionalProperties: false }
+const payment = { type: 'object', properties: { id: string, created_at: string, currency: string, amount: integer, captured_amount: integer, refunded_amount: integer, fee_credits: { type: 'array', items: amount }, title: string, image_url: nullableString, buyer_name: nullableString, starts_at: nullableString, ends_at: nullableString, timezone: nullableString, to: string }, required: ['id', 'currency', 'amount', 'captured_amount', 'refunded_amount', 'title', 'to'], additionalProperties: false }
 const readInfo = { organization_id: string, source: string, refreshed_at: nullableString, dashboard_url: string }
 const summaryResult = { type: 'object', properties: { ...readInfo, timezone: { const: 'UTC' }, from: string, to: string, usage_status: string,
   amounts: { type: 'array', items: { type: 'object', properties: { currency: string, captured_amount: integer, refunded_amount: integer, disputed_amount: integer }, required: ['currency', 'captured_amount', 'refunded_amount', 'disputed_amount'] } },
@@ -55,7 +59,7 @@ export const PAYMENTS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'cancel_membership', domain: 'payments', minimumRole: 'admin', outputSchema: { type: 'object', properties: { organization_id: string, membership }, required: ['organization_id', 'membership'] },
     description: 'End a member’s Stripe membership: at_period_end keeps access until the end of what was paid; now ends it today. Refunds nothing.',
     inputSchema: { membership_id: string, when: { type: 'string', enum: ['at_period_end', 'now'] } }, required: ['membership_id', 'when'] }),
-  organizationTool({ name: 'get_payments_dashboard_link', description: 'Get the link where the owner sets up and manages Stripe payments.', domain: 'payments', minimumRole: 'owner', outputSchema: { type: 'object', properties: { organization_id: string, dashboard_url: string, source: string }, required: ['organization_id', 'dashboard_url', 'source'] } }),
+  organizationTool({ name: 'get_payments_dashboard_link', description: 'Get the link where the owner sets up and manages Stripe payments. Fee billing is chosen there before verification.', domain: 'payments', minimumRole: 'owner', outputSchema: { type: 'object', properties: { organization_id: string, dashboard_url: string, source: string }, required: ['organization_id', 'dashboard_url', 'source'] } }),
 ]
 
 export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unknown> {
@@ -76,7 +80,7 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
     }
     case 'get_payment': {
       await authorizePayments(principal, 'read')
-      const detail = await readPaymentDetails(db, env, organizationId, String(args.payment_id))
+      const detail = await readPaymentDetails(db, organizationId, String(args.payment_id))
       if (!organizationSlug) throw new HTTPError({ statusCode: 503, statusMessage: 'Payments dashboard link requires the organization slug' })
       const transactions = await paymentTransactions(db, principal, organizationSlug, { payments: [detail.payment], next_cursor: null })
       const transaction = transactions.payments[0]!
@@ -88,7 +92,7 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
         purchase: { title: snapshot.title, quantity: snapshot.quantity, product_id: snapshot.product_id ?? null, variant_id: snapshot.variant_id ?? null, session_id: snapshot.session_id ?? null,
           ...(isRecord(snapshot.price) ? { price: { currency: snapshot.price.currency, unit_amount: snapshot.price.unit_amount, type: snapshot.price.type, tax_behavior: snapshot.price.tax_behavior } } : {}),
         },
-        refunds: detail.refunds.map(refund => ({ id: refund.id, amount: refund.amount, status: refund.status })),
+        refunds: detail.refunds.map(({ id, amount, status }) => ({ id, amount, status })),
         disputes: detail.disputes.map(dispute => {
           if (!isRecord(dispute)) throw new Error('Payment dispute details are invalid')
           return { id: dispute.id, amount: dispute.amount, currency: dispute.currency, reason: dispute.reason, status: dispute.status, evidence_due_at: dispute.evidence_due_at, updated_at: dispute.updated_at }
@@ -99,9 +103,9 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
       const result = await paymentPayouts(env, principal, await getStripeConnectedAccount(db, organizationId), typeof args.after === 'string' ? args.after : undefined)
       return {
         organization_id: organizationId, configured: result.configured, source: result.source, refreshed_at: result.refreshed_at, next_cursor: result.next_cursor,
-        dashboard_url: dashboard('/earnings/payouts'),
+        dashboard_url: dashboard('/payments/payout-method'),
         balance: result.balance ? { available: result.balance.available.map(row => ({ currency: row.currency.toUpperCase(), amount: row.amount })), pending: result.balance.pending.map(row => ({ currency: row.currency.toUpperCase(), amount: row.amount })) } : null,
-        payouts: result.payouts.map(payout => ({ id: payout.id, amount: payout.amount, currency: payout.currency.toUpperCase(), status: payout.status, arrival_date: payout.arrival_date, created: payout.created, automatic: payout.automatic, dashboard_url: dashboard(`/earnings/payouts/${encodeURIComponent(payout.id)}`) })),
+        payouts: result.payouts.map(payout => ({ id: payout.id, amount: payout.amount, currency: payout.currency.toUpperCase(), status: payout.status, arrival_date: payout.arrival_date, created: payout.created, automatic: payout.automatic, dashboard_url: dashboard('/payments/payout-method') })),
       }
     }
     case 'list_memberships': {
@@ -116,6 +120,9 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
     }
     case 'get_payments_dashboard_link': {
       await authorizePayments(principal, 'integration')
+      const seller = await queryFirst<{ vertical: string; connected: number }>(db, 'SELECT vertical, EXISTS (SELECT 1 FROM stripe_connected_accounts WHERE organization_id = organization.id) AS connected FROM organization WHERE id = ?', [organizationId])
+      if (!seller) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
+      if (!hasPayments(normalizeVertical(seller.vertical) as OrganizationVertical, seller.connected === 1)) throw new HTTPError({ statusCode: 403, message: platformText('en', 'cms.payments_not_offered'), data: { code: 'PAYMENTS_NOT_OFFERED' } })
       return { organization_id: organizationId, dashboard_url: dashboard('/payments'), source: 'Authenticated Payments integration dashboard' }
     }
     default: return NOT_HANDLED

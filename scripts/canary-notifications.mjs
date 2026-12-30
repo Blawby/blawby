@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createHash, randomUUID } from 'node:crypto'
 import { environmentTenantAliasHostname, STAGING_PLATFORM_HOST } from '../server/utils/tenant-hosts.ts'
+import { isDemoOrganization } from '../shared/demo.ts'
 import { spawnYarn } from './utils/spawn-yarn.mjs'
 
 function required(name) {
@@ -39,7 +40,6 @@ async function request(url, expectedStatus, options) {
 
 async function main() {
   const organization = required('CANARY_ORG_ID')
-  const email = required(staging ? 'CANARY_LOGIN_EMAIL' : 'CANARY_NOTIFICATION_EMAIL')
   const [target] = read(`
     SELECT o.subdomain, d.domain
     FROM organization o JOIN organization_domains d
@@ -47,6 +47,8 @@ async function main() {
     WHERE o.id = ${quote(organization)} AND o.status = 'active'
   `)
   if (!target?.domain) throw new Error('The canary workspace could not be resolved')
+  const logOnly = staging || isDemoOrganization(target)
+  const email = required(logOnly ? 'CANARY_LOGIN_EMAIL' : 'CANARY_NOTIFICATION_EMAIL')
   if (staging && !target.subdomain) throw new Error('The canary workspace has no registered subdomain')
   const hostname = staging ? environmentTenantAliasHostname(STAGING_PLATFORM_HOST, target.subdomain) : target.domain
   if (!hostname) throw new Error(`The canary workspace has no ${environment} hostname`)
@@ -108,15 +110,15 @@ async function main() {
       FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
       WHERE m.organization_id = ${quote(organization)} AND m.conversation_id IN (${conversationIds.map(quote).join(', ')})
     `)
-    if (staging && rows.some(row => row.channel === 'email' && row.provider !== 'log_only')) {
-      throw new Error('The staging canary recorded an email on a real provider')
+    if (logOnly && rows.some(row => row.channel === 'email' && row.provider !== 'log_only')) {
+      throw new Error('The log-only canary recorded an email on a real provider')
     }
     const evidence = Object.fromEntries(requiredReceipts.map(([label, conversationId, purpose, template]) => {
       const suffix = `:${purpose}:email:${template}:${recipientHash(email)}`
-      return [label, rows.find(row => row.conversation_id === conversationId && row.channel === 'email' && row.provider === (staging ? 'log_only' : 'resend')
+      return [label, rows.find(row => row.conversation_id === conversationId && row.channel === 'email' && row.provider === (logOnly ? 'log_only' : 'resend')
         && ['accepted', 'sent', 'delivered', 'read'].includes(row.status)
         && row.provider_message_id && row.id.endsWith(suffix)
-        && row.provider_message_id.startsWith('log-only:') === staging)?.provider_message_id]
+        && row.provider_message_id.startsWith('log-only:') === logOnly)?.provider_message_id]
     }))
     missing = Object.keys(evidence).filter(label => !evidence[label])
     if (!missing.length) {

@@ -53,7 +53,7 @@ export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAc
   // The payments read are still exactly the ones holding money, by the same amounts: a month captured or a refund completed since refuses the change.
   params:[payment.id,input.organizationId,input.authorizationId!,input.actorUserId,authorizationAction,input.now,input.organizationId,input.bookingId,JSON.stringify(payments.map(entry=>`${entry.id}:${entry.captured_amount-entry.refunded_amount}`))]}
  return {guard,queries:[
-  ...payments.map((entry,index)=>({query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) SELECT ?,?,?,NULL,'requested_by_customer',(SELECT note FROM payment_authorizations WHERE id=?),'queued',?,?,? WHERE ${input.committed.query} ON CONFLICT(idempotency_key) DO NOTHING`,params:[crypto.randomUUID(),entry.id,keys[index],input.authorizationId!,input.actorUserId,input.now,input.now,...(input.committed.params ?? [])]})),
+  ...payments.map((entry,index)=>({query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) SELECT ?,?,?,NULL,'business',(SELECT note FROM payment_authorizations WHERE id=?),'queued',?,?,? WHERE ${input.committed.query} ON CONFLICT(idempotency_key) DO NOTHING`,params:[crypto.randomUUID(),entry.id,keys[index],input.authorizationId!,input.actorUserId,input.now,input.now,...(input.committed.params ?? [])]})),
   {query:'UPDATE payment_authorizations SET consumed_at=? WHERE id=? AND EXISTS(SELECT 1 FROM payment_refunds WHERE idempotency_key=?)',params:[input.now,input.authorizationId!,keys[0]]},
  ]}
 }
@@ -98,7 +98,7 @@ export function retryGuestVisitRefundQuery(organization: BatchQuery, booking: Ba
   JOIN conversations r ON r.booking_id = v.id AND r.organization_id = v.organization_id AND r.kind = 'booking'
   WHERE p.organization_id = ${organization.query} AND p.subject_type = 'booking' AND p.subject_id = ${booking.query} AND r.id = ?
     AND v.status = 'cancelled' AND json_extract(r.payload_json, '$.cancellation.used_at') IS NOT NULL
-    AND f.idempotency_key = '${guestVisitRefundPrefix}' || v.id AND f.status IN ('queued', 'creating')
+    AND f.idempotency_key = '${guestVisitRefundPrefix}' || v.id AND f.stripe_refund_id IS NULL
     AND EXISTS (SELECT 1 FROM messages WHERE conversation_id = r.id AND dedupe_key = 'booking:' || v.id || ':guest-cancel')
     ${buyerUserId ? 'AND r.user_id = ? AND v.user_id = ? AND p.buyer_user_id = ?' : ''}`,
  params: [...organization.params ?? [], ...booking.params ?? [], requestId, ...(buyerUserId ? [buyerUserId, buyerUserId, buyerUserId] : [])] }

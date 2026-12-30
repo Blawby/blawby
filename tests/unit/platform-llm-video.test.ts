@@ -22,6 +22,11 @@ test('LLM image captions come from the article block and keep literal text', () 
   assert.match(htmlToPlainText(html), /The \[current\] upload control\./)
 })
 
+test('LLM galleries end with the caption written for the whole gallery', () => {
+  const media = ['a', 'b'].map(name => ({ public_url: `https://example.com/${name}.png`, alt_text: name }))
+  assert.match(renderContentBlocksForLlm([{ type: 'gallery', position: 0, level: null, data: { caption: 'Our waiting rooms' }, media }]), /a\.png[\s\S]*b\.png[^\n]*\n\nOur waiting rooms$/)
+})
+
 test('LLM video rendering uses a plain watch URL without a name and keeps descriptions', () => {
   const url = 'https://youtu.be/abc123DEF45'
   const watchUrl = 'https://www.youtube.com/watch?v=abc123DEF45'

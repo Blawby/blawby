@@ -1,12 +1,17 @@
 import { firstMenuProgress, firstMenuProgressSql } from '~/server/utils/first-menu-progress'
 import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
-import { assertRoleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertRoleAllows, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { BOOKING_RECORDS_SQL, bookedRecordWindow } from '~/server/domain/requests'
 import { firstExperienceSetupPath, firstHomeSetupPath, firstMenuSectionSetupPath, firstPracticeAreaPath, guestConversationPath, locationEditorPath, productEditorPath } from '~/server/utils/dashboard-links'
 import { addLocalDays, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { productDetailFields, type ProductKind } from '~/shared/product-details'
 import { platformLocale, platformText } from '~/shared/platform-locales'
+import { offerPath, paymentsOffer } from '~/shared/offers'
+import { connectStatus, parseRequirements, type StripeCapabilityStatus, type StripeConnectStatus } from '~/server/utils/stripe-connect'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { UPCOMING_RESERVATION_DAYS, todayIcon, type TodayDestination, type TodayIcon } from '~/shared/dashboard-today'
 
@@ -41,7 +46,7 @@ export interface OpportunityView {
 const FIRST_OFFERING = {
   lodging: { kind: 'stay', native: 'create-stay', title: 'cms_metadata.today.add_your_first_home', detail: 'cms_metadata.today.start_your_listing', path: firstHomeSetupPath },
   experience: { kind: 'experience', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_experience', detail: 'cms_metadata.today.give_guests_something_to_book', path: firstExperienceSetupPath },
-  restaurant: { kind: 'dish', native: 'create-offering', title: 'cms_metadata.today.add_your_first_dish', detail: 'cms_metadata.today.start_your_menu', path: (slug: string) => `${productEditorPath(slug, 'new')}?kind=dish` },
+  restaurant: { kind: 'dish', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_dish', detail: 'cms_metadata.today.start_your_menu', path: (slug: string) => `${productEditorPath(slug, 'first-menu')}` },
   service: { kind: 'service', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_practice_area', detail: 'cms_metadata.today.start_with_the_name_clients_will_see', path: firstPracticeAreaPath },
 } as const
 const FIRST_KINDS = JSON.stringify(Object.fromEntries(Object.entries(FIRST_OFFERING).map(([vertical, offering]) => [vertical, offering.kind])))
@@ -57,7 +62,7 @@ export function publishedFirstOfferingQuery(organization: { sql: string; params?
   }
 }
 
-interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number; first_menu_progress: string | null }
+interface OrganizationFacts { slug: string; vertical: string; stripe_status: StripeConnectStatus | null; card_payments_status: StripeCapabilityStatus | null; requirements_json: string | null; stripe_refreshed_at: string | null; has_offering: number; has_post: number; first_menu_progress: string | null }
 
 /**
  * Today's suggestions for the business: its unfinished setup (payments, a
@@ -68,23 +73,26 @@ export async function listOpportunities(db: DbClient, principal: MemberAccessPri
   // Suggestions are the owner's decisions about the business; a member is given the tasks they lead to.
   await assertRoleAllows({ ...principal, permissions: { task: ['assign'] } })
   const now = input.now ?? new Date(), organization = { sql: '?', params: [principal.organizationId] }
-  const [facts, unpriced, improvements, welcomeRows] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }), bookingWelcomesQuery(organization, { now, locationId: input.locationId })])
-  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, { locationId: input.locationId, locale: input.locale })
+  const [facts, unpriced, improvements, plan, welcomeRows] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }), bookingWelcomesQuery(organization, { now, locationId: input.locationId })])
+  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, plan!, { now, locationId: input.locationId, locale: input.locale,
+    billing: await roleAllows({ ...principal, permissions: { billing: ['read'] } }) })
   if (!setup) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
   return { opportunities: [...setup.opportunities, ...bookingWelcomeViews(welcomeRows!.results, { now, slug: setup.slug, vertical: setup.vertical, locale: input.locale })] }
 }
 
 /**
- * The setup the business has not finished, as three statements for the caller's
- * batch: the organization's payments and first-offering facts, and each
- * experience without a current price. `organization` is a bound id or a SQL
+ * The setup the business has not finished, including the plan that governs its
+ * payments offer. `organization` is a bound id or a SQL
  * term the batch reads; a term that is NULL reads nothing.
  */
 export function setupQueries(organization: { sql: string; params?: unknown[] }, input: { now: Date; locationId?: string }): BatchQuery[] {
   const at = input.now.toISOString(), locationId = input.locationId
   const menu = firstMenuProgressSql('o.id', locationId)
+  const productAt = locationId ? 'AND EXISTS (SELECT 1 FROM product_locations l WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.location_id = ?)' : ''
+  const scoped = [...organization.params ?? [], ...(locationId ? [locationId] : [])]
+  const plan = prepareOrganizationPlan(organization, input.now).query
   return [
-    { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status, s.status = 'ready' AND s.card_payments_status = 'active' AS payments_ready,
+    { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status, s.card_payments_status, s.requirements_json, s.stripe_refreshed_at,
         EXISTS (SELECT 1 FROM products p WHERE p.organization_id = o.id AND p.active = 1 AND p.kind = json_extract(?, '$.' || o.vertical)) AS has_offering,
         EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'social_post' AND d.row_role = 'root') AS has_post,
         ${menu.sql} AS first_menu_progress
@@ -98,28 +106,33 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
             AND (pr.valid_from_at IS NULL OR pr.valid_from_at <= ?) AND (pr.valid_until_at IS NULL OR pr.valid_until_at > ?)
             ${locationId ? 'AND (pr.location_id IS NULL OR pr.location_id = ?)' : ''})
       ORDER BY p.created_at, p.id`, params: [...organization.params ?? [], ...(locationId ? [locationId] : []), at, at, ...(locationId ? [locationId] : [])] },
+    // One suggestion per owner per unmet check, each named and measured by that check alone: a listing's own photos, an offering's description, and a
+    // location's gallery where the location has a public page of its own (`hasPublicLocationPages`: not lodging, whose homes are its pages, nor agency). Nothing is stored: a suggestion goes away when the write that meets its check lands.
     { query: `SELECT * FROM (
-        SELECT p.id, p.name, p.kind, NULL AS slug, 'product' AS owner_type,
-          CASE WHEN p.kind <> 'service' AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
-            AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active') THEN 'photo' ELSE 'description' END AS missing,
-          (CASE WHEN trim(p.description) <> '' THEN 1 ELSE 0 END + CASE WHEN p.kind <> 'service' AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active') THEN 1 ELSE 0 END) AS completed,
-          CASE WHEN p.kind = 'service' THEN 1 ELSE 2 END AS total
-        FROM products p WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay', 'service')
-          ${locationId ? 'AND EXISTS (SELECT 1 FROM product_locations l WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.location_id = ?)' : ''}
-          AND (trim(p.description) = '' OR p.kind <> 'service' AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
-            AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active'))
-        UNION ALL SELECT l.id, l.title, NULL AS kind, l.slug, 'business_location', 'photo', 0 AS completed, 1 AS total FROM business_locations l
+        SELECT p.id, p.name, p.kind, NULL AS slug, 'product' AS owner_type, 'photo' AS missing FROM products p
+        WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay') ${productAt}
+          AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id
+            AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
+          -- A membership, whose active prices are all recurring, has no gallery; an offering also sold for a one-time price does.
+          AND NOT (EXISTS (SELECT 1 FROM product_variants v CROSS JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type = 'recurring')
+            AND NOT EXISTS (SELECT 1 FROM product_variants v CROSS JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+              WHERE v.organization_id = p.organization_id AND v.product_id = p.id AND v.active = 1 AND pr.active = 1 AND pr.type <> 'recurring'))
+        UNION ALL SELECT p.id, p.name, p.kind, NULL, 'product', 'description' FROM products p
+        WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind IN ('dish', 'experience', 'stay', 'service') ${productAt}
+          AND COALESCE(trim(p.description), '') = ''
+        UNION ALL SELECT l.id, l.title, NULL, l.slug, 'business_location', 'photo' FROM business_locations l
         WHERE l.organization_id = ${organization.sql} AND l.status = 'active' ${locationId ? 'AND l.id = ?' : ''}
-          -- An agency's address records have no public page or gallery to fill.
-          AND NOT EXISTS (SELECT 1 FROM organization lo WHERE lo.id = l.organization_id AND lo.vertical = 'agency')
+          AND NOT EXISTS (SELECT 1 FROM organization lo WHERE lo.id = l.organization_id AND lo.vertical IN ('agency', 'lodging'))
           AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = l.organization_id
             AND m.owner_type = 'business_location' AND m.owner_id = l.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
-      ) ORDER BY owner_type, name, id`, params: [...organization.params ?? [], ...(locationId ? [locationId] : []), ...organization.params ?? [], ...(locationId ? [locationId] : [])] },
+      ) ORDER BY owner_type, name, missing DESC, id`, params: [...scoped, ...scoped, ...organization.params ?? [], ...(locationId ? [locationId] : [])] },
+    { ...plan, params: [...organization.params ?? [], ...plan.params] },
   ]
 }
 
 /** `setupQueries`' rows as suggestions, in order: payments, a first offering, a price for each experience without one, then content improvements. Null when the organization row was not read. */
-export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string; locale?: string } = {}): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
+export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], planRows: D1Result, input: { now: Date; locationId?: string; locale?: string; from?: string; billing?: boolean }): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
   const locale = input.locale ?? 'en'
   const organization = factRows[0] as (OrganizationFacts & { id: string }) | undefined
   if (!organization) return null
@@ -128,10 +141,13 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
   const offer = (id: string, statusLine: string, title: string, detail: string, path: string, icon: TodayIcon, native: string, query: Record<string, string>, productId: string | null = null, progress?: OpportunityView['progress'], locationId = input.locationId ?? null) =>
     items.push({ ...(progress ? { progress } : {}), id, status_line: statusLine, title, detail, icon, path, destination: { native, title, query }, product_id: productId, location_id: locationId, conversation_id: null, message: null })
 
-  // Stripe is reviewing an account that is waiting on it; there is nothing for the owner to do yet.
-  if (!organization.payments_ready && organization.stripe_status !== 'pending_review') {
-    offer(`payments.connect:${organizationId}`, platformText(locale, 'cms.payments'), organization.stripe_status ? platformText(locale, 'cms_metadata.today.finish_setting_up_payments') : platformText(locale, 'cms_metadata.today.set_up_payments'), platformText(locale, 'cms_metadata.today.connect_with_stripe'), `/dashboard/${encodeURIComponent(slug)}/payments/payout-method`, 'i-lucide-credit-card', 'payments', {}, null, { completed: 0, total: 1, label: platformText(locale, 'cms_metadata.today.payments_enabled') })
-  }
+  // The offer the Menu makes, for as long as it makes it, opening the same introduction, which a reader without the plan's permission (`billing` false) cannot.
+  const entitled = getPlanEntitlements(prepareOrganizationPlan(organizationId, input.now).read(planRows)).payments === true
+  const stripe = !entitled || organization.stripe_status === null ? null : connectStatus({ status: organization.stripe_status, card_payments_status: organization.card_payments_status,
+    stripe_refreshed_at: organization.stripe_refreshed_at, requirements: parseRequirements(organization.requirements_json!) }) ?? null
+  const payments = input.billing === false ? null : paymentsOffer(normalizeVertical(organization.vertical) as OrganizationVertical, stripe, locale)
+  if (payments) offer(`payments.connect:${organizationId}`, platformText(locale, 'cms.payments'), payments.name, stripe ? payments.line : platformText(locale, 'cms_metadata.today.set_up_payments'),
+    offerPath(payments, `/dashboard/${encodeURIComponent(slug)}`, input.from ?? 'today'), 'i-lucide-credit-card', 'payments', {})
   const first = FIRST_OFFERING[organization.vertical as keyof typeof FIRST_OFFERING]
   const menu = firstMenuProgress(organization.first_menu_progress)
   if (menu) {
@@ -144,13 +160,15 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
   for (const product of unpricedRows as Array<{ id: string; name: string }>) {
     offer(`product.readiness:${product.id}`, platformText(locale, 'cms.catalog'), platformText(locale, 'cms_metadata.today.set_a_booking_price_for_name', { name: product.name }), platformText(locale, 'cms_metadata.today.this_experience_needs_a_price_before_guests_can_book_it_on_your_site'), `${productEditorPath(slug, product.id)}/price`, 'i-lucide-list-checks', 'offering', { product_id: product.id, field: 'price' }, product.id)
   }
-  for (const row of improvementRows as Array<{ id: string; name: string; kind: ProductKind | null; slug: string | null; owner_type: string; missing: string; completed: number; total: number }>) {
-    const location = row.owner_type === 'business_location'
-    const path = location ? `${locationEditorPath(slug, row.slug!)}/photos` : `${productEditorPath(slug, row.id)}/${row.missing === 'photo' ? 'photo' : 'description'}`
+  for (const row of improvementRows as Array<{ id: string; name: string; kind: ProductKind | null; slug: string | null; owner_type: string; missing: 'photo' | 'description' }>) {
+    const location = row.owner_type === 'business_location', photo = row.missing === 'photo'
+    // A listing's photos are its photo tour, the page its editor opens for them; a location's are its own gallery.
+    const path = location ? `${locationEditorPath(slug, row.slug!)}/photos` : `${productEditorPath(slug, row.id)}/${row.missing}`
     offer(`${row.owner_type}.${row.missing}:${row.id}`, location ? platformText(locale, 'cms.location') : platformText(locale, 'cms.catalog'),
-      row.missing === 'photo' ? platformText(locale, 'cms_metadata.today.add_photos_of_name', { name: row.name }) : platformText(locale, 'cms_metadata.today.describe_name', { name: row.name }),
-      row.missing === 'photo' ? platformText(locale, 'cms_metadata.today.help_people_see_what_to_expect') : platformText(locale, 'cms_metadata.today.help_people_decide_whether_it_s_right_for_them'), path,
-      'i-lucide-list-checks', location ? 'business-location-photos' : row.kind === 'stay' ? 'stay' : 'offering', location ? { location_id: row.id } : { product_id: row.id, field: row.missing === 'photo' ? 'photo' : 'description' }, location ? null : row.id, { completed: row.completed, total: row.total, label: location ? platformText(locale, 'cms_metadata.today.photos_added') : platformText(locale, 'cms_metadata.today.details_completed') })
+      platformText(locale, photo ? 'cms_metadata.today.add_photos_of_name' : 'cms_metadata.today.describe_name', { name: row.name }),
+      platformText(locale, photo ? 'cms_metadata.today.help_people_see_what_to_expect' : 'cms_metadata.today.help_people_decide_whether_it_s_right_for_them'), path,
+      'i-lucide-list-checks', location ? 'business-location-photos' : row.kind === 'stay' ? 'stay' : 'offering', location ? { location_id: row.id } : { product_id: row.id, field: row.missing }, location ? null : row.id,
+      { completed: 0, total: 1, label: platformText(locale, photo ? 'cms_metadata.today.photos_added' : 'cms_metadata.today.description_added') })
   }
   if (!items.length && !organization.has_post) offer(`marketing.post:${organizationId}`, platformText(locale, 'cms_metadata.today.marketing'), platformText(locale, 'cms_metadata.today.create_a_post_for_your_business'), platformText(locale, 'cms_metadata.today.share_something_people_can_look_forward_to'), `/dashboard/${encodeURIComponent(slug)}/website/posts/new`, 'i-lucide-list-checks', 'website-content', { kind: 'post' })
   return { slug, vertical: organization.vertical, opportunities: items }
@@ -237,7 +255,7 @@ function welcomeMessage(row: WelcomeRow, locale: string): string | null {
  * conversation named: any record whose offering has host-authored preparation.
  * `bookingWelcomes` keeps the ones still upcoming.
  */
-export function bookingWelcomesQuery(organization: { sql: string; params?: unknown[] }, input: { now: Date; requestId?: string; locationId?: string }): BatchQuery {
+export function bookingWelcomesQuery(organization: { sql: string; params?: unknown[] }, input: { now: Date; requestId?: string; locationId?: string; latestStart?: string }): BatchQuery {
   const until = new Date(input.now.getTime() + UPCOMING_RESERVATION_DAYS * 86_400_000).toISOString()
   // A stay is kept through its home's last local day of the window, which can end up to a day after `until`.
   const stayUntil = new Date(input.now.getTime() + (UPCOMING_RESERVATION_DAYS + 2) * 86_400_000).toISOString()
@@ -246,12 +264,14 @@ export function bookingWelcomesQuery(organization: { sql: string; params?: unkno
     query: `
     SELECT br.unit, br.product_kind, br.id AS record_id, r.id AS request_id, br.status, br.starts_at, br.ends_at, br.timezone,
       br.product_id, br.product_name, br.location_id, json_extract(r.payload_json, '$.guest.name') AS guest_name,
-      p.details_json, c.directions, c.wifi_network, c.wifi_password, c.house_manual
+      CASE WHEN br.unit = 'slot' THEN p.details_json END AS details_json,
+      c.directions, c.wifi_network, c.wifi_password, c.house_manual
     FROM ${BOOKING_RECORDS_SQL} br
     JOIN conversations r ON r.booking_id = br.id AND r.kind = 'booking' AND r.organization_id = br.organization_id
     JOIN products p ON p.id = br.product_id AND p.organization_id = br.organization_id
     LEFT JOIN product_stay_configs c ON br.unit = 'nights' AND c.organization_id = br.organization_id AND c.product_id = br.product_id
     WHERE br.organization_id = ${organization.sql} AND br.status = 'confirmed' AND br.starts_at >= ? AND br.starts_at <= CASE WHEN br.unit = 'nights' THEN ? ELSE ? END
+      ${input.latestStart === undefined ? '' : 'AND br.starts_at <= ?'}
       AND (json_extract(p.details_json, '$.preparation') IS NOT NULL OR json_array_length(p.details_json, '$.what_to_bring') > 0
         OR COALESCE(c.directions, c.wifi_network, c.wifi_password, c.house_manual) IS NOT NULL)
       AND r.blocked_at IS NULL
@@ -259,7 +279,7 @@ export function bookingWelcomesQuery(organization: { sql: string; params?: unkno
       AND NOT EXISTS (SELECT 1 FROM messages e WHERE e.conversation_id = r.id AND e.author_kind = 'member' AND e.occurred_at >= br.created_at)
       ${only('r.id', input.requestId)} ${only('br.location_id', input.locationId)}
     ORDER BY br.starts_at, br.id`,
-    params: [...organization.params ?? [], new Date(input.now.getTime() - 2 * 86_400_000).toISOString(), stayUntil, until, ...[input.requestId, input.locationId].filter((value): value is string => value !== undefined)],
+    params: [...organization.params ?? [], new Date(input.now.getTime() - 2 * 86_400_000).toISOString(), stayUntil, until, ...[input.latestStart, input.requestId, input.locationId].filter((value): value is string => value !== undefined)],
   }
 }
 

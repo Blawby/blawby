@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro';
 import type { HTTPEvent } from 'nitro/h3';
-import {  getResponseHeader, setHeader } from 'nitro/h3';
+import { getEventContext, getResponseHeader, setHeader } from 'nitro/h3';
 import { errorChainForTelemetry } from '~/shared/error-telemetry'
 
 export interface RequestDataMetrics {
@@ -11,6 +11,8 @@ export interface RequestDataMetrics {
   singleStatementRoundTrips: number
   rowsRead: number
   rowsWritten: number
+  /** The events the request announced; its response names them (`x-announced-events`). */
+  announced: string[]
   d1DurationMs: number
   d1SqlDurationMs: number
   d1MetaCount: number
@@ -18,16 +20,18 @@ export interface RequestDataMetrics {
   startedAt: number
   phases: Record<string, number>
   transcript?: { finishDispatch?: () => void; firstAppD1Ms?: number }
-  resources: Map<string, number>
-  externalCalls: Partial<Record<'google_calendar_free_busy' | 'better_auth_google_refresh' | 'stripe', number>>
+  resources: Set<string>
+  externalCalls: Partial<Record<'better_auth_google_refresh' | 'stripe', number>>
   finalized: boolean
   // A telemetry write that failed. It never replaces the operation's own
   // outcome; the request's [data-request] record reports it.
   telemetryErrors: string[]
 }
 
-const metricsByEvent = new WeakMap<object, RequestDataMetrics>()
-const databaseByEvent = new WeakMap<object, D1Database>()
+// Keyed by the request's context, which every event of one request shares: the Nuxt renderer reads the page's documents through an event of its own.
+const metricsByRequest = new WeakMap<object, RequestDataMetrics>()
+const databaseByRequest = new WeakMap<object, D1Database>()
+const requestOf = (event: HTTPEvent) => getEventContext(event) as object
 const databaseTargets = new WeakMap<D1Database, { primary: D1Database; metrics: RequestDataMetrics }>()
 const statementTargets = new WeakMap<object, { target: object; query: string }>()
 const SLOW_D1_QUERY_MS = 1000
@@ -44,7 +48,7 @@ type D1MetaSummary = {
 }
 
 export function getRequestDataMetrics(event: HTTPEvent): RequestDataMetrics {
-  let metrics = metricsByEvent.get(event)
+  let metrics = metricsByRequest.get(requestOf(event))
   if (!metrics) {
     metrics = {
       requestId: (event.req.headers.get('x-request-id')) || crypto.randomUUID(),
@@ -53,18 +57,19 @@ export function getRequestDataMetrics(event: HTTPEvent): RequestDataMetrics {
       singleStatementRoundTrips: 0,
       rowsRead: 0,
       rowsWritten: 0,
+      announced: [],
       d1DurationMs: 0,
       d1SqlDurationMs: 0,
       d1MetaCount: 0,
       d1Colos: new Set(),
       startedAt: performance.now(),
       phases: {},
-      resources: new Map(),
+      resources: new Set(),
       externalCalls: {},
       finalized: false,
       telemetryErrors: [],
     }
-    metricsByEvent.set(event, metrics)
+    metricsByRequest.set(requestOf(event), metrics)
   }
   return metrics
 }
@@ -110,18 +115,18 @@ export function beginTranscriptMetrics(event: HTTPEvent) {
 }
 
 export function isTracingTranscript(event: H3Event) {
-  return metricsByEvent.get(event)?.transcript !== undefined
+  return metricsByRequest.get(requestOf(event))?.transcript !== undefined
 }
 
 export function markTranscriptMiddlewareComplete(event: H3Event) {
-  const transcript = metricsByEvent.get(event)?.transcript
+  const transcript = metricsByRequest.get(requestOf(event))?.transcript
   if (!transcript?.finishDispatch) return
   transcript.finishDispatch()
   transcript.finishDispatch = startTranscriptPhase(event, 'route_dispatch')
 }
 
 export function markTranscriptHandlerEntry(event: HTTPEvent) {
-  const transcript = metricsByEvent.get(event)?.transcript
+  const transcript = metricsByRequest.get(requestOf(event))?.transcript
   transcript?.finishDispatch?.()
   if (transcript) delete transcript.finishDispatch
 }
@@ -262,7 +267,7 @@ function wrapStatement(statement: object, metrics: RequestDataMetrics, event: H3
 // raw binding handed back by unwrapInstrumentedD1 to code that must not share the
 // session, such as Better Auth's adapter.
 export function instrumentD1(event: H3Event, database: D1Database | D1DatabaseSession, primary: D1Database): D1Database {
-  const existing = databaseByEvent.get(event)
+  const existing = databaseByRequest.get(requestOf(event))
   if (existing) return existing
   const metrics = getRequestDataMetrics(event)
   const proxy = new Proxy(database as D1Database, {
@@ -318,7 +323,7 @@ export function instrumentD1(event: H3Event, database: D1Database | D1DatabaseSe
       return typeof value === 'function' ? value.bind(target) : value
     },
   }) as D1Database
-  databaseByEvent.set(event, proxy)
+  databaseByRequest.set(requestOf(event), proxy)
   databaseTargets.set(proxy, { primary, metrics })
   return proxy
 }
@@ -342,11 +347,7 @@ export function finalizeRequestMetrics<T>(
   const resolvedCacheStatus =
     cacheStatus
     ?? String(getResponseHeader(event, 'x-bootstrap-cache') ?? 'BYPASS')
-  const serializeStartedAt = performance.now()
-  const responseBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
-  const serializeDuration = performance.now() - serializeStartedAt
-  metrics.resources.set(resource, responseBytes)
-  metrics.phases.serialize = (metrics.phases.serialize ?? 0) + serializeDuration
+  metrics.resources.add(resource)
   metrics.finalized = true
   applyMetricHeaders(event, metrics, resolvedCacheStatus)
   return payload
@@ -357,7 +358,6 @@ function applyMetricHeaders(
   metrics: RequestDataMetrics,
   cacheStatus: string,
 ) {
-  const responseBytes = [...metrics.resources.values()].reduce((total, bytes) => total + bytes, 0)
   const totalDuration = performance.now() - metrics.startedAt
   setHeader(event, 'x-request-id', metrics.requestId)
   setHeader(event, 'x-data-cache', cacheStatus)
@@ -369,7 +369,6 @@ function applyMetricHeaders(
   setHeader(event, 'x-d1-rows-read', String(metrics.rowsRead))
   setHeader(event, 'x-d1-rows-written', String(metrics.rowsWritten))
   setHeader(event, 'x-d1-duration-ms', metrics.d1DurationMs.toFixed(2))
-  setHeader(event, 'x-response-bytes', String(responseBytes))
   setHeader(event, 'x-total-duration-ms', totalDuration.toFixed(2))
   setHeader(event, 'server-timing', serverTiming(metrics, totalDuration))
 }
@@ -384,23 +383,16 @@ function serverTiming(metrics: RequestDataMetrics, totalDuration: number) {
 }
 
 export async function flushRequestMetrics(event: HTTPEvent, response: Response) {
-  const metrics = metricsByEvent.get(event)
+  const metrics = metricsByRequest.get(requestOf(event))
   if (!metrics) return
   markTranscriptHandlerEntry(event)
 
-  // h3 holds the response until this hook settles, and an event stream such as
-  // MCP's subscriptions/listen never ends: reading it held the stream from the
-  // client until the isolate died. Its size does not exist yet, so none is logged.
-  const streamed = response.headers.get('content-type')?.includes('text/event-stream') ?? false
-  if (metrics.resources.size === 0 && response.status !== 101 && !streamed) {
-    const serialized = await response.clone().text()
-    metrics.resources.set(new URL(event.req.url).pathname, new TextEncoder().encode(serialized).byteLength)
-  }
   if (!metrics.finalized) {
     metrics.finalized = true
   }
-  const cacheStatus = String(response.headers.get('x-bootstrap-cache') ?? 'BYPASS')
-  const responseBytes = streamed ? null : [...metrics.resources.values()].reduce((total, bytes) => total + bytes, 0)
+  const cacheStatus = response.headers.get('x-edge-cache')
+    ?? response.headers.get('x-bootstrap-cache')
+    ?? ('html_cache' in metrics.phases ? 'MISS' : 'BYPASS')
   const status = response.status
   const errorCode = status >= 400 ? `HTTP_${status}` : null
   const totalDuration = performance.now() - metrics.startedAt
@@ -416,6 +408,7 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
       response.headers.set('x-d1-batch-count', String(metrics.batchRoundTrips))
       response.headers.set('x-d1-single-count', String(metrics.singleStatementRoundTrips))
       response.headers.set('x-d1-round-trip-count', String(metrics.batchRoundTrips + metrics.singleStatementRoundTrips))
+      response.headers.set('x-d1-rows-read', String(metrics.rowsRead))
       response.headers.set('x-d1-duration-ms', metrics.d1DurationMs.toFixed(2))
       response.headers.set('x-total-duration-ms', totalDuration.toFixed(2))
       if (Object.keys(metrics.phases).length > 0 && !response.headers.has('server-timing')) {
@@ -437,7 +430,7 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
     d1MetaCount: metrics.d1MetaCount,
     d1Colos: [...metrics.d1Colos],
     externalCalls: metrics.externalCalls,
-    resource: [...metrics.resources.keys()].join(',') || new URL(event.req.url).pathname,
+    resource: [...metrics.resources].join(',') || new URL(event.req.url).pathname,
     cacheStatus,
     attemptCount: 1,
     statementCount: metrics.statementCount,
@@ -447,7 +440,6 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
     rowsRead: metrics.rowsRead,
     rowsWritten: metrics.rowsWritten,
     d1DurationMs: Number(metrics.d1DurationMs.toFixed(2)),
-    responseBytes,
     totalDurationMs: Number(totalDuration.toFixed(2)),
     status,
     errorCode,

@@ -1,11 +1,12 @@
+import { offeringReturnTo } from '~/shared/offering-setup'
 import { defineHandler, HTTPError } from 'nitro'
 import { queryFirst } from '~/server/db'
-import { createStayHome, placeStayHomePhotosFirst, readStayHome, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
+import { createStayHome, placeStayHomePhotosFirst, readStayHome, requireManager, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { requireStays } from '~/server/utils/cms-capabilities'
-import { dashboardOrganizationRequired, dashboardOrgQueryParam, getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
-import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { planStayListing } from '~/server/utils/product-management'
 import { isRecord } from '~/server/utils/type-guards'
 import { STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_TITLE_LIMIT, stayHomeDraftInput, staySetupNightlyRates } from '~/shared/stay-home-setup'
@@ -13,25 +14,28 @@ import { isStayAmenityCodes, parseStayMapSharing, stayListingTypes } from '~/sha
 import { coordinatesFailure } from '~/utils/location-map'
 import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
-import { prepareStayHomeSetup, stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps as steps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
+import { catalogExitIsEmpty } from '~/shared/catalog-form-request'
+import { readStayHomeSetupScreen, readStayHomeSetupFlow } from '~/server/utils/stay-setup-screen'
+import { stayHomeSetupAddressDefaults, stayHomeStreet, type StayHomeSetupLocation, stayHomeSetupSteps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
+import { applicationLocale } from '~/server/utils/localization'
+import { platformText } from '~/shared/platform-locales'
 import { creationDedupeKey, readCreationRecord } from '~/server/utils/organization-events'
+import { isLodgingConfirmationMode } from '~/shared/lodging-booking'
 
+const steps = stayHomeSetupSteps()
 const roomStep = steps.find(step => step.id === 'rooms')!
 const highlightStep = steps.find(step => step.id === 'highlights')!
 const bookingStep = steps.find(step => step.id === 'booking')!
 const discountStep = steps.find(step => step.id === 'discounts')!
+const photoStep = steps.find(step => step.id === 'photos')!
 
 export default defineHandler(async (event) => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
-  const plan = body.step === undefined ? prepareStayHomeSetup(BATCH_VIEWER) : null
-  const initial = plan
-    ? await readDashboardMemberResources(event, { slug: dashboardOrgQueryParam(event) ?? (() => { throw dashboardOrganizationRequired() })() }, plan.queries)
-    : null
-  const { env, db, organization } = initial ?? await getDashboardMemberContext(event, {})
+  if (body.step === undefined) return jsonResponse((await readStayHomeSetupFlow(event)).flow)
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
-  if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
-  if (plan && initial) return jsonResponse(plan.read(initial.rows))
+  requireManager(access)
   await requireStays(db, organization.id)
   const defaults = async (locationId?: string) => {
     const main = await queryFirst<StayHomeSetupLocation>(db, `
@@ -43,19 +47,22 @@ export default defineHandler(async (event) => {
     return { main, address }
   }
 
-  const workspace = await queryFirst<{ timezone: string | null; default_currency: string }>(db, 'SELECT timezone, default_currency FROM organization WHERE id = ?', [organization.id])
+  const workspace = await queryFirst<{ default_currency: string }>(db, 'SELECT default_currency FROM organization WHERE id = ?', [organization.id])
   if (!isCurrencyCode(workspace?.default_currency)) throw new Error('Workspace is missing its pricing currency')
   const currency = workspace.default_currency
   const current = await readStayHomeSetupDraft(db, organization)
 
   const index = steps.findIndex(step => step.id === body.step)
   if (index === -1 || !isRecord(body.answers)) throw new HTTPError({ statusCode: 400, message: 'Choose a home setup step and supply its answers' })
-  const answers = body.answers
+  // A checkbox the dashboard sends is the 1 or 0 the native apps send.
+  const answers = Object.fromEntries(Object.entries(body.answers).map(([key, value]) => [key, typeof value === 'boolean' ? Number(value) : value]))
   const step = steps[index]!
   const next = () => jsonResponse({ next: steps[index + 1]!.id })
   const invalid = (field: string, message: string): never => {
     throw new HTTPError({ statusCode: 422, message, data: { code: 'VALIDATION_ERROR', field } })
   }
+  const selected = highlightChoices.filter(choice => answers[choice.value] === 1)
+  if (selected.length > highlightStep.max_selections) return invalid('highlights', platformText(applicationLocale(event), 'cms.stay_setup_highlights_detail'))
   if (body.action !== undefined && body.action !== 'exit') return invalid('action', 'Choose a home setup action')
   const revision = body.revision ?? null
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : ''
@@ -74,10 +81,17 @@ export default defineHandler(async (event) => {
   const retryingFinish = finishing && current?.finishHash && current.idempotency_key === key
   if (current ? !retryingFinish && (current.revision !== revision || current.idempotency_key !== key) : revision !== null && !completedHome) throw stayHomeDraftChanged()
   if (body.action === 'exit') {
+    const destination = offeringReturnTo(body.return_to, organization.slug)
+    if (body.return_to !== undefined && !destination) throw new HTTPError({ statusCode: 400, message: 'Choose a return destination in this business' })
+    const returnTo = destination ?? firstHomeSetupPath(organization.slug)
+    const document = await readStayHomeSetupScreen(event)
+    if (!current && document.commit?.kind === 'submit_request' && catalogExitIsEmpty(document.commit.exit?.empty, { answers })) {
+      return jsonResponse({ to: returnTo })
+    }
     const input = snapshot()
     await stayHomeDraftPhotos(db, organization.id, input.photo_ids)
     await writeStayHomeSetupDraft(db, organization, input, current)
-    return jsonResponse({ to: firstHomeSetupPath(organization.slug) })
+    return jsonResponse({ to: returnTo })
   }
   if (step.id === 'address-search') return next()
   const address = stayHomeSetupAddress(answers)
@@ -91,7 +105,7 @@ export default defineHandler(async (event) => {
   if (step.id === 'access') return next()
 
   const pin = { latitude: (answers.latitude ?? null) as number | null, longitude: (answers.longitude ?? null) as number | null }
-  const pinError = coordinatesFailure(pin)
+  const pinError = coordinatesFailure(pin, 'write')
   if (pinError) return invalid(pinError.field, pinError.error)
   if (step.id === 'pin') return next()
   if (answers.stay_map_sharing !== 'general' && answers.stay_map_sharing !== 'specific') return invalid('stay_map_sharing', 'Choose how to show your location')
@@ -113,17 +127,19 @@ export default defineHandler(async (event) => {
   const photoIds = answers.photo_ids ?? []
   if (!Array.isArray(photoIds) || photoIds.some(id => typeof id !== 'string' || !id)) return invalid('photo_ids', 'Choose photos from your library')
   await stayHomeDraftPhotos(db, organization.id, photoIds)
+  // Airbnb publishes no listing with fewer photos: Next on the photos step and the final submit both need them; a draft already past the step meets it at submit.
+  if ((step.id === 'photos' || finishing) && photoIds.length < photoStep.min_photos) return invalid('photo_ids', platformText(applicationLocale(event), 'cms.stay_setup_photos_detail', { count: photoStep.min_photos }))
   if (step.id === 'photos') return next()
   if (typeof answers.name !== 'string' || !answers.name.trim() || answers.name.trim().length > STAY_SETUP_TITLE_LIMIT) return invalid('name', `Enter a listing title of up to ${STAY_SETUP_TITLE_LIMIT} characters`)
   if (step.id === 'title') return next()
-  const selected = highlightChoices.filter(choice => answers[choice.value] === 1)
-  if (selected.length > highlightStep.max_selections) return invalid('highlights', 'Choose up to two highlights')
-  if (step.id === 'highlights') return jsonResponse({ next: steps[index + 1]!.id, suggested_description: selected.map(choice => choice.line).join(' ') })
+  if (step.id === 'highlights') return jsonResponse({ next: steps[index + 1]!.id, suggested_description: selected.map(choice => platformText(applicationLocale(event), `cms.stay_setup_highlight_line_${choice.value}`)).join(' ') })
   if (answers.description !== undefined && (typeof answers.description !== 'string' || answers.description.length > STAY_SETUP_DESCRIPTION_LIMIT)) return invalid('description', `Enter a description of up to ${STAY_SETUP_DESCRIPTION_LIMIT} characters`)
 
   if (step.id === 'description') return next()
   const minNights = answers.min_nights
   if (typeof minNights !== 'number' || !Number.isInteger(minNights) || minNights < bookingStep.counts[0]!.min || minNights > bookingStep.counts[0]!.max) return invalid('min_nights', 'Enter a valid minimum stay')
+  const confirmationMode = answers.confirmation_mode
+  if (confirmationMode !== undefined && !isLodgingConfirmationMode(confirmationMode)) return invalid('confirmation_mode', 'Choose Instant Book or Approve requests')
   if (step.id === 'booking') return next()
   const base = answers.base_price
   const adjustment = answers.weekend_adjustment ?? 0
@@ -158,18 +174,20 @@ export default defineHandler(async (event) => {
   if (!completedHome && typeof answers.location_id === 'string' && answers.location_id) {
     const { main, address: original } = await defaults(answers.location_id)
     if (!main) throw new HTTPError({ statusCode: 409, message: 'The starting location changed. Open home setup again.' })
-    if (Object.entries(address).every(([key, value]) => (value ?? '') === original[key as keyof typeof original])) locationId = main.id
+    // The released apps send the street and unit as one text and no neighbourhood.
+    if (stayHomeStreet(address) === stayHomeStreet(original) && (!('sublocality' in answers) || (address.sublocality ?? '') === (original.sublocality ?? ''))
+      && (['city', 'state', 'country', 'zip_code', 'timezone'] as const).every(key => (address[key] ?? '') === original[key])) locationId = main.id
   }
+  const existing = completedHome ? await readStayHome(db, access, completedHome.entityId) : null
   const home = stayHomeInput({
     ...address, name: answers.name, internal_name: answers.name, max_guests: answers.max_guests,
-    min_nights: minNights, base_price_minor: rates.basePrice,
-    calendar_rules: { ...(adjustment === 0 ? {} : { weekend_price_minor: rates.weekendPrice }), ...(pricingRules.length ? { pricing_rules: pricingRules } : {}) },
+    min_nights: minNights, confirmation_mode: confirmationMode, base_price_minor: rates.basePrice,
+    calendar_rules: { ...(adjustment === 0 ? {} : { weekend_adjustment_percent: adjustment }), ...(pricingRules.length ? { pricing_rules: pricingRules } : {}) },
     assigned_member_id: organization.memberId,
   })
   home.details = details
   home.listing = { property_type_group, property_type, listing_type, bedrooms, beds, bathrooms, amenities }
   home.description = typeof answers.description === 'string' ? answers.description.trim() : ''
-  const existing = completedHome ? await readStayHome(db, access, completedHome.entityId) : null
   if (existing && !current) {
     const replay = await createStayHome(env, db, access, home, key, existing.location_id)
     if (replay.latitude !== pin.latitude || replay.longitude !== pin.longitude || replay.stay_map_sharing !== sharing
@@ -185,7 +203,7 @@ export default defineHandler(async (event) => {
     throw error
   })
   if (!saved.live && (saved.latitude !== pin.latitude || saved.longitude !== pin.longitude || saved.stay_map_sharing !== sharing)) {
-    saved = (await updateStayHome(env, db, access, saved.product_id, { ...pin, stay_map_sharing: sharing })).home
+    saved = (await updateStayHome(env, db, access, saved.product_id, { ...pin, stay_map_sharing: sharing }, applicationLocale(event))).home
   }
   if (!saved.live && photoIds.some(id => !saved.photos.some(photo => photo.id === id))) {
     saved = await placeStayHomePhotosFirst(db, env, access, principal, saved.product_id, photoIds)

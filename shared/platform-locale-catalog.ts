@@ -27,7 +27,7 @@ export function flattenLocaleManifest(
   if (!isUnknownRecord(value)) {
     throw new Error(`Locale manifest value ${prefix || '<root>'} must be an object or string`)
   }
-  for (const key of Object.keys(value).sort()) {
+  for (const key of Object.keys(value)) {
     flattenLocaleManifest(value[key], prefix ? `${prefix}.${key}` : key, result)
   }
   return result

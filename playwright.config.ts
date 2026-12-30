@@ -32,6 +32,8 @@ if (!previewUrl) {
   // Worker, which inherits this process's environment, verifies them with it.
   // The deployed secrets never leave Cloudflare.
   process.env.RESEND_WEBHOOK_SECRET = `whsec_${Buffer.from('local-playwright-resend-webhook').toString('base64')}`
+  // The request-money spec delivers Stripe's own payment events signed with this, as Stripe's destination does.
+  process.env.STRIPE_PAYMENTS_WEBHOOK_SECRET = 'whsec_local_playwright_payments'
   // The SDK cannot be built without a key even to verify a signature. The
   // local Worker delivers log-only, so a run with no key of its own gets one
   // that is never used to send.
@@ -62,6 +64,8 @@ const localWorkerEnvironment = [
 const localWorkerCommand = [
   localWorkerEnvironment,
   `corepack yarn wrangler dev .output/server/index.mjs --env e2e --persist-to ${e2eStateDirectory}`,
+  // Both benchmark builds run in workerd without a remote binding session.
+  process.env.ALL_HOMES_BENCHMARK_ARM ? '--local' : '',
   '--assets .output/public',
   `--port ${port}`,
   // Parallel local runs each need their own debugger port as well.
@@ -87,8 +91,9 @@ export default defineConfig({
   workers: process.env.PLAYWRIGHT_WORKERS
     ? Number(process.env.PLAYWRIGHT_WORKERS)
     : process.env.CI ? 2 : undefined,
+  // A sharded pull-request run merges each shard's blob into one HTML report.
   reporter: process.env.CI
-    ? [['list'], ['./tests/e2e/progress-reporter.ts'], ['html', { open: 'never' }]]
+    ? [['list'], ['./tests/e2e/progress-reporter.ts'], ['html', { open: 'never' }], ['blob']]
     : [['list'], ['./tests/e2e/progress-reporter.ts']],
   use: {
     baseURL,
@@ -98,10 +103,11 @@ export default defineConfig({
   },
   // Remote suites target an already-deployed Worker. Local suites prepare the
   // local D1 fixtures, build the production Worker, and run it in workerd.
+  // Only Wrangler dev needs Cloudflare credentials for the remote AI binding.
   webServer: previewUrl ? undefined : {
     command: localPrepared
       ? localWorkerCommand
-      : `${localWorkerEnvironment} E2E_STATE_DIRECTORY=${e2eStateDirectory} corepack yarn e2e:local:prepare && ${localWorkerCommand}`,
+      : `${localWorkerEnvironment} E2E_STATE_DIRECTORY=${e2eStateDirectory} env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID corepack yarn e2e:local:prepare && ${localWorkerCommand}`,
     // Not `/`: the platform organization the page needs is created by the seed,
     // which runs only once the Worker answers. /api/health needs no content and
     // no session, and pings D1, so readiness means the Worker and its binding
@@ -115,6 +121,6 @@ export default defineConfig({
   projects: [
     // The local suite measures the site's own analytics, so its browser is a visitor:
     // without the automation flag, which the collector reads as not one (automatedBrowser()).
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--disable-blink-features=AutomationControlled'] } } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], ...process.env.DASHBOARD_CALENDAR_BENCHMARK === '1' && { channel: 'chromium' as const }, launchOptions: { args: ['--disable-blink-features=AutomationControlled'] } } },
   ]
 })

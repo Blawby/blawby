@@ -12,6 +12,6 @@ export default defineHandler(async event => {
   const { moved, ...read } = await markConversationRead(db, { organizationId: conversation.organization_id, conversationId: conversation.id, userId: user.id, guard: participantGuard('c', user.id, role), throughMessageId: body.message_id })
   await publishConversationAck(env, { organizationId: conversation.organization_id, conversationId: conversation.id, targetUserId: user.id })
   // A team message's receipt says who has read it, so its sender's open conversation reads it again.
-  if (moved && conversation.kind === 'team') await publishConversationEvent(env, db, { conversationId: conversation.id, type: 'MESSAGE_UPDATE', conversation })
+  if (moved && conversation.kind === 'team') await publishConversationEvent(env, db, { conversationId: conversation.id, type: 'MESSAGE_UPDATE', conversation, chat: true })
   return jsonResponse(read)
 })

@@ -1,27 +1,24 @@
 import { platformText } from '~/shared/platform-locales'
 import { MEMBER_NAME_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domain/requests'
-import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT, type MessageRow } from '~/server/domain/conversations'
-import type { H3Event } from 'nitro'
+import { bookingDay, timedBookingActions } from '~/server/domain/requests'
+import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT } from '~/server/domain/conversations'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, resolveOwnerPicture, uniqueMediaAssets } from '~/shared/media-placement-contract'
-import { addLocalDays, isValidCalendarDate, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
-import { listBookableSessions } from '~/server/utils/availability'
+import { addLocalDays, isValidCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
+import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
-import { pendingBookingChangeView } from '~/server/domain/guest-threads/booking-changes'
+import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
-import { paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
+import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery, paymentTimezoneSql } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
@@ -156,7 +153,7 @@ export interface DashboardBookingDetails {
   /** A change the business proposed that the guest has not answered; Airbnb's "Change requested". */
   pending_change: { message_id: string; before: BookingChangeTerms; after: BookingChangeTerms } | null
   locations: Array<{ id: string; title: string; image_url: string | null }>
-  payments: Array<{payment:PaymentDisplay;refunds:PaymentRefundDisplay[]}> | null
+  payments: Array<{payment:PaymentDisplay;refunds:PaymentRefundDisplay[];payer_name:string|null}> | null
   /** The guest's own self-service cancellation is still open. */
   guest_can_cancel: boolean
   /** An interrupted deposit refund can resume the already-recorded guest cancellation. */
@@ -183,74 +180,50 @@ export interface DashboardBookingDetails {
   deposit?: import('~/shared/deposits').BookingDeposit | null
 }
 
-interface BookingAccessContext {
-  env: Awaited<ReturnType<typeof getDashboardMemberContext>>['env']
-  db: DbClient
-  userId: string
-  organization: NonNullable<Awaited<ReturnType<typeof getDashboardMemberContext>>['organization']>
-}
-
-
-
-async function bookingContext(event: H3Event, organizationSlug?: string | null): Promise<BookingAccessContext> {
-  const context = await getDashboardMemberContext(event, {
-        organizationSlug,
-  })
-  if (!context.organization) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
-  return {
-    env: context.env,
-    db: context.db,
-    userId: context.userId,
-    organization: context.organization,
-  }
-}
-
 /** Whose booking: the business that hosts it, or the account that currently owns it. */
-type BookingScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string; organizationId?: undefined }
+type BookingScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
 
 function bookingRowQuery(
   scope: BookingScope | { organizationId: { sql: string }; buyerUserId?: undefined },
   type: DashboardBookingType,
-  bookingId: string,
+  bookingId: string | BatchQuery,
   lookup: 'booking' | 'conversation' = 'conversation',
+  changeOnly = false,
 ) {
+  const target = bound(bookingId)
   // When, for how many and against what all live on the booking the thread
   // refers to, not on the thread. The thread carries the conversation and the
   // guest.
-  return { query: `SELECT record.id AS booking_id, record.version, r.organization_id, s.name AS organization_name, s.vertical,
-    record.assigned_member_id, record.policy_json, record.product_kind, record.location_id,
-    l.slug AS location_slug, l.title AS location_title, l.address AS location_address,
+  return { query: `SELECT record.id AS booking_id, record.version, r.organization_id, s.vertical, record.policy_json, record.product_kind,
+    record.location_id, l.title AS location_title, json_extract(r.payload_json, '$.guest.name') AS guest_name, record.party_size, record.starts_at,
+    record.ends_at, record.timezone, record.status, record.product_id, record.name, record.product_session_id${changeOnly ? '' : `,
+    s.name AS organization_name, record.assigned_member_id, l.slug AS location_slug, l.address AS location_address,
     l.latitude AS location_latitude, l.longitude AS location_longitude, l.maps_url AS location_maps_url,
     CASE WHEN record.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
     ${scope.buyerUserId ? 'NULL' : MEMBER_NAME_SQL} AS assigned_member_name,
     ${RESERVATION_HOST_SQL} AS host_json,
-    json_extract(r.payload_json, '$.guest.name') AS guest_name, json_extract(r.payload_json, '$.guest.email') AS guest_email, json_extract(r.payload_json, '$.guest.phone') AS guest_phone,
-    (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url, record.party_size, record.starts_at, record.ends_at, record.timezone, record.status,
+    json_extract(r.payload_json, '$.guest.email') AS guest_email, json_extract(r.payload_json, '$.guest.phone') AS guest_phone,
+    (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url,
     (SELECT m.body FROM messages m WHERE m.conversation_id = r.id AND m.event_name = '${GUEST_NOTE_EVENT}' ORDER BY m.sequence LIMIT 1) AS notes,
-    record.product_id, record.name, record.product_session_id,
     r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes,
-    record.total_minor, record.currency AS total_currency, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}
+    record.total_minor, record.currency AS total_currency, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}`}
     FROM conversations r
     JOIN organization s ON s.id = r.organization_id
     JOIN (
-      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel
+      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel, b.rent_settings_json
         FROM bookings b JOIN products p ON p.id = b.product_id
         LEFT JOIN product_booking_configs cfg ON cfg.product_id = b.product_id AND cfg.organization_id = b.organization_id
     ) record ON record.id = r.booking_id AND record.organization_id = r.organization_id
     LEFT JOIN business_locations l ON l.id = record.location_id AND l.organization_id = record.organization_id
-    LEFT JOIN member_scheduling ms ON ms.organization_id = record.organization_id AND ms.member_id = record.assigned_member_id
+    ${changeOnly ? '' : `LEFT JOIN member_scheduling ms ON ms.organization_id = record.organization_id AND ms.member_id = record.assigned_member_id
     LEFT JOIN member host_member ON host_member.organizationId = record.organization_id AND host_member.id = record.assigned_member_id
-    LEFT JOIN user u ON u.id = host_member.userId
-    WHERE ${lookup === 'booking' ? 'record.id' : 'r.id'} = ? AND record.product_session_id IS NOT NULL AND r.kind = ? AND ${scope.buyerUserId ? `r.user_id = ? AND ${CURRENT_GUEST_SQL('r')}` : `r.organization_id = ${typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'}`}`, params: [bookingId, type, ...(typeof scope.organizationId === 'object' ? [] : [scope.buyerUserId ?? scope.organizationId])] }
+    LEFT JOIN user u ON u.id = host_member.userId`}
+    WHERE ${lookup === 'booking' ? 'record.id' : 'r.id'} = ${target.query} AND record.product_session_id IS NOT NULL AND r.kind = ? AND ${scope.buyerUserId ? `r.user_id = ${bound(scope.buyerUserId).query} AND ${CURRENT_GUEST_SQL('r')}` : `r.organization_id = ${typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'}`}`, params: [...target.params, type, ...(typeof scope.organizationId === 'object' ? [] : scope.buyerUserId ? bound(scope.buyerUserId).params : [scope.organizationId])] }
 }
 
 async function loadBookingRow(db: DbClient, ...input: Parameters<typeof bookingRowQuery>) {
   const { query, params } = bookingRowQuery(...input)
   return queryFirst<BookingRow>(db, query, params)
-}
-
-async function assertBookingAccess(context: BookingAccessContext, row: BookingRow, action: 'read' | 'update' = 'read') {
-  await assertAssignedBookingAccess(context.db, { ...memberAccessPrincipal(context.organization, { env: context.env }), bookingId: row.booking_id, action })
 }
 
 function localDateOf(row: Pick<BookingRow, 'starts_at' | 'timezone'>): string {
@@ -263,50 +236,86 @@ function localTimeOf(row: Pick<BookingRow, 'starts_at' | 'timezone'>): string {
   return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
 }
 
-/** The latest proposal on the thread with no acceptance or decline answering it. */
-async function pendingBookingChange(db: DbClient, threadId: string, row: MessageRow | undefined, locale: string): Promise<DashboardBookingDetails['pending_change']> {
-  if (!row) return null
-  const thread = await getGuestRequest(db, threadId)
-  if (!thread) throw new Error('The booking change conversation could not be read')
-  const proposal = await pendingBookingChangeView(db, thread, row, locale)
+/** The latest proposal on the thread while nothing has answered, withdrawn or outdated it: what it would change, from the detail's batch. */
+function pendingBookingChange(rows: D1Result[], locale: string): DashboardBookingDetails['pending_change'] {
+  const proposal = pendingBookingChangeFrom(rows, locale)
   if (!proposal) return null
   const terms = ({ when_label, party_size, assigned_member_name }: Omit<BookingChangeTerms, 'location_title'>, location_title: string): BookingChangeTerms => ({
     when_label, party_size, assigned_member_name, location_title,
   })
   return {
-    message_id: row.id,
+    message_id: proposal.message_id,
     before: terms(proposal.before, proposal.original_location_title),
     after: terms(proposal.after, proposal.location_title),
   }
 }
 
-export async function loadDashboardPurchaseDetails(event: H3Event, paymentId: string): Promise<DashboardBookingDetails> {
-  const { db, env, organization } = await bookingContext(event)
-  if (!await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['read'] } })) {
-    throw new HTTPError({ statusCode: 403, message: 'Payments access is required' })
-  }
-  return composePurchaseDetails(db, env, { organizationId: organization.id }, paymentId)
-}
-
 type BookingDetailReader = { locale?: string } & ({ env: CloudflareEnv; canReadPayments: boolean; buyerUserId?: undefined }
   | { buyerUserId: string; verifiedEmail: string | null; env: CloudflareEnv; canReadPayments?: undefined })
 
-export function prepareStaffBookingDetails(bookingId: string, source: BatchQuery) {
-  const scoped = (query: BatchQuery): BatchQuery => ({
-    query: `WITH selected_booking AS (${source.query}) ${query.query}`,
-    params: [...source.params ?? [], ...query.params ?? []],
-  })
-  const organization = { sql: '(SELECT organization_id FROM selected_booking)' }
-  const queries = [
-    scoped(bookingRowQuery({ organizationId: organization }, 'booking', bookingId, 'booking')),
-    ...bookingDetailFacts(source, true),
-  ]
+/** `photos` is the booked resource's photos statement when the caller's batch shares it with another reader. */
+export function prepareStaffBookingDetails(source: BatchQuery, photos: BatchQuery, now: string) {
+  const queries = [staffBookingRowQuery(source), ...bookingDetailFacts(source, true, undefined, photos, now)]
   return { queries, read }
 
   function read(db: DbClient, env: CloudflareEnv, [primary, ...facts]: D1Result[], canReadPayments: boolean, locale = 'en') {
     const row = primary!.results[0] as BookingRow | undefined
     if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
     return composeBookingDetails(db, row, 'booking', { env, canReadPayments, locale }, canReadPayments ? facts : facts.slice(0, -1))
+  }
+}
+
+function staffBookingRowQuery(source: BatchQuery, changeOnly = false): BatchQuery {
+  return withCte('selected_booking', source, bookingRowQuery({ organizationId: { sql: '(SELECT organization_id FROM selected_booking)' } },
+    'booking', { query: '(SELECT booking_id FROM selected_booking)' }, 'booking', changeOnly))
+}
+
+function staffTimedActions(row: Pick<BookingRow, 'status' | 'ends_at'>, now: string) {
+  return ['edit', ...timedBookingActions(row, now).map(action => action === 'change' ? 'move' : action)]
+}
+
+/** The standalone Change form needs the timed booking and display facts. */
+export function prepareStaffBookingChangeDetails(source: BatchQuery, photos: BatchQuery) {
+  return {
+    queries: [staffBookingRowQuery(source, true), ...bookingDisplayQueries(source, photos)],
+    read([primary, ...display]: D1Result[], locale: string) {
+      const row = primary!.results[0] as (BookingDisplayRow & Pick<BookingRow,
+        'booking_id' | 'version' | 'product_session_id' | 'ends_at' | 'party_size' | 'vertical' | 'name' | 'guest_name' | 'status' | 'policy_json'>) | undefined
+      if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+      const { booking_id, version, product_id, product_kind, product_session_id, ends_at, location_id, timezone, party_size, vertical, name, guest_name } = row
+      return {
+        booking_id, version, product_id, product_kind, product_session_id, ends_at, location_id, timezone, party_size, vertical, name, guest_name,
+        unit: 'slot' as const, type: 'booking' as const, available_actions: staffTimedActions(row, new Date().toISOString()),
+        ...bookingDisplayFrom(row, display, locale, parseBookingPolicy(row.policy_json)),
+      }
+    },
+  }
+}
+
+export type BookingChangeFacts = ReturnType<ReturnType<typeof prepareStaffBookingChangeDetails>['read']>
+
+const BUYER_BOOKING_COLUMNS = ['organization_id', 'booking_id', 'conversation_id', 'product_kind', 'product_id', 'location_id']
+
+/**
+ * The account's own timed booking by its conversation, in the batch that reads the request: its row, then its
+ * display facts and agreement as one merged statement over that row. D1 plans a CTE again at each reference.
+ * Ownership is the request's current buyer, and the payments are the ones this account made.
+ */
+export function prepareBuyerBookingDetails(conversationId: string, account: string | BatchQuery, locale = 'en') {
+  const row = bookingRowQuery({ buyerUserId: account }, 'booking', conversationId, 'conversation')
+  const source = { query: `SELECT ${BUYER_BOOKING_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')}, 1 AS can_read_payments FROM ${MERGED_SET}` }
+  const scoped = (query: BatchQuery) => withCte('selected_booking', source, query)
+  const facts = bookingDetailFacts(source, false, account)
+  const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM selected_booking)', params: [] }, organization: { sql: '(SELECT organization_id FROM selected_booking)', params: [] } }, true).map(scoped)
+  const merged = mergeStatements({ query: `SELECT json_object(${BUYER_BOOKING_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${row.query})`, params: row.params }, [...facts, ...agreement])
+  return {
+    queries: [row, merged.query],
+    read(db: DbClient, env: CloudflareEnv, [primary, set]: D1Result[], viewer: { userId: string; verifiedEmail: string | null }) {
+      const found = primary!.results[0] as BookingRow | undefined
+      if (!found) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+      const parts = merged.read(set!)
+      return composeBookingDetails(db, found, 'booking', { env, buyerUserId: viewer.userId, verifiedEmail: viewer.verifiedEmail, locale }, parts.slice(0, facts.length), parts.slice(facts.length))
+    },
   }
 }
 
@@ -340,13 +349,9 @@ export async function loadBuyerBookingDetails(
   return composeBookingDetails(db, row, type, { env, buyerUserId: userId, verifiedEmail: viewer.verifiedEmail, locale })
 }
 
-function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string) {
+function bookingDisplayQueries(source: BatchQuery, photos?: BatchQuery) {
   const site = { sql: '(SELECT organization_id FROM selected_booking)' }
-  const bookingId = '(SELECT booking_id FROM selected_booking)'
-  const scope = (query: BatchQuery): BatchQuery => ({
-    query: `WITH selected_booking AS (${source.query}) ${query.query}`,
-    params: [...source.params ?? [], ...query.params ?? []],
-  })
+  const scope = (query: BatchQuery): BatchQuery => withCte('selected_booking', source, query)
   // A table may move to the business's tables at any of its locations.
   const places = `SELECT DISTINCT l.id, l.title
     FROM business_locations l JOIN selected_booking selection ON l.organization_id = selection.organization_id
@@ -361,17 +366,47 @@ function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: st
              WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1)
        ))`
   return [
-    { query: `${places} ORDER BY l.title` },
-    mediaPlacementsQuery({ organizationId: site, ownerType: 'business_location', includeOrganizationFallback: true,
-      owners: { sql: `SELECT id FROM (${places})` } }),
-    mediaPlacementsQuery({ organizationId: site,
-      ownerType: { sql: "(SELECT CASE WHEN product_kind = 'table' THEN 'business_location' ELSE 'product' END FROM selected_booking)" },
-      owners: { sql: "SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM selected_booking" } }),
-    { query: "SELECT * FROM messages WHERE conversation_id=(SELECT conversation_id FROM selected_booking) AND event_name='booking_change.requested' ORDER BY sequence DESC LIMIT 1" },
+    scope({ query: `${places} ORDER BY l.title` }),
+    scope(mediaPlacementsQuery({ organizationId: site, ownerType: 'business_location', includeOrganizationFallback: true,
+      owners: { sql: `SELECT id FROM (${places})` } })),
+    photos ?? scope(bookedResourcePhotosQuery('selected_booking')),
+  ]
+}
+
+function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string | BatchQuery, photos?: BatchQuery, now = new Date().toISOString()) {
+  const bookingId = '(SELECT booking_id FROM selected_booking)'
+  const scope = (query: BatchQuery): BatchQuery => withCte('selected_booking', source, query)
+  return [
+    ...bookingDisplayQueries(source, photos),
+    ...[...pendingBookingChangeQueries('(SELECT conversation_id FROM selected_booking)', now),
     { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
     paymentReceiptsQuery({ sql: '(SELECT organization_id FROM selected_booking WHERE can_read_payments = 1)' }, { bookingId: { sql: bookingId } }, buyerUserId),
-  ].map(scope)
+    ].map(scope),
+  ]
+}
+
+/** The booked resource's photos from a CTE carrying the booking's organization, product kind, product and location: a table's location, otherwise its product. */
+export function bookedResourcePhotosQuery(booking: string) {
+  return mediaPlacementsQuery({ organizationId: { sql: `(SELECT organization_id FROM ${booking})` },
+    ownerType: { sql: `(SELECT CASE WHEN product_kind = 'table' THEN 'business_location' ELSE 'product' END FROM ${booking})` },
+    owners: { sql: `SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM ${booking}` } })
+}
+
+type BookingDisplayRow = Pick<BookingRow, 'organization_id' | 'location_id' | 'location_title' | 'product_id' | 'product_kind' | 'starts_at' | 'timezone'>
+
+function bookingDisplayFrom(row: BookingDisplayRow, [places, placeMedia, photos]: D1Result[], locale: string, policy: ReturnType<typeof parseBookingPolicy>) {
+  if (row.location_id !== null && !row.location_title) throw new HTTPError({ statusCode: 500, message: 'The booking location is missing its title' })
+  const resourceId = row.product_kind === 'table' ? row.location_id : row.product_id
+  const locations = places!.results as { id: string; title: string }[]
+  const locationPictures = ownerPicturesFromRows(row.organization_id, 'business_location', locations.map(location => location.id), placeMedia!.results)
+  return {
+    location_title: row.location_id === null ? platformText(locale, 'cms.online') : row.location_title!,
+    resource_photo_urls: resourcePhotoUrls(row.product_kind, resourceId ? groupMediaPlacements(photos!.results).get(resourceId) ?? [] : []),
+    locations: locations.map(location => ({ ...location, image_url: locationPictures.get(location.id)?.imageUrl ?? null })),
+    booking_date: localDateOf(row),
+    policy: formatBookingPolicySummary(policy, locale, row.product_kind),
+  }
 }
 
 async function composeBookingDetails(
@@ -380,34 +415,29 @@ async function composeBookingDetails(
   type: DashboardBookingType,
   reader: BookingDetailReader,
   facts?: Awaited<ReturnType<typeof executeBatch>>,
+  agreementFacts?: Awaited<ReturnType<typeof executeBatch>>,
 ): Promise<DashboardBookingDetails> {
-  if (row.location_id !== null && !row.location_title) throw new HTTPError({ statusCode: 500, message: 'The booking location is missing its title' })
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
     policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
   const address = parsePostalAddress(location_address)
   const pinFailure = coordinatesFailure({ latitude, longitude })
   if (pinFailure) throw new HTTPError({ statusCode: 500, message: pinFailure.error, data: { code: 'INVALID_STORED_LOCATION', field: pinFailure.field } })
 
-  const resourceId = row.product_kind === 'table' ? row.location_id : row.product_id
   // The guest's own read carries the booking's agreement in the same round trip; the team's read carries it in its own batch.
   const agreement = !facts && reader.buyerUserId ? agreementQueries({ booking: { sql: '?', params: [row.booking_id] }, organization: { sql: '?', params: [row.organization_id] } }, true) : []
   const read = facts ?? await executeBatch(db, [...bookingDetailFacts({
       query: 'SELECT ? AS organization_id, ? AS booking_id, ? AS conversation_id, ? AS product_kind, ? AS product_id, ? AS location_id, 1 AS can_read_payments',
       params: [row.organization_id, row.booking_id, row.conversation_id, row.product_kind, row.product_id, row.location_id],
     }, false, reader.buyerUserId), ...agreement], { operation: 'Read reservation locations, media and display facts' })
-  const [places, placeMedia, photos, proposal, review, receipt] = read
-  const agreementRows = agreement.length ? read.slice(-agreement.length) : null
-  const visibleLocations = places!.results as { id: string; title: string }[]
-  const locationPictures = ownerPicturesFromRows(row.organization_id, 'business_location', visibleLocations.map(location => location.id), placeMedia!.results)
-  const resourcePhotos = resourcePhotoUrls(row.product_kind, resourceId ? groupMediaPlacements(photos!.results).get(resourceId) ?? [] : [])
+  const [, , , proposal, changeFacts, review, receipt] = read
+  const agreementRows = agreementFacts ?? (agreement.length ? read.slice(-agreement.length) : null)
   const policy = parseBookingPolicy(row.policy_json)
   const policyLocale = reader.locale ?? 'en'
+  const display = bookingDisplayFrom(row, read, policyLocale, policy)
   const now = new Date().toISOString()
   const complete = isBookingComplete({ status: row.status as BookingStatus, ends_at: row.ends_at }, now)
-  const [payments, pendingChange] = await Promise.all([
-    receipt ? paymentReceiptsFromRows(reader.env, receipt.results) : null,
-    pendingBookingChange(db, row.conversation_id, proposal!.results[0] as MessageRow | undefined, policyLocale),
-  ])
+  const payments = receipt ? await paymentReceiptsFromRows(receipt.results) : null
+  const pendingChange = pendingBookingChange([proposal!, changeFacts!], policyLocale)
   const guestCanRetryCancellation = Boolean(reader.buyerUserId && row.status === 'cancelled' && row.cancellation_used_at
     && await canRetryGuestVisitRefund(db, { organizationId: row.organization_id, bookingId: row.booking_id, requestId: row.conversation_id, buyerUserId: reader.buyerUserId }))
   const guestCanCancel = ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now)))
@@ -417,32 +447,25 @@ async function composeBookingDetails(
     available_actions: reader.buyerUserId ? [
       ...(timedBookingActions(row, now).includes('change') ? ['request_change'] : []),
       ...(guestCanRetryCancellation ? ['retry_cancel'] : guestCanCancel ? ['cancel'] : []),
-    ] : [
-      'edit',
-      ...timedBookingActions(row, now).map(action => action === 'change' ? 'move' : action),
-    ],
+    ] : staffTimedActions(row, now),
     payment_id: null,
     host: host_json === null ? null : JSON.parse(host_json) as PublicProvider,
     type,
-    location_title: row.location_id === null ? platformText(policyLocale, 'cms.online') : location_title!,
+    ...display,
     location_address: formatPostalAddress(address) || null,
     location_pin: latitude === null || longitude === null ? null : { latitude, longitude },
     location_maps_url: calculateMapUrl({ title: location_title ?? '', address, latitude, longitude, maps_url: location_maps_url }),
-    resource_photo_urls: resourcePhotos,
     // The picture is the buyer's own account picture when they booked signed in; an emailed guest has none.
     // The screen shows a local date and time; the record holds one instant and
     // the zone it belongs to, so these are read off it rather than stored
     // alongside it and kept in step.
-    booking_date: localDateOf(row),
     booking_time: localTimeOf(row),
     booking_end_time: localTimeOf({ starts_at: row.ends_at, timezone: row.timezone }),
     booking_end_date: localDateOf({ starts_at: row.ends_at, timezone: row.timezone }),
     complete,
-    policy: formatBookingPolicySummary(policy, policyLocale, row.product_kind),
     private_notes: reader.buyerUserId ? null : private_notes,
     answers: formAnswerSnapshotsSchema.parse(JSON.parse(answers_json)),
     pending_change: pendingChange,
-    locations: visibleLocations.map(location => ({ ...location, image_url: locationPictures.get(location.id)?.imageUrl ?? null })),
     payments,
     // The same rule the public cancel route applies, read here so the screen
     // does not offer a cancellation the write would refuse.
@@ -476,40 +499,106 @@ function reviewInvitationState(request: ReviewInvitationRow | undefined, now: st
   return { state: 'sent', at: request.first_sent_at }
 }
 
-/**
- * The scheduled sessions a booking can move to on one local day, for whoever
- * may change that booking: its booked provider reads them without product
- * access. They are its own offering's, or for a table, the business's tables
- * at the location named (its own when none is). The booking's current session
- * is among them when it is that day.
- */
-export async function listDashboardBookingChangeSessions(event: H3Event, input: { bookingId: string; from?: unknown; to?: unknown; locationId?: unknown }) {
-  if (input.locationId !== undefined && (typeof input.locationId !== 'string' || !input.locationId)) throw new HTTPError({ statusCode: 400, message: 'location_id must name a location' })
-  const context = await bookingContext(event)
-  const row = await loadBookingRow(context.db, { organizationId: context.organization.id }, 'booking', input.bookingId, 'booking')
-  if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-  await assertBookingAccess(context, row, 'update')
-  const elsewhere = input.locationId !== undefined && input.locationId !== row.location_id
-  if (elsewhere && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
-  const target = elsewhere
-    ? await queryFirst<{ product_id: string; timezone: string; location_title: string }>(context.db, `SELECT p.id AS product_id, l.timezone, l.title AS location_title FROM products p
-        JOIN product_locations pl ON pl.organization_id = p.organization_id AND pl.product_id = p.id
-        JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
-        JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-       WHERE p.organization_id = ? AND p.kind = 'table' AND p.active = 1 AND pl.active = 1 AND pl.location_id = ?`, [row.organization_id, input.locationId])
-    : { product_id: row.product_id, timezone: row.timezone, location_title: row.location_title }
-  if (!target) throw new HTTPError({ statusCode: 404, message: 'That location takes no table bookings' })
-  const from = input.from ?? localDateOf(row)
-  const to = input.to ?? (isValidCalendarDate(from) ? addLocalDays(from, 7) : null)
-  if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from) {
-    throw new HTTPError({ statusCode: 422, message: 'Choose calendar dates with to after from' })
+/** Native move options read the update access row, the timed booking and its candidate slots together. */
+export function prepareStaffBookingChangeSessions(source: BatchQuery, bookingId: string, input: { from: unknown; to: unknown; locationId: unknown }, access: BatchQuery) {
+  const fromDay = isValidCalendarDate(input.from) ? input.from : null
+  const end = input.to ?? (fromDay && addLocalDays(fromDay, 7))
+  const toDay = isValidCalendarDate(end) ? end : null
+  const { locationId } = input
+  const invalidLocation = locationId !== undefined && (typeof locationId !== 'string' || !locationId)
+  // With no from date the booking's local day can be one day either side of its UTC day.
+  // Include those days plus the midnight padding for the requested location, then use its exact window below.
+  const bound = (day: string | null, padding: number, daysFromBooking: number): BatchQuery => day
+    ? { query: '?', params: [`${addLocalDays(day, padding)}T00:00:00.000Z`] }
+    : { query: `(SELECT strftime('%Y-%m-%dT00:00:00.000Z', starts_at, ?) FROM move_booking)`, params: [`${daysFromBooking} days`] }
+  const invalidDates = (input.from != null && !fromDay) || (end != null && !toDay) || (fromDay && toDay && toDay <= fromDay)
+  const plan = bookingChangeSlotRead({ query: invalidLocation || invalidDates ? 'NULL' : '(SELECT organization_id FROM move_booking)', params: [] }, bookingId,
+    { from: bound(fromDay, -1, -2), to: bound(toDay, 1, 9) },
+    [access, { query: 'SELECT product_id, product_kind, location_id, location_title, product_session_id, party_size, starts_at, timezone FROM move_booking' }])
+  return {
+    query: withCte('move_booking', staffBookingRowQuery(source, true), plan.query, true),
+    read(result: D1Result) {
+      const { parts: [access, booked], slots } = plan.read(result)
+      return { access: access!, options }
+
+      function options() {
+        if (invalidLocation) throw new HTTPError({ statusCode: 400, message: 'location_id must name a location' })
+        const row = booked!.results[0] as Pick<BookingRow, 'product_id' | 'product_kind' | 'location_id' | 'location_title' | 'product_session_id' | 'party_size' | 'starts_at' | 'timezone'> | undefined
+        if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+        if (locationId !== undefined && locationId !== row.location_id && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
+        const from = input.from ?? localDateOf(row)
+        const to = input.to ?? (isValidCalendarDate(from) ? addLocalDays(from, 7) : null)
+        if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from) {
+          throw new HTTPError({ statusCode: 422, message: 'Choose calendar dates with to after from' })
+        }
+        return bookingChangeSessionsFrom(slots, row, { from, to, locationId })
+      }
+    },
   }
-  const locationId = elsewhere ? input.locationId as string : row.location_id
-  const sessions = await listBookableSessions(context.db, { env: context.env, organizationId: row.organization_id, productId: target.product_id, locationId,
-    fromInstant: localDateTimeToInstant(from, '00:00', target.timezone, 'compatible').toISOString(),
-    toInstant: localDateTimeToInstant(to, '00:00', target.timezone, 'compatible').toISOString() })
-  return sessions.map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
-    remaining: session.id === row.product_session_id && session.remaining !== null ? session.remaining + row.party_size : session.remaining }))
+}
+
+/**
+ * The times a timed booking can move to, read beside it as one statement: its own offering's slots, and for a table the business's tables'
+ * slots at every place. The products are selected once and each slot part reads that set. `span` bounds the read in SQL across places.
+ * `bookingChangeSessionsFrom` computes the displayed window in each place's timezone. `parts` ride in the same statement and read back first.
+ */
+export function bookingChangeSlotRead(organization: BatchQuery, bookingId: string, span: { from: BatchQuery; to: BatchQuery }, parts: BatchQuery[] = []) {
+  const scope = { query: `SELECT ${organization.query} AS organization_id, ${span.from.query} AS from_instant, ${span.to.query} AS to_instant`,
+    params: [...organization.params ?? [], ...span.from.params ?? [], ...span.to.params ?? []] }
+  const org = 'change_scope.organization_id'
+  const booked = `SELECT product_id FROM bookings WHERE organization_id=${org} AND id=?`
+  const products = {
+    context: 'change_scope',
+    query: `SELECT product_id AS id FROM bookings WHERE organization_id=${org} AND id=? UNION SELECT p.id FROM products p
+      JOIN product_locations pl ON pl.organization_id=p.organization_id AND pl.product_id=p.id
+      JOIN product_booking_configs c ON c.organization_id=p.organization_id AND c.product_id=p.id
+      WHERE p.organization_id=${org} AND p.kind='table' AND p.active=1 AND pl.active=1
+        AND (SELECT kind FROM products WHERE organization_id=${org} AND id=(${booked}))='table'`,
+    params: [bookingId, bookingId],
+  }
+  const slots = slotReadQueries({ organization: { query: 'merged_set.organization_id', params: [] }, products: { query: `SELECT id FROM ${MERGED_SET}`, params: [] },
+    fromInstant: { query: 'merged_set.from_instant', params: [] }, toInstant: { query: 'merged_set.to_instant', params: [] },
+    scope: 'bookable', now: new Date().toISOString() })
+  const bounds = { query: 'SELECT merged_set.from_instant, merged_set.to_instant' }
+  const merged = mergeStatements(products, [bounds, ...parts, ...slots])
+  return {
+    query: withCte('change_scope', scope, merged.query, true),
+    read(result: D1Result): { parts: D1Result[]; slots: BookingChangeSlots } {
+      const [read, ...rest] = merged.read(result)
+      const span = read!.results[0] as { from_instant: string; to_instant: string }
+      return { parts: rest.slice(0, parts.length), slots: { fromInstant: span.from_instant, toInstant: span.to_instant, results: rest.slice(parts.length) } }
+    },
+  }
+}
+
+/** A booking-change slot read's rows, with the instants its sessions were selected between. */
+export interface BookingChangeSlots { fromInstant: string; toInstant: string; results: Array<{ results: unknown[] }> }
+
+/**
+ * The sessions a booking can move to from `bookingChangeSlotRead`'s rows: at its own place, or for a table at the place named, the business's
+ * table there. The booking's current session is among them when it is in the window, with the booking's own party counted as open.
+ */
+export function bookingChangeSessionsFrom({ results, ...read }: BookingChangeSlots, row: { product_id: string; location_id: string | null; timezone: string; location_title: string | null; product_session_id: string | null; party_size: number | null },
+  input: { from: string; to: string; locationId?: string }, now = new Date().toISOString()) {
+  const elsewhere = input.locationId !== undefined && input.locationId !== row.location_id
+  const [configs, placements, places] = results.map(result => result.results) as [Array<{ product_id: string; product_kind: string }>, Array<{ product_id: string; location_id: string; active: number }>, Array<{ id: string; title: string; timezone: string }>]
+  const place = elsewhere ? places!.find(entry => entry.id === input.locationId) : undefined
+  const table = elsewhere ? placements!.filter(entry => entry.location_id === input.locationId && entry.active === 1 && configs!.some(config => config.product_id === entry.product_id && config.product_kind === 'table'))
+    .map(entry => entry.product_id).sort()[0] : undefined
+  const target = !elsewhere ? { product_id: row.product_id, timezone: row.timezone, location_title: row.location_title } : table && place ? { product_id: table, timezone: place.timezone, location_title: place.title } : null
+  if (!target) throw new HTTPError({ statusCode: 404, message: 'That location takes no table bookings' })
+  // Only a time after now can be offered, so a booking in the past reads from today.
+  const from = [input.from, localDateAt(new Date(now), target.timezone)].sort()[1]!
+  if (from >= input.to) return []
+  const fromInstant = localDateTimeToInstant(from, '00:00', target.timezone, 'compatible').toISOString()
+  const toInstant = localDateTimeToInstant(input.to, '00:00', target.timezone, 'compatible').toISOString()
+  const window = { locationId: elsewhere ? input.locationId! : row.location_id,
+    fromInstant: fromInstant > read.fromInstant ? fromInstant : read.fromInstant,
+    toInstant: toInstant < read.toInstant ? toInstant : read.toInstant, scope: 'bookable' as const, now }
+  const calendar = slotCalendars(window, results, productId => productId === target.product_id).get(target.product_id)
+  if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
+  return bookableSessions(calendar.schedule, calendar.places().sessions, now).filter(session => session.starts_at >= fromInstant && session.starts_at < toInstant).map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
+    remaining: session.id === row.product_session_id && session.remaining !== null && row.party_size !== null ? session.remaining + row.party_size : session.remaining }))
 }
 
 export function isDashboardBookingType(value: string | undefined): value is DashboardBookingType {
@@ -532,10 +621,10 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
   return await plan.read(await executeBatch(db, plan.queries, { operation: 'Read purchase, receipts and media' }))
 }
 
-type PurchaseScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
+type PurchaseScope = { organizationId: string | { sql: string }; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
 type PurchaseRow = {
   organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string;
-  organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null;
+  organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; timezone: string;
   buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null;
   conversation_id: string | null; subject_type: string; subject_id: string | null; order_status: string | null;
   delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null
@@ -543,18 +632,18 @@ type PurchaseRow = {
 
 export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope, paymentId: string) {
   const buyer = scope.buyerUserId
-  const reader = buyer === undefined || typeof buyer === 'string'
-    ? { query: '?', params: [buyer ?? scope.organizationId] } : buyer
+  const reader = buyer === undefined ? typeof scope.organizationId === 'string' ? { query: '?', params: [scope.organizationId] } : { query: scope.organizationId!.sql, params: [] }
+    : typeof buyer === 'string' ? { query: '?', params: [buyer] } : buyer
   // Only a purchase held by this buyer or explicitly scoped merchant can supply media and receipts.
   const selected: BatchQuery = { query: `
     SELECT p.id AS payment_id, p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
            o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
-           COALESCE(json_extract(c.payload_json, '$.guest.name'), json_extract(p.price_snapshot_json, '$.membership.member_name'), u.name) AS buyer_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS buyer_email,
-           u.image AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id
+           ${PAYER_NAME_SQL} AS buyer_name, ${PAYER_EMAIL_SQL} AS buyer_email,
+           ${PAYER_IMAGE_SQL} AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id,
+           ${paymentTimezoneSql('p')} AS timezone
     FROM payments p
     JOIN organization s ON s.id = p.organization_id
-    LEFT JOIN user u ON u.id = p.buyer_user_id
     LEFT JOIN business_locations l ON l.id = p.location_id AND l.organization_id = p.organization_id
     LEFT JOIN orders o ON p.subject_type = 'order' AND o.id = p.subject_id AND o.organization_id = p.organization_id
     LEFT JOIN conversations c ON c.organization_id = p.organization_id AND c.id = COALESCE(o.conversation_id, CASE WHEN p.subject_type = 'membership' THEN (
@@ -576,7 +665,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
     async read([record, receipts, media]: D1Result[]): Promise<DashboardBookingDetails> {
       const payment = record!.results[0] as PurchaseRow | undefined
       if (!payment) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
-      const [receipt] = await paymentReceiptsFromRows(env, receipts!.results)
+      const [receipt] = paymentReceiptsFromRows(receipts!.results)
       if (!receipt) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
       const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
       const resourceImageUrl = payment.location_id
@@ -610,13 +699,13 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
         guest_phone: null,
         guest_image_url: payment.buyer_image,
         party_size: null,
-        booking_date: localDateOf({ starts_at: payment.created_at, timezone: 'UTC' }),
+        booking_date: localDateOf({ starts_at: payment.created_at, timezone: payment.timezone }),
         booking_time: null,
         booking_end_time: null,
         booking_end_date: null,
         starts_at: null,
         ends_at: null,
-        timezone: 'UTC',
+        timezone: payment.timezone,
         status: paymentStateLabel(receipt.payment),
         complete: true,
         notes: null,

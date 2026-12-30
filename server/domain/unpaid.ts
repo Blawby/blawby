@@ -1,14 +1,18 @@
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
-import { assertRoleAllows } from '~/server/utils/member-access'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql } from '~/server/domain/conversations'
+import { assertRoleAllows, conversationBookingDetailsSql, JOINED_VIEWER } from '~/server/utils/member-access'
 import { depositReceivedSql } from '~/server/domain/deposits'
-import { bookingDay } from '~/server/domain/requests'
+import { bookingDay, GUEST_ACCOUNT_READABLE_SQL } from '~/server/domain/requests'
+import { guestEmailRefusal, type EmailDeliveryEnv } from '~/server/utils/email-delivery'
 import type { StayLedgerPeriod, StayOnlinePayment, StayPayment } from '~/server/domain/stays'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
+import { isCurrencyCode, stripeAmountStep, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
 import { depositLabel } from '~/shared/deposits'
 import type { ProductKind } from '~/shared/product-details'
-import { enteredStayInstallments, type StayInstallment } from '~/shared/stay-installments'
+import { contractualRentPeriods, enteredStayInstallments, rentDueOn, rentProjectionEnd, rentScheduleSchema, type RentSchedule, type StayInstallment } from '~/shared/stay-installments'
 import type { UnpaidBooking, UnpaidReason } from '~/shared/unpaid'
+import { platformText } from '~/shared/platform-locales'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 
 /*
@@ -23,92 +27,155 @@ import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils
 */
 
 /** What a stay's money is read from, as `stayMoneyColumns` selects it. */
-export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null }
+export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null }
+
+/** Money requested of the guest rather than one month's rent: its invoice names no month. */
+const MONEY_REQUEST_SQL = "json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL"
+/** An open rent or request invoice is not a payment until something is captured on it. */
+const COUNTED_PAYMENT_SQL = "(captured_amount > 0 OR json_extract(price_snapshot_json, '$.rent_link') IS NOT 1)"
+const onlinePaymentsSql = `json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
+      'requested', json(CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END),
+      'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))`
+export const onlineLedgerPaymentsSql = `json_group_array(json_object('period_start', period_start, 'requested', json(requested), 'captured_minor', captured_amount, 'refunded_minor', refunded_amount))`
+const offlineLedgerFieldsSql = "'period_start', period_start, 'amount_minor', amount_minor"
+
+const offlineMoneyColumns = (alias: string, when: string, ledgerOnly = false) => `
+    CASE WHEN ${when} THEN (SELECT json_group_array(json_object(${ledgerOnly ? offlineLedgerFieldsSql : `'id', id, 'booking_id', booking_id, 'amount_minor', amount_minor, 'currency', currency,
+      'method', method, 'paid_on', paid_on, 'reference', reference, 'note', note, 'period_start', period_start, 'created_at', created_at, 'created_by', created_by`}))
+      FROM (SELECT ${ledgerOnly ? 'period_start, amount_minor' : '*'} FROM offline_payments WHERE organization_id = ${alias}.organization_id AND booking_id = ${alias}.id AND purpose = 'payment' ORDER BY paid_on, created_at)
+    ) END AS offline_payments_json,
+    json_extract(${alias}.rent_settings_json, '$.rent_due_day') AS rent_due_day,
+    json_extract(${alias}.rent_settings_json, '$.rent_schedule') AS rent_schedule_json`
 
 /**
  * A stay's receipts outside Stripe, its frozen monthly plan and its Stripe
  * payments, for a statement that names the booking `alias`; each is NULL
  * where `when` (SQL) does not hold.
  */
-export const stayMoneyColumns = (alias: string, when = '1') => `
-    CASE WHEN ${when} THEN (SELECT json_group_array(json_object('id', id, 'booking_id', booking_id, 'amount_minor', amount_minor, 'currency', currency,
-      'method', method, 'paid_on', paid_on, 'reference', reference, 'note', note, 'period_start', period_start, 'created_at', created_at, 'created_by', created_by))
-      FROM (SELECT * FROM offline_payments WHERE organization_id = ${alias}.organization_id AND booking_id = ${alias}.id AND purpose = 'payment' ORDER BY paid_on, created_at)
-    ) END AS offline_payments_json,
+export const stayMoneyColumns = (alias: string, when = '1') => `${offlineMoneyColumns(alias, when)},
     CASE WHEN ${when} THEN (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id LIMIT 1) END AS installments_json,
-    CASE WHEN ${when} THEN (SELECT json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
-      'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))
-      FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id)
+    CASE WHEN ${when} THEN (SELECT ${onlinePaymentsSql}
+      FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id
+        AND ${COUNTED_PAYMENT_SQL} ORDER BY created_at, id)
     ) END AS online_payments_json`
 
+/** Totals by installment for the calendar's overdue indicator, refunds apart from receipts as stayMoney reads them. Receipt details belong to the reservation. */
+export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
+  'offline_payments_json', (SELECT json_group_array(json_object(${offlineLedgerFieldsSql})) FROM (
+    SELECT period_start, SUM(amount_minor) AS amount_minor FROM offline_payments
+    WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start, amount_minor < 0)),
+  'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
+  'installments_json', json(${online}.installments_json),
+  'rent_due_day', ${booking}.rent_due_day,
+  'rent_schedule_json', json(${booking}.rent_schedule_json),
+  'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
+) END`
+
 /** The facts of a stay its money is measured against. */
-export interface LedgerStay { unit?: 'nights' | 'slot'; owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null; timezone: string }
+export interface LedgerStay { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null; timezone: string }
 
 export interface StayMoney {
   payments: StayPayment[]
   online_payments: StayOnlinePayment[]
   installments: StayLedgerPeriod[] | null
-  /** What the guest paid for the stay, net of refunds. A deposit, held or kept for damage, is not payment for the nights. */
+  /** Net paid within the lease schedule or, for other stays, toward the stay. */
   paid_minor: number
+  /** What the host gave back of it: Stripe's refunds, and refunds recorded outside Stripe as negative payments. */
   refunded_minor: number
+  ongoing_rent: boolean
+  /** What the guest still owes. A refund the host sends is money given back, never a new balance. */
   balance_minor: number
   payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null
+  /** Under a rent schedule, the nights its billed months cover; none once a refund has cut into the rent of one, beyond what was paid above it. */
+  billed_nights: { from: string; to: string } | null
 }
 
 export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date()): StayMoney {
   const payments = JSON.parse(row.offline_payments_json) as StayPayment[]
   const online = JSON.parse(row.online_payments_json) as StayOnlinePayment[]
-  const totals = receivedAndRefunded(online, payments)
-  const paid = totals.received - totals.refunded
-  const ledger = stayLedger(stay, row.installments_json, online, payments, totals.received, now)
-  // A refund returns excess first. Money the host gives back from the agreed price does not become due again.
-  const returnedExcess = ledger?.returned_excess_minor ?? Math.min(totals.refunded, Math.max(totals.received - stay.total_minor, 0))
-  const balance_minor = Math.max(stay.total_minor - (stay.unit === 'slot' ? paid : totals.received - returnedExcess), 0)
-  const status = isChannelManagedStay(stay) ? null
-    : balance_minor > 0 ? (stay.unit === 'slot' ? paid : totals.received) === 0 ? 'unpaid' : 'partial'
-      : paid > stay.total_minor ? 'overpaid' : 'paid'
-  return { payments, online_payments: online, installments: ledger?.periods ?? null, paid_minor: paid,
-    refunded_minor: totals.refunded, balance_minor, payment_status: status }
-}
-
-function receivedAndRefunded(online: StayOnlinePayment[], offline: StayPayment[]) {
-  return {
-    received: online.reduce((sum, payment) => sum + payment.captured_minor, 0)
-      + offline.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0),
-    refunded: online.reduce((sum, payment) => sum + payment.refunded_minor, 0)
-      - offline.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0),
-  }
-}
-
-/** Each monthly receipt pays its own period. Unassigned receipts pay the oldest months first. */
-function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], received: number, now: Date) {
-  const periods = plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, online.length > 0)
-  if (!periods) return null
+  const schedule = row.rent_schedule_json && !row.installments_json ? rentScheduleSchema.parse(JSON.parse(row.rent_schedule_json)) : null
   const today = localDateAt(now, stay.timezone)
-  const starts = new Set(periods.map(period => period.period_start))
-  const named = periods.map(period => {
-    const { received, refunded } = receivedAndRefunded(
-      online.filter(payment => (payment.period_start ?? periods[0]!.period_start) === period.period_start),
-      offline.filter(payment => payment.period_start === period.period_start),
-    )
-    const returned = Math.min(refunded, Math.max(received - period.amount_minor, 0))
-    return { paid: received - returned, returned }
-  })
-  const returnedNamed = named.reduce((sum, period) => sum + period.returned, 0)
-  const namedExcess = named.reduce((sum, period, index) => sum + Math.max(period.paid - periods[index]!.amount_minor, 0), 0)
-  const loose = receivedAndRefunded([], offline.filter(payment => payment.period_start === null || !starts.has(payment.period_start)))
-  // Without a named month, return excess from unassigned receipts or earlier months before giving back paid rent.
-  const looseExcess = Math.min(loose.received, Math.max(received - returnedNamed - namedExcess - stay.total_minor, 0))
-  const returnedLoose = Math.min(loose.refunded, looseExcess + namedExcess)
-  let unassigned = loose.received - Math.min(returnedLoose, looseExcess)
-  return { returned_excess_minor: returnedNamed + returnedLoose, periods: periods.map((period, index): StayLedgerPeriod => {
-    const applied = Math.max(0, Math.min(unassigned, period.amount_minor - named[index]!.paid))
-    unassigned -= applied
-    const paid = named[index]!.paid + applied + (index === periods.length - 1 ? unassigned : 0)
-    const status = paid >= period.amount_minor ? 'paid' : paid > 0 ? 'partial' : period.period_start < today ? 'overdue' : period.period_start === today ? 'due' : 'upcoming'
-    return { ...period, paid_minor: paid, status }
-  }) }
+  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today)
+  const installments = ledger?.periods ?? null
+  const ongoing_rent = schedule?.last_due_on === null
+  // Receipts for earlier contractual periods remain in the history, outside the new schedule's totals.
+  const scheduledStarts = schedule ? new Set(installments?.map(period => period.period_start)) : null
+  const countsTowardRent = ({ period_start: start }: { period_start: string | null }) => start === null || !scheduledStarts || scheduledStarts.has(start)
+  // A refund first returns what was paid above what was due; only the rest is the host giving money back, and that never
+  // reopens what was paid. A stay paid past its total (shortened, not yet refunded) is overpaid.
+  const received = payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
+    + online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.captured_minor, 0)
+  const refunded = online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.refunded_minor, 0)
+    - payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)
+  const paid = received - refunded
+  const returnedExcess = ledger ? ledger.returned_excess_minor : Math.min(refunded, Math.max(0, received - stay.total_minor))
+  const balance_minor = schedule && installments
+    ? installments.filter(period => !ongoing_rent || period.due_on <= today).reduce((sum, period) => sum + Math.max(period.amount_minor - period.paid_minor, 0), 0)
+    : Math.max(stay.total_minor - received + returnedExcess, 0)
+  const status = isChannelManagedStay(stay) ? null
+    : balance_minor > 0 ? received === 0 ? 'unpaid' : 'partial'
+      : !ongoing_rent && paid > stay.total_minor ? 'overpaid' : 'paid'
+  return { payments, online_payments: online, installments, paid_minor: paid, refunded_minor: refunded, ongoing_rent, balance_minor, payment_status: status,
+    billed_nights: schedule && installments?.length && refunded <= returnedExcess ? { from: installments[0]!.period_start, to: installments.at(-1)!.period_end } : null }
 }
+
+/**
+ * Each month of a stay paid monthly against what was paid toward it: its
+ * checkout payment pays the first, each Stripe invoice its own, and a receipt
+ * recorded outside Stripe the month it names. A month is overdue once its
+ * first day has passed in the home's clock without being paid.
+ */
+function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
+  const projection = schedule?.stopped_on ?? today
+  const scheduled = schedule && stay.monthly_rate_minor && dueDay
+    ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, { ...schedule, stopped_on: undefined },
+      rentProjectionEnd(projection < schedule.first_due_on ? schedule.first_due_on : projection))?.flatMap(period => {
+      if (!schedule.stopped_on || period.due_on <= schedule.stopped_on) return [period]
+      // Rent collected in advance stays attached to its installment after the remaining future balance is cancelled.
+      const prepaid = online.filter(payment => payment.period_start === period.period_start)
+        .reduce((sum, payment) => sum + payment.captured_minor, 0)
+        + offline.filter(payment => payment.period_start === period.period_start).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
+      return prepaid > 0 ? [{ ...period, amount_minor: Math.min(prepaid, period.amount_minor) }] : []
+    }) : null
+  if (schedule && !scheduled) throw new Error('The signed rent schedule does not match its reservation')
+  const periods = scheduled ?? (plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, paidAtCheckout(online)))
+  if (!periods) return null
+  // A payment naming no month is the checkout's, which paid the first. A month is paid by what the guest paid toward it:
+  // a refund first returns what it was paid above its rent, and the rest the host gives back never makes it owed again.
+  const monthOf = (payment: StayOnlinePayment) => payment.period_start ?? periods[0]!.period_start
+  const starts = new Set(periods.map(period => period.period_start))
+  const toward = (period: { period_start: string }) => ({
+    online: online.filter(payment => !payment.requested && monthOf(payment) === period.period_start),
+    offline: offline.filter(payment => payment.period_start === period.period_start),
+  })
+  const named = periods.map(period => toward(period).online.reduce((sum, payment) => sum + payment.captured_minor, 0)
+    + toward(period).offline.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0))
+  const returned = periods.map((period, index) => Math.min(Math.max(0, named[index]! - period.amount_minor),
+    toward(period).online.reduce((sum, payment) => sum + payment.refunded_minor, 0) - toward(period).offline.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)))
+  // Only receipts without an assigned period can carry forward under a signed schedule; a refund naming no month comes out of them first.
+  const loose = offline.filter(payment => payment.period_start === null || (!schedule && !starts.has(payment.period_start)))
+  // Money requested for no one month is received as such a receipt is: the oldest unpaid month first, then the next.
+  const requested = online.filter(payment => payment.requested)
+  const carried = loose.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0) + requested.reduce((sum, payment) => sum + payment.captured_minor, 0)
+    + (plan || schedule ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor - returned[index]!), 0))
+  const returnedLoose = Math.min(carried, -loose.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0))
+  let unassigned = carried - returnedLoose
+  const ledger = periods.map((period, index) => {
+    const assigned = plan ? named[index]! : Math.min(named[index]!, period.amount_minor)
+    const applied = Math.max(0, Math.min(unassigned, period.amount_minor - assigned))
+    unassigned -= applied
+    const paid = assigned + applied
+    const dueOn = scheduled?.[index]?.due_on ?? (!plan && dueDay ? rentDueOn(period.period_start, dueDay) : period.period_start)
+    const status = paid >= period.amount_minor ? 'paid' : paid > 0 ? 'partial' : dueOn < today ? 'overdue' : dueOn === today ? 'due' : 'upcoming'
+    return { ...period, paid_minor: paid, due_on: dueOn, proposed_paid_minor: applied, status }
+  })
+  // Of a requested payment the host sent back, only what no month took was above what was due.
+  const returnedRequested = Math.min(unassigned, requested.reduce((sum, payment) => sum + payment.refunded_minor, 0))
+  return { returned_excess_minor: returned.reduce((sum, amount) => sum + amount, 0) + returnedLoose + returnedRequested, periods: ledger as StayLedgerPeriod[] }
+}
+
+/** Whether the stay was paid through its own checkout: that payment names no month, and no request made it. */
+export const paidAtCheckout = (online: readonly Pick<StayOnlinePayment, 'period_start' | 'requested'>[]) => online.some(payment => payment.period_start === null && !payment.requested)
 
 /** One thing a booking still has to pay, and from when. */
 export interface Due {
@@ -148,21 +215,23 @@ export interface DueBooking {
 
 const dayStart = (day: string, timezone: string) => localDateTimeToInstant(day, '00:00', timezone, 'compatible').toISOString()
 const shortDay = (day: string) => formatCalendarDate(day, 'en', { month: 'short', day: 'numeric' })
+export const rentLabel = (start: string, end: string) => `Rent for ${shortDay(start)} – ${shortDay(end)}`
 
 /** What a stay or a session paid by a deposit still has to pay: each unpaid month of a stay paid monthly, or the rest of its total from its first day. Nothing for a channel's, a request or a cancelled booking. */
-export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'balance_minor'>, now = new Date()): Due[] {
+export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'paid_minor' | 'balance_minor' | 'ongoing_rent'>, now = new Date()): Due[] {
   if (stay.status !== 'confirmed' || isChannelManagedStay(stay)) return []
   const today = localDateAt(now, stay.timezone)
   const balance = (owed: number): Due[] => owed > 0 ? [{ key: 'balance', reason: 'balance', label: 'Balance', period_start: null, period_end: null, owed_minor: owed,
     due_at: dayStart(stay.check_in_date, stay.timezone), due_on: stay.check_in_date, owed: stay.check_in_date <= today }] : []
   if (money.installments) {
     const months: Due[] = money.installments.filter(period => period.paid_minor < period.amount_minor).map(period => ({
-      key: `rent:${period.period_start}`, reason: 'rent', label: `Rent for ${shortDay(period.period_start)} – ${shortDay(period.period_end)}`,
+      key: `rent:${period.period_start}`, reason: 'rent', label: rentLabel(period.period_start, period.period_end),
       period_start: period.period_start, period_end: period.period_end, owed_minor: period.amount_minor - period.paid_minor,
-      due_at: dayStart(period.period_start, stay.timezone), due_on: period.period_start, owed: period.period_start < today,
+      due_at: dayStart(period.due_on, stay.timezone), due_on: period.due_on, owed: period.due_on < today,
     }))
     // A total raised past the plan the checkout froze (a longer stay agreed later) owes the difference as the stay's balance;
     // one lowered below it owes no more than the new total leaves, the latest months first forgiven.
+    if (money.ongoing_rent) return months
     const planned = money.installments.reduce((sum, period) => sum + period.amount_minor, 0)
     let left = money.balance_minor
     const capped = months.flatMap((due) => {
@@ -183,15 +252,16 @@ export function depositDue(booking: DueBooking): Due | null {
 }
 
 /** Every unpaid thing of one booking, oldest first. */
-export function bookingDues(booking: DueBooking, money: StayMoneyRow | null, now = new Date()): Due[] {
+export function bookingDues(booking: DueBooking, money: StayMoneyRow | StayMoney | null, now = new Date()): Due[] {
   const deposit = depositDue(booking)
-  const stay = booking.total_minor !== null && money ? stayDues(ledgerStay(booking), stayMoney(ledgerStay(booking), money, now), now) : []
+  const ledger = booking.total_minor !== null && money ? ledgerStay(booking) : null
+  const stay = ledger && money ? stayDues(ledger, 'installments' in money ? money : stayMoney(ledger, money, now), now) : []
   return [...stay, ...(deposit ? [deposit] : [])].sort((left, right) => left.due_at.localeCompare(right.due_at) || left.key.localeCompare(right.key))
 }
 
-function ledgerStay(booking: DueBooking): LedgerStay & { status: DueBooking['status'] } {
+export function ledgerStay(booking: Pick<DueBooking, 'id' | 'owner' | 'channel' | 'status' | 'total_minor' | 'monthly_rate_minor' | 'timezone' | 'starts_at' | 'ends_at'>): LedgerStay & { status: DueBooking['status'] } {
   if (booking.total_minor === null) throw new Error(`Booking ${booking.id} has no total`)
-  return { unit: booking.unit, owner: booking.owner, channel: booking.channel, status: booking.status, total_minor: booking.total_minor, monthly_rate_minor: booking.monthly_rate_minor, timezone: booking.timezone,
+  return { owner: booking.owner, channel: booking.channel, status: booking.status, total_minor: booking.total_minor, monthly_rate_minor: booking.monthly_rate_minor, timezone: booking.timezone,
     check_in_date: bookingDay(booking.starts_at, booking.timezone), check_out_date: bookingDay(booking.ends_at, booking.timezone) }
 }
 
@@ -212,7 +282,7 @@ const DEPOSIT_KEY = 'deposit'
  */
 export function stayPaymentTaskQueries(input: {
   organizationId: string; stay: LedgerStay & { id: string; product_id: string; status: DueBooking['status'] }
-  money: Pick<StayMoney, 'installments' | 'balance_minor'>; now: string; guard?: BatchQuery
+  money: Pick<StayMoney, 'installments' | 'paid_minor' | 'balance_minor' | 'ongoing_rent'>; now: string; guard?: BatchQuery
 }): BatchQuery[] {
   const { organizationId, stay, now } = input
   const rows = JSON.stringify(stayDues(stay, input.money, new Date(now)).map(due => ({ id: crypto.randomUUID(), key: due.key, due_at: due.due_at })))
@@ -227,7 +297,7 @@ export function stayPaymentTaskQueries(input: {
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, timezone, due_at, status, dedupe_key, version, created_at, updated_at)
       SELECT json_extract(value, '$.id'), ?, '${PAYMENT_TASK_KIND}', 'booking', ?, ?, ?, json_extract(value, '$.due_at'), 'open', ? || json_extract(value, '$.key'), 1, ?, ?
         FROM json_each(?) WHERE 1 = 1${guard}
-      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, due_at = excluded.due_at, version = tasks.version + 1, updated_at = excluded.updated_at
+      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, due_at = excluded.due_at, timezone = excluded.timezone, version = tasks.version + 1, updated_at = excluded.updated_at
         WHERE tasks.status <> 'open' OR tasks.due_at IS NOT excluded.due_at`,
     params: [organizationId, stay.id, stay.product_id, stay.timezone, prefix, now, now, rows, ...guardParams],
   }, {
@@ -261,8 +331,7 @@ export type StayMoneyFacts = LedgerStay & StayMoneyRow & { id: string; product_i
 /** One booking's money by its id: a stay, or a session paid by a deposit; null for a booking with no total. */
 export async function readStayMoney(db: DbClient, organizationId: string, bookingId: string): Promise<StayMoneyFacts | null> {
   const [rows] = await executeBatch(db, [{
-    query: `SELECT b.id, b.product_id, b.status, b.owner, b.channel, b.timezone, b.starts_at, b.ends_at, b.total_minor, b.monthly_rate_minor, b.currency,
-        CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, ${stayMoneyColumns('b')}
+    query: `SELECT b.id, b.product_id, b.status, b.owner, b.channel, b.timezone, b.starts_at, b.ends_at, b.total_minor, b.monthly_rate_minor, b.currency, ${stayMoneyColumns('b')}
       FROM bookings b WHERE b.organization_id = ? AND b.id = ? AND b.total_minor IS NOT NULL`,
     params: [organizationId, bookingId],
   }], { operation: 'Read stay money' })
@@ -278,7 +347,7 @@ export async function readStayMoney(db: DbClient, organizationId: string, bookin
  * receipt recorded outside Stripe.
  */
 export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
-  const money = stayMoney({ ...booking, unit: 'slot' }, booking)
+  const money = stayMoney(booking, booking)
   return {
     total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, owed_minor: money.balance_minor,
     payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
@@ -329,37 +398,171 @@ export function depositTaskQuery(organizationId: string, booking: { sql: string;
 // The read: every booking that owes, for the Unpaid list, MCP and iOS.
 // ---------------------------------------------------------------------------
 
+/** How the message that requests money is keyed in its conversation. */
+export const MONEY_REQUEST_MESSAGE = 'money-request:'
+
+/**
+ * Every booking's Stripe payments in one pass over the organization's, for a
+ * read of many bookings: payments has no index by booking, so a subquery per
+ * booking reads them all each time.
+ */
+const bookingPaymentsSql = (organization: string, bookings: string | undefined, ledgerOnly: boolean) => `(SELECT subject_id, MAX(installments_json) AS installments_json, ${ledgerOnly ? onlineLedgerPaymentsSql : onlinePaymentsSql} FILTER (WHERE ${COUNTED_PAYMENT_SQL}) AS online_payments_json,
+        MAX(CASE WHEN request_open THEN amount END) AS money_request_open_minor, MAX(CASE WHEN request_open THEN json_extract(price_snapshot_json, '$.request.key') END) AS money_request_key
+      FROM (SELECT *, captured_amount = 0 AND ${MONEY_REQUEST_SQL} AS request_open,
+          ${ledgerOnly ? `json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END AS requested,` : ''}
+          CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1 THEN json_extract(price_snapshot_json, '$.installments') END AS installments_json
+        FROM payments WHERE organization_id = ${organization} AND subject_type = 'booking' ${bookings ? `AND subject_id IN (${bookings})` : ''} ORDER BY subject_id, created_at, id)
+      GROUP BY subject_id)`
+
 /** One unpaid-candidate booking as `unpaidQuery` reads it. */
 export type UnpaidRow = DueBooking & StayMoneyRow & {
   product_id: string; product_name: string; location_id: string | null; location_title: string | null
-  currency: string | null; guest_name: string | null; conversation_id: string | null
+  currency: string | null; guest_name: string | null; guest_image_url: string | null; conversation_id: string | null
+  guest_email: string | null; guest_account_readable: number | null
+  rent_settings_json: string | null; money_request_sent_at: string | null; money_request_note: string | null; money_request_open_minor: number | null
 }
+
+export type TodayUnpaidRow = UnpaidRow & { viewer_seated: number; viewer_can_read_booking: number }
 
 /**
  * The bookings that may owe, as one statement for the caller's batch: every
  * standing booking the business took itself with a deposit asked for, or a
  * stay with a total. `organization` is SQL naming the organization (NULL reads
- * nothing); `bookings` narrows to a set of booking ids.
+ * nothing); `bookings` reads a set of booking ids instead, whether or not they
+ * have anything to pay. Today supplies its management scope and reads its
+ * card's conversation and booking access from the joined viewer row.
  */
-export function unpaidQuery(organization: { sql: string; params?: unknown[] }, bookings?: { sql: string; params?: unknown[] }): BatchQuery {
+export function unpaidQuery(organization: { sql: string; params?: unknown[] }, bookings?: { sql: string; params?: unknown[] }, viewer?: { user: string } | 'today'): BatchQuery {
+  const readableConversation = viewer && viewer !== 'today'
+    ? `CASE WHEN ${conversationMemberSql('r', viewer.user, 'booking')} AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('r')} THEN r.id END` : 'r.id'
+  const today = viewer === 'today'
   return {
     query: `SELECT b.id, b.status, b.owner, b.channel, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
-        json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, ${stayMoneyColumns('b')}
-      FROM bookings b
+        json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = ${today ? 'r.user_id' : 'b.user_id'}) AS guest_image_url, ${readableConversation} AS conversation_id, b.rent_settings_json,
+        ${today ? `${conversationMemberSql('r', JOINED_VIEWER.user)} AS viewer_seated,
+        ${conversationBookingDetailsSql('b', JOINED_VIEWER.member, JOINED_VIEWER.role)} AS viewer_can_read_booking,` : ''}
+        NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
+        m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
+        pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
+      FROM ${today ? JOINED_VIEWER.join : ''}bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+      LEFT JOIN ${bookingPaymentsSql(organization.sql, bookings?.sql, today)} pay ON pay.subject_id = b.id
+      -- The message that requested the money, unless its delivery failed.
+      LEFT JOIN messages m ON m.dedupe_key = 'guest-thread-operation:' || r.id || ':${MONEY_REQUEST_MESSAGE}' || COALESCE(pay.money_request_key, json_extract(b.rent_settings_json, '$.autopay.requested_key'))
+        AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read'))
      WHERE b.organization_id = ${organization.sql} AND b.status = 'confirmed' AND b.owner = 'app' AND b.channel = 'direct'
-       AND (COALESCE(b.deposit_minor, 0) > 0 OR b.total_minor > 0)
-       ${bookings ? `AND b.id IN (${bookings.sql})` : ''}
+       AND ${bookings ? `b.id IN (${bookings.sql})` : '(COALESCE(b.deposit_minor, 0) > 0 OR b.total_minor > 0)'}
      ORDER BY b.starts_at, b.id`,
-    params: [...organization.params ?? [], ...bookings?.params ?? []],
+    params: [organization, bookings, organization, bookings].flatMap(part => part?.params ?? []),
   }
+}
+
+/** What the guest of a stay the business entered can be asked to pay through Stripe. */
+export interface RequestableMoney {
+  reason: 'rent' | 'balance'
+  /** The rent or balance due to date, oldest first, or before anything is due the next to fall due; and its sum: what a request asks for unless the host changes it. */
+  due: Due[]
+  due_minor: number
+  /** Everything still owed that Stripe does not already charge on the authorized payment method, due or not: the most a request may ask for. */
+  owed_minor: number
+  /** Stripe's minimum charge amount. Less than this owed cannot be requested. */
+  minimum_minor: number
+  /** Stripe accepts only multiples of this. */
+  step_minor: number
+  /** Amounts that would leave a month owing less than Stripe's minimum, and the nearest that do not: `below` is null when it is itself too little. */
+  gaps: { from: number; to: number; below: number | null; above: number }[]
+  currency: CurrencyCode
+  /** Later months remain at a monthly rate, Stripe does not collect them yet, and the guest has the email authorizing them needs. */
+  autopay: boolean
+}
+
+type RequestSettings = { autopay?: { activated_at?: string; period_start: string; requested_minor?: number }; rent_schedule?: { stopped_on?: string } }
+
+/** When Stripe charges an authorized payment method for a month: 9:00 on its due date, in the home's clock. */
+export const rentChargedAt = (dueOn: string, timezone: string) => localDateTimeToInstant(dueOn, '09:00', timezone, 'compatible').getTime()
+
+/**
+ * Why money cannot be requested: the booking is not a confirmed stay the business entered (`stay`), it is paid through its own checkout, nothing is
+ * left to pay, Stripe already charges the rest, payments are not set up, or the guest has nowhere to receive the request.
+ */
+export type MoneyRequestRefusal = 'stay' | 'checkout' | 'paid' | 'autopay' | 'payments' | 'guest_email'
+
+/** What a refusal says to the host. */
+export const moneyRequestRefusalText = (refusal: MoneyRequestRefusal, locale: string) => platformText(locale, `cms.request_money_refused_${refusal}`)
+
+/**
+ * The one rule for requesting money, read by Today, the reservation and the
+ * send: a stay the business entered can be asked for what it still owes at any
+ * time, due or not, once payments are on and its guest can receive the request.
+ * `unpaid` is the booking's dues at `now`, for a caller that has them.
+ */
+export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolean, env: EmailDeliveryEnv, now = new Date(), unpaid?: Due[]): { ask: RequestableMoney; refusal: null } | { ask: null; refusal: MoneyRequestRefusal } {
+  if (!row) return { ask: null, refusal: 'stay' }
+  const ask = requestableMoney(row, now, unpaid ?? bookingDues(row, row, now))
+  if (typeof ask === 'string') return { ask: null, refusal: ask }
+  if (!payments) return { ask: null, refusal: 'payments' }
+  // A guest with no email reads the request in their own Blawby account. Authorizing later rent needs an email, so they are asked for the money alone.
+  if (!row.guest_email) return row.guest_account_readable ? { ask: { ...ask, autopay: false }, refusal: null } : { ask: null, refusal: 'guest_email' }
+  return guestEmailRefusal(env, row.guest_email) ? { ask: null, refusal: 'guest_email' } : { ask, refusal: null }
+}
+
+function requestableMoney(row: UnpaidRow, now: Date, unpaid: Due[]): RequestableMoney | 'stay' | 'checkout' | 'paid' | 'autopay' {
+  if (row.unit !== 'nights' || !isCurrencyCode(row.currency)) return 'stay'
+  if (row.installments_json) return 'checkout'
+  const today = localDateAt(now, row.timezone)
+  const { autopay, rent_schedule: schedule } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
+  const dues = unpaid.filter(due => due.reason !== 'deposit')
+  // Money requested pays the oldest month first, so it stops before the first month autopay still has to charge.
+  const charged = autopay?.activated_at ? dues.findIndex(due => due.period_start !== null && due.period_start >= autopay.period_start && rentChargedAt(due.due_on, row.timezone) > now.getTime()) : -1
+  const owed = charged < 0 ? dues : dues.slice(0, charged)
+  if (!owed.length) return dues.length ? 'autopay' : 'paid'
+  const fallen = owed.filter(entry => entry.due_on <= today)
+  const due = fallen.length ? fallen : owed.slice(0, 1)
+  const step = stripeAmountStep(row.currency)
+  const sum = (entries: Due[]) => Math.floor(entries.reduce((total, entry) => total + entry.owed_minor, 0) / step) * step
+  const minimum = Math.max(stripeMinimumCharge(row.currency), step)
+  let through = 0
+  const gaps = owed.flatMap(({ owed_minor: owes }) => {
+    const before = through
+    through += owes
+    const below = Math.floor(Math.max(through - minimum, before) / step) * step
+    const above = Math.floor(through / step) * step
+    const from = Math.max(below + 1, minimum)
+    return from < above ? [{ from, to: above - 1, below: below >= minimum ? below : null, above }] : []
+  })
+  return {
+    reason: due[0]!.reason === 'rent' ? 'rent' : 'balance', due, due_minor: sum(due), owed_minor: sum(owed), currency: row.currency,
+    minimum_minor: minimum, step_minor: step, gaps,
+    autopay: Boolean(row.monthly_rate_minor && !autopay?.activated_at && !schedule?.stopped_on && owed.some(entry => entry.reason === 'rent' && !due.includes(entry))),
+  }
+}
+
+/** The stay's money with `amountMinor` more received for no one month, as a paid request leaves it. */
+export function moneyWithRequest(stay: LedgerStay, row: StayMoneyRow, amountMinor: number, now = new Date()): StayMoney {
+  const paid = { period_start: null, requested: true, captured_minor: amountMinor, refunded_minor: 0 }
+  return stayMoney(stay, { ...row, online_payments_json: JSON.stringify([...JSON.parse(row.online_payments_json) as unknown[], paid]) }, now)
+}
+
+/** The request the guest has not paid yet. Stripe's page for authorizing later rent closes a day after it is sent. */
+export function moneyRequested(row: UnpaidRow, now = new Date()): { amount_minor: number; sent_at: string } | null {
+  const sent = row.money_request_sent_at
+  if (!sent) return null
+  if (row.money_request_open_minor !== null) return { amount_minor: row.money_request_open_minor, sent_at: sent }
+  const { autopay } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
+  return autopay?.requested_minor && !autopay.activated_at && now.getTime() - Date.parse(sent) < 86_400_000 ? { amount_minor: autopay.requested_minor, sent_at: sent } : null
+}
+
+/** One booking as `unpaidQuery` reads it. */
+export async function readUnpaidRow(db: DbClient, organizationId: string, bookingId: string): Promise<UnpaidRow | null> {
+  const [rows] = await executeBatch(db, [unpaidQuery({ sql: '?', params: [organizationId] }, { sql: '?', params: [bookingId] })], { operation: 'Read what a booking owes' })
+  return rows!.results[0] as UnpaidRow | undefined ?? null
 }
 
 /** Each booking that owes something now, oldest debt first. */
@@ -372,6 +575,7 @@ export function unpaidBookings(rows: readonly UnpaidRow[], now = new Date()): Un
       booking_id: row.id, unit: row.unit, conversation_id: row.conversation_id, guest_name: row.guest_name, product_id: row.product_id, product_kind: row.product_kind,
       product_name: row.product_name, location_id: row.location_id, location_title: row.location_title, currency: row.currency,
       owed_minor: owed.reduce((sum, due) => sum + due.owed_minor, 0), owed_since: owed[0]!.due_on,
+      money_requested: moneyRequested(row, now),
       items: owed.map(due => ({ reason: due.reason, label: due.label, period_start: due.period_start, period_end: due.period_end, owed_minor: due.owed_minor, owed_since: due.due_on })),
     }]
   }).sort((left, right) => left.owed_since.localeCompare(right.owed_since) || left.booking_id.localeCompare(right.booking_id))
@@ -379,10 +583,14 @@ export function unpaidBookings(rows: readonly UnpaidRow[], now = new Date()): Un
 
 /** Who owes the business, for the people who manage it. */
 export async function readUnpaid(db: DbClient, principal: { organizationId: string; role: string }, now = new Date()): Promise<{ bookings: UnpaidBooking[] }> {
-  // The people who manage the business, as a booking's payments are shown only to them.
-  await assertRoleAllows({ organizationId: principal.organizationId, role: principal.role, permissions: { settings: ['update'] }, message: 'Only owners and admins see who owes the business' })
+  await assertUnpaidReader(principal)
   const [rows] = await executeBatch(db, [unpaidQuery({ sql: '?', params: [principal.organizationId] })], { operation: 'Read unpaid bookings' })
   return { bookings: unpaidBookings(rows!.results as UnpaidRow[], now) }
+}
+
+/** The people who manage the business, as a booking's payments are shown only to them. */
+export function assertUnpaidReader(principal: { organizationId: string; role: string }) {
+  return assertRoleAllows({ organizationId: principal.organizationId, role: principal.role, permissions: { settings: ['update'] }, message: 'Only owners and admins see who owes the business' })
 }
 
 /**

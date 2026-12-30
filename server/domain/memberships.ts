@@ -1,3 +1,4 @@
+import { PAYMENTS_FEE_RATE, ratePercent } from '~/shared/billing-model'
 /**
  * Memberships (#1907): an offering bought for a recurring price, with no
  * session to book. Stripe owns the agreement: Checkout in subscription mode on
@@ -19,9 +20,11 @@ import { getProduct, organizationDefaultCurrency } from '~/server/utils/product-
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import { requestInsertQueries } from '~/server/domain/requests'
 import { recordPaidInvoice } from '~/server/domain/payments/installments'
+import { paymentTimezoneSql } from '~/server/domain/payments'
 import { formatBillingTerms, isMembershipProduct, membershipPrice, type Membership, type MembershipState } from '~/shared/memberships'
 import { AmbiguousPriceError, formatMinorAmount, type PriceRecurringInterval } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
+import { isEmailAddress } from '~/shared/email-address'
 
 const PRODUCT_KEY = 'blawby_product_id'
 
@@ -57,7 +60,7 @@ export async function createMembershipCheckout(db: DbClient, env: CloudflareEnv,
   const variantId = text(input.product_variant_id, 'product_variant_id', 100, true)!
   const locationId = input.location_id === null || input.location_id === undefined ? null : text(input.location_id, 'location_id', 100, true)
   const guest = { name: text(input.guest.name, 'guest_name', 200, true)!, email: text(input.guest.email, 'guest_email', 254, true)!.toLowerCase(), phone: text(input.guest.phone, 'guest_phone', 40, false) }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
+  if (!isEmailAddress(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
 
   const product = await getProduct(db, input.organizationId, productId)
   if (!isMembershipProduct(product) || !product.active || !product.publications.some(publication => publication.published)) fail(404, 'MEMBERSHIP_NOT_FOUND', 'This membership is not offered')
@@ -84,7 +87,7 @@ export async function createMembershipCheckout(db: DbClient, env: CloudflareEnv,
   const customer = input.buyer.isAnonymous ? null : await connectedBuyerCustomer(db, stripe, input.buyer, stripeAccount, connected.livemode)
   const title = product.variants.filter(entry => entry.active).length > 1 ? `${product.name} (${variant.name})` : product.name
   const metadata = {
-    [PRODUCT_KEY]: product.id, blawby_variant_id: variant.id, blawby_price_id: price.id, blawby_location_id: locationId ?? '',
+    [PRODUCT_KEY]: product.id, blawby_fee_mode: connected.fee_mode, blawby_fee_terms_version: connected.fee_terms_version ?? '', blawby_variant_id: variant.id, blawby_price_id: price.id, blawby_location_id: locationId ?? '',
     blawby_buyer_user_id: input.buyer.id, blawby_guest_name: guest.name, blawby_guest_email: guest.email, blawby_guest_phone: guest.phone ?? '',
     blawby_title: title, blawby_terms: formatBillingTerms(formatMinorAmount(price.unit_amount, price.currency), price),
   }
@@ -105,7 +108,7 @@ export async function createMembershipCheckout(db: DbClient, env: CloudflareEnv,
     automatic_tax: { enabled: acceptance.automaticTax },
     // The member pays the price the business set, in its currency, as the page and the business's records state it; Stripe's Adaptive Pricing would show another currency's amount.
     adaptive_pricing: { enabled: false },
-    subscription_data: { description: title, metadata },
+    subscription_data: { description: title, metadata, ...(connected.fee_mode === 'standard' ? { application_fee_percent: Number(ratePercent(PAYMENTS_FEE_RATE)) } : {}) },
     metadata,
     success_url: new URL(`/memberships/{CHECKOUT_SESSION_ID}`, input.siteOrigin).toString().replace('%7BCHECKOUT_SESSION_ID%7D', '{CHECKOUT_SESSION_ID}'),
     cancel_url: new URL(productPath, input.siteOrigin).toString(),
@@ -145,11 +148,14 @@ function presentMembership(subscription: Stripe.Subscription, rows: MembershipPa
     terms: formatBillingTerms(formatMinorAmount(price.unit_amount ?? 0, price.currency.toUpperCase() as CurrencyCode), { recurring_interval: price.recurring.interval as PriceRecurringInterval, recurring_interval_count: price.recurring.interval_count }),
     started_at: iso(subscription.start_date)!, current_period_end: subscription.status === 'canceled' ? null : iso(item.current_period_end),
     ended_at: iso(subscription.ended_at),
-    payments: rows.map(row => {
-      const paid = JSON.parse(row.price_snapshot_json) as { membership?: { period_start?: string | null; period_end?: string | null } }
-      return { id: row.id, amount: row.amount, created_at: row.created_at, period_start: paid.membership?.period_start ?? null, period_end: paid.membership?.period_end ?? null, receipt_url: row.receipt_url, refunded_amount: row.refunded_amount }
-    }),
+    payments: rows.map(recordedPayment),
   }
+}
+
+/** One recorded payment of a membership, with the period it paid for. */
+function recordedPayment(row: MembershipPaymentRow): Membership['payments'][number] {
+  const paid = JSON.parse(row.price_snapshot_json) as { membership?: { period_start?: string | null; period_end?: string | null } }
+  return { id: row.id, amount: row.amount, created_at: row.created_at, period_start: paid.membership?.period_start ?? null, period_end: paid.membership?.period_end ?? null, receipt_url: row.receipt_url, refunded_amount: row.refunded_amount }
 }
 
 const PAYMENT_COLUMNS = 'id, organization_id, subject_id, stripe_account_id, livemode, buyer_user_id, currency, amount, refunded_amount, receipt_url, created_at, price_snapshot_json'
@@ -167,28 +173,59 @@ async function readMemberships(env: CloudflareEnv, rows: MembershipPaymentRow[])
 
 /** The signed-in member's memberships at every business, as Stripe has them now. */
 export async function buyerMemberships(db: DbClient, env: CloudflareEnv, userId: string): Promise<Array<Membership & { organization_name: string }>> {
-  const plan = prepareBuyerMemberships(userId)
-  return plan.read(env, (await executeBatch(db, [plan.query]))[0]!)
+  const rows = (await executeBatch(db, [buyerMembershipsQuery(userId)]))[0]!.results as Array<MembershipPaymentRow & { organization_name: string }>
+  const names = new Map(rows.map(row => [row.subject_id, row.organization_name]))
+  return (await readMemberships(env, rows)).map(membership => ({ ...membership, organization_name: names.get(membership.id)! }))
 }
 
-export function prepareBuyerMemberships(userId: string | BatchQuery) {
+function buyerMembershipsQuery(userId: string | BatchQuery): BatchQuery {
   const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
-  const query = { query: `SELECT ${PAYMENT_COLUMNS.split(', ').map(column => `p.${column}`).join(', ')}, o.name AS organization_name
+  return { query: `SELECT ${PAYMENT_COLUMNS.split(', ').map(column => `p.${column}`).join(', ')}, o.name AS organization_name
     FROM payments p JOIN organization o ON o.id = p.organization_id WHERE p.buyer_user_id = ${user.query} AND p.subject_type = 'membership'
     ORDER BY p.created_at DESC, p.id DESC LIMIT 500`, params: user.params }
-  return { query, async read(env: CloudflareEnv, result: D1Result) {
+}
+
+/** The signed-in member's memberships as their recorded payments name them: Stripe's portal holds the state, cards and invoices. */
+export function prepareBuyerMemberships(userId: string | BatchQuery) {
+  return { query: buyerMembershipsQuery(userId), read(result: D1Result): Array<{ id: string; title: string; organization_name: string }> {
     const rows = result.results as Array<MembershipPaymentRow & { organization_name: string }>
-    const names = new Map(rows.map(row => [row.subject_id, row.organization_name]))
-    return (await readMemberships(env, rows)).map(membership => ({ ...membership, organization_name: names.get(membership.id)! }))
+    const memberships = new Map<string, { id: string; title: string; organization_name: string }>()
+    for (const row of rows.toReversed()) {
+      if (memberships.has(row.subject_id)) continue
+      const { title } = JSON.parse(row.price_snapshot_json) as { title?: unknown }
+      if (typeof title !== 'string' || !title) throw new Error(`Membership ${row.subject_id} has no recorded title`)
+      memberships.set(row.subject_id, { id: row.subject_id, title, organization_name: row.organization_name })
+    }
+    return [...memberships.values()].reverse()
   } }
 }
 
-/** A business's members, optionally of one offering, as Stripe has them now. */
+/** A business's members, optionally of one offering, as Stripe has them now; `organization` is SQL naming the business, for a caller's batch. */
+export function prepareOrganizationMemberships(organization: BatchQuery, productId: string | null) {
+  return { query: { query: `SELECT ${PAYMENT_COLUMNS}, ${paymentTimezoneSql('payments')} AS timezone FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership'
+      AND subject_id IN (SELECT subject_id FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' ${productId ? "AND json_extract(price_snapshot_json, '$.product_id') = ?" : ''})
+    ORDER BY created_at DESC, id DESC LIMIT 2000`, params: [...organization.params ?? [], ...organization.params ?? [], ...(productId ? [productId] : [])] } satisfies BatchQuery,
+  read: (result: D1Result, env: CloudflareEnv) => readMemberships(env, result.results as MembershipPaymentRow[]) }
+}
+
+/** A business's members as their recorded payments name them, read from the newest payment of each: Stripe holds each subscription's state. */
+export function readPaidMembers(result: D1Result): Array<{ id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string; timezone: string }> {
+  const members = new Map<string, { id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string; timezone: string }>()
+  for (const row of result.results as Array<MembershipPaymentRow & { timezone: string }>) {
+    if (members.has(row.subject_id)) continue
+    const { membership } = JSON.parse(row.price_snapshot_json) as { membership?: { member_name?: unknown; period_end?: unknown } }
+    if (typeof membership?.member_name !== 'string' || typeof membership.period_end !== 'string') throw new Error(`Membership ${row.subject_id} has no recorded member or period`)
+    const currency = row.currency.toUpperCase()
+    if (!isCurrencyCode(currency)) throw new Error(`Membership payment ${row.id} is in an unsupported currency`)
+    members.set(row.subject_id, { id: row.subject_id, member_name: membership.member_name, payment_id: row.id, amount: row.amount, currency, paid_through: membership.period_end, timezone: row.timezone })
+  }
+  return [...members.values()]
+}
+
 export async function organizationMemberships(db: DbClient, env: CloudflareEnv, organizationId: string, productId: string | null): Promise<Membership[]> {
-  const rows = await queryAll<MembershipPaymentRow>(db, `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ? AND subject_type = 'membership'
-      AND subject_id IN (SELECT subject_id FROM payments WHERE organization_id = ? AND subject_type = 'membership' ${productId ? "AND json_extract(price_snapshot_json, '$.product_id') = ?" : ''})
-    ORDER BY created_at DESC, id DESC LIMIT 2000`, [organizationId, organizationId, ...(productId ? [productId] : [])])
-  return readMemberships(env, rows)
+  const plan = prepareOrganizationMemberships({ query: '?', params: [organizationId] }, productId)
+  const [result] = await executeBatch(db, [plan.query], { operation: 'Read memberships' })
+  return plan.read(result!, env)
 }
 
 async function membershipRow(db: DbClient, where: { organizationId: string } | { buyerUserId: string }, subscriptionId: string): Promise<MembershipPaymentRow> {
@@ -241,22 +278,41 @@ export async function cancelMembership(db: DbClient, env: CloudflareEnv, organiz
   const row = await membershipRow(db, { organizationId }, subscriptionId)
   const stripe = paymentsStripe(env, Boolean(row.livemode))
   const account = { stripeAccount: row.stripe_account_id }
-  if (when === 'now') await stripe.subscriptions.cancel(subscriptionId, {}, { ...account, idempotencyKey: `membership-cancel:${subscriptionId}` })
-  else await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, account)
-  const [membership] = await organizationMembershipRead(db, env, organizationId, subscriptionId)
-  return membership!
+  // Stripe holds the subscription's state: one it has already ended refuses, and the business is told Stripe's reason.
+  const refused = (error: unknown): never => {
+    if (error instanceof stripe.errors.StripeInvalidRequestError) throw new HTTPError({ statusCode: error.statusCode ?? 400, message: error.message, data: { code: 'STRIPE_REQUEST_REFUSED' } })
+    throw error
+  }
+  if (when === 'now') await stripe.subscriptions.cancel(subscriptionId, {}, account).catch(refused)
+  else await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, account).catch(refused)
+  return readOrganizationMembership(db, env, organizationId, subscriptionId)
 }
 
-async function organizationMembershipRead(db: DbClient, env: CloudflareEnv, organizationId: string, subscriptionId: string) {
-  const rows = await queryAll<MembershipPaymentRow>(db, `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ? AND subject_type = 'membership' AND subject_id = ? ORDER BY created_at DESC, id DESC`, [organizationId, subscriptionId])
-  return readMemberships(env, rows)
-}
-
-/** One membership of this business, as Stripe has it now. */
+/** One membership as Stripe has it now, with its recorded payments. */
 export async function readOrganizationMembership(db: DbClient, env: CloudflareEnv, organizationId: string, subscriptionId: string): Promise<Membership> {
-  const [membership] = await organizationMembershipRead(db, env, organizationId, subscriptionId)
+  const plan = membershipPaymentsQuery({ query: '?', params: [organizationId] }, { query: '?', params: [subscriptionId] })
+  const [membership] = await readMemberships(env, await queryAll<MembershipPaymentRow>(db, plan.query, plan.params))
   if (!membership) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
   return membership
+}
+
+/** One membership's recorded payments at a business, newest first; `organization` and `subscription` are SQL, for a caller's batch. */
+export function membershipPaymentsQuery(organization: BatchQuery, subscription: BatchQuery): BatchQuery {
+  return { query: `SELECT ${PAYMENT_COLUMNS}, ${paymentTimezoneSql('payments')} AS timezone FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' AND subject_id = ${subscription.query} ORDER BY created_at DESC, id DESC`,
+    params: [...organization.params ?? [], ...subscription.params ?? []] }
+}
+
+/**
+ * One membership as its recorded payments name it: what it is, who holds it, each period paid and the end of the last one. Stripe holds the
+ * subscription's state, price and next payment, which its dashboard shows.
+ */
+export function recordedMembership(result: D1Result) {
+  const [member] = readPaidMembers(result)
+  if (!member) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
+  const rows = result.results as MembershipPaymentRow[]
+  const { title } = JSON.parse(rows.at(-1)!.price_snapshot_json) as { title?: unknown }
+  if (typeof title !== 'string' || !title) throw new Error(`Membership ${member.id} has no recorded title`)
+  return { ...member, title, payments: rows.map(recordedPayment) }
 }
 
 /** Where Stripe returns a member after Checkout: the membership it started, once Stripe has recorded its first payment. */
@@ -316,7 +372,7 @@ export async function recordMembershipPayment(db: DbClient, stripe: Stripe, env:
   const conversationId = crypto.randomUUID()
   await recordPaidInvoice(db, stripe, env, invoice, {
     organizationId, stripeAccount, livemode: Number(livemode), subjectType: 'membership', subjectId: subscriptionId, buyerUserId, locationId, currency,
-    snapshot: { title, product_id: productId, variant_id: metadata.blawby_variant_id ?? null, price_id: metadata.blawby_price_id ?? null, quantity: 1,
+    snapshot: { title, fee_mode: metadata.blawby_fee_mode, fee_terms_version: metadata.blawby_fee_terms_version || null, product_id: productId, variant_id: metadata.blawby_variant_id ?? null, price_id: metadata.blawby_price_id ?? null, quantity: 1,
       membership: { subscription_id: subscriptionId, member_name: guest.name, ...period, ...(first ? { conversation_id: conversationId } : {}) } },
   }, paymentId => first ? requestInsertQueries({
     id: conversationId, kind: 'contact', organization_id: organizationId, location_id: locationId, booking_id: null, user_id: buyerUserId, created_at: new Date().toISOString(),

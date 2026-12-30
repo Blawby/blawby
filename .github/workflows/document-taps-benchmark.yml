@@ -1,0 +1,19 @@
+name: Dashboard tap benchmark
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'apps/dashboard/src/shell/documents.ts'
+      - 'apps/dashboard/src/shell/Shell.tsx'
+      - 'apps/dashboard/src/shell/Panes.tsx'
+      - 'tests/e2e/document-taps-benchmark.spec.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  taps:
+    uses: ./.github/workflows/all-homes-benchmark.yml
+    with:
+      profile: 375-1
+    secrets: inherit

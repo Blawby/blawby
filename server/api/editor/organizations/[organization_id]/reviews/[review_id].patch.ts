@@ -4,7 +4,7 @@ import { setReviewStatus } from '~/server/utils/organization-reviews'
 
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
-  const reviewId = getRouterParam(event, 'review_id')
+  const reviewId = getRouterParam(event, 'review_id', { decode: true })
   if (!organizationId || !reviewId) return jsonResponse({ error: 'Organization ID and review ID are required' }, { status: 400 })
   const { db } = await requireOrganizationAccess(event, organizationId)
   const body = await readBody<unknown>(event)

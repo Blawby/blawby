@@ -1,65 +1,31 @@
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { publishBusinessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { publishEvent, type EventsEnv } from '~/server/events'
-import { advanceOrganizationSocialCardRefresh, SOCIAL_CARD_REFRESH_LEASE_SECONDS, SOCIAL_CARD_REFRESH_PREFIX, type SocialCardEnv } from '~/server/utils/social-card'
 
+// Shell and payment methods share the tenant prefix and publishing invalidation.
 export const PUBLIC_RESOURCE_CACHE_TTL_SECONDS = 300
 
 export const CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS = 7
 
 /**
- * "This site changed." One row per write, in the write's own batch, so the
- * record is atomic with the change. Public cache keys use the newest committed
- * revision; superseded KV entries expire on their original TTL.
+ * "This site changed." One row per write, in the write's own batch. The newest
+ * row's id is the site's cache revision: the public shell and HTML cache keys
+ * carry it and every request reads it from D1, so a cached page misses as soon
+ * as the batch commits. Nothing is left to purge or drain: entries expire on
+ * their TTL, and a superseded row on the retention sweep. A social-card refresh
+ * keeps its cursor in its own row (`social-card.ts`).
  */
 export function publicResourceCacheInvalidationQuery(
   organizationId: string,
   reason: string,
   guard: BatchQuery = { query: '1', params: [] },
 ): BatchQuery {
-  const id = crypto.randomUUID()
+  const now = new Date().toISOString()
   return {
     query: `INSERT INTO public_resource_cache_invalidations
-      (id, organization_id, reason, status, created_at)
-      SELECT ?, ?, ?, 'pending', ? WHERE (${guard.query})`,
-    params: [id, organizationId, reason, new Date().toISOString(), ...guard.params!],
-    event: { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: id },
+      (id, organization_id, reason, status, created_at, processed_at)
+      SELECT ?, ?, ?, 'processed', ?, ? WHERE (${guard.query})`,
+    params: [crypto.randomUUID(), organizationId, reason, now, now, ...guard.params!],
   }
-}
-
-/**
- * Drain one site's committed changes. On redelivery include the failed row
- * that woke the consumer. Older rows without a message are enrolled at cutover.
- */
-export async function drainPublicResourceCacheInvalidations(
-  db: DbClient,
-  env: SocialCardEnv & EventsEnv,
-  options: { organizationId: string; invalidationId: string | null; now?: Date },
-): Promise<number> {
-  const { organizationId, invalidationId } = options
-  const now = options.now ?? new Date()
-  const socialCardReason = `${SOCIAL_CARD_REFRESH_PREFIX}%`
-  const [finalized, cards] = await executeBatch(db, [{
-    query: `UPDATE public_resource_cache_invalidations SET status = 'processed', processed_at = ?, last_error = NULL
-      WHERE organization_id = ? AND reason NOT LIKE ? AND (status = 'pending' OR (status = 'failed' AND (? IS NULL OR id = ?)))`,
-    params: [now.toISOString(), organizationId, socialCardReason, invalidationId, invalidationId],
-  }, {
-    query: `SELECT id FROM public_resource_cache_invalidations WHERE organization_id = ? AND reason LIKE ?
-      AND (? IS NULL OR id = ?) AND status IN ('pending', 'processing')
-      ORDER BY rowid DESC LIMIT 1`,
-    params: [organizationId, socialCardReason, invalidationId, invalidationId],
-  }], { operation: 'Finish public site changes' })
-  const card = cards!.results[0] as { id: string } | undefined
-  if (card) {
-    const { id } = card
-    const { refresh, next_cursor } = await advanceOrganizationSocialCardRefresh({ db, env, organizationId, id })
-    if (refresh?.id === id && refresh.status === 'failed' && refresh.error) throw new Error(refresh.error)
-    if (refresh?.id === id && refresh.status === 'pending' && next_cursor === null) {
-      // A redelivery can find a render still claimed. Recheck after its lease can expire.
-      await publishEvent(env, { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: id }, { delaySeconds: SOCIAL_CARD_REFRESH_LEASE_SECONDS + 1 })
-    }
-  }
-  return finalized!.meta.changes
 }
 
 // encodeURIComponent doesn't escape "~", so we replace it explicitly to avoid
@@ -84,14 +50,12 @@ export async function putPublicResourceCache(
   await kv.put(key, body, { expirationTtl: ttlSeconds })
 }
 
-/** Record the revision for direct writes and notify open dashboards before returning. */
+/** Record a site change outside a write's own batch: the new revision is what the public caches key on. */
 export async function purgePublicResourceCacheNow(
-  env: unknown,
+  env: GuestInboxPublicationEnv & { DB?: DbClient },
   organizationId: string,
 ): Promise<void> {
-  const bindings = env as (GuestInboxPublicationEnv & { DB?: DbClient }) | null | undefined
-  if (!bindings?.DB) throw new Error('DB is not bound; the site change cannot be recorded')
-
-  await executeBatch(bindings.DB, [publicResourceCacheInvalidationQuery(organizationId, 'write-through-purge')])
-  await publishBusinessInvalidation(bindings, organizationId)
+  if (!env.DB) throw new Error('DB is not bound; the site change cannot be recorded')
+  await executeBatch(env.DB, [publicResourceCacheInvalidationQuery(organizationId, 'write-through-purge')])
+  await publishBusinessInvalidation(env, organizationId)
 }

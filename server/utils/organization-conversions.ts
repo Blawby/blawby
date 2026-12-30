@@ -2,7 +2,8 @@ import { parseCookies } from 'better-auth/cookies'
 import type { BatchQuery, DbClient } from '~/server/db'
 import { executeBatch, queryFirst } from '~/server/db'
 import { getClientIp } from '~/server/utils/hourly-rate-limit'
-import { deliverForVisitor, type MeasurementProtocolEnv } from '~/server/utils/ga4-delivery'
+import { deliverForVisitor, readGa4Delivery, type MeasurementProtocolEnv } from '~/server/utils/ga4-delivery'
+import { ZARAZ_CONSENT_COOKIE_NAME } from '~/utils/zaraz-consent'
 import { deliverMetaCapiForEvent } from '~/server/utils/meta-capi-delivery'
 import { projectConversionToGa4 } from '~/utils/ga4-projection'
 import { SESSION_COOKIE, VISITOR_COOKIE, dayCountQuery, hashIp, isCanonicalEventId } from '~/server/utils/pageview-tracking'
@@ -116,6 +117,19 @@ function conversionBrowser(origin: { headers: Headers } | null): ConversionBrows
   const sessionId = cookies.get(SESSION_COOKIE)
   const visitorId = cookies.get(VISITOR_COOKIE)
   return isCanonicalEventId(sessionId) && isCanonicalEventId(visitorId) ? { sessionId, visitorId } : null
+}
+
+/**
+ * What of a request an outcome delivered after it needs: the visitor's own analytics and consent cookies, browser and
+ * address. No other cookie leaves the request, the sign-in session least of all.
+ */
+export function visitorHeaders(origin: { headers: Headers } | null): Record<string, string> | null {
+  if (!origin) return null
+  const cookie = (origin.headers.get('cookie') ?? '').split(';').map(part => part.trim()).filter((part) => {
+    const name = part.split('=', 1)[0]!
+    return [SESSION_COOKIE, VISITOR_COOKIE, ZARAZ_CONSENT_COOKIE_NAME, '_ga'].includes(name) || name.startsWith('_ga_')
+  }).join('; ')
+  return Object.fromEntries([['cookie', cookie], ...['user-agent', 'cf-connecting-ip', 'x-forwarded-for'].map(name => [name, origin.headers.get(name)])].filter(([, value]) => value))
 }
 
 const originEventScope = `FROM analytics_events
@@ -330,11 +344,11 @@ export async function recordOrganizationConversionEvent(db: DbClient, origin: { 
  * Records a server-produced outcome and, the first time it is recorded, sends
  * its GA4 projection through Measurement Protocol, with the consent and GA client of the visitor's own request. A repeat of the same
  * outcome returns the persisted event and sends nothing: one outcome, one GA
- * event. The outcome of the send lives on the event (`ga4_delivery`).
+ * event. The outcome of the send lives on the event (`ga4_delivery`); an event left without one was never sent, and is.
  */
 export async function recordAndDeliverConversion(env: MeasurementProtocolEnv, db: DbClient, origin: { headers: Headers } | null, input: OrganizationConversionInput) {
   const recorded = await recordOrganizationConversionEvent(db, origin, input)
-  if (recorded.created) {
+  if (recorded.created || !await readGa4Delivery(db, recorded.id)) {
     await deliverForVisitor(env, db, {
       eventId: recorded.id, organizationId: input.organizationId, origin,
       projection: projectConversionToGa4({ eventName: input.eventName, value: input.value }),

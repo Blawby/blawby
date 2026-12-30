@@ -48,7 +48,8 @@ if (import.meta.server) {
   })
 }
 
-const organizationShell = isPlatform ? null : useOrganizationShellState()
+// A business's site chrome is for its public pages; the dashboard draws from the documents its HTML carries.
+const organizationShell = isPlatform || route.path.startsWith('/dashboard') ? null : useOrganizationShellState()
 if (import.meta.server && organizationShell) {
   const page = String(route.name).replace(/^localized-/, '')
   const content = page === 'menu'

@@ -1,7 +1,11 @@
-import { expect, test, type Frame, type Page, type Request, type Response } from '@playwright/test'
+import { copyFile, mkdir } from 'node:fs/promises'
+import { expect, test, type Frame, type Page, type Request, type Response, type TestInfo } from '@playwright/test'
 import { isNonProductionHost } from '../../server/utils/tenant-hosts'
 import { isDocumentOnlyPublicPath } from '../../shared/public-locale-routes'
 import { splitLocalePrefix } from '../../utils/tenant-locale-path'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
+import type { DashboardPage } from '../../shared/dashboard-first-paint'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 
 interface ZarazConsentApi {
   APIReady: boolean
@@ -95,6 +99,25 @@ export async function openTenantPage(page: Page, url: string, headers: Record<st
  * click that lands before Nuxt finishes hydrating is a click on a button with no
  * handler yet. Wait for the app to report hydration complete before interacting.
  */
+/**
+ * The document a dashboard page's HTML carries for its pane `panel` (server/routes/dashboard/[...path].ts), found under the endpoint the shared
+ * route table gives that pane. It must be the document its endpoint answers, read back through the endpoint.
+ */
+export async function embeddedDashboardDocument(page: Page, html: string | undefined, url: string, panel: string): Promise<CatalogScreenDocument> {
+  const payload = html && /<script type="application\/json" id="dashboard-payload">([^<]*)<\/script>/.exec(html)?.[1]
+  if (!payload) throw new Error(`${url} carries no dashboard payload`)
+  const paint = (JSON.parse(payload) as DashboardPage).paint
+  if (!paint) throw new Error(`${url} carries no first paint`)
+  const level = resolveDashboardLevels(url).find(level => level.id === panel)
+  if (!level) throw new Error(`${url} has no ${panel} pane`)
+  const embedded = catalogScreenDocumentSchema.parse(paint.documents[level.documentPath])
+  const response = await page.request.get(level.documentPath)
+  expect(response.status(), await response.text()).toBe(200)
+  const read = catalogScreenDocumentSchema.parse(await response.json())
+  expect({ title: embedded.title, rows: embedded.rows.map(row => row.id) }).toEqual({ title: read.title, rows: read.rows.map(row => row.id) })
+  return embedded
+}
+
 export async function waitForNuxtHydration(page: Page | Frame) {
   await page.waitForFunction(() => {
     const root = document.querySelector('#__nuxt') as (Element & {
@@ -110,4 +133,40 @@ export async function dismissPreviewToolbar(page: Page) {
     new MutationObserver(removePreviewModal).observe(document, { childList: true, subtree: true })
     removePreviewModal()
   })
+}
+
+/** A picture of the whole page. The dashboard scrolls inside its panes, so the window grows until none has more to show. Not for a list that reads more as it grows. */
+export async function captureWholePage(page: Page, path: string) {
+  const viewport = page.viewportSize()!
+  const panes = await page.evaluateHandle(() => [document.documentElement, ...document.querySelectorAll('div, main, section')]
+    .filter(pane => pane === document.documentElement || (/auto|scroll/.test(getComputedStyle(pane).overflowY) && pane.checkVisibility())))
+  const hidden = () => panes.evaluate(async elements => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return elements.map(pane => pane.scrollHeight - pane.clientHeight)
+  })
+  // A pane of a fixed height scrolls however tall the window is: only the ones a taller window opens are waited for.
+  const before = await hidden()
+  await page.setViewportSize({ width: viewport.width, height: viewport.height + 100 })
+  const opens = (await hidden()).map((rest, index) => rest < before[index]!)
+  await page.setViewportSize(viewport)
+  // A sheet is still sliding or fading in when its controls are ready.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity).map(animation => animation.finished)))
+  let { height } = viewport
+  for (let turn = 0; turn < 10; turn += 1) {
+    const rest = Math.max(0, ...(await hidden()).filter((_, index) => opens[index]))
+    if (!rest) break
+    height += rest
+    await page.setViewportSize({ width: viewport.width, height })
+  }
+  await page.screenshot({ path })
+  await page.setViewportSize(viewport)
+}
+
+export async function saveDashboardFixesEvidence(page: Page, testInfo: TestInfo, name: string, wholePage = false) {
+  const artifact = testInfo.outputPath(name)
+  if (wholePage) await captureWholePage(page, artifact)
+  else await page.screenshot({ path: artifact })
+  const directory = '.github/pr-evidence/dashboard-fixes-10'
+  await mkdir(directory, { recursive: true })
+  await copyFile(artifact, `${directory}/${name}`)
 }

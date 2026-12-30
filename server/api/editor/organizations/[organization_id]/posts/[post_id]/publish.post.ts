@@ -33,5 +33,9 @@ export default defineHandler(async (event) => {
   if (!postScope) return jsonResponse({ error: 'Post not found' }, { status: 404 })
   await assertResourceAccess(db, { ...memberAccessPrincipal(organization.membership, { env, event }), resourceLocationId: postScope.location_id })
 
-  return jsonResponse(await publishPost(env, organization.id, postId, { expectedUpdatedAt: body.updated_at, targets }, session.user.id))
+  const result = await publishPost(env, organization.id, postId, { expectedUpdatedAt: body.updated_at, targets }, session.user.id)
+  if (result.ok) return jsonResponse(result)
+  const failures = result.outcomes.filter(outcome => outcome.status === 'failed' || outcome.status === 'skipped')
+  const query = new URLSearchParams({ publish_failure: failures.map(outcome => `${outcome.channel}:${outcome.code}`).join(',') })
+  return jsonResponse({ ...result, failure_path: `/dashboard/${encodeURIComponent(organization.slug)}/website/posts/${encodeURIComponent(postId)}?${query}` })
 })

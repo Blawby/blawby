@@ -1,12 +1,13 @@
+import { NON_REFUNDABLE_PRICE_FACTOR } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
-import { APIError } from 'better-auth'
+import { APIError } from 'better-auth/api'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, STAY_STANDARD_FEE_TYPES, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules, type StayStandardFeeType } from '~/shared/bookings'
+import { AIRBNB_AVAILABILITY_WINDOWS, STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, STAY_STANDARD_FEE_TYPES, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules, type StayStandardFeeType } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { AIRBNB_CLOSED_WINDOW_MESSAGE, createStayHome, importStayNights, placeStayHomePhotosFirst, readStayHome, stayHomeInput, syncStayCalendar, updateStayHome, type StayAccess } from '~/server/domain/stays'
-import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
+import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { assertRoleAllows, memberAccessPrincipal, resolveOrganizationMembership } from '~/server/utils/member-access'
 import { getMediaUploadReplay, replaceR2ImageFile, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
@@ -28,10 +29,13 @@ import { installChannexMessages, uninstallChannexMessages } from './messages'
 import { calendarMinimumDefaults, configureStayCalendar, readChannexInventory, type ChannexMapping } from './ari'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import { backfillChannexMessages } from '~/server/domain/guest-threads/channel-messages'
+import { syncChannexReviews, type ReviewSyncResult } from '~/server/utils/review-management'
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { requireStays, staysRequired, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
-import { airbnbUnlistedTaskQueries } from '~/server/domain/tasks'
+import { activatedListingQueries, airbnbObservationQuery, answeredChannelQueries, connectedChannelQuery, hostedChannelQueries } from './channel-observations'
+import { airbnbListingObservation } from './airbnb-listing'
+import { isEmailAddress } from '~/shared/email-address'
 
 /**
  * An organization's Channex group and property inventory, including Airbnb's
@@ -81,6 +85,11 @@ export interface ImportContentReport {
   photo_rooms_skipped: number
   /** Fields the host changed in Blawby since Airbnb's value was last written: kept as the host has them. */
   kept_host_edits: string[]
+  /**
+   * Airbnb's non-refundable price factor when it is not the 10% less Airbnb's own editor sets (0.9): the
+   * home keeps its stored option, as nothing here can offer another discount. Absent on earlier reports.
+   */
+  unsupported_non_refundable_price_factor?: number | null
 }
 
 export interface AirbnbListing {
@@ -459,10 +468,14 @@ export class ChannexConnection {
     if (channel.attributes.title !== row.authorization_title || channel.active || channel.ratePlans.length !== 0) {
       fail(403, 'SIGN_IN_MISMATCH', 'Airbnb returned a different connection. Nothing was imported.')
     }
-    await this.save(row, {
-      channel_id: channel.id, status: 'connected', connected_at: now(), authorization_url: null,
-      state_hash: null, authorization_expires_at: null, authorization_user_id: null, authorization_title: null,
-    })
+    // The connection and the channel as Channex answered the sign-in are one write.
+    const at = now()
+    const [saved] = await executeBatch(this.db, [{
+      query: `UPDATE channex_connections SET channel_id = ?, status = 'connected', connected_at = ?, authorization_url = NULL, state_hash = NULL,
+        authorization_expires_at = NULL, authorization_user_id = NULL, authorization_title = NULL, updated_at = ? WHERE organization_id = ? AND id = ?`,
+      params: [channel.id, at, at, this.organizationId, row.id],
+    }, connectedChannelQuery(this.organizationId, channel, at)], { operation: 'Connect an Airbnb account' })
+    if (!saved?.meta.changes) fail(409, 'CONNECTION_CHANGED', 'The Airbnb connection changed. Refresh and try again.')
     return { connected: true }
   }
 
@@ -582,7 +595,7 @@ export class ChannexConnection {
     const sets: string[] = []
     const params: unknown[] = []
     if (details.missing_fields.includes('email')) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email')
+      if (!isEmailAddress(values.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email')
       sets.push("contact_email = COALESCE(NULLIF(TRIM(contact_email), ''), ?)")
       params.push(values.email.toLowerCase())
     }
@@ -617,7 +630,7 @@ export class ChannexConnection {
       this.assertListingRoute(channelId, existing.property_id)
       if (existing.channel_id === channelId) return { product_id: existing.product_id, stage: existing.import_stage, waiting: false }
       if (existing.enabled) fail(409, 'IMPORT_NEEDS_REVIEW', 'Stop the previous connection before reconnecting this listing.')
-      const changed = await execute(this.db, `UPDATE product_airbnb_listings SET channel_id = ?, import_stage = 'draft', updated_at = ?
+      const changed = await execute(this.db, `UPDATE product_airbnb_listings SET channel_id = ?, import_stage = 'draft', has_availability = NULL, synchronization_category = NULL, checked_at = NULL, updated_at = ?
         WHERE organization_id = ? AND listing_id = ? AND channel_id = ? AND enabled = 0`, [channelId, now(), this.organizationId, listingId, existing.channel_id])
       if (!changed.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
       return { product_id: existing.product_id, stage: 'draft', waiting: false }
@@ -718,11 +731,17 @@ export class ChannexConnection {
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
     await this.connected(mapping.channel_id)
     await channexRequest(channexAccount(this.env, mapping.channel_id), `/channels/${encodeURIComponent(mapping.channel_id)}/execute/publish`, 'PUT', { listing_id: listingId })
-    const { listed } = await listingDetails(this.env, mapping.channel_id, listingId, await this.organizationContact())
-    if (!listed) fail(409, 'AIRBNB_KEPT_UNLISTED', 'Airbnb kept this listing unlisted. List it from Airbnb.')
-    await executeBatch(this.db, airbnbUnlistedTaskQueries({ organizationId: this.organizationId, productId: mapping.product_id, listingId, listed, now: now() }), { operation: 'Close the unlisted Airbnb listing’s task' })
+    // Channex's answer, the listing and its channel, stamped before the reads so a later observation already stored is not overwritten.
+    const at = now()
+    const account = channexAccount(this.env, mapping.channel_id)
+    const [observation, channel] = await Promise.all([airbnbListingObservation(this.env, mapping.channel_id, listingId),
+      channexGet(account, `/channels/${encodeURIComponent(mapping.channel_id)}`, 'channel')])
+    await executeBatch(this.db, [airbnbObservationQuery(this.organizationId, { channel_id: mapping.channel_id, listing_id: listingId }, observation, at),
+      ...answeredChannelQueries({ organization_id: this.organizationId, product_id: mapping.product_id, property_id: mapping.property_id!, rate_plan_id: mapping.rate_plan_id! }, channel, at)],
+    { operation: 'Record Airbnb publication' })
     await publishBusinessInvalidation(this.env, this.organizationId)
-    return { listing_id: listingId, listed }
+    if (!observation.has_availability) fail(409, 'AIRBNB_KEPT_UNLISTED', 'Airbnb kept this listing unlisted. List it from Airbnb.')
+    return { listing_id: listingId, listed: true }
   }
 
   private manager(): StayAccess {
@@ -734,7 +753,7 @@ export class ChannexConnection {
    * saves where it got; `waiting` means Channex has not applied the last step
    * yet and the same stage is asked again later.
    */
-  async advance(listingId: string): Promise<{ product_id: string; stage: ImportStage; waiting: boolean; content: ImportContentReport | null }> {
+  async advance(listingId: string): Promise<{ product_id: string; stage: ImportStage; waiting: boolean; content: ImportContentReport | null; review_sync?: ReviewSyncResult }> {
     const mapping = await this.listingMapping(listingId)
     const productId = mapping.product_id
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
@@ -796,6 +815,10 @@ export class ChannexConnection {
         if ((await channexGet(account, path, 'channel')).attributes.is_active === false) await channexRequest(account, `${path}/activate`, 'POST')
         // The real provider mapping now exists: publish any draft edits before enabling the home.
         if ((await this.deliverCalendar(mapping)).state === 'pending') return { product_id: productId, stage, waiting: true, content: null }
+        // What Channex and Airbnb answer to the activation is stored with the enabling, stamped before the reads.
+        const observedAt = now()
+        const observations = await activatedListingQueries(this.env, { organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id!, rate_plan_id: mapping.rate_plan_id! },
+          { listing_id: listingId, channel_id: channelId }, await channexGet(account, path, 'channel'), observedAt)
         // Enabling the mapping makes the home live: guarded and billed as a home going live.
         const [enabled] = await executeWithinCapacity(this.env, this.db, this.organizationId, [{
           query: "UPDATE product_airbnb_listings SET import_stage = 'reservations', enabled = 1, updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'activate'",
@@ -803,8 +826,9 @@ export class ChannexConnection {
         }, {
           query: "UPDATE product_channel_mappings SET enabled = 1 WHERE organization_id = ? AND product_id = ? AND EXISTS (SELECT 1 FROM product_airbnb_listings WHERE listing_id = ? AND enabled = 1)",
           params: [this.organizationId, productId, listingId],
-        }], { operation: 'Enable an imported Airbnb listing', action: 'sync it with Airbnb' })
+        }, ...observations], { operation: 'Enable an imported Airbnb listing', action: 'sync it with Airbnb' })
         if (!enabled?.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
+        await publishBusinessInvalidation(this.env, this.organizationId)
         Object.assign(mapping, { import_stage: 'reservations', enabled: 1 })
         break
       }
@@ -818,10 +842,10 @@ export class ChannexConnection {
         break
       }
       case 'messages': {
-        await installChannexMessages(account, string(mapping.property_id, 'property_id'))
-        await backfillChannexMessages(this.db, this.env, string(mapping.property_id, 'property_id'), this.organizationId)
+        await this.syncHomeMessages(productId, string(mapping.property_id, 'property_id'))
         await save({ import_stage: 'complete' })
-        break
+        return { product_id: productId, stage: 'complete', waiting: false, content: contentReport(mapping),
+          review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id')) }
       }
       case 'complete':
         break
@@ -849,9 +873,9 @@ export class ChannexConnection {
     if (stage > IMPORT_STAGES.indexOf('draft')) return { product_id: productId, stage: mapping.import_stage, waiting: false }
     if (stage < IMPORT_STAGES.indexOf('draft')) fail(409, 'IMPORT_IN_PROGRESS', 'Finish importing this listing before activating it.')
     await this.requireChannelSync()
-    await requireHomeCapacity(this.env, this.db, this.organizationId, productId)
     const home = await readStayHome(this.db, this.manager(), productId)
     if (home.calendar_rules?.max_days_notice === 0) fail(422, 'AIRBNB_UNSUPPORTED_VALUE', AIRBNB_CLOSED_WINDOW_MESSAGE, { field: 'calendar_rules.max_days_notice' })
+    await requireHomeCapacity(this.env, this.db, this.organizationId, productId)
     const result = await execute(this.db, "UPDATE product_airbnb_listings SET import_stage = 'mapping', updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'draft'", [now(), this.organizationId, listingId])
     if (!result.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
     return { product_id: productId, stage: 'mapping', waiting: false }
@@ -888,7 +912,7 @@ export class ChannexConnection {
     if (!otherChannel) await uninstallChannexMessages(channexAccount(this.env, propertyId), propertyId)
     // The home stops syncing, so it may stop being live: its billing is reported again.
     const [stopped] = await executeWithinCapacity(this.env, this.db, this.organizationId, [{
-      query: "UPDATE product_airbnb_listings SET import_stage = 'draft', enabled = 0, updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'complete'",
+      query: "UPDATE product_airbnb_listings SET import_stage = 'draft', enabled = 0, has_availability = NULL, synchronization_category = NULL, checked_at = NULL, updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'complete'",
       params: [now(), this.organizationId, listingId],
     }, ...(otherChannel ? [] : [{
       query: "UPDATE product_channel_mappings SET enabled = 0 WHERE organization_id = ? AND product_id = ?",
@@ -899,11 +923,45 @@ export class ChannexConnection {
   }
 
   /**
+   * Let go of a home being removed: each Airbnb listing it syncs stops as
+   * Stop syncing does (its Channex mapping removed), its Channex property is
+   * deleted, and the statements that forget both mappings are returned for
+   * the removal's own batch. A listing still being imported or activated is
+   * refused. The listing stays on the Airbnb account, not imported, until the
+   * host imports it again.
+   */
+  async releaseHome(productId: string): Promise<BatchQuery[]> {
+    const listings = await queryAll<{ listing_id: string; import_stage: ImportStage }>(this.db,
+      `SELECT listing_id, import_stage FROM ${AIRBNB_MAPPINGS} WHERE organization_id = ? AND product_id = ?`, [this.organizationId, productId])
+    if (listings.some(listing => listing.import_stage !== 'complete' && listing.import_stage !== 'draft')) {
+      fail(409, 'IMPORT_IN_PROGRESS', 'This home is still being imported or activated from Airbnb. Remove it once that finishes.')
+    }
+    for (const listing of listings) await this.deactivate(listing.listing_id)
+    const inventory = await queryFirst<{ property_id: string | null }>(this.db,
+      "SELECT property_id FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
+    if (inventory?.property_id) {
+      const account = channexAccount(this.env, inventory.property_id)
+      const path = `/properties/${encodeURIComponent(inventory.property_id)}`
+      if (await this.present(path, 'property', account)) await channexRequest(account, `${path}?force=true`, 'DELETE')
+    }
+    // Its guest conversations name the mapping, so a home with any keeps the row with no Channex property; one with none loses it.
+    return [
+      { query: 'DELETE FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ?', params: [this.organizationId, productId] },
+      { query: "DELETE FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex'", params: [productId] },
+      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channels = NULL, enabled = 0, updated_at = ?
+        WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex')`,
+      params: [now(), this.organizationId, productId] },
+      { query: `DELETE FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
+        AND NOT EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex')`, params: [this.organizationId, productId] },
+    ]
+  }
+
+  /**
    * The content stage again, for a home whose import is complete: one imported
    * before content was carried over, or whose Airbnb content changed. Same
    * work, same report, then the home's calendar is sent.
    */
-  async refreshContent(listingId: string): Promise<{ product_id: string; stage: ImportStage; content: ImportContentReport | null; channel_push: SuccessfulChannelPush | null }> {
+  async refreshContent(listingId: string): Promise<{ product_id: string; stage: ImportStage; content: ImportContentReport | null; channel_push: SuccessfulChannelPush | null; review_sync?: ReviewSyncResult }> {
     await this.requireChannelSync()
     const mapping = await this.listingMapping(listingId)
     const productId = mapping.product_id
@@ -916,7 +974,9 @@ export class ChannexConnection {
     const home = await readStayHome(this.db, this.manager(), productId)
     await publishBusinessInvalidation(this.env, this.organizationId)
     await publishStayInvalidation(this.env, { type: 'nights.changed', organization_id: this.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: now() })
-    return { product_id: productId, stage: 'complete', content: report, channel_push: await this.deliverCalendar(mapping) }
+    const channel_push = await this.deliverCalendar(mapping)
+    return { product_id: productId, stage: 'complete', content: report, channel_push,
+      ...(channel_push.state === 'pending' ? {} : { review_sync: await this.syncHomeReviews(productId, string(mapping.property_id, 'property_id')) }) }
   }
 
   /**
@@ -938,7 +998,7 @@ export class ChannexConnection {
     const earlier = mapping.import_stage === 'content' ? contentReport(mapping) : null
     const budget = { left: fetches }
     let pending = false
-    const report: ImportContentReport = { photos_imported: [], photos_skipped: [], photos_upgraded: [], photos_removed: [], photos_unplaced: [], unmatched_amenities: [], unmapped_check_in_category: null, truncated_fields: [], photo_rooms_skipped: content.rooms.length, kept_host_edits: [] }
+    const report: ImportContentReport = { photos_imported: [], photos_skipped: [], photos_upgraded: [], photos_removed: [], photos_unplaced: [], unmatched_amenities: [], unmapped_check_in_category: null, truncated_fields: [], photo_rooms_skipped: content.rooms.length, kept_host_edits: [], unsupported_non_refundable_price_factor: null }
     const access = this.manager()
     const home = await readStayHome(this.db, access, mapping.product_id)
     if (content.currency !== home.currency) fail(422, 'CURRENCY_MISMATCH', 'The Airbnb listing currency differs from the canonical home currency.')
@@ -1007,6 +1067,11 @@ export class ChannexConnection {
     else report.kept_host_edits.push('min_nights')
     if (written.calendar_rules !== undefined || stayChannelCalendarRules(home.calendar_rules) === null) body.calendar_rules = stayChannelCalendarRules(content.calendar_rules)
     else report.kept_host_edits.push('calendar_rules')
+    const heldWindow = home.calendar_rules?.max_days_notice
+    if ('calendar_rules' in body && heldWindow !== undefined && !(AIRBNB_AVAILABILITY_WINDOWS as readonly number[]).includes(heldWindow)) {
+      body.calendar_rules = { ...(body.calendar_rules as StayCalendarRules | null), max_days_notice: heldWindow }
+      report.kept_host_edits.push('calendar_rules.max_days_notice')
+    }
     const texts = content.descriptions
     // Airbnb's Listing description is the home's description; Airbnb's other texts are the home's sections of the same names.
     if (texts.summary) body.description = within('description', texts.summary.trim(), PRODUCT_LIMITS.description)
@@ -1024,7 +1089,12 @@ export class ChannexConnection {
         : { quiet_hours: true, quiet_hours_start: content.quietHours.start, quiet_hours_end: content.quietHours.end })
     }
     // The import guard below preserves host edits; unknown provider values stay null.
-    Object.assign(body, { check_in_time: content.check_in_time, check_in_end_time: content.check_in_end_time, check_out_time: content.check_out_time })
+    body.check_in_end_time = content.check_in_end_time
+    // A home keeps its time where Airbnb gives none, as it keeps a text.
+    for (const field of ['check_in_time', 'check_out_time'] as const) {
+      if (content[field] !== null) body[field] = content[field]
+      else if (home[field] !== null) report.kept_host_edits.push(field)
+    }
     const arrival: Record<keyof typeof STAY_ARRIVAL_TEXT_LIMITS, string | null> = {
       check_in_instructions: paragraphs(content.checkInOption?.instruction),
       house_manual: paragraphs(content.houseManual), directions: paragraphs(content.directions),
@@ -1034,6 +1104,10 @@ export class ChannexConnection {
       if (text) body[field] = within(field, text, STAY_ARRIVAL_TEXT_LIMITS[field])
     }
     for (const field of ['bedrooms', 'beds', 'bathrooms'] as const) if (content[field] !== null) body[field] = content[field]
+    // Airbnb's non-refundable option: none, or its own 10% less. Any other factor is reported and the home's stored option kept.
+    const factor = content.nonRefundablePriceFactor
+    if (factor === null || factor === NON_REFUNDABLE_PRICE_FACTOR) body.non_refundable_option = factor !== null
+    else if (factor !== undefined) report.unsupported_non_refundable_price_factor = factor
     if (content.amenities.length) {
       const matched: StayAmenity[] = []
       for (const key of content.amenities) {
@@ -1112,10 +1186,11 @@ export class ChannexConnection {
     if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => JSON.stringify(listingRules[field]) !== JSON.stringify(hostCalendarRules?.[field]))) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
-    if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, stayImport)
+    // House rules first: a pet fee Airbnb charges needs the pets Airbnb allows already on the home.
     if (Object.keys(detailsWrite).length) {
       await updateProduct(this.db, { organizationId: this.organizationId, productId: mapping.product_id, patch: { details_mode: 'merge', details: detailsWrite }, actor: { actorId: this.userId }, env: this.env, stayImport })
     }
+    if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, 'en', stayImport)
     return { report, done: true, written }
   }
 
@@ -1203,12 +1278,13 @@ export class ChannexConnection {
   }
 
   /** Install Messages on a connected home's property and import its conversations. */
-  async syncMessages(productId: string): Promise<{ threads: number }> {
-    await this.requireChannelSync()
-    const mapping = await queryFirst<MappingRow>(this.db, "SELECT * FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
-    if (!mapping || mapping.enabled !== 1 || !mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before importing conversations')
-    await installChannexMessages(channexAccount(this.env, mapping.property_id), mapping.property_id)
-    return backfillChannexMessages(this.db, this.env, mapping.property_id, this.organizationId)
+  private async syncHomeMessages(productId: string, propertyId: string) {
+    await installChannexMessages(channexAccount(this.env, propertyId), propertyId)
+    return backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)
+  }
+
+  private syncHomeReviews(productId: string, propertyId: string) {
+    return syncChannexReviews(this.db, this.env, { organization_id: this.organizationId, product_id: productId, property_id: propertyId })
   }
 
   private async listingMapping(listingId: string): Promise<MappingRow> {
@@ -1376,20 +1452,30 @@ export class ChannexConnection {
   async finishHostedProperty(productId: string, channelCode?: typeof VRBO_CHANNEL): Promise<boolean> {
     await requireStays(this.db, this.organizationId)
     await readStayHome(this.db, this.manager(), productId)
-    const mapping = await queryFirst<{ property_id: string; rate_plan_id: string; enabled: number }>(this.db, `SELECT property_id, rate_plan_id, enabled
+    const mapping = await queryFirst<{ property_id: string; rate_plan_id: string; enabled: number; hosted_channels: string | null }>(this.db, `SELECT property_id, rate_plan_id, enabled, hosted_channels
       FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
         AND import_stage IN ('draft', 'complete')`, [this.organizationId, productId])
     if (!mapping) fail(404, 'CHANNEL_MAPPING_NOT_FOUND', 'Prepare this home in Channex before completing setup.')
+    const at = now()
     const channels = await propertyChannels(this.env, mapping.property_id, channelCode)
+    const observations = await hostedChannelQueries(this.env, { organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id, rate_plan_id: mapping.rate_plan_id }, channels, mapping.hosted_channels, at, channelCode)
     const active = Number(channels.some(channel => mapsActiveRate(channel, mapping.rate_plan_id)))
-    if (!active && await queryFirst(this.db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND enabled = 1', [this.organizationId, productId])) return channelCode === undefined
-    if ((channelCode && !active) || mapping.enabled === active) return Boolean(active)
+    const airbnbEnabled = !active && await queryFirst(this.db, 'SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND enabled = 1', [this.organizationId, productId])
+    if (airbnbEnabled || (channelCode && !active) || mapping.enabled === active) {
+      // Nothing to record when Channex reports no channel of the setup's kind and none was stored.
+      if (observations.length) {
+        await executeBatch(this.db, observations, { operation: 'Record hosted channel mappings' })
+        await publishBusinessInvalidation(this.env, this.organizationId)
+      }
+      return Boolean(active || airbnbEnabled && !channelCode)
+    }
     const [changed] = await executeWithinCapacity(this.env, this.db, this.organizationId, [{
       query: `UPDATE product_channel_mappings SET enabled = ?, import_property = NULL, updated_at = ?
         WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND enabled = ?`,
       params: [active, now(), this.organizationId, productId, mapping.enabled],
-    }], { operation: 'Update sync for a hosted Channex channel', action: 'update its Channex connection' })
+    }, ...observations], { operation: 'Update sync for a hosted Channex channel', action: 'update its Channex connection' })
     if (!changed?.meta.changes) fail(409, 'IMPORT_CHANGED', 'The home changed. Refresh and try again.')
+    await publishBusinessInvalidation(this.env, this.organizationId)
     return Boolean(active)
   }
 
@@ -1498,7 +1584,7 @@ export class ChannexConnection {
     const keepingInventory = await Promise.all(mappings.map(mapping => this.hasVrbo(mapping)))
     await executeWithinCapacity(this.env, this.db, this.organizationId, [
       {
-        query: `UPDATE product_airbnb_listings SET enabled = 0, import_stage = 'draft', updated_at = ?
+        query: `UPDATE product_airbnb_listings SET enabled = 0, import_stage = 'draft', has_availability = NULL, synchronization_category = NULL, checked_at = NULL, updated_at = ?
           WHERE organization_id = ? AND channel_id = ? AND listing_id IN (SELECT value FROM json_each(?))`,
         params: [now(), this.organizationId, channelId, d1JsonStringSet(mappings.map(mapping => mapping.listing_id))],
       },
@@ -1609,8 +1695,8 @@ function contentReport(mapping: MappingRow): ImportContentReport | null {
 
 
 /** Source equality identifies inheritance; the canonical home governs inherited values after import. */
-function importedNight(night: ListingNight, currency: string, source: Pick<ListingDetails, 'minimum_nights' | 'nightly_rate' | 'calendar_rules'>) {
-  const defaults = resolveStayNightPolicy({ min_nights: source.minimum_nights, base_price_minor: minorUnits(source.nightly_rate, currency), calendar_rules: source.calendar_rules }, night.date)
+function importedNight(night: ListingNight, currency: CurrencyCode, source: Pick<ListingDetails, 'minimum_nights' | 'nightly_rate' | 'calendar_rules'>) {
+  const defaults = resolveStayNightPolicy({ min_nights: source.minimum_nights, base_price_minor: minorUnits(source.nightly_rate, currency), currency, calendar_rules: source.calendar_rules }, night.date)
   const price = minorUnits(night.rate, currency)
   return {
     date: night.date, available: !night.blocked, closed_for_reservation: night.blocked && night.reservation, price_minor: price === defaults.price_minor ? null : price,

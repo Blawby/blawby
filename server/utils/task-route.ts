@@ -1,22 +1,24 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery, getRouterParam } from 'nitro/h3'
+import { getRouterParam } from 'nitro/h3'
 import { requireOrganizationMembership } from '~/server/utils/location-access'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
-import { closeTask, getTask, taskViewer } from '~/server/domain/tasks'
+import { closeTask, prepareTask, taskViewer } from '~/server/domain/tasks'
 import { MAX_MESSAGE_PHOTOS, type MessagePhoto } from '~/server/domain/guest-threads/attachments'
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
-import { applicationLocale } from '~/server/utils/localization'
-import { taskDetailLayout } from '~/server/utils/task-detail-layout'
-import type { LayoutDocument } from '~/shared/dashboard-layout'
+
+function taskOrganizationId(event: H3Event): string {
+  const organizationId = getRouterParam(event, 'organization_id')
+  if (!organizationId) throw new HTTPError({ statusCode: 400, message: 'organization_id is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'organization_id' } })
+  return organizationId
+}
 
 /** The organization a task route names, and the caller as its domain reads them. */
 export async function taskRouteContext(event: H3Event) {
-  const organizationId = getRouterParam(event, 'organization_id')
-  if (!organizationId) throw new HTTPError({ statusCode: 400, message: 'organization_id is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'organization_id' } })
-  const { db, env, session, organization } = await requireOrganizationMembership(event, organizationId)
+  const { db, env, organization } = await requireOrganizationMembership(event, taskOrganizationId(event))
   const principal = memberAccessPrincipal(organization.membership, { env, event })
-  return { db, env, session, principal, viewer: () => taskViewer(principal) }
+  return { db, env, principal, viewer: () => taskViewer(principal) }
 }
 
 export function routeId(event: H3Event, name: 'task_id'): string {
@@ -26,15 +28,14 @@ export function routeId(event: H3Event, name: 'task_id'): string {
 }
 
 export async function taskReadResponse(event: H3Event) {
-  const { db, session, viewer } = await taskRouteContext(event)
-  const reader = await viewer()
-  const taskId = routeId(event, 'task_id')
-  const locale = getQuery(event).document === 'true' ? applicationLocale(event) : undefined
-  const task = await getTask(db, reader, taskId, new Date(), locale)
-  const headers = { 'cache-control': 'private, no-store' }
-  if (locale === undefined) return jsonResponse({ task }, { headers })
-  const document: LayoutDocument = { session_id: session.session.id, screen: taskDetailLayout(task, locale) }
-  return jsonResponse(document, { headers })
+  const organizationId = taskOrganizationId(event)
+  const plan = prepareTask(routeId(event, 'task_id'), { view: 'json' })
+  const { env, organization, rows } = await readDashboardMemberResources(event, organizationId, plan.queries, {
+    databaseUnavailable: () => new HTTPError({ statusCode: 500, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } }),
+    organizationNotFound: () => new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } }),
+  })
+  const viewer = await taskViewer(memberAccessPrincipal(organization, { env, event }))
+  return jsonResponse({ task: await plan.read(rows, viewer) }, { headers: { 'cache-control': 'private, no-store' } })
 }
 
 /**

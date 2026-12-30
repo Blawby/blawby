@@ -198,7 +198,7 @@ export function renderContentBlocksForLlm(blocks: LlmContentBlock[]) {
       const images = block.media.map(item => item.public_url
         ? `![${literalMarkdown(item.alt_text)}](${item.public_url})${block.type === 'gallery' && item.caption ? `\n\n${literalMarkdown(item.caption)}` : ''}`
         : '').filter(Boolean).join('\n\n')
-      return [images, block.type === 'image' ? literalMarkdown(block.data.caption) : ''].filter(Boolean).join('\n\n')
+      return [images, literalMarkdown(block.data.caption)].filter(Boolean).join('\n\n')
     }
     const video = blockVideo(block)
     if (video) {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import test from 'node:test'
 import { captureEvents } from './support/events.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
@@ -10,13 +11,21 @@ import createHomeRoute from '../../server/api/dashboard/stay-homes/index.post.ts
 import listHomesRoute from '../../server/api/dashboard/stay-homes/index.get.ts'
 import editHomeRoute from '../../server/api/dashboard/stay-homes/[product_id].patch.ts'
 import guidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.post.ts'
+import removeGuidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.delete.ts'
+import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { getLocation } from '../../server/utils/location-management.ts'
-import { getProduct } from '../../server/utils/product-management.ts'
-import { publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
+import { createProduct, getProduct } from '../../server/utils/product-management.ts'
+import { cancelStay, createStay, publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
 import { executeBatch } from '../../server/db/index.ts'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
+import { calendarSettingsLink } from '../../shared/calendar-settings.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen.ts'
+import { listingScreenEndpoint } from '../../shared/catalog-routes.ts'
+import { catalogRequestBody } from '../../shared/catalog-form-request.ts'
+import productPatchRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id].patch.ts'
 
 // A home added by hand through the native app's route: its details are
 // checked field by field, it becomes a new location and an unpublished stay,
@@ -50,8 +59,8 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
       await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, 0, 0)").bind(`a-${id}`, id, id, await hashPassword(PASSWORD)).run()
     }
     const env = {
-      ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'stay-home-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
-      STRIPE_SECRET_KEY: 'sk_test_stay_home_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+      ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'stay-home-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: BASE,
+      PREVIEW_SECRET: 'stay-home-proof-preview-secret-for-title-document', STRIPE_SECRET_KEY: 'sk_test_stay_home_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
     } as CloudflareEnv
     const cookieFor = async (id: string) => {
       const login = await createAuth(env).api.signInEmail({ body: { email: `${id}@proof.example`, password: PASSWORD }, asResponse: true })
@@ -60,9 +69,13 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     }
     const app = new H3()
     app.post('/api/dashboard/stay-homes', createHomeRoute)
+    app.get('/api/dashboard/catalog', catalogRoute)
     app.get('/api/dashboard/stay-homes', listHomesRoute)
     app.post('/api/dashboard/stay-homes/setup', guidedHomeRoute)
+    app.delete('/api/dashboard/stay-homes/setup', removeGuidedHomeRoute)
     app.patch('/api/dashboard/stay-homes/:product_id', editHomeRoute)
+    app.patch('/api/editor/organizations/:organization_id/products/:product_id', productPatchRoute)
+    app.get('/api/dashboard/bookings/calendar', calendarRoute)
     const call = async (cookie: string, method: 'GET' | 'POST' | 'PATCH', body?: Record<string, unknown>, productId?: string) => {
       const response = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/stay-homes${productId ? `/${productId}` : ''}?org=org`, {
         method, headers: { cookie, 'content-type': 'application/json', origin: BASE }, ...(body ? { body: JSON.stringify(body) } : {}),
@@ -81,17 +94,34 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // Each problem names its field, and nothing is written.
     assert.deepEqual(refusal(await call(owner, 'POST', { ...cabin, city: ' ' })), { status: 422, code: 'MISSING_DETAIL', field: 'city' })
     assert.deepEqual([await count('business_locations'), await count('products')], [0, 0])
+    // A business whose vertical has no homes is refused before the home's location is written.
+    await db.prepare("UPDATE organization SET vertical = 'restaurant' WHERE id = ?").bind(ORG).run()
+    assert.deepEqual(refusal(await call(owner, 'POST', cabin)), { status: 400, code: 'PRODUCT_KIND_OUTSIDE_VERTICAL', field: 'kind', kinds: ['dish', 'table', 'experience', 'item'] })
+    assert.deepEqual([await count('business_locations'), await count('products')], [0, 0])
+    await db.prepare("UPDATE organization SET vertical = 'lodging' WHERE id = ?").bind(ORG).run()
+
+    // The first home starts from the location the business already has: its street and unit apart in the web form, as one text for the released apps.
+    const started = { regionCode: 'US', addressLines: ['1 Road', 'Unit 2'], sublocality: 'Old Town', locality: 'Moab', administrativeArea: 'UT', postalCode: '84532' }
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, address) VALUES ('main', ?, 'main', 'Main', ?, ?)").bind(ORG, cabin.timezone, JSON.stringify(started)).run()
+    assert.partialDeepStrictEqual((await call(owner, 'POST', {}, 'setup')).body.defaults, { address: '1 Road, Unit 2', city: 'Moab', location_id: 'main' })
+    const guide = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/catalog?org=org&view=stay_setup&document=true`, { headers: { cookie: owner, origin: BASE } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const guideBody = await guide.json()
+    assert.equal(guide.status, 200, JSON.stringify(guideBody))
+    const guideFields = catalogScreenDocumentSchema.parse(guideBody).fields
+    assert.deepEqual(['address', 'address_line_2', 'sublocality'].map(name => guideFields.find(field => field.key === `answers.${name}`)?.value), ['1 Road', 'Unit 2', 'Old Town'])
+    await db.prepare("DELETE FROM business_locations WHERE id = 'main'").run()
 
     // A member who looks after homes does not add them.
     assert.deepEqual(refusal(await call(await cookieFor('helper'), 'POST', cabin)), { status: 403, code: 'STAY_ROLE_REQUIRED' })
 
     const unspecifiedPropertyDetails = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
     const home = { unit_id: null,
-      name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, calendar_rules: { max_days_notice: -1 }, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
+      name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, confirmation_mode: 'instant', calendar_rules: { max_days_notice: -1 }, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       address: { address: '1 Cliff Rd', city: 'Moab', state: 'UT', country: 'US', zip_code: '84532' }, latitude: null, longitude: null,
       questions: [], questions_revision: formQuestionsRevision([]), host_profile_published: false,
-      description: '', published: false, live: false, airbnb_listings: [], airbnb_listing_id: null, airbnb_editor_url: null, property_type_group: null, property_type: null, ...unspecifiedPropertyDetails, bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], smoke_detector_details: null, carbon_monoxide_detector_details: null, cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', check_in_method: null, wifi_network: null, wifi_password: null, directions: null, house_manual: null, checkout_instructions: [], turnover_checklist_items: 0,
+      restricted_checkin_weekdays: [], restricted_checkout_weekdays: [],
+      description: '', published: false, live: false, listing_status: { status: 'unlisted', tone: 'error', channels: [{ channel: 'website', status: 'unlisted' }] }, airbnb_listings: [], airbnb_listing_id: null, airbnb_editor_url: null, property_type_group: null, property_type: null, ...unspecifiedPropertyDetails, bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], smoke_detector_details: null, carbon_monoxide_detector_details: null, cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, check_in_method: null, wifi_network: null, wifi_password: null, directions: null, house_manual: null, checkout_instructions: [], turnover_checklist_items: 0,
     }
     const keyedCabin = { ...cabin, idempotency_key: 'a'.repeat(200) }
     const created = await call(owner, 'POST', keyedCabin)
@@ -100,7 +130,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // The home's one variant, its nightly offer, as the catalog reads it.
     const catalogHome = await getProduct(db, ORG, made.product_id)
     assert.equal(catalogHome.variants.length, 1)
-    assert.deepEqual(created.body, { home: { product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: catalogHome.updated_at, location_id: made.location_id, ...home } })
+    assert.deepEqual(created.body, { home: { product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: catalogHome.updated_at, location_id: made.location_id, ...home, listing_status: { status: 'unlisted', tone: 'error', channels: [{ channel: 'website', status: 'unlisted' }] } } })
     // The same key returns the same home; nothing new is made.
     assert.deepEqual(await call(owner, 'POST', keyedCabin), created)
     assert.deepEqual(await call(owner, 'POST', { ...keyedCabin, idempotency_key: ` ${keyedCabin.idempotency_key} ` }), created)
@@ -117,7 +147,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.partialDeepStrictEqual((await getProduct(db, ORG, made.product_id)).stay, unspecifiedPropertyDetails)
     assert.deepEqual(await db.prepare('SELECT listing_type, total_floors, listing_floor, year_built, property_size, property_size_unit FROM product_stay_configs WHERE product_id = ?').bind(made.product_id).first(), unspecifiedPropertyDetails)
     await assert.rejects(readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, ''), {
-      status: 404, data: { code: 'HOME_NOT_FOUND' },
+      status: 404, data: { code: 'PRODUCT_NOT_FOUND' },
     })
     const location = (await getLocation(db, ORG, made.location_id))!
     assert.deepEqual({ title: location.title, timezone: location.timezone, phone: location.phone, email: location.email, address: location.address }, {
@@ -146,9 +176,10 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.equal(edited.status, 200)
     const changed = { unit_id: null,
       product_id: made.product_id, variant_id: catalogHome.variants[0]!.id, updated_at: (await getProduct(db, ORG, made.product_id)).updated_at, location_id: made.location_id, name: 'Cliff Cabin North', internal_name: 'Cliff Cabin', timezone: 'America/Los_Angeles', currency: 'USD', base_price_minor: 210_00, base_price_tax_behavior: 'unspecified',
-      check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, calendar_rules: { max_days_notice: -1 }, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
+      check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 6, min_nights: 3, confirmation_mode: home.confirmation_mode, calendar_rules: { max_days_notice: -1 }, check_in_instructions: null, assigned_member_id: 'm-helper', assigned_member_name: 'helper', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
       accessibility: home.accessibility, questions: home.questions, questions_revision: home.questions_revision, host_profile_published: false,
-      address: home.address, latitude: null, longitude: null, description: '', published: false, live: false, airbnb_listings: [], airbnb_listing_id: null, airbnb_editor_url: null, property_type_group: null, property_type: null, ...unspecifiedPropertyDetails, bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], smoke_detector_details: null, carbon_monoxide_detector_details: null, cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', check_in_method: null, wifi_network: null, wifi_password: null, directions: null, house_manual: null, checkout_instructions: [], turnover_checklist_items: 0,
+      restricted_checkin_weekdays: home.restricted_checkin_weekdays, restricted_checkout_weekdays: home.restricted_checkout_weekdays,
+      address: home.address, latitude: null, longitude: null, description: '', published: false, live: false, listing_status: { status: 'unlisted', tone: 'error', channels: [{ channel: 'website', status: 'unlisted' }] }, airbnb_listings: [], airbnb_listing_id: null, airbnb_editor_url: null, property_type_group: null, property_type: null, ...unspecifiedPropertyDetails, bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], smoke_detector_details: null, carbon_monoxide_detector_details: null, cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', non_refundable_option: false, check_in_method: null, wifi_network: null, wifi_password: null, directions: null, house_manual: null, checkout_instructions: [], turnover_checklist_items: 0,
     }
     assert.deepEqual(edited.body, { home: changed, channel_push: null, airbnb_unsynced: [] })
     // Read back through other paths: the homes list, the location, and the member now assigned seeing it.
@@ -248,6 +279,9 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     await db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_bio, public_approved, updated_at, updated_by)
       VALUES ('m-helper', ?, 'America/Denver', '[]', '[]', 'Helper Host', NULL, 1, '2026-10-15T00:00:00.000Z', 'owner')`).bind(ORG).run()
     assert.equal((await edit(owner, { assigned_member_id: 'm-helper' })).status, 200)
+    // Airbnb lists no home with fewer than five photos, and neither does Blawby, whichever surface asks.
+    assert.deepEqual(refusal(await edit(owner, { published: true })), { status: 409, code: 'STAY_PHOTOS_REQUIRED', field: 'photos', minimum: 5, photos: 0 })
+    await addHomePhotos(db, ORG, made.product_id)
     assert.equal((await edit(owner, { published: true })).status, 200)
     assert.equal(((await call(owner, 'GET')).body.homes as Array<{ product_id: string; published: boolean }>).find(home => home.product_id === made.product_id)!.published, true)
     assert.deepEqual(await db.prepare('SELECT published FROM product_publications WHERE product_id = ?').bind(made.product_id).all().then(result => result.results), [{ published: 1 }])
@@ -294,23 +328,215 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
         .bind(slug, ORG, slug, slug, cabin.timezone)))
     const guided = (body: Record<string, unknown>) => call(owner, 'POST', body, 'setup')
     const { address, city, state, country, zip_code, timezone, max_guests, min_nights } = cabin
-    const answers = { address, city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug',
+    const answers = { address, address_line_2: 'Unit 4', sublocality: 'Rim Village', city, state, country, zip_code, timezone, max_guests, min_nights, name: 'Full slug', confirmation_mode: 'review',
       property_type: 'house', listing_type: 'entire_place', stay_map_sharing: 'general', bedrooms: 1, beds: 1, bathrooms: 1, base_price: '120' }
     const key = 'guided-slug-retry'
+    // Airbnb publishes no listing with fewer than five photos, so the final submit carries five from the library.
+    const photo_ids = ['guided-1', 'guided-2', 'guided-3', 'guided-4', 'guided-5']
+    await db.batch(photo_ids.map(id => db.prepare("INSERT INTO media_assets (id, organization_id, kind, provider, source, public_url, mime_type, status) VALUES (?, ?, 'image', 'cloudflare_r2', 'uploaded', ?, 'image/jpeg', 'active')").bind(id, ORG, `https://media.example.test/${id}.jpg`)))
+    await db.prepare("UPDATE organization SET subdomain = 'demo' WHERE id = ?").bind(ORG).run()
+    assert.partialDeepStrictEqual((await guided({})).body.defaults, { confirmation_mode: 'instant' })
+    assert.deepEqual(await guided({ step: 'booking', answers }), { status: 200, body: { next: 'pricing' } })
+    assert.equal((await guided({ step: 'pricing', answers })).status, 200)
     assert.equal((await guided({ action: 'exit', step: 'disclosures', answers, idempotency_key: key })).status, 200)
     const initial = (await guided({})).body.draft as { revision: string }
     const beforeRefusal = [await count('business_locations'), await count('products')]
-    const rejected = await guided({ step: 'disclosures', answers, idempotency_key: key, revision: initial.revision })
+    const fewer = await guided({ step: 'disclosures', answers: { ...answers, photo_ids: photo_ids.slice(0, 4) }, idempotency_key: key, revision: initial.revision })
+    assert.deepEqual(refusal(fewer), { status: 422, code: 'VALIDATION_ERROR', field: 'photo_ids' })
+    assert.equal(fewer.body.message, 'You’ll need 5 photos to continue. You can add more or change them later.')
+    const rejected = await guided({ step: 'disclosures', answers: { ...answers, photo_ids }, idempotency_key: key, revision: initial.revision })
     assert.deepEqual(refusal(rejected), { status: 409, error: 'Unable to allocate a unique location slug after 10 attempts.', code: 'LOCATION_SLUG_CONFLICT', field: 'slug' })
     assert.deepEqual([await count('business_locations'), await count('products')], beforeRefusal)
     const reopened = await guided({})
     assert.partialDeepStrictEqual(reopened.body.draft, { revision: initial.revision, answers })
     assert.equal(Object.hasOwn(reopened.body.draft as object, 'finishing'), false)
-    const saved = await guided({ step: 'disclosures', answers: { ...answers, name: 'New cabin' }, idempotency_key: key, revision: initial.revision })
+    const saved = await guided({ step: 'disclosures', answers: { ...answers, name: 'New cabin', photo_ids }, idempotency_key: key, revision: initial.revision })
     assert.equal(saved.status, 201, JSON.stringify(saved.body))
     const newHome = await getProduct(db, ORG, (saved.body.home as { product_id: string }).product_id)
     assert.equal(newHome.name, 'New cabin')
+    assert.equal(newHome.stay?.confirmation_mode, 'review')
+    assert.deepEqual(JSON.parse((await db.prepare('SELECT l.address FROM business_locations l JOIN product_stay_configs c ON c.location_id = l.id WHERE c.product_id = ?').bind(newHome.id).first<{ address: string }>())!.address),
+      { regionCode: 'US', addressLines: ['1 Cliff Rd', 'Unit 4'], sublocality: 'Rim Village', locality: 'Moab', administrativeArea: 'UT', postalCode: '84532' })
+    // Read back through the placements the home's pages draw (the cover, then the gallery), not the setup's own response.
+    assert.deepEqual((await db.prepare("SELECT asset_id FROM media_placements WHERE owner_type = 'product' AND owner_id = ? AND slot IN ('image', 'gallery') AND status = 'active' ORDER BY slot = 'image' DESC, sort_order").bind(newHome.id).all<{ asset_id: string }>()).results.map(row => row.asset_id), photo_ids)
     assert.equal((await guided({})).body.draft, null)
+    await db.prepare("UPDATE organization SET subdomain = 'org' WHERE id = ?").bind(ORG).run()
+
+    // The same address keeps the starting location, sent apart by the web form or as one text by a released app; another unit is another place.
+    await db.prepare("INSERT INTO business_locations (id, organization_id, slug, title, timezone, address) VALUES ('main', ?, 'main', 'Main', ?, ?)").bind(ORG, cabin.timezone, JSON.stringify(started)).run()
+    const { address_line_2: _unit, sublocality: _area, ...plain } = answers
+    const placed = async (name: string, sent: Record<string, unknown>) => {
+      const result = await guided({ step: 'disclosures', answers: { ...plain, ...sent, name, location_id: 'main', photo_ids }, idempotency_key: name })
+      assert.equal(result.status, 201, JSON.stringify(result.body))
+      return (await db.prepare('SELECT l.id, l.address FROM business_locations l JOIN product_stay_configs c ON c.location_id = l.id WHERE c.product_id = ?')
+        .bind((result.body.home as { product_id: string }).product_id).first<{ id: string; address: string }>())!
+    }
+    assert.equal((await placed('Web unit', { address: '1 Road', address_line_2: 'Unit 2', sublocality: 'Old Town' })).id, 'main')
+    assert.equal((await placed('App unit', { address: '1 Road, Unit 2' })).id, 'main')
+    const other = await placed('Other unit', { address: '1 Road', address_line_2: 'Unit 3', sublocality: 'Old Town' })
+    assert.notEqual(other.id, 'main')
+    assert.deepEqual((JSON.parse(other.address) as { addressLines: string[] }).addressLines, ['1 Road', 'Unit 3'])
+
+    // Remove listing deletes an unfinished home: its setup wrote one draft row, none is left, and the guide opens empty.
+    assert.equal((await guided({ action: 'exit', step: 'title', answers, idempotency_key: 'guided-remove' })).status, 200)
+    assert.equal(await count('stay_home_setup_drafts'), 1)
+    const removeDraft = (cookie = owner, { path, method } = { path: '/api/dashboard/stay-homes/setup?org=org', method: 'DELETE' }) => app.request(Object.assign(new Request(BASE + path, { method, headers: { cookie, origin: BASE } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal((await removeDraft()).status, 200)
+    assert.equal(await count('stay_home_setup_drafts'), 0)
+    await db.prepare("UPDATE member SET role = 'property_manager' WHERE id = 'm-helper'").run()
+    const manager = await cookieFor('helper')
+    const stayChoices = await call(manager, 'GET')
+    assert.equal(stayChoices.status, 200)
+    assert.equal(stayChoices.body.manage, true)
+    const draft = await call(manager, 'POST', { action: 'exit', step: 'title', answers, idempotency_key: 'manager-draft' }, 'setup')
+    assert.deepEqual(refusal(draft), { status: 403, code: 'STAY_ROLE_REQUIRED' })
+    assert.equal(await count('stay_home_setup_drafts'), 0)
+    assert.equal((await guided({})).body.draft, null)
+    assert.equal((await removeDraft()).status, 409)
+
+    // The same seat can discard a draft it saved before losing provisioning permission.
+    const tour = await createProduct(db, { env, organizationId: ORG, actor: { actorId: 'owner' }, product: { kind: 'experience', name: 'Canyon tour' } })
+    await db.prepare("UPDATE member SET role = 'admin' WHERE id = 'm-helper'").run()
+    assert.equal((await call(manager, 'POST', { action: 'exit', step: 'title', answers, idempotency_key: 'manager-draft' }, 'setup')).status, 200)
+    await db.prepare("UPDATE member SET role = 'property_manager' WHERE id = 'm-helper'").run()
+    assert.equal((await removeDraft()).status, 409)
+    const managerCatalog = async (kind: 'stay' | 'all' = 'stay') => {
+      const query = new URLSearchParams({ org: 'org', document: 'true' })
+      if (kind === 'stay') query.set('kind', kind)
+      const response = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/catalog?${query}`, { headers: { cookie: manager, origin: BASE } }),
+        { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(response.status, 200)
+      return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    const catalog = await managerCatalog()
+    const ownDraft = catalog.intro?.rows.find(row => row.id === 'add-home')
+    assert.equal(ownDraft?.label, 'Draft')
+    assert.equal(ownDraft?.to, undefined)
+    assert.equal(ownDraft?.native, undefined)
+    assert.deepEqual(catalog.header_actions?.map(action => action.id), ['search'])
+    assert(ownDraft?.menu)
+    assert.equal(ownDraft.menu.length, 1)
+    const [remove] = ownDraft.menu
+    assert.equal(remove?.label, 'Remove listing')
+    const action = remove?.action
+    assert(action?.kind === 'request')
+    assert.deepEqual(action.requests, [{ path: '/api/dashboard/stay-homes/setup?org=org', method: 'DELETE' }])
+    assert.equal(action.confirm?.title, 'Remove this listing?')
+
+    const all = await managerCatalog('all')
+    assert.equal(all.active_filter, 'all')
+    assert(all.cards?.some(row => row.id === made.product_id && row.native === 'stay'))
+    assert(all.cards?.some(row => row.id === tour.id && row.native === 'offering'))
+    const mixedDrafts = all.intro?.rows.filter(row => row.id === 'add-home') ?? []
+    assert.deepEqual(mixedDrafts, [ownDraft], 'mixed All shows the same removal-only Draft as Stay')
+    const mixedAction = mixedDrafts[0]?.menu?.[0]?.action
+    assert(mixedAction?.kind === 'request')
+    const [request] = mixedAction.requests
+    assert(request)
+    assert.equal((await removeDraft(manager, request)).status, 200)
+    assert.equal(await count('stay_home_setup_drafts'), 0)
+    assert.equal((await managerCatalog()).intro?.rows.some(row => row.id === 'add-home') ?? false, false)
+    assert.equal((await managerCatalog('all')).intro?.rows.some(row => row.id === 'add-home') ?? false, false)
+
+    // Imported durations may predate the editor's choices. Read the stored value in the signed document, then save a different rule.
+    const legacy = { booking_lead_time: 36, max_days_notice: 45, turnover_days: 3 }
+    await db.prepare('UPDATE product_booking_configs SET calendar_rules = ? WHERE organization_id = ? AND product_id = ?')
+      .bind(JSON.stringify(legacy), ORG, made.product_id).run()
+    const readSettings = async (section = '') => {
+      const { document } = calendarSettingsLink('org', { product_id: made.product_id, category: 'availability' }, `/stay${section}`)
+      const response = await app.request(Object.assign(new Request(BASE + document.endpoint, {
+        headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const json = await response.json()
+      assert.equal(response.status, 200, JSON.stringify(json))
+      return catalogScreenDocumentSchema.parse(json)
+    }
+    // A settings editor saves what its own document sends: the chosen option's body on the document's commit.
+    const choose = async (document: CatalogScreenDocument, value: string) => {
+      const commit = document.commit
+      if (commit?.kind !== 'submit_request') throw new Error('The setting has no save')
+      const response = await app.request(Object.assign(new Request(BASE + commit.path, {
+        method: commit.method, headers: { cookie: owner, 'content-type': 'application/json', origin: BASE },
+        body: JSON.stringify(catalogRequestBody(commit.base, document.fields, [], { [document.fields[0]!.key]: value })),
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      return response.status
+    }
+    const stored = await readSettings()
+    assert.deepEqual(stored.rows.slice(-7).map(row => [row.id, row.value ?? row.summary]), [
+      ['advance-notice', 'At least 36 hours'], ['preparation-time', '3 nights before and after'], ['availability-window', '45 days in advance'],
+      ['gap-nights', 'Not set'], ['last-minute-window', 'Not set'], ['last-minute-minimum', 'Not set'], ['restricted-check-in-checkout', 'Restrict check-in and checkout days'],
+    ])
+    const lead = (await readSettings('/advance-notice')).fields[0]!
+    assert.equal(lead.value, '36')
+    assert.deepEqual(lead.choices?.filter(option => option.value === lead.value), [{ value: '36', label: 'At least 36 hours', body: { booking_lead_time: 36 } }])
+    const preparation = await readSettings('/preparation-time')
+    assert.equal(preparation.commit?.kind, 'submit_request')
+    assert.equal(preparation.fields[0]?.value, '3')
+    const body = preparation.fields[0]?.choices?.find(option => option.value === '1')?.body
+    assert.deepEqual(body, { turnover_days: 1 })
+    assert.equal(await choose(preparation, '1'), 200)
+    assert.equal((await readSettings()).rows.find(row => row.id === 'preparation-time')?.value, '1 night before and after')
+    const window = await readSettings('/availability-window')
+    assert.equal(window.commit?.kind, 'submit_request')
+    const allDates = window.fields[0]?.choices?.find(option => option.label === 'All future dates')
+    assert.deepEqual(allDates?.body, { max_days_notice: -1 })
+    assert.equal(await choose(window, allDates!.value), 200)
+    assert.equal((await readSettings()).rows.find(row => row.id === 'availability-window')?.value, 'All future dates')
+    assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules,
+      { ...legacy, turnover_days: 1, max_days_notice: -1 })
+
+    // A disabled mapping still identifies a listing whose Airbnb title must fit 50 characters.
+    await db.prepare(`INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage)
+      VALUES ('title-fixture', ?, ?, 'channel-fixture', 'draft')`).bind(ORG, made.product_id).run()
+    assert.equal((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).airbnb_listings.length, 1)
+    const connectedWindow = (await readSettings('/availability-window')).fields[0]!
+    assert.equal(connectedWindow.value, '-1')
+    assert.deepEqual(connectedWindow.choices?.find(choice => choice.value === '-1'), { value: '-1', label: 'All future dates', body: { max_days_notice: -1 } })
+    assert.equal(connectedWindow.choices?.some(choice => choice.value === '0'), false)
+    // A home whose listing syncs has no switch for requests inside the notice until Airbnb's own is read; one that does not sync sets its own.
+    const noticeFields = async () => (await readSettings('/advance-notice')).fields.map(field => field.key.split('.').at(-1))
+    assert((await noticeFields()).includes('allow_rtb_below_booking_lead_time'))
+    await db.prepare("UPDATE product_airbnb_listings SET enabled = 1, import_stage = 'complete' WHERE listing_id = 'title-fixture'").run()
+    assert(!(await noticeFields()).includes('allow_rtb_below_booking_lead_time'))
+    await db.prepare("UPDATE product_airbnb_listings SET enabled = 0, import_stage = 'draft' WHERE listing_id = 'title-fixture'").run()
+    const listingWindow = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'availability/availability-window'), { headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(listingWindow.status, 200, await listingWindow.clone().text())
+    const listingField = catalogScreenDocumentSchema.parse(await listingWindow.json()).fields[0]!
+    assert.equal(listingField.value, connectedWindow.value)
+    assert.equal(listingField.choices?.some(choice => choice.value === '0'), false)
+    assert.equal(listingField.choices?.find(choice => choice.value === '-1')?.label, connectedWindow.choices?.find(choice => choice.value === '-1')?.label)
+    const titleResponse = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, 'name'), {
+      headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const titleBody = await titleResponse.json()
+    assert.equal(titleResponse.status, 200, JSON.stringify(titleBody))
+    assert.deepEqual(catalogScreenDocumentSchema.parse(titleBody).fields[0]?.text_editor, {
+      counted: true, counter_limit: 50, counter: '{remaining}/{limit} available', over_limit: '{over} over the limit of {limit}',
+    })
+    // The authenticated unit documents keep a removed member only while its guest is upcoming, never as a picker action.
+    const otherId = (second.body.home as { product_id: string }).product_id
+    assert.equal((await call(owner, 'PATCH', { timezone: publishedHome.timezone, base_price_minor: 10000 }, otherId)).status, 200)
+    assert.equal((await call(owner, 'PATCH', { unit_with_product_id: made.product_id }, otherId)).status, 200)
+    const access = { organizationId: ORG, actorId: 'owner', manage: true }
+    const arrival = addLocalDays(firstDate, 10)
+    const guest = await createStay(db, env, access, { product_id: otherId, idempotency_key: 'removed-unit-guest', check_in_date: arrival, check_out_date: addLocalDays(arrival, 3), adults: 1, guest_name: 'Guest', total_minor: 30000 })
+    await db.prepare('UPDATE products SET active = 0, removed_at = ? WHERE organization_id = ? AND id = ?').bind(new Date().toISOString(), ORG, otherId).run()
+    const listing = async (leaf: string) => {
+      const response = await app.request(Object.assign(new Request(BASE + listingScreenEndpoint('org', made.product_id, leaf), {
+        headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const body = await response.json()
+      assert.equal(response.status, 200, JSON.stringify(body))
+      return catalogScreenDocumentSchema.parse(body)
+    }
+    const picker = await listing('unit')
+    assert(picker.rows.some(row => row.id === `peer-${otherId}` && !row.action))
+    assert(!picker.rows.some(row => row.id === otherId), 'a removed home is not selectable')
+    assert((await listing('index')).rows.find(row => row.id === 'unit')!.summary!.includes('River Loft'))
+    await cancelStay(db, env, access, guest.id, { version: guest.version })
+    assert(!(await listing('unit')).rows.some(row => row.id === `peer-${otherId}` || row.id === otherId))
+    assert(!(await listing('index')).rows.find(row => row.id === 'unit')!.summary!.includes('River Loft'))
   } finally {
     await runtime.dispose()
   }

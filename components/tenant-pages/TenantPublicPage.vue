@@ -19,7 +19,8 @@
 <script setup lang="ts">
 import ProductDetailPage from '~/components/products/ProductDetailPage.vue'
 import { presentationForProduct } from '~/utils/product-presentation'
-import { blockTextOrNull, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockTextOrNull } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { isRecord } from '~/utils/api-clients'
 import { loadPublicResourcePayload } from '~/composables/loadPublicResourcePayload'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
@@ -97,7 +98,7 @@ const heroStars = computed(() => pageHero.value?.data.stars === 'visible')
 const heroActions = computed(() => (['cta', 'secondary'] as const).flatMap((key) => {
   const label = blockTextOrNull(pageHero.value?.data[`${key}_label`])
   const url = blockTextOrNull(pageHero.value?.data[`${key}_url`])
-  return label && url ? [{ key, label, url: isInternalRoute(url) ? localePath(url) : url }] : []
+  return label && url ? [{ key, label, url: isInternalRoute(url) ? localePath(url) : siteHref(url) }] : []
 }))
 // ProductDetailPage owns bookability. Only its rendered booking section receives
 // authored scheduling links; unavailable products keep the site's scheduling URL.

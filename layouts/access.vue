@@ -4,18 +4,6 @@
     <main class="w-full max-w-md">
       <img v-if="!oauthViewHasMark" src="/platform/blawby.svg" alt="Blawby" width="40" height="40" class="mb-5 rounded-lg">
       <slot />
-      <UFormField :label="t('legal.language')" name="application-language" class="mt-8">
-        <USelect
-          :model-value="locale"
-          :items="locales"
-          value-key="code"
-          label-key="name"
-          :aria-label="t('legal.language')"
-          class="w-full"
-          data-testid="application-language"
-          @update:model-value="setLocale"
-        />
-      </UFormField>
     </main>
   </div>
   </UApp>
@@ -25,7 +13,8 @@
 import '~/assets/css/platform-app-entry.css'
 
 const route = useRoute()
-const { t, locale, uiLocale, locales, setLocale } = useI18n()
+const { locale, uiLocale } = useI18n()
+// /oauth/login and /oauth/consent show the requesting app beside Blawby (AuthOAuthClientPairing) in place of the mark.
 const oauthViewHasMark = computed(() => route.path === '/oauth/login' || route.path === '/oauth/consent')
 
 // The stable surface file is written by `nuxt build`; under `nuxt dev` Vite serves

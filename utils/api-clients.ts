@@ -1,16 +1,6 @@
 import type { FetchOptions } from 'ofetch'
 import { $fetch } from 'ofetch'
-
-/** The stays holding the nights a stay write was refused on (STAY_OVERLAP), each named with its days in the reader's language; null for any other failure. */
-export function stayOverlap(cause: unknown, locale: string): string[] | null {
-  // The refusal's details are the body's `data`, as every other reader of an ApiClientError takes them.
-  if (!(cause instanceof ApiClientError) || cause.code !== 'STAY_OVERLAP') return null
-  const details = isRecord(cause.data.data) ? cause.data.data : null
-  if (!details || !Array.isArray(details.conflicts)) return null
-  const day = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
-  return details.conflicts.flatMap(stay => isRecord(stay) && typeof stay.name === 'string' && typeof stay.check_in_date === 'string' && typeof stay.check_out_date === 'string'
-    ? [`${stay.name} · ${day.formatRange(new Date(`${stay.check_in_date}T00:00:00Z`), new Date(`${stay.check_out_date}T00:00:00Z`))}`] : [])
-}
+import { isRecord } from '../server/utils/type-guards'
 
 export class ApiClientError extends Error {
   readonly statusCode: number
@@ -171,5 +161,4 @@ export function publicApiMutation<T>(
   return request(url, options)
 }
 
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+export { isRecord }

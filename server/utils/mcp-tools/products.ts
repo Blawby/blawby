@@ -1,18 +1,20 @@
+import type { ListingStatus } from '~/server/integrations/channex/listing-status'
 import { readAgreementTemplate, saveAgreementTemplate } from '~/server/domain/agreement-templates'
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
-import { HOME_PARTS_SCHEMA, AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
+import { HOME_PARTS_SCHEMA, AIRBNB_FINISH_FIELDS_INPUT, AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_CALENDAR_RULES_WRITE_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
 import type { McpToolDefinition } from './shared'
-import { airbnbFinish, airbnbUnsynced, planHomeArrivalGuide, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
+import { airbnbFinish, airbnbUnsynced, finishHomeArrivalGuide, planHomeArrivalGuide, readStayHome, requireManager, stayAccessFor } from '~/server/domain/stays'
 import { publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { HTTPError } from 'nitro'
-import type { AirbnbOnlyField } from '~/shared/catalog-screen'
+import type { AirbnbOnlyField } from '~/shared/catalog-routes'
 import { formQuestionsJsonSchema } from '~/shared/form-questions'
 import { currencyCodeSchema, pageInfoObject, paginationInputSchema, resolvedMediaAssetObject, organizationTool } from './shared'
 import { TENANT_PAGE_BLOCKS_SCHEMA, TENANT_PAGE_METADATA_SCHEMA } from './content'
 import { productEditorPath } from '~/server/utils/dashboard-links'
 import { PRODUCT_LIMITS } from '~/server/utils/product-validation'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
-import { PRODUCT_KINDS, productDetailsSchema } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import { productDetailsSchema } from '~/shared/product-details'
 import { selectPrice, PRICE_RECURRING_INTERVALS, PRICE_TAX_BEHAVIORS, PRICE_TYPES, type PriceBilling } from '~/shared/prices'
 import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { Collection, CreateProductInput, Product, SetCollectionProductsInput, UpdateProductInput } from '~/server/types/products'
@@ -29,6 +31,7 @@ import {
   listCollections,
   listLocationProducts,
   listOrganizationProducts,
+  prepareListingStatuses,
   setProductPublication,
   updateCollection,
   updateProduct,
@@ -42,8 +45,10 @@ import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { listOrganizationsForUser } from '~/server/utils/mcp-workflows'
 import type { McpExecutorContext } from './execution'
 import { executeBatch, queryFirst } from '~/server/db'
+import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { NOT_HANDLED, omit, requiredString, requiredStringArray } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
+import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
 
 /**
  * The catalog tool surface.
@@ -144,6 +149,8 @@ const productLocationObject = {
   required: ['location_id', 'active', 'published'],
 } as const
 
+
+
 const collectionMembershipObject = {
   type: 'object',
   properties: { collection_id: { type: 'string' }, sort_order: { type: 'integer' } },
@@ -191,11 +198,16 @@ const questionsWrite = {
   expected_questions_revision: { type: 'string', description: 'From get_product; required with questions.' },
 } as const
 const depositField = { deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Refundable security deposit or retainer per new booking, in minor units; null for none. Paid outside the booking, never part of the price; record it with record_booking_deposit.' } } as const
+const weekdayList = { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7, uniqueItems: true } as const
+const restrictedWeekdayFields = {
+  restricted_checkin_weekdays: { ...weekdayList, description: 'No check-in on these days, 0 is Sunday; [] clears.' },
+  restricted_checkout_weekdays: { ...weekdayList, description: 'No check-out on these days, 0 is Sunday; [] clears.' },
+} as const
 const bookingConfigObject = {
   type: ['object', 'null'],
   properties: { product_id: { type: 'string' }, organization_id: { type: 'string' }, duration_minutes: { type: ['integer', 'null'], minimum: 1 }, seating_interval_minutes: { type: ['integer', 'null'], minimum: 5, maximum: 1440, description: 'A table\'s minutes between seatings through its location\'s hours; null for every other offering.' }, default_capacity: { type: ['integer', 'null'], minimum: 0 }, ...bookingPolicyFields, ...advanceNoticeField, ...guestTermsFields,
     assigned_member_id: { type: ['string', 'null'], description: 'Better Auth organization membership ID of the host who handles every booking; null only after that member left the business.' },
-    questions: questionsRead, questions_revision: questionsRevisionRead, ...depositField },
+    questions: questionsRead, questions_revision: questionsRevisionRead, ...depositField, ...restrictedWeekdayFields },
   required: ['duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'advance_notice_minutes', ...Object.keys(guestTermsFields), 'questions', 'questions_revision'],
 } as const
 
@@ -240,20 +252,21 @@ const stayRules = {
   check_in_end_time: { type: ['string', 'null'], pattern: stayTime.pattern, description: 'null: flexible. Earlier than check_in_time means after midnight.' },
   check_out_time: { ...stayTime, type: ['string', 'null'], description: 'Local.' },
   max_guests: { type: 'integer', minimum: 1, maximum: 99 },
+  confirmation_mode: { type: 'string', enum: ['instant', 'review'], description: 'review: the host approves direct bookings before payment.' },
   min_nights: { type: 'integer', minimum: 1, maximum: MAX_STAY_NIGHTS, description: 'Default; dates may override it.' },
   ...depositField,
   calendar_rules: STAY_CALENDAR_RULES_SCHEMA,
   assigned_member_id: { type: 'string', description: 'Member ID from list_organization_members, not userId. Handles stays and turnovers; guests see their profile, which must be approved with a public_name before publishing.' },
   ...STAY_LISTING_SCHEMA,
 }
-const stayObject = { type: ['object', 'null'], description: 'Non-null exactly for a place to stay: its one location and stay settings (arrival, departure, guests, minimum nights, who looks after it, what it is and offers, its cancellation policies). Guest-facing house rules are the house_rules detail. Authored photo_rooms and listing accessibility are read-only here and use their stay operations.', properties: { unit_id: { type: ['string', 'null'] }, location_id: { type: 'string' }, ...stayRules,
+const stayObject = { type: ['object', 'null'], description: 'Non-null exactly for a place to stay: its one location and stay settings (arrival, departure, guests, minimum nights, who looks after it, what it is and offers, its cancellation policies). Guest-facing house rules are the house_rules detail. Authored photo_rooms and listing accessibility are read-only here and use their stay operations.', properties: { unit_id: { type: ['string', 'null'] }, location_id: { type: 'string' }, ...stayRules, ...restrictedWeekdayFields,
   assigned_member_id: { type: ['string', 'null'], description: 'Better Auth organization membership ID of the home’s assigned host; null only after that member left the business.' },
   photo_rooms: { type: 'array', items: STAY_PHOTO_ROOM_SCHEMA }, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA,
   questions: { ...questionsRead, description: 'The host\'s own questions asked with each direct stay booking.' }, questions_revision: questionsRevisionRead },
-  required: ['internal_name', 'location_id', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'assigned_member_id', 'photo_rooms', 'accessibility', 'questions', 'questions_revision', ...Object.keys(STAY_LISTING_SCHEMA)] }
+  required: ['internal_name', 'location_id', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'confirmation_mode', 'min_nights', 'calendar_rules', 'assigned_member_id', 'photo_rooms', 'accessibility', 'questions', 'questions_revision', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(restrictedWeekdayFields)] }
 const staySetup = { type: 'object', description: 'Stays only, required. The location is fixed once created. House rules go in details.house_rules; the nightly rate is the variant price.',
-  properties: { location_id: { type: 'string' }, ...stayRules, ...STAY_LISTING_WRITE_SCHEMA }, required: ['location_id', 'check_in_time', 'check_out_time', 'max_guests', 'min_nights', 'assigned_member_id'], additionalProperties: false }
-const stayPatch = { type: 'object', properties: { unit_with_product_id: { type: ['string', 'null'], description: 'Save alone: the home whose physical unit this shares, so a night booked or blocked on one closes the others; null leaves the unit.' }, ...stayRules, ...STAY_LISTING_WRITE_SCHEMA,
+  properties: { location_id: { type: 'string' }, ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA }, required: ['location_id', 'check_in_time', 'check_out_time', 'max_guests', 'min_nights', 'assigned_member_id'], additionalProperties: false }
+const stayPatch = { type: 'object', properties: { unit_with_product_id: { type: ['string', 'null'], description: 'Save alone: the home whose physical unit this shares, so a night booked or blocked on one closes the others; null leaves the unit.' }, ...stayRules, calendar_rules: STAY_CALENDAR_RULES_WRITE_SCHEMA, ...STAY_LISTING_WRITE_SCHEMA,
   questions: { ...questionsWrite.questions, description: 'Replaces all; keep IDs from get_product.' }, expected_questions_revision: { ...questionsWrite.expected_questions_revision, description: 'From get_product; required with questions.' } }, additionalProperties: false }
 
 const productObject = {
@@ -276,6 +289,7 @@ const productObject = {
     made_to_order_days: { type: ['integer', 'null'], minimum: 0, maximum: 365, description: 'Item: business days to make one past its stock.' },
     variants: { type: 'array', items: variantObject },
     details: detailObject,
+    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'listed when published and guests can book it, on the website and every connected booking channel.' },
     publications: { type: 'array', items: publicationObject },
     locations: { type: 'array', items: productLocationObject },
     collections: { type: 'array', items: collectionMembershipObject },
@@ -294,6 +308,7 @@ const productListItemObject = {
     id: { type: 'string' }, kind: { type: 'string', enum: [...PRODUCT_KINDS] }, name: { type: 'string' }, slug: { type: 'string' },
     active: { type: 'boolean' }, featured: { type: 'boolean' }, variant_count: { type: 'integer' },
     collections: { type: 'array', items: collectionMembershipObject },
+    listing_status: { type: 'string', enum: ['listed', 'unlisted'], description: 'listed when published and guests can book it, on the website and every connected booking channel.' },
     publications: { type: 'array', items: publicationObject },
     locations: { type: 'array', items: productLocationObject },
     prices: { type: 'array', items: { type: 'object', properties: {
@@ -378,6 +393,7 @@ const menuProductObject = {
   required: [...menuProductFields],
   additionalProperties: false,
 } as const
+
 const COLLECTION_PRODUCT_IDS = { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true, maxItems: PRODUCT_LIMITS.collectionProducts } as const
 const COLLECTION_RESULT = { type: 'object', properties: { collection: collectionObject, products: { type: 'array', items: productListItemObject, description: 'Its products in order, when you set them.' } }, required: ['collection'] } as const
 
@@ -395,7 +411,7 @@ export const PRODUCTS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { text: { type: ['string', 'null'] } }, required: ['text'] },
   }),
   organizationTool({ name: 'set_product_agreement_template', domain: 'products', minimumRole: 'member',
-    description: `Save a listing’s own agreement text, or null to remove it. Placeholders: {{${AGREEMENT_TEMPLATE_FIELDS.join('}}, {{')}}}. A line starting "# " is a heading. Send it with send_booking_agreement.`,
+    description: `Save a listing’s own agreement text, or null to remove it. Placeholders, written as {{price}}: ${AGREEMENT_TEMPLATE_FIELDS.join(', ')}. A line starting "# " is a heading. Send it with send_booking_agreement.`,
     inputSchema: { product_id: { type: 'string' }, text: { type: ['string', 'null'], maxLength: MAX_AGREEMENT_TEMPLATE_LENGTH } }, required: ['product_id', 'text'],
     outputSchema: { type: 'object', properties: { text: { type: ['string', 'null'] } }, required: ['text'] },
   }),
@@ -405,7 +421,7 @@ export const PRODUCTS_TOOLS: McpToolDefinition[] = [
     locations: { type: 'array', minItems: 1, description: 'Others stay.', items: { type: 'object', properties: { location_id: { type: 'string' }, active: { type: 'boolean' }, published: { type: 'boolean' } }, required: ['location_id'], additionalProperties: false } },
     anyOf: [{ required: ['published'] }, { required: ['locations'] }],
   }, required: ['product_id'], outputSchema: productUpdateResult }),
-  organizationTool({ name: 'delete_product', description: 'Delete a product and its page. Refused when it has bookings; unpublish it to keep it.', domain: 'products', minimumRole: 'admin', inputSchema: { product_id: { type: 'string' } }, required: ['product_id'], outputSchema: { type: 'object', properties: { deleted: { type: 'boolean' } }, required: ['deleted'] } }),
+  organizationTool({ name: 'delete_product', description: 'Delete a product and its page, or remove a home. A home’s Airbnb sync stops; if it has past stays or conversations they are kept and it leaves every list and the bill (deleted: false). Refused for a home with upcoming stays or any other product with bookings.', domain: 'products', minimumRole: 'admin', inputSchema: { product_id: { type: 'string' } }, required: ['product_id'], outputSchema: { type: 'object', properties: { deleted: { type: 'boolean', description: 'True when the product is gone; false for a home kept, removed, for its stays and conversations.' } }, required: ['deleted'] } }),
 
   organizationTool({ name: 'list_collections', description: 'List product collections, such as menu sections, in display order.', domain: 'products', minimumRole: 'admin', inputSchema: { location_id: { type: ['string', 'null'] } }, required: [], outputSchema: { type: 'object', properties: { collections: { type: 'array', items: collectionObject } }, required: ['collections'] } }),
   organizationTool({ name: 'create_collection', description: 'Create a product collection, such as a menu section, for the site or one location.', domain: 'products', minimumRole: 'admin', inputSchema: { name: { type: 'string' }, description: { type: ['string', 'null'] }, location_id: { type: ['string', 'null'], description: 'Omit for the whole site.' }, sort_order: { type: 'integer' }, product_ids: COLLECTION_PRODUCT_IDS }, required: ['name'], outputSchema: COLLECTION_RESULT }),
@@ -435,7 +451,8 @@ async function authorizeLocation(ctx: McpExecutorContext, locationId: string) {
 
 function mcpProduct(product: Product) {
   const value = Object.fromEntries(Object.keys(productMutationObject.properties).filter(field => Object.hasOwn(product, field)).map(field => [field, product[field as keyof Product]]))
-  return { ...value, kind: product.kind, variants: product.variants.map(variant => ({
+  const { listing_status: _listing, ...stay } = product.stay ?? {}
+  return { ...value, ...product.stay ? { stay } : {}, kind: product.kind, variants: product.variants.map(variant => ({
     ...variant,
     prices: variant.prices.map(price => Object.fromEntries(Object.keys(priceObject.properties).map(field => [field, price[field as keyof typeof price]]))),
   })) }
@@ -458,7 +475,7 @@ async function presentProducts(ctx: McpExecutorContext, target: { ids: readonly 
   const rows = await executeBatch(db, [...read?.queries ?? [], ...presentation.queries], { operation: 'Read products for MCP' })
   const products = read ? read.read(rows.slice(0, read.queries.length)) : (target as { products: Product[] }).products
   const presented = await presentation.read(rows.slice(read?.queries.length ?? 0), db, env, products)
-  return presented.map(({ product, readiness, publicUrl }) => ({ ...mcpProduct(product), booking_readiness: readiness ? { ready: readiness.ready, missing: readiness.missing } : null, public_url: publicUrl, admin_edit_url: slug ? productEditorPath(slug, product.id) : null }))
+  return presented.map(({ product, readiness, listing_status, publicUrl }) => ({ ...mcpProduct(product), listing_status: listing_status.status, booking_readiness: readiness ? { ready: readiness.ready, missing: readiness.missing } : null, public_url: publicUrl, admin_edit_url: slug ? productEditorPath(slug, product.id) : null }))
 }
 
 async function productResponse(ctx: McpExecutorContext, product: Product) {
@@ -468,18 +485,18 @@ async function productResponse(ctx: McpExecutorContext, product: Product) {
 
 /** One page of products, with the extra row the query asked for removed. */
 function productPage(result: ProductListResult, window: { limit: number; offset: number }, pageScope: { resource: string; revision: string }, scope: { organization_id: string; location_id?: string; kind: Product['kind'] | 'all'; featured?: boolean; published_only: boolean }) {
-  const { products, counts } = result
+  const { products, counts, listing } = result
   const page = products.slice(0, window.limit)
   const at = new Date().toISOString()
   return {
     scope: { view: 'catalog', ...scope },
     counts,
     page_info: mcpPageInfo(window, page.length, products.length > window.limit, pageScope),
-    products: page.map(product => productListItem(product, scope.location_id, at)),
+    products: page.map(product => productListItem(product, listing.get(product.id)!, scope.location_id, at)),
   }
 }
 
-function productListItem(product: Product, locationId?: string, at = new Date().toISOString()) {
+function productListItem(product: Product, listing: ListingStatus, locationId?: string, at = new Date().toISOString()) {
   const locations = locationId === undefined ? [null, ...product.locations.map(location => location.location_id)] : [locationId]
   const prices = product.variants.filter(variant => variant.active).flatMap(variant => {
     const terms = new Map(variant.prices.map(price => {
@@ -505,6 +522,7 @@ function productListItem(product: Product, locationId?: string, at = new Date().
     slug: product.slug,
     active: product.active,
     featured: product.details.featured === true,
+    listing_status: listing.status,
     ...(product.stay ? { unit_id: product.stay.unit_id ?? null } : {}),
     variant_count: product.variants.length,
     collections: product.collections,
@@ -516,7 +534,11 @@ function productListItem(product: Product, locationId?: string, at = new Date().
 }
 
 async function collectionProducts(ctx: McpExecutorContext, collectionId: string) {
-  return (await listCollectionProducts(ctx.organization.db, { organizationId: ctx.organization.organizationId, collectionId })).map(product => productListItem(product))
+  const { db, env, organizationId } = ctx.organization
+  const products = await listCollectionProducts(db, { organizationId, collectionId })
+  const plan = prepareListingStatuses(organizationId, { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(products.map(product => product.id))] })
+  const listing = await plan.read(await executeBatch(db, plan.queries, { operation: 'Read collection listing statuses' }), db, env, organizationId, products)
+  return products.map(product => productListItem(product, listing.get(product.id)!))
 }
 
 export async function handleProductsTools(ctx: McpExecutorContext) {
@@ -529,6 +551,11 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
   if (['get_product', 'get_product_agreement_template'].includes(toolName)) {
     const productIds = args.product_ids === undefined ? [requiredString(args, 'product_id')] : requiredStringArray(args.product_ids, 'product_ids')
     await Promise.all(productIds.map(productId => assertProductAccess(organization.db, { ...principal, productId })))
+  }
+  if (['create_product', 'update_product'].includes(toolName)) {
+    if ((args.stay as { confirmation_mode?: unknown } | undefined)?.confirmation_mode !== undefined) {
+      assertDemoOrganizationWriteAccess(organization, organization.isPlatformAdmin)
+    }
   }
 
   switch (toolName) {
@@ -565,13 +592,13 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       }
       const productId = requiredString(args, 'product_id')
       const [product] = await presentProducts(ctx, { ids: [productId] })
-      const response = { product: product! }
-      if (!fields) return response
+      if (!fields) return { product: product! }
       // The fields an assistant was asked to finish on Airbnb, read only when it asks: the arrival guide is the home's owners' and admins' to read.
       if (product!.kind !== 'stay') throw new HTTPError({ statusCode: 422, message: 'Only a place to stay is finished on Airbnb', data: { code: 'STAY_REQUIRED', field: 'airbnb_finish' } })
-      const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
-      requireManager(access)
-      return { ...response, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, access, productId), fields) }
+      const finishAccess = await stayAccessFor(principal)
+      // The finish names the home's Wi-Fi, directions and arrival guide: owners and admins only, not a role that runs operations.
+      requireManager(finishAccess)
+      return { product: product!, airbnb_finish: await airbnbFinish(organization.db, organization.env, await readStayHome(organization.db, finishAccess, productId), fields) }
     }
 
     case 'create_product': {
@@ -621,16 +648,17 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       const stayAccess = arrivalGuide === undefined ? null : await stayAccessFor(principal)
       if (stayAccess) requireManager(stayAccess)
       const home = stayAccess ? await readStayHome(organization.db, stayAccess, productId) : null
-      const arrival = home ? planHomeArrivalGuide({ organizationId: organization.organizationId, actorId: organization.userId, locationId: home.location_id, productId, body: arrivalGuide as Record<string, unknown> }) : null
+      const arrival = home ? await planHomeArrivalGuide(organization.db, { organizationId: organization.organizationId, actorId: organization.userId, home, productId, body: arrivalGuide as Record<string, unknown>, locale: 'en' }) : null
       // The product, its booking and its arrival guide are one write: all of it saves, or none of it.
       const updated = await updateProduct(organization.db, {
-        ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false,
+        ...scope, productId, patch: patch as unknown as UpdateProductInput, actor, env: organization.env, allowHomeActivation: false, mergeCalendarRules: true,
         ...(booking && !configured ? { booking: { data: booking, env: organization.env } } : {}),
         ...(booking && configured ? { bookingChange: { patch: configPatch, ...(weeklySlots === undefined ? {} : { weekly: { locationId: weeklyAt as string, slots: weeklySlots } }) } } : {}),
         ...(arrival ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: arrivalGuide } } } : {}),
         ...(args.idempotency_key ? { idempotencyKey: requiredString(args, 'idempotency_key') } : {}),
       })
       const unsynced = [...updated.airbnb_unsynced, ...(arrival && home ? await airbnbUnsynced(organization.env, home, arrival.columns) : [])]
+      if (arrival && stayAccess) await finishHomeArrivalGuide(organization.db, organization.env, stayAccess, arrival.dropped)
       if (arrival && home) await publishStayInvalidation(organization.env, { type: 'stay.changed', organization_id: organization.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: arrival.at })
       const response = await productResponse(ctx, updated)
       if (!unsynced.length) return { product: { ...response.product, airbnb_unsynced: unsynced } }
@@ -662,8 +690,7 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
     case 'delete_product': {
       const productId = requiredString(args, 'product_id')
       await requireOrganizationProduct(organization.db, { ...scope, productId })
-      await deleteProduct(organization.db, { organizationId: organization.organizationId, productId, env: organization.env })
-      return { deleted: true }
+      return await deleteProduct(organization.db, { organizationId: organization.organizationId, productId, env: organization.env, actorId: organization.userId })
     }
 
     case 'list_collections': {

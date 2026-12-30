@@ -34,11 +34,16 @@ export function splitLocalePrefix(path: string): TenantLocalePath {
   return { localeSegment, sourcePath, publicPath: path }
 }
 
-export function formatTenantLocalePath(path: string, locale: string, sourceLocale: string): string {
-  if (!path.startsWith('/') || path.startsWith('//') || locale === sourceLocale) return path
+/** A source path in a translated language: the language prefix on the source path. */
+export function localePath(path: string, locale: string): string {
+  if (!path.startsWith('/') || path.startsWith('//')) return path
   if (path === `/${locale}` || path.startsWith(`/${locale}/`)) return path
   if (path === '/') return `/${locale}`
   return `/${locale}${path}`
+}
+
+export function formatTenantLocalePath(path: string, locale: string, sourceLocale: string): string {
+  return locale === sourceLocale ? path : localePath(path, locale)
 }
 
 export function resolveTenantLocalePath(path: string, publishedLocales: readonly string[]): TenantLocalePath {

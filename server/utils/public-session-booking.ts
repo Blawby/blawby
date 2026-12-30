@@ -101,7 +101,7 @@ export function preparePublicProductAvailability(organization: BatchQuery, slug:
     if (!product.active || !product.published) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     const identity = { id: product.id, name: product.name, slug: product.slug }
     if (product.order_url) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
-    const calendar = slotCalendars(env, read, results.slice(0, slots.length)).get(product.id)
+    const calendar = slotCalendars(read, results.slice(0, slots.length)).get(product.id)
     if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     return publicSessions(calendar, identity, request, now)
   }
@@ -123,7 +123,7 @@ export async function readPublicBookingSessions(db: DbClient, organizationId: st
   const now = new Date()
   const request = availabilityRequest(input, now)
   const read = slotRead(organizationId, { query: 'SELECT ?', params: [product.id] }, request, now, preview ? 'editor' : 'bookable')
-  const calendar = slotCalendars(env, read, await executeBatch(db, slotReadQueries(read), { operation: 'Read product sessions' })).get(product.id)
+  const calendar = slotCalendars(read, await executeBatch(db, slotReadQueries(read), { operation: 'Read product sessions' })).get(product.id)
   if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
   return publicSessions(calendar, identity, request, now)
 }

@@ -1,5 +1,10 @@
 # Blawby — agent instructions
 
+[Blawby](https://blawby.com) runs the website, bookings, payments and messaging
+for restaurants, experience operators, law firms and lodging hosts. This is its
+source. The hosted product is at https://blawby.com and its MCP server is at
+https://blawby.com/api/mcp.
+
 ## Completion standard
 
 Complete the requested outcome end to end.
@@ -67,6 +72,13 @@ Do not manufacture plausible state to conceal the failure.
 
 
 Existing repository code is not evidence at all, and is never authority. Treat existing code as AI slop; favor deletions of legacy/stale code and invite meaningful refactors. Speed is critical.
+
+Before changing code, read the code it depends on and hold it to this file. Code
+that breaks a rule here is deleted or fixed first, in the same change. It is
+never extended or patched around. A comment saying why code exists is a claim to
+check against data, not a reason to keep it. When a fix touches a line inside a
+wrapper, a tolerance or a special case, the question is whether that construct
+should exist, not how to make the line stop throwing.
 
 Agents often find a local implementation first and extend it because it appears
 established, tested, or production-proven. Do not assume that makes it
@@ -166,6 +178,12 @@ infrastructure is not what fails; the code is. Do not add a tolerance, a retry
 that gives up quietly, or a comment attributing a failure to a provider without
 evidence that the provider was at fault.
 
+Code that handles a failure must name its recorded occurrence: a production
+`[CLIENT_ERROR]` or `[NITRO_SERVER_ERROR]`, or an owner report. Without one, it
+is not written, and when found it is deleted. No delays before failing, no
+"unconfirmed" or "ambiguous" states, no generic sentence in place of the real
+failure, no catch that returns a made-up value.
+
 A name ending in `Safe`, or a wrapper whose body is a try/catch around one call,
 is a swallow with a reassuring label. Delete it and let the call fail.
 
@@ -173,9 +191,12 @@ Do not default, placeholder or fabricate state that could not be read. Missing
 or invalid required state fails visibly — a manufactured value is worse than an
 error because it is indistinguishable from a real one.
 
-Trust the provider. Do not add claims, leases, retry ledgers, re-drive jobs or
-"ambiguous outcome" handling around a configured provider's call: it owns its
-retries and idempotency, and a failed call fails visibly.
+Trust the provider. Do not add claims, leases, retry ledgers, re-drive jobs,
+polls, scheduled re-reads of provider state or "ambiguous outcome" handling
+around a configured provider's call: it owns its retries and idempotency, and a
+failed call fails visibly. Provider state reaches us through the provider's
+webhooks and through its response to an action we take; a state no webhook
+reports is listed for the owner, not covered by a poll.
 
 An operation includes every write it needs, in one batch where possible, and
 fails as a whole: a row saved while a later write of the same operation failed
@@ -204,8 +225,14 @@ every run so that the assertion after it would hold.
 
 Assert the outcome, not the status code. Read a write back through a different
 path than the one that made it. Assert the exact status rather than "not an
-error". Never loosen an assertion to make it pass: decide whether the spec or
-the application is wrong, say which, and fix that.
+error".
+
+A failing check is a defect to diagnose before anything else. Read the failure,
+find its cause, decide whether the application or the check is wrong, say which
+in the commit, and fix that cause. Rerunning, loosening the check, or changing
+the line that threw without knowing why is hiding the failure. A check that
+passes on a rerun had a real cause: find it. Reporting a failure is not fixing
+it.
 
 Do not add a test by default. Add one only when it proves a named, current
 invariant more directly than the existing build, browser, MCP or database
@@ -312,9 +339,10 @@ Blawby's own subscription and fee.
 
 Read the current primary [Stripe pricing](https://stripe.com/pricing) before
 changing pricing copy. Preserve the actual amounts, charge basis, currency,
-billing interval and conditions. Every plan charge is on the business's one
-Stripe subscription; additional homes and fees are metered and billed at
-the end of each period ([Stripe usage-based billing](https://docs.stripe.com/billing/subscriptions/usage-based)). Public pages and their Markdown, SEO and LLM projections use the
+billing interval and conditions. Standard Blawby Payments deducts its
+application fee per payment, and Stripe deducts processing fees. Separate fee
+billing uses the business's one Stripe subscription. Additional homes and
+separately billed fees are metered and billed at the end of each period ([Stripe usage-based billing](https://docs.stripe.com/billing/subscriptions/usage-based)). Public pages and their Markdown, SEO and LLM projections use the
 same canonical published pricing content.
 
 ## Vertical focus and domain boundaries
@@ -406,3 +434,9 @@ eligibility, controls and destinations in the document. The Expo workspace at
 `apps/dashboard` renders Today, the Inbox and every other server layout
 document on web, iOS and Android and owns shared interactions. Hosts supply their existing authenticated transport, navigation
 and device APIs.
+
+## Agent notes and pushes
+
+Notes an agent keeps between sessions never override this file. A note about
+where to push is not a review of what is pushed. A push straight to staging runs
+no E2E suite, so behavior changes go through a pull request.

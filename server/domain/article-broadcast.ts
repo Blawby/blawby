@@ -1,3 +1,4 @@
+import { isDemoOrganization } from '~/shared/demo'
 import { HTTPError } from 'nitro'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { renderNotificationEmail } from '~/server/emails/render'
@@ -76,7 +77,8 @@ export async function sendArticleBroadcast(
   const organization = await readNewsletterOrganization(db, input.organizationId, env)
   const platform = isPlatformSite({ themeId: organization.theme_id })
   const newsletter = platform ? null : requireNewsletter(organization, env)
-  if (newsletter) await newsletterDomain(env, newsletter, true)
+  const realEmail = !isDemoOrganization(organization) && shouldSendRealEmail(env)
+  if (newsletter && realEmail) await newsletterDomain(env, newsletter, true)
 
   const article = await queryFirst<BroadcastArticle>(db, `
     SELECT p.id, p.title, p.slug, p.summary, (p.metadata_json ->> '$.collection') AS collection,
@@ -95,7 +97,6 @@ export async function sendArticleBroadcast(
   if (!siteOrigin) throw new HTTPError({ statusCode: 409, message: 'The business needs a published website address', data: { code: 'PUBLIC_URL_REQUIRED' } })
   const publicUrl = `${siteOrigin}${collectionArticlePath(article.collection, article.slug)}`
   const bodyMarkdown = await loadBroadcastBody(db, article, siteOrigin)
-  const realEmail = shouldSendRealEmail(env)
   const segmentId = newsletter?.segment_id ?? env.RESEND_PRODUCT_NEWS_SEGMENT_ID?.trim()
   const topicId = newsletter?.topic_id ?? env.RESEND_PRODUCT_NEWS_TOPIC_ID?.trim()
   if (realEmail && (!segmentId || !topicId)) throw new Error('RESEND_PRODUCT_NEWS_SEGMENT_ID and RESEND_PRODUCT_NEWS_TOPIC_ID are required to send a broadcast')

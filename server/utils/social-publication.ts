@@ -1,3 +1,4 @@
+import type { PublicationCode } from '~/server/utils/post-publication-feedback'
 import { HTTPError } from 'nitro'
 import { executeBatch, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { readLinkedAccount, type CloudflareEnv } from '~/server/utils/auth'
@@ -57,7 +58,7 @@ export interface PublishOutcome {
   status: PublishOutcomeStatus
   publication_id?: string
   public_url?: string | null
-  code?: string
+  code?: PublicationCode
   message?: string
 }
 
@@ -182,7 +183,7 @@ export function presentSocialConnections(organizationId: string, links: { dashbo
   { entitled, connections }: ReturnType<ReturnType<typeof prepareSocialConnections>['read']>) {
   const channels = connections.map(connection => {
     const { channel } = connection
-    const problems: Array<{ code: string; message: string }> = []
+    const problems: Array<{ code: PublicationCode; message: string }> = []
     if (!entitled) problems.push({ code: 'growth_plan_required', message: GROWTH_PLAN_REQUIRED })
     if (!connection.connected) problems.push({ code: 'not_connected', message: NOT_CONNECTED[channel] })
     else if (!connection.account_linked) problems.push({ code: 'account_unlinked', message: `The ${channel} account this connection was made through is no longer linked. Connect it again.` })
@@ -238,14 +239,17 @@ const hashtagCount = (text: string) => (text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ??
 const mentionCount = (text: string) => (text.match(/(^|\s)@[\w.]+/g) ?? []).length
 
 /** The first rule this post breaks for this channel, precisely; null when it can be sent. */
-export function formatViolation(channel: SocialChannel, caption: string, assets: AssetFacts[]): { code: string; message: string } | null {
+export const SOCIAL_CAPTION_LIMITS = { facebook: 63_206, instagram: 2200, discord: 2000 }
+
+export function formatViolation(channel: SocialChannel, caption: string, assets: AssetFacts[]): { code: PublicationCode; message: string } | null {
   const images = assets.filter(asset => asset.kind === 'image')
   const videos = assets.filter(asset => asset.kind === 'video')
   const unreachable = assets.find(asset => !/^https:\/\//.test(asset.public_url))
   if (unreachable) return { code: 'media_not_public', message: `${channel} media is fetched from its public https URL; asset ${unreachable.asset_id} is at ${unreachable.public_url}` }
-  if (channel === 'discord') return null
+  if (channel === 'discord') return caption.length > SOCIAL_CAPTION_LIMITS.discord
+    ? { code: 'caption_too_long', message: `Discord captions are limited to ${SOCIAL_CAPTION_LIMITS.discord} characters; this is ${caption.length}` } : null
   if (channel === 'facebook') {
-    if (caption.length > 63_206) return { code: 'caption_too_long', message: `Facebook text is limited to 63206 characters; this is ${caption.length}` }
+    if (caption.length > SOCIAL_CAPTION_LIMITS.facebook) return { code: 'caption_too_long', message: `Facebook text is limited to 63206 characters; this is ${caption.length}` }
     if (videos.length && (videos.length > 1 || images.length)) return { code: 'unsupported_combination', message: 'A Facebook post carries photos or one video, not both and not several videos' }
     const image = images.find(asset => !['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/tiff'].includes(asset.mime_type ?? ''))
     if (image) return { code: 'unsupported_media_type', message: `Facebook photos are JPEG, PNG, GIF, BMP or TIFF; asset ${image.asset_id} is ${image.mime_type ?? 'of unknown type'}` }
@@ -257,7 +261,7 @@ export function formatViolation(channel: SocialChannel, caption: string, assets:
   }
   if (!assets.length) return { code: 'media_required', message: 'Instagram posts need at least one image or video' }
   if (assets.length > 10) return { code: 'too_many_media', message: `An Instagram carousel holds at most 10 items; this post has ${assets.length}` }
-  if (caption.length > 2200) return { code: 'caption_too_long', message: `Instagram captions are limited to 2200 characters; this is ${caption.length}` }
+  if (caption.length > SOCIAL_CAPTION_LIMITS.instagram) return { code: 'caption_too_long', message: `Instagram captions are limited to 2200 characters; this is ${caption.length}` }
   if (hashtagCount(caption) > 30) return { code: 'too_many_hashtags', message: `Instagram allows 30 hashtags; this caption has ${hashtagCount(caption)}` }
   if (mentionCount(caption) > 20) return { code: 'too_many_mentions', message: `Instagram allows 20 @mentions; this caption has ${mentionCount(caption)}` }
   const image = images.find(asset => !asset.jpeg_url)
@@ -307,10 +311,12 @@ async function readPublication(db: DbClient, organizationId: string, where: { id
 
 const nowIso = () => new Date().toISOString()
 
-/** Meta's times (`2026-09-28T10:00:00+0000`) as the canonical UTC instant the schema stores; now when Meta gave none. */
+/** Meta's times (`2026-09-28T10:00:00+0000`) as the canonical UTC instant the schema stores; now when Meta gave none. One it gave that is not a time fails. */
 function instantOf(value: string | null | undefined): string {
-  const parsed = value ? new Date(value) : null
-  return parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : nowIso()
+  if (!value) return nowIso()
+  const parsed = new Date(value)
+  if (!Number.isFinite(parsed.getTime())) throw new Error(`The provider answered a publish time that is not a time: ${value}`)
+  return parsed.toISOString()
 }
 
 /** A permalink is stored only as Meta returned it, and only when it is a public https URL. */
@@ -323,8 +329,8 @@ const messageOf = (error: unknown) => error instanceof Error ? error.message : S
 
 /** The provider reported that what it was asked to publish will not be published, in its own words. */
 class PublicationFailure extends Error {
-  readonly code: string
-  constructor(code: string, message: string) {
+  readonly code: PublicationCode
+  constructor(code: PublicationCode, message: string) {
     super(message)
     this.code = code
   }
@@ -353,7 +359,7 @@ async function instagramTargetFor(env: CloudflareEnv, connection: ConnectionRead
 }
 
 /** The provider's failure, as publications and channel tools report it. */
-export function failureOf(error: unknown): { code: string; message: string } {
+export function failureOf(error: unknown): { code: PublicationCode; message: string } {
   if (error instanceof PublicationFailure) return { code: error.code, message: error.message }
   if (error instanceof MetaGraphError || error instanceof DiscordError) {
     if (error instanceof DiscordError && error.failure === 'rate_limited') {
@@ -368,16 +374,18 @@ export function failureOf(error: unknown): { code: string; message: string } {
 /**
  * The link and time of an object the provider has already published. The
  * publication stands on the provider's answer to the publishing call; a read
- * of its details that fails is reported with it, not as a failure to publish.
+ * of its details that fails is reported with the observed acknowledgement.
  */
 async function detailsOf(providerPostId: string, read: () => Promise<{ permalink: string | null; publishedAt: string | null | undefined }>): Promise<Published> {
-  let details: { permalink: string | null; publishedAt: string | null | undefined }
+  const acknowledgedAt = nowIso()
+  let details: Awaited<ReturnType<typeof read>> | undefined
   try {
     details = await read()
+    return { providerPostId, permalink: details.permalink, publishedAt: instantOf(details.publishedAt) }
   } catch (error) {
-    return { providerPostId, permalink: null, publishedAt: nowIso(), detail: `Published; its link could not be read back: ${messageOf(error)}` }
+    const detail = details ? messageOf(error) : `Published; its link could not be read back: ${messageOf(error)}`
+    return { providerPostId, permalink: details?.permalink ?? null, publishedAt: acknowledgedAt, detail }
   }
-  return { providerPostId, permalink: details.permalink, publishedAt: instantOf(details.publishedAt) }
 }
 
 async function publishToFacebook(context: ChannelContext, target: FacebookPageTarget): Promise<Published> {
@@ -492,7 +500,10 @@ const discordNonce = (publicationId: string) => publicationId.replaceAll('-', ''
 async function publishToDiscord(context: ChannelContext, target: DiscordConnection, publicationId: string): Promise<Published> {
   const files = await discordFiles(context.post)
   const message: DiscordMessage = await createMessage(context.env, target.channelId, { content: context.caption, files, nonce: discordNonce(publicationId) })
-  return { providerPostId: message.id, permalink: discordMessageLink(target.guildId, message.channel_id, message.id), publishedAt: instantOf(message.timestamp) }
+  return await detailsOf(message.id, async () => ({
+    permalink: discordMessageLink(target.guildId, message.channel_id, message.id),
+    publishedAt: message.timestamp,
+  }))
 }
 
 /** The provider application a publication is made through: Meta's app, or Blawby's Discord application. */
@@ -526,7 +537,7 @@ async function publishExternal(
   await execute(db, started.query, started.params ?? [])
   const context: ChannelContext = { env, post, caption: providerCaption(post.body, post.call_to_action), assets }
   let published: Published | null = null
-  let failure: { code: string; message: string } | null = null
+  let failure: { code: PublicationCode; message: string } | null = null
   try {
     published = target.channel === 'facebook' ? await publishToFacebook(context, await facebookTargetFor(env, connection))
       : target.channel === 'discord' ? await publishToDiscord(context, await discordTargetFor(env, connection), id)
@@ -535,6 +546,7 @@ async function publishExternal(
     failure = failureOf(error)
   }
   const at = nowIso()
+  const permalink = validPermalink(published?.permalink ?? null)
   await executeBatch(db, [{
     query: `INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id, provider_target_id, state,
       provider_post_id, provider_permalink, payload_hash, initiating_activity_id, error_code, error_message, published_at, created_at, updated_at)
@@ -544,12 +556,16 @@ async function publishExternal(
       initiating_activity_id = excluded.initiating_activity_id, error_code = excluded.error_code, error_message = excluded.error_message, published_at = excluded.published_at, updated_at = excluded.updated_at
       WHERE post_publications.state <> 'published' OR excluded.state = 'published'`,
     params: [id, organizationId, post.id, target.channel, appId, account.accountId, target.target_id, published ? 'published' : 'failed',
-      published?.providerPostId ?? null, validPermalink(published?.permalink ?? null), payloadHash, activityId,
+      published?.providerPostId ?? null, permalink, payloadHash, activityId,
       failure?.code ?? null, failure ? failure.message.slice(0, 1000) : null, published?.publishedAt ?? null, at, at],
-  }, ...(published && target.channel !== 'discord' ? [publicResourceCacheInvalidationQuery(organizationId, 'channel-post-published', { query: 'changes() = 1', params: [] })] : [])])
+  }, ...(published && target.channel !== 'discord' ? [publicResourceCacheInvalidationQuery(organizationId, 'channel-post-published', {
+    query: `changes() = 1 AND EXISTS (SELECT 1 FROM content_documents
+      WHERE organization_id = ? AND id = ? AND kind = 'social_post' AND row_role = 'root' AND status = 'published')`,
+    params: [organizationId, post.id],
+  })] : [])], { operation: 'Record channel publication' })
   const base = { channel: target.channel, target_id: target.target_id, publication_id: id }
   if (failure) return { ...base, status: 'failed', ...failure }
-  return { ...base, status: 'published', public_url: validPermalink(published!.permalink), ...(published!.detail ? { code: 'details_unavailable', message: published!.detail } : {}) }
+  return { ...base, status: 'published', public_url: permalink, ...(published!.detail ? { code: 'details_unavailable', message: published!.detail } : {}) }
 }
 
 /** A receipt for a publication that already exists, read without changing anything. */
@@ -557,7 +573,7 @@ function receipt(publication: PublicationRecord): PublishOutcome {
   const base = { channel: publication.channel, target_id: publication.provider_target_id, publication_id: publication.id }
   if (publication.state === 'published') return { ...base, status: 'already_published', public_url: publication.provider_permalink }
   if (publication.state === 'removed') return { ...base, status: 'failed', code: 'removed', message: `The ${CHANNEL_NAMES[publication.channel]} post was removed. Create a new post to publish again.` }
-  return { ...base, status: 'failed', code: publication.error_code ?? undefined, message: publication.error_message ?? undefined }
+  return { ...base, status: 'failed', code: (publication.error_code ?? 'not_published') as PublicationCode, message: publication.error_message ?? undefined }
 }
 
 /**

@@ -4,7 +4,8 @@ import { getQuery, getRouterParam } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 import { linkGuestIdentitiesByVerifiedEmail } from '~/server/utils/guest-accounts'
-import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
+import { prepareOwnedBuyerRequest } from '~/server/domain/payments/buyer'
+import { executeBatch } from '~/server/db'
 import { readGuestStay } from '~/server/domain/stays'
 import { loadBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { nightBooking } from '~/server/utils/dashboard-bookings'
@@ -18,9 +19,9 @@ export default defineHandler(async event => {
   const lookup = getQuery(event).lookup
   if (lookup !== undefined && lookup !== 'conversation') throw new HTTPError({ statusCode: 422, message: 'Invalid booking lookup' })
   // A tenant's browser can create an anonymous request after the guest signed in here.
-  if (lookup === 'conversation') await linkGuestIdentitiesByVerifiedEmail(env.DB, session.user)
   // Issued account activity links explicitly identify the owned conversation.
-  const record = await ownedBuyerRequest(env.DB, session.user.id, id, lookup ?? 'booking')
+  const plan = prepareOwnedBuyerRequest(session.user.id, id, lookup ?? 'booking')
+  const record = plan.read(lookup === 'conversation' ? (await linkGuestIdentitiesByVerifiedEmail(env.DB, session.user, [plan.query]))[0]! : (await executeBatch(env.DB, [plan.query]))[0]!)
   const headers = { 'cache-control': 'private, no-store' }
   if (record.unit === 'nights') {
     const { stay, ...details } = await readGuestStay(env, { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null }, record.conversation_id)

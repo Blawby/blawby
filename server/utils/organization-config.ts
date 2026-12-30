@@ -111,7 +111,7 @@ export function publicConfigFromRow(organization: PublicConfigRow, words?: Recor
   const parsedAnnouncement = organization.announcement_json ? JSON.parse(organization.announcement_json) : null
   const translated = (field: 'headline' | 'description' | 'cta_label') => words === undefined
     ? parsedAnnouncement[field] ?? null : typeof words[field] === 'string' ? words[field] : null
-  const announcement = parsedAnnouncement && parsedAnnouncement.enabled === true && (words === undefined || translated('headline'))
+  const announcement = parsedAnnouncement?.enabled === true && parsedAnnouncement.headline?.trim() && translated('headline')?.trim()
     ? {
         headline: translated('headline'),
         description: translated('description'),

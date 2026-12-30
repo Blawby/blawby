@@ -5,7 +5,7 @@ import { getClientIp, hashClientIp, incrementHourlyRateLimit } from '~/server/ut
 export default defineHandler(async (event) => {
   const organizationId = event.context.organizationId as string | null | undefined
   const slug = getRouterParam(event, 'slug')
-  const reviewId = getRouterParam(event, 'review_id')
+  const reviewId = getRouterParam(event, 'review_id', { decode: true })
   if (!organizationId || !slug || !reviewId) return jsonResponse({ error: 'Missing params' }, { status: 400 })
 
   const env = cloudflareEnv(event)

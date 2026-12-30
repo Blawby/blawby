@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { currencyFractionDigits, isCurrencyCode } from '../../shared/currencies.ts'
+import { currencyAffix, localizeMajorAmount, majorAmountToMinor, minorAmount } from '../../shared/prices.ts'
 import { onboardingFlow } from '../../server/utils/onboarding-flow.ts'
 
 const answers = {
@@ -33,20 +34,42 @@ test('minor units follow Stripe’s API representation', () => {
   assert.throws(() => currencyFractionDigits('XYZ'), /not an ISO 4217/)
 })
 
-test('country is required, and a known time zone is editable in Location', () => {
+test('German money entry uses the exact minor units for THB, JPY and KWD', () => {
+  for (const [currency, wire, entered, expected] of [
+    ['THB', '1234.50', '1.234,50', 123450],
+    ['JPY', '1234', '1.234', 1234],
+    ['KWD', '1234.567', '1.234,567', 1234567],
+  ] as const) {
+    const parse = (value: string) => minorAmount(value, currencyFractionDigits(currency), false, true, 'de')
+    assert.equal(parse(entered), expected, currency)
+    assert.equal(parse(localizeMajorAmount(wire, 'de')), majorAmountToMinor(wire, currency), currency)
+    assert.equal(parse('1.23,45'), null, currency)
+  }
+  assert.equal(minorAmount('1,5', currencyFractionDigits('THB'), false, true, 'de'), 150)
+  assert.equal(minorAmount('1,5', currencyFractionDigits('JPY'), false, true, 'de'), null)
+  assert.equal(minorAmount('1,2345', currencyFractionDigits('KWD'), false, true, 'de'), null)
+})
+
+test('the currency symbol keeps its side and locale spelling in the editable amount', () => {
+  assert.deepEqual(currencyAffix('USD', 'en-US'), { symbol: '$', leading: true })
+  assert.deepEqual(currencyAffix('THB', 'de'), { symbol: '฿', leading: false })
+  assert.deepEqual(currencyAffix('JPY', 'de'), { symbol: '¥', leading: false })
+  assert.deepEqual(currencyAffix('KWD', 'de'), { symbol: 'KWD', leading: false })
+  assert.deepEqual(currencyAffix('KWD', 'ar-KW'), { symbol: 'د.ك.', leading: false })
+})
+
+test('country is required, and a country with one time zone proposes it without asking', () => {
   assert.equal(step('location').canAdvance, false)
   const known = onboardingFlow({ ...answers, country: 'TH', timezone: '' })
   assert.equal(known.proposedTimezone, 'Asia/Bangkok')
   assert.equal(known.steps.some(entry => entry.id === 'timezone'), false)
-  assert.equal(known.steps.find(entry => entry.id === 'location')?.fields.at(-1)?.key, 'timezone')
   assert.equal(step('location', { country: 'TH' }).canAdvance, true)
 })
 
-test('the time zone step remains available after answering it', () => {
+test('the time zone step asks for a zone and is satisfied by answering it', () => {
   const unresolved = onboardingFlow({ ...answers, country: 'US', timezone: '' })
   assert.equal(unresolved.resumeStep, 'timezone')
-  assert.equal(unresolved.steps.find(entry => entry.id === 'location')?.fields.some(field => field.key === 'timezone'), false)
-  const answered = { ...answers, country: 'US', timezone: 'America/Los_Angeles', timezoneStepVisited: true }
+  const answered = { ...answers, country: 'US', timezone: 'America/Los_Angeles' }
   assert.equal(step('timezone', answered).canAdvance, true)
   assert.equal(onboardingFlow(answered).resumeStep, 'currency')
 })
@@ -59,5 +82,5 @@ test('currency confirms an editable proposal and finishes the website setup', ()
   assert.equal(flow.proposedCurrency, 'THB')
   assert.equal(flow.resumeStep, 'currency')
   assert.deepEqual(flow.steps.map(entry => entry.id), ['type', 'business', 'location', 'language', 'currency'])
-  assert.equal(flow.steps.at(-1)?.nextLabel, 'Finish')
+  assert.equal(flow.steps.at(-1)?.action, 'commit')
 })

@@ -37,9 +37,6 @@ export function isDashboardAppPath(path: string): boolean {
 
 export function resolveDashboardAppTarget(orgDestination: string, appPath: string): string {
   if (!isDashboardAppPath(appPath)) return appPath
-  if (orgDestination.startsWith('/dashboard/account/')) {
-    return orgDestination
-  }
   const remainder = appPath.slice('/dashboard/app'.length)
   if (!remainder || remainder === '/') return orgDestination
   if (remainder.startsWith('/') || remainder.startsWith('?') || remainder.startsWith('#')) {
@@ -48,3 +45,14 @@ export function resolveDashboardAppTarget(orgDestination: string, appPath: strin
   return `${orgDestination}/${remainder}`
 }
 
+
+
+export function teamThreadReturnTarget(value: unknown): string | undefined {
+  const path = validatedInternalPath(value)
+  return path && /^\/dashboard\/(?!account\/)[^/?#]+\/messages\/[^/?#]+\/?(?:[?#]|$)/.test(path) ? path : undefined
+}
+
+export function teamThreadAccountSwitchUrl(value: unknown): string | undefined {
+  const redirect = teamThreadReturnTarget(value)
+  return redirect ? buildLoginUrl({ redirect }) + '&switch_account=1' : undefined
+}

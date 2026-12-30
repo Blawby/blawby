@@ -14,7 +14,11 @@ import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import activationRoute from '../../server/api/dashboard/stay-homes/activate.post.ts'
 import quoteRoute from '../../server/api/organizations/[organization_id]/billing/homes.get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { listingScreenEndpoint } from '../../shared/catalog-routes.ts'
+import type { CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import { captureEvents } from './support/events.ts'
+import { addHomePhotos } from './support/home-photos.ts'
 import { applySchema } from './support/schema.ts'
 
 // Billing by count: Growth and Business bill every live home. A home is a stay
@@ -83,7 +87,8 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     await applySchema(db)
     const env = {
       ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'business-capacity-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
-      NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_business_capacity', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+      NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://proof.example', PREVIEW_SECRET: 'business-capacity-proof-preview-secret',
+      STRIPE_SECRET_KEY: 'sk_test_business_capacity', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
     } as CloudflareEnv
     await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)").bind(OWNER).run()
     const organization = async (id: string, plan: string | null) => {
@@ -105,12 +110,13 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     }), key)
     // Published as the dashboard publishes a home: hosted by the owner, then listed.
     const publish = async (organizationId: string, productId: string) => {
+      if (!await db.prepare("SELECT 1 FROM media_placements WHERE owner_type = 'product' AND owner_id = ?").bind(productId).first()) await addHomePhotos(db, organizationId, productId)
       await updateStayHome(env, db, manager(organizationId), productId, { assigned_member_id: `m-${organizationId}` })
       return (await updateStayHome(env, db, manager(organizationId), productId, { published: true })).home
     }
     const withdraw = async (organizationId: string, productId: string) => (await updateStayHome(env, db, manager(organizationId), productId, { published: false })).home
     const place = (organizationId: string, title: string) => createLocation(env, db, organizationId, { title, timezone: 'America/Denver' }, OWNER)
-    const homeAt = (organizationId: string, locationId: string, name: string, published = false) => createProduct(db, { env, organizationId, actor, ...(published ? { publication: { published: true } } : {}), product: {
+    const homeAt = (organizationId: string, locationId: string, name: string) => createProduct(db, { env, organizationId, actor, product: {
       kind: 'stay', name, variants: [{ name, prices: [{ unit_amount: 150_00, currency: 'USD' }] }],
       stay: { location_id: locationId, check_in_time: '15:00', check_out_time: '11:00', max_guests: 2, min_nights: 1, assigned_member_id: `m-${organizationId}` },
     } })
@@ -151,6 +157,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     // MCP cannot make even a legacy-priced home live. The same
     // atomic guard refuses before subscription reads, meter reporting or commit.
     await updateStayHome(env, db, manager('inn'), villas[0]!.product_id, { assigned_member_id: 'm-inn' })
+    await addHomePhotos(db, 'inn', villas[0]!.product_id)
     const beforePublication = await Promise.all(activationBoundaryTables.map(table => db.prepare(`SELECT * FROM ${table} WHERE organization_id = 'inn' ORDER BY rowid`).all().then(result => result.results)))
     const stripeBeforePublication = stripeRequests.slice()
     await assert.rejects(setProductPublication(db, { env, organizationId: 'inn', productId: villas[0]!.product_id, published: true, actor, allowHomeActivation: false }), dashboardRequired)
@@ -184,9 +191,9 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.deepEqual(last('cus_inn'), 4)
     // Other offerings are products at a location: adding one or moving it changes no count and reports nothing.
     const before = reportsFor('cus_inn')
-    const soup = await createProduct(db, { env, organizationId: 'inn', actor, product: { kind: 'dish', name: 'Soup', variants: [{ name: 'Soup', prices: [{ unit_amount: 9_00, currency: 'USD' }] }] } })
-    await setProductLocation(db, { organizationId: 'inn', productId: soup.id, locationId: villas[0]!.location_id, actor, env })
-    await removeProductLocation(db, { organizationId: 'inn', productId: soup.id, locationId: villas[0]!.location_id })
+    const basket = await createProduct(db, { env, organizationId: 'inn', actor, product: { kind: 'item', name: 'Welcome basket', variants: [{ name: 'Basket', prices: [{ unit_amount: 9_00, currency: 'USD' }] }] } })
+    await setProductLocation(db, { organizationId: 'inn', productId: basket.id, locationId: villas[0]!.location_id, actor, env })
+    await removeProductLocation(db, { organizationId: 'inn', productId: basket.id, locationId: villas[0]!.location_id })
     assert.equal(reportsFor('cus_inn'), before)
     // A home withdrawn from the site is a draft again: off the bill, and reported.
     await setProductPublication(db, { env, organizationId: 'inn', productId: villas[2]!.product_id, published: false, actor, allowHomeActivation: false })
@@ -220,10 +227,10 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.equal(await counts('inn'), 3)
     assert.equal((await updateLocation(db, 'inn', bistroId, { status: 'active' }, OWNER, env)).status, 200)
     assert.equal(await counts('inn'), 5)
-    await deleteProduct(db, { organizationId: 'inn', productId: annex.id, env })
+    await deleteProduct(db, { organizationId: 'inn', productId: annex.id, env, actorId: OWNER })
     assert.equal(await counts('inn'), 4)
     // A home deleted is off the bill.
-    await deleteProduct(db, { organizationId: 'inn', productId: cabin.id, env })
+    await deleteProduct(db, { organizationId: 'inn', productId: cabin.id, env, actorId: OWNER })
     assert.deepEqual(await counts('inn'), 3)
     assert.deepEqual(last('cus_inn'), 3)
     // A home's location turned off takes the home off the bill; turning it back on bills the home again.
@@ -254,8 +261,10 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     })
     const drafts: string[] = []
     for (const key of ['g-2', 'g-3', 'g-4']) drafts.push((await home('grower', key)).product_id)
+    for (const id of drafts) await addHomePhotos(db, 'grower', id)
     const app = new H3()
     app.get('/api/organizations/:organization_id/billing/homes', quoteRoute)
+    app.get('/api/dashboard/catalog', catalogRoute)
     app.post('/api/dashboard/stay-homes/activate', activationRoute)
     const password = 'LocalCapacityFixture17!'
     await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('credential-owner', ?, 'credential', ?, ?, 0, 0)")
@@ -263,23 +272,62 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password }, asResponse: true })
     assert.equal(login.status, 200)
     const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-    const request = (path: string, body?: unknown) => app.request(Object.assign(new Request('https://proof.example' + path, {
-      method: body ? 'POST' : 'GET', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+    const request = (path: string, body?: unknown, language = 'en') => app.request(Object.assign(new Request('https://proof.example' + path, {
+      method: body ? 'POST' : 'GET', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json', 'accept-language': language }, ...(body ? { body: JSON.stringify(body) } : {}),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const readPublication = async (org: string, productId: string, screen: string) => {
+      const response = await request(listingScreenEndpoint(org, productId, screen))
+      assert.equal(response.status, 200, response.status === 200 ? undefined : await response.text())
+      return await response.json() as CatalogScreenDocument
+    }
+    const beforeChecklist = stripeRequests.length
+    assert.equal((await readPublication('grower', drafts[0]!, 'publication')).title, 'Complete steps to publish')
+    assert.equal(stripeRequests.length, beforeChecklist)
+    const publishEditor = await readPublication('grower', drafts[0]!, 'publication/visibility')
+    assert.equal(publishEditor.title, 'Publish listing')
+    const invoiceDate = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'America/Denver' }).format(new Date(growerPeriodEnd * 1000))
+    const planLink = { label: 'Plan and billing', to: '/dashboard/grower/billing' }
+    assert.deepEqual(publishEditor.fields[0]!.per_choice!.values.listed, {
+      note: `Published, this home adds one home to your plan's per home per month charge, billed on your next invoice on ${invoiceDate}.`,
+      link: planLink,
+    })
     const reviewed = await request('/api/organizations/grower/billing/homes?adding=3&view=activation')
     assert.equal(reviewed.status, 200)
     const { review } = await reviewed.json() as { review: { terms: Record<string, unknown> } }
+    // One home and several are each named by their number, and the charge by the period the invoice is for.
+    const reviewFor = async (adding: number, language = 'en') => {
+      const response = await request(`/api/organizations/grower/billing/homes?adding=${adding}&view=activation`, undefined, language)
+      assert.equal(response.status, 200)
+      const { title, submit_label, detail } = (await response.json() as { review: Record<string, string> }).review
+      return { title, submit_label, detail }
+    }
+    assert.deepEqual(await reviewFor(1), { title: 'Turn on 1 home?', submit_label: 'Turn on 1 home', detail: `1 × $7.00 per month, $7.00 in total. Billed on your next invoice for the period ending ${invoiceDate}.` })
+    assert.deepEqual(await reviewFor(2), { title: 'Turn on 2 homes?', submit_label: 'Turn on 2 homes', detail: `2 × $7.00 per month, $14.00 in total. Billed on your next invoice for the period ending ${invoiceDate}.` })
+    const german = await Promise.all([1, 2].map(adding => reviewFor(adding, 'de')))
+    assert.deepEqual(german.map(row => [row.title, row.submit_label]), [['1 Unterkunft aktivieren?', '1 Unterkunft aktivieren'], ['2 Unterkünfte aktivieren?', '2 Unterkünfte aktivieren']])
     const activate = (terms: Record<string, unknown>) => request('/api/dashboard/stay-homes/activate?org=grower', { product_ids: drafts, terms })
     assert.equal((await activate({ ...review.terms, amount_minor: 0 })).status, 409)
     // A failure on the final home must leave all three commercially inactive.
     await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: null })
-    assert.equal((await activate(review.terms)).status, 409)
+    await db.prepare("DELETE FROM media_placements WHERE id = ?").bind(`${drafts[1]!}-photo-4-placement`).run()
+    // The host's profile is unpublished as well, so every home needs one; each is named once, with all it needs.
+    await db.prepare("UPDATE member_scheduling SET public_approved = 0 WHERE organization_id = 'grower'").run()
+    const refused = await activate(review.terms)
+    assert.deepEqual([refused.status, (await refused.json() as { message: string }).message], [409, 'Home g-2: Publish your host profile\nHome g-3: Add 5 photos · Publish your host profile\nHome g-4: Add a nightly price · Publish your host profile'])
+    await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id, sort_order) VALUES (?, 'grower', 'product', ?, 'gallery', ?, 4)")
+      .bind(`${drafts[1]!}-photo-4-placement`, drafts[1]!, `${drafts[1]!}-photo-4`).run()
     assert.deepEqual(await Promise.all(drafts.map(async id => (await getProduct(db, 'grower', id)).stay!.live)), [false, false, false])
     await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: 150_00 })
+    await db.prepare("UPDATE member_scheduling SET public_approved = 1 WHERE organization_id = 'grower'").run()
     const accepted = await activate(review.terms)
     assert.equal(accepted.status, 200)
     assert.deepEqual(await accepted.json(), { product_ids: drafts, sync_requested: false })
     assert.deepEqual(await Promise.all(drafts.map(async id => (await getProduct(db, 'grower', id)).stay!.live)), [true, true, true])
+    const unlistEditor = await readPublication('grower', drafts[0]!, 'publication/visibility')
+    assert.deepEqual(unlistEditor.fields[0]!.per_choice!.values.unlisted, {
+      note: `Existing reservations stay in place. Guests can still view their reservations. Unlisting lowers the live-home count used for your plan’s per home per month charge, billed on your next invoice on ${invoiceDate}.`,
+      link: planLink,
+    })
     // With four live, all four are billed and the next would be too.
     assert.deepEqual((await homesQuote(env, db, 'grower', 1)).homes, { used: 4, drafts: 0, included: 0, limit: null, additional_price_minor: 700, amount_minor: 2800 })
     assert.deepEqual((await homesQuote(env, db, 'grower', 1)).adding, { count: 1, additional_homes: 1, amount_minor: 700, allowed: true })
@@ -332,9 +380,9 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     await assert.rejects(publish('starter', starterHomes[1]!.product_id), homeLimit)
     assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM product_publications WHERE product_id = ? AND published = 1').bind(starterHomes[1]!.product_id).first('n'), 0)
     assert.equal((await readStayHome(db, manager('starter'), starterHomes[1]!.product_id)).live, false)
-    // A stay product made published at one of the plain locations would be a second live home too; made as a draft it is not refused.
+    // A stay product at one of the plain locations would be a second live home too once published; as a draft it is not refused.
     const one = (await db.prepare("SELECT id FROM business_locations WHERE organization_id = 'starter' AND title = 'One'").first('id')) as string
-    await assert.rejects(homeAt('starter', one, 'Attic', true), homeLimit)
+    await assert.rejects(publish('starter', (await homeAt('starter', one, 'Attic')).id), homeLimit)
     // Withdrawing it frees its place for another.
     await withdraw('starter', starterHomes[0]!.product_id)
     await publish('starter', starterHomes[1]!.product_id)
@@ -351,8 +399,8 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.equal((await updateLocation(db, 'starter', starterVilla, { status: 'active' }, OWNER, env)).status, 200)
     await assert.rejects(updateProduct(db, { env, organizationId: 'starter', productId: starterHomes[2]!.product_id, actor, patch: { active: true } }), homeLimit)
     assert.deepEqual(await counts('starter'), 1)
-    // Deleting a draft home leaves its location a plain location, which Basic never refuses.
-    await deleteProduct(db, { organizationId: 'starter', productId: starterHomes[3]!.product_id, env })
+    // Deleting a draft home takes its own location with it and changes no bill.
+    await deleteProduct(db, { organizationId: 'starter', productId: starterHomes[3]!.product_id, env, actorId: OWNER })
     assert.deepEqual(await counts('starter'), 1)
     assert.equal(reportsFor('cus_starter'), 0)
   } finally {

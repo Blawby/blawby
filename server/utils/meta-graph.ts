@@ -143,3 +143,12 @@ export function configuredMetaApps(env: Record<string, unknown>): MetaApp[] {
     typeof id === 'string' && id && typeof secret === 'string' && secret ? [{ channel, appId: id, appSecret: secret }] : []
   return [...app('facebook', env.FACEBOOK_APP_ID, env.FACEBOOK_APP_SECRET), ...app('instagram', env.INSTAGRAM_APP_ID, env.INSTAGRAM_APP_SECRET)]
 }
+
+/** Whether `x-hub-signature-256` is Meta's HMAC of the raw webhook body under the app's secret. */
+export async function verifyMetaWebhookSignature(rawBody: string, signature: string, appSecret: string): Promise<boolean> {
+  const hex = signature.startsWith('sha256=') ? signature.slice(7) : ''
+  if (!/^[0-9a-f]{64}$/i.test(hex)) return false
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'])
+  const bytes = new Uint8Array(hex.match(/.{2}/g)!.map(pair => parseInt(pair, 16)))
+  return crypto.subtle.verify({ name: 'HMAC', hash: 'SHA-256' }, key, bytes, new TextEncoder().encode(rawBody))
+}

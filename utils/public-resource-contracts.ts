@@ -1,4 +1,5 @@
-import { PRODUCT_KINDS, type ProductKind } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import type { ProductKind } from '~/shared/product-details'
 import type { FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import type { Collection, Product, PublicMenuProduct } from '~/server/types/products'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
@@ -8,6 +9,10 @@ import type { PublicLocationArea } from '~/types/public-location'
 import type { StayMapSharing } from '~/shared/stay-listing'
 import { isStayPhotoRoom } from '~/shared/stay-photos'
 import { isRecord } from '~/utils/api-clients'
+
+export function isGuestQuestion(question: Record<string, unknown>): boolean {
+  return question.source === 'import' || Boolean(question.question_author || question.question_date)
+}
 
 export interface PublicShellOrganization {
   name: string | null
@@ -44,7 +49,6 @@ export interface PublicShellPayload {
   locations: PublicShellLocation[]
   config: Record<string, string>
   sections: Record<PublicSiteSection, boolean>
-  platform_messages: Record<string, string> | null
   consultation?: import('~/types/public-site').PublicConsultationSettings | null
   can_schedule?: boolean
   compliance?: import('~/types/public-site').PublicCompliance | null
@@ -92,8 +96,6 @@ export const isPublicShellPayload = (value: unknown): value is PublicShellPayloa
       && sectionFlags(location.sections, PUBLIC_LOCATION_SECTIONS))) return false
   if (!isRecord(value.config)
     || !Object.values(value.config).every(item => typeof item === 'string')) return false
-  if (value.platform_messages !== null && (!isRecord(value.platform_messages)
-    || !Object.values(value.platform_messages).every(message => typeof message === 'string'))) return false
   if (value.consultation !== undefined && value.consultation !== null && (!isRecord(value.consultation) || typeof value.consultation.mode !== 'string')) return false
   if (value.can_schedule !== undefined && typeof value.can_schedule !== 'boolean') return false
   if (value.compliance !== undefined && value.compliance !== null && !isRecord(value.compliance)) return false

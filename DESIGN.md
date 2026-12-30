@@ -27,8 +27,8 @@ one place the rule is written; other guidance links here.
   catalogs and call the server's operations; a screen writes no wording of its
   own. The operation lives in one domain module shared by its HTTP route, MCP
   tool and document.
-- Nuxt and Vue are for public tenant websites and the server (Nitro) only. Do
-  not add Vue dashboard pages, components or composables.
+- Nuxt and Vue serve public tenant sites, marketing, docs and web authentication.
+  Nitro serves the dashboard web build and the application APIs.
 - The Swift (`Blawby/blawby-ios-app`) and Kotlin (`Blawby/blawby-android-app`)
   apps are frozen: no new features or screen changes. Only fixes that keep
   released builds working land there. Both are deleted at cutover.
@@ -36,10 +36,12 @@ one place the rule is written; other guidance links here.
   Expo screens reach the frozen apps until cutover. It is transitional: do not
   extend it or move a new screen onto it.
 
-The sections below describe screen behavior. Where they name Vue components,
-composables or `.vue` pages, those are the interim implementation of screens not
-yet moved to `apps/dashboard`; change one only to fix it, and delete it when its
-screen moves. Never build a new screen from them.
+The shell around every screen (the workspace's tabs, the panes of a URL with
+their titles, Back and Close, the Menu and search) is `apps/dashboard/src/shell`,
+drawn from the server's workspace description and the documents the panes read.
+On the web, Nitro serves the Expo page and its initial documents through
+`server/routes/dashboard/[...path].ts`. The app mounts the same shell from
+`apps/blawby/app/dashboard/[...path].tsx`.
 
 ## Two axes
 
@@ -148,12 +150,13 @@ claim, requests or changes awaiting a decision, failed messages, paid orders
 to fulfill, and payments to collect. Owners and admins can see the workspace's
 bookings and unassigned work. Staff see work within their role and assignments.
 Scheduled bookings and jobs lead the list in time order. Where a job belongs
-with a booking, the booking can carry its status, such as “Casey is cleaning.”
+with a booking, the booking can carry its status, such as “Casey accepted.”
 Setup suggestions belong in Opportunities.
 
 The heading counts the work in the list using the business's terms. Each card
-shows its time if one applies, a photo or illustration, a headline, context,
-and its available action. The server includes payment amounts for owners and
+shows its time if one applies, a 96px photo or illustration of what was booked, a
+headline, context, and its available action, with a message glyph where it opens a
+conversation. The server includes payment amounts for owners and
 admins. On wide screens the cards form a grid with columns up to 380 px wide.
 On phones they form a single column. Booking cards open the guest conversation
 when the viewer can read it, or the booking record. A job can open its team
@@ -174,6 +177,10 @@ needs you today” or “Nothing needs you in the coming days.” Personal Today
 Upcoming show the buyer's own bookings and stays. Visit cards open their
 conversations. An empty personal agenda shows a calendar illustration and
 “No bookings today” or “No upcoming bookings.”
+
+Tasks (`/dashboard/:slug/tasks`) is the same agenda with `view=tasks`: every
+task as the card above, under Today, Upcoming, Assigned to me and Closed. A
+card opens its task.
 
 The Today document can include a first-run workspace notification sheet. It
 opens as a bottom sheet on compact screens and a centered dialog on wider
@@ -201,9 +208,10 @@ an exclusive end date. Moving down the homes reuses that inventory. The
 native apps and the web shell open existing booking and night editors through
 the same links. The server checks access again when an editor reads or saves.
 
-Places uses `CalendarGrid` for restaurant locations, experiences and
-consultations. Selected days open its inspector. Places take open or block
-through `PUT /api/dashboard/places/{kind}/{id}/dates`. A day closed by location
+Places is an Expo grid for restaurant locations, experiences and
+consultations. Selected days open a server form. Places take open or block
+through `PUT /api/dashboard/places/{kind}/{id}/dates`, and the form writes each
+selected place through it. A day closed by location
 hours, or empty in an attorney's hours, says why and links to the hours.
 
 Assigned members' cards show the guest's first name, party size, home,
@@ -230,6 +238,10 @@ Catalog is Airbnb's Your listings. It navigates rather than edits: kind pills
 business has one) over one grid of photo cards. A menu belongs to a location,
 so the Menu appears as one card per location. Every other offering opens the
 one Product editor at `O/products/:productId`. Catalog has no location filter.
+A lodging business's Catalog is titled Your listings under every pill. Add,
+Search and the settings cog are the header's round actions; where a business
+adds homes and other offerings, the one Add asks which. Search opens its box
+at `?search=1`, and closing it clears what was typed.
 
 Cards show real sections, price and locations, or No photo and No price set.
 Online comes from the booking configuration; no location assignment does not
@@ -255,7 +267,7 @@ never deletes its items.
 
 A service's overview leads with Assigned team member (who guests book with;
 changing it never reassigns existing appointments), Consultation pricing,
-Bookings, Description, Page content, Locations and Website visibility. Authored
+Bookings, Description, Page content, Locations and Listing status. Authored
 optional facts show; missing ones are offered through Add detail, not empty
 cards. A practice area with no booking configuration shows no consultation
 concerns.
@@ -264,7 +276,7 @@ An offering at locations is priced at each location; an offering at none has
 one price. Editing names the selected location and never picks another.
 Website visibility is independent of consultation availability.
 
-Discrete list views use `DashboardFilterPills`: one row of round pills under
+Discrete list views use one row of round pills under
 the title, the chosen one solid, 32px from title and rows. A list carries no
 explanatory sentence under its title.
 
@@ -272,18 +284,25 @@ explanatory sentence under its title.
 
 Three separate questions:
 
-- Ancestry (the panes beside a level, and its Back) is the nested route parent.
-  A file's place in `pages/` is its URL; there are no
-  `definePageMeta({ path })` overrides.
-- The lit tab is declared by each destination root as `definePageMeta({ tab })`.
-  The layout reads the matched root's `tab` only. A screen that declares none
-  lights none.
-- A root's exit is `meta.back`, on standalone destination roots only. `menu`
+- Ancestry (the panes beside a level, and its Back) is the URL: every prefix
+  of it that is a screen is a level (`resolveDashboardLevels` in
+  `shared/dashboard-route.ts`, over the tables in `shared/dashboard-screens.ts`).
+- The lit tab is declared by each destination root as its `tab`. The shell
+  reads the root level's `tab` only. A screen that declares none lights none.
+- A root's exit is its `back`, on standalone destination roots only. `menu`
   exits to the shell's Menu; a named route is a specific exit (Payments exits
   to Earnings). The five tabs have no exit, and nested levels never declare one.
+  Insights is one level at all its addresses: its pages exit to it, and it exits to the Menu.
 
 A booking opened from Today lights Today; the same booking under a calendar day
-lights Calendar.
+lights Calendar. In the apps a booking or other record with no list above it in
+its address lights the tab of the screen it was opened over.
+
+Back and Close, on the web and in the apps, return to the screen they name as
+it was left, with its scroll and search, when it is in the reader's history;
+otherwise that screen takes this one's place. Close on a record with no list
+above it returns to the screen it was opened over. A form's step goes back to
+the step before it, from its arrow and from the device's own Back.
 
 ## Who owns what
 
@@ -295,19 +314,23 @@ lights Calendar.
 | Organization member | their public profile and their availability in that organization |
 | Organization | brand, domains, languages, connections |
 | User | account name, avatar, preferences and security |
-| Guest messaging | automatic messages at `O/messages/automatic`; the outbox at `O/messages/scheduled` |
+| Guest messaging | quick replies, scheduled or not, at `O/messages/settings/quick-replies`; the outbox at `O/messages/scheduled` |
 
 Themes own nothing. A theme renders what these hold and adds no route, editor,
 writer or authorization.
 
-Automatic messages use the message-template operations: Message edits name and
-text; When it is sent edits trigger, timing and offerings in the business's
-words. One editor serves every vertical; managers create, change and delete
-them. Every confirmed stay also gets its home's check-in instructions from the
+Quick replies use the message-template operations. One list holds them all, and
+one editor edits a reply in two steps: Edit template holds its name and text,
+Review template holds what it is for, its booking channels and when it is sent,
+each with Edit. From the pane width the list is a column beside what to do with
+it, and an open reply takes the frame with both steps side by side and one Save.
+It serves every
+vertical; managers create, change and delete them. Every confirmed stay also gets its home's check-in instructions from the
 server, with no template. The outbox holds automatic delivery snapshots for
 managers and each member's own Send later replies; managers can cancel pending
 ones. In a conversation, + adds photos or Send later, and ⋯ holds Messaging
-settings (Suggested replies and the outbox). A suggested reply is the
+settings (Manage quick replies, Suggested replies, Past conversations, the outbox and
+Blocked guests). A suggested reply is the
 composer's placeholder until Use or Tab fills the field.
 
 ### One record, many entrances
@@ -340,10 +363,11 @@ starts unpublished, with no price or booking. A bound page is public exactly
 while its Product is published.
 
 Page presentation (hero captures, image focus, story layouts, feature columns)
-belongs to the blocks declared in `utils/tenant-page-blocks.ts` and rendered by
-`TenantPageFieldControl` under Pages → page → section. A hero's product image
-uses its own `featured` placement, separate from its background `media`. Crops
-change presentation only and keep the original upload.
+belongs to the blocks declared in `utils/tenant-page-blocks.ts`; the Pages
+section screen draws the fields the registry declares for the page
+(`server/utils/block-fields.ts`). On Blawby's products heroes, Pages stores
+product images in the ordered `gallery` slot and the background in `media`.
+The hero shows the first usable gallery picture on pages that use CMS artwork.
 
 ### Places to stay
 
@@ -362,13 +386,19 @@ items a clean must leave, in order, each confirmed or counted (a count may follo
 the guests arriving that day) and some with a photo and a reference photo. Done on
 that home's turnover asks for it, and only owners and admins close past it.
 
-A stay opens at `bookings/:bookingId`. A host-created stay records offline
+A stay opens at `bookings/:bookingId`, beside its conversation at
+`messages/:conversationId/reservation/:bookingId`, and from the Calendar at
+`calendar/reservation/:bookingId`, so the tab that opened it stays lit and Back
+returns there. A host-created stay records offline
 payments and is not blocked by closed nights or minimum stays. A channel stay
 is read-only. A published place to stay takes enquiries without online
-payments; with them, guests pay in full on the pay page while a checkout hold
-claims the nights (and closes them on connected channels). A lapsed hold
-releases them. Today and Calendar open the same manual-stay form at
-`O/bookings/stay/new`.
+payments. With online payments, each home can use Instant Book or have its
+host approve all reservations. Instant Book holds the nights during checkout.
+A request holds the nights while the host reviews it, and the guest pays
+after approval. The home can take requests for longer stays, inside its
+advance notice, or beyond its availability window. A lapsed hold or request
+releases the nights. Today opens the manual-stay form at `O/bookings/stay/new` and
+the Calendar at `O/calendar/stays/new`; a saved stay opens under the same tab.
 
 ### Organizations
 
@@ -384,8 +414,8 @@ a long searchable list, and that is still one decision.
 
 | Screen | The whole detail pane |
 | --- | --- |
-| Title | one input and a `44/50` counter |
-| Listing description | one textarea and a `482/500` counter |
+| Title | one unframed input and a `44/50 available` counter |
+| Listing description | one unframed textarea and a `9982/10000 available` counter |
 | Amenities | a searchable selection list with filters |
 | Pricing | one value row, one toggle, one link |
 | Hours by day | an index of weekdays; the day leaf is one switch and two time pickers |
@@ -397,32 +427,37 @@ decisions can be edited independently, not to meet a count.
 
 ## Controls
 
-The theme in `app.config.ts` and the two shells carry sizes, radii and widths;
-pages state only the control.
+The shared dashboard presentation and shell carry sizes, radii and widths.
 
-**Headers.** The panel navbar carries Back, the title and list actions (Edit,
-Add, Manage). `DashboardListEditor` and `DashboardGridEditor` teleport their
-controls there via `dashboardPanelActionsKey`; a page never draws a second
-header. A tab root opens on a large title with actions on the same row. A
-pushed level centres a 16px semibold title between the round Back button and
-its actions. A leaf sheet has ✕ and a small centred title. Pages supply
-`title`, `lead` and `#right` only. Secondary text under a title is one line.
+**Headers.** The shell renders Back, the title and the document’s actions (Edit,
+Add, Manage). A tab root opens on a large title with actions on the same row.
+A pushed level centres a 16px semibold title between the round Back button and
+its actions. Every sheet has ✕ at its top left and a small centred title: a leaf
+through the shell, a `DocumentSheet` through `SheetHeader`. Secondary text under
+a title is one line.
+A sheet over the screen it was opened from has ✕, and a step inside it Back
+instead, on a row over its large title.
 
 **The control follows the decision.** A setting is a switch (`SettingRow`); a
 reported fact keeps unanswered separate from No. A one-of-N choice is
-`URadioGroup variant="card"`. Checkboxes select several items or records in
+a set of radio cards. Checkboxes select several items or records in
 Select mode. Filters narrow what is visible; selection changes membership.
 
 **Borders mark choices and destinations.** Rows are separated by a 1px hairline
 with 24px padding. A bordered card is a choice or a value that opens a leaf,
 never a container for a control.
 
-**Explain once.** `DashboardLeafPanel` takes one `lead`. Definitions sit beside
-the choice they clarify. A counter sits above the field in `text-sm`. `hint` is
+**Explain once.** A leaf takes one `lead`. Definitions sit beside
+the choice they clarify. Text Airbnb counts (titles,
+descriptions and photo descriptions) shows its counter above the field in
+`text-sm` from the start. Other text is counted only in the last tenth of its
+limit, above Save beside the sharing note, so the count never moves the text.
+Text past the limit is kept, its count says by how much, and Save waits until
+it fits. `hint` is
 only for `Optional`.
 
-**The index shows saved facts; the leaf owns the draft.** Saved-summary cards
-in `EditorNavigationList` show the real image, price, membership and state. A
+**The index shows saved facts; the leaf owns the draft.** Saved-summary rows
+show the real image, price, membership and state. A
 draft never relabels the index or preview before it is saved and read back.
 Cancel discards the draft. A failed save keeps the submitted values and their
 base version, shows the failure and re-reads the record without rebasing. A
@@ -437,23 +472,22 @@ pending row's overflow. New invitations start as Member. Web and iOS read the
 same Team response for labels and available controls.
 
 **Icons.** Icons mark destinations and meaningful choices; a title, URL or
-price gets none. `EditorNavigationList` renders a row's `icon` as a bare 24px
+price gets none. A row's `icon` is drawn as a bare 24px
 outline; a real picture or provider logo (`lead`) replaces it, never both.
-Single choices with pictures use `URadioGroup` cards with `indicator="hidden"`
-and a 32px icon. Icons come from the registry that owns the concept, never
+Single choices with pictures use radio cards with a 32px icon. Icons come from the registry that owns the concept, never
 inferred from a label or URL. Use Lucide first; custom drawings go in the
 `krabi` collection in `build/icon-data/custom-icons.json` (24×24, 2px rounded
 strokes, `currentColor`). Icons are hidden from assistive technology, and
 selection never relies on colour alone.
 
-**Gutter.** The panel gutter (`px-4 sm:px-6`, `dashboardGutterClass`) is the one
+**Gutter.** The panel gutter (16px, 24px from `sm`) is the one
 horizontal edge for Back, title, rows, fields and Cancel. Components inside a
 panel add no padding, scroll container or column. A row whose highlight reaches
 the edge pulls into the gutter (`-mx-4`). Commit footers are framed by the
 panel.
 
-**Cards.** Every card is `DashboardSurface` (see "One card" below). Empty
-states use `UEmpty`.
+**Cards.** Every card is the one card (see "One card" below). An empty state
+is the document's own.
 Dashboard-wide status (the live connection, a failed background refresh) is the
 shell's one banner; a screen shows only its own failures.
 
@@ -466,16 +500,17 @@ in the frame is one of three things:
   Connections, Plan and billing, Earnings.
 - A list with nothing to open (Notifications, Past activity, Paid, Platform
   accounts) or a single-concern screen (Menu, a calendar day) is a column:
-  `DashboardIndexPanel column` set to `reading`, `leaf` or `record`.
+  its level's `column` set to `reading`, `leaf` or `record`.
 
-Widths live in `dashboardColumnWidths`; a page never states one.
+Widths live in the shell's panes (`apps/dashboard/src/shell/Panes.tsx`); a
+screen never states one.
 
 **Text fields.** Names, dates and addresses may keep outlined fields. Prose
-uses the textarea's `none` variant, sized only by `useTextareaAutosize`.
+uses an unframed text area that grows with its content.
 
-**Preview.** Product, Page, Post, Article and Links previews use
-`DashboardContentPreview` and `useDashboardContentPreview`. An eye control opens
-the real tenant page with its preview token; the URL holds mode and device, and
+**Preview.** Product, Page, Post, Article and Links previews use the
+shared `preview` document field, rendered by the Expo `PreviewScreen` (an iframe
+on web, `react-native-webview` natively). An eye control opens the real tenant page with its preview token; the URL holds mode and device, and
 closing restores the same concern. Preview never renders the draft and never
 publishes. Share uses only a real published URL. Prices, assignments, hours and
 settings get no preview. A dish preview needs an explicit location where the
@@ -487,9 +522,15 @@ separate from Publish, Disable and Delete. Translations are a mode on the
 owning record. Saving a translation does not publish the language, and the
 writer preserves fields the editor does not show.
 
-**Public addresses are assigned.** No row edits a slug. Renaming a Product,
+**Public addresses are assigned.** Only an Article has a row that edits its
+slug, in its settings and its publish check. Renaming a Product,
 Page, Article, Post or Location keeps its address. New translations get their
 source's address in the new language.
+
+**No status badges.** The status of a reservation, a task or an appointment is
+a line of plain text under its heading, and the status of a list row is plain
+text in its context lines, never a badge. Only a card's picture carries a pill,
+such as a listing's Listed.
 
 **Sizes come from the theme.** Controls are `lg` (16px text, 44px tall, 8px
 radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px
@@ -497,10 +538,10 @@ radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px
 in light, white in dark. Coral marks status and selection only (the lit tab,
 today's date, unread dots). Switches are black.
 
-**One card.** A card is `DashboardSurface`: the platform theme from
+**One card.** A card takes the platform theme from
 `shared/dashboard-presentation.ts` (white on white in light, navy on navy in
-dark), 16px radius, no border, a soft shadow; `:elevated="false"` inside
-another card, `as` for a link. A screen never writes its own rounded, bordered,
+dark), 16px radius, no border, a soft shadow, and none of the shadow inside
+another card. A screen never writes its own rounded, bordered,
 filled box. Charts draw in the accent: Earnings stacks each source as a step of
 coral, and a legend is a dot of the same colour on the row it names.
 
@@ -508,21 +549,33 @@ coral, and a legend is a dot of the same colour on the row it names.
 
 A canvas edits the artifact directly: the writer types into what readers will
 see. It is exempt from leaf size and nothing else. It renders inside the shell
-with `DashboardIndexPanel` and the route's `dashboardFrame`, and re-roots like
+as an index level that takes the frame (`frame`), and re-roots like
 any level. It has no Cancel/Save footer; its title is in the canvas, and Save,
 Preview and metadata stay in its header.
 
-Category, tags, excerpt, publishing time, visibility and search appearance
-describe the article, so they are rows opening their own leaves. A new article
-shows required publishing facts, such as category, beside the writing. The test:
-editing the artifact is canvas; describing it is a field.
+An article's page is only its writing: its title and its blocks, drawn as they
+read. The document's `editor_bar` replaces the header with one bar: Back, +,
+Save draft, the settings and Publish, with undo, redo, the title and the preview
+from `lg`. + opens Add a block, every kind by name under Text and Media, and "/"
+on an empty line offers the same at the caret. The chosen block is outlined; its
+tools are a bar under the header below `lg` and a row of their own over the block
+from `lg`, so they never cover the writing.
+
+What describes the article (cover, status, visibility, address, author,
+collection, category, excerpt, search keywords, languages, deletion) is one
+`values` row each on its settings leaf: a sheet on a phone, the second pane from
+`lg`. Publish opens "Ready to publish?", the rows a reader finds the article by,
+and `save_blocked` says what is missing. A new article asks for nothing before
+the writing. The canvas is `apps/dashboard/src/catalog/ArticleCanvas.tsx`, the
+bar and the tools `apps/dashboard/src/EditorBar.tsx`, and the block operations
+`shared/article-blocks.ts`. The test: editing the artifact is canvas; describing
+it is a field.
 
 A short Post is composed in one place: media first, then caption and
 destinations, with the preview beside it on desktop. Headline, link button and
 location sit in More options. Save draft is secondary to Publish. Each
 destination keeps its own receipt; website publication never implies social
-delivery. `PostEditorPage` and `usePostEditor` reuse the writer and publisher
-MCP uses.
+delivery. The composer and MCP use the same writer and publisher.
 
 ## Presentation
 
@@ -532,36 +585,66 @@ MCP uses.
 | `md` to `< lg` | Top nav | The same drawer |
 | `≥ lg` (1024) | Top nav | Pane beside the index |
 
-One component owns both renderings; there is no separate mobile screen.
-`useDashboardPane()` is the shared breakpoint. Below `lg`, `DashboardLeafPanel`
-uses `UDrawer` with a backdrop, modal focus and swipe dismissal. The drawer is
-the only motion.
+One shell owns both renderings; there is no separate mobile screen.
+Below `lg`, a leaf is a sheet over
+its index, with a backdrop and modal focus. The sheet is the only motion.
 
 The two columns show the deepest two levels. Opening a child re-roots: the
 index column becomes the screen you were on. Back moves up one level.
 
-### A level is a file
+### A level is a table entry
 
-A URL segment is a level, and a level is one file under `pages/`.
+A URL segment is a level, and a level is one entry of the screen tables in
+`shared/dashboard-screens.ts`: its path, the document it reads, and whether it
+is an index.
 
-| Kind | What it is | Shell | Controls |
-| --- | --- | --- | --- |
-| **index** | lists rows linking to its children; renders `<NuxtPage />` | `DashboardIndexPanel` | Back → parent |
-| **leaf** | edits one concern; no children | `DashboardLeafPanel` | Close → parent · Cancel → parent · Save |
+| Kind | What it is | Controls |
+| --- | --- | --- |
+| **index** | lists rows linking to its children | Back → parent |
+| **leaf** | edits one concern; no children | Close → parent · Save |
+| **sheet** | a short flow over the screen that opened it | Close → that screen · one step |
 
-To add a screen, put the file in its parent's directory and pick the shell.
+To add a screen, add its entry under its parent's path. The web and the apps
+reach it at once: neither has a route table of its own.
 
-`useRouteLevel()` is the one source of a level's depth, mode, parent and Back.
-`route.matched` is the chain; a level finds itself via `matchedRouteKey`, read
-once. Depth counts matched records, not URL segments.
+`resolveDashboardLevels()` is the one source of a URL's levels, their order and
+their Back. The shell derives each level's mode from how much is open below it.
 
 | Mode | When | Renders |
 | --- | --- | --- |
 | `index` | nothing below is open | its content, full frame |
-| `pair` | one child is open | the desktop index column; below `lg`, the drawer's backdrop, or hidden for a child index |
-| `yield` | something deeper is open | only the route beneath it, hidden but still mounted |
+| `pair` | one child is open | the desktop index column; below `lg`, the sheet's backdrop, or hidden for a child index |
+| `yield` | something deeper is open | nothing: the levels beneath it own the frame |
 
-Only the two shells read `mode`. Pages carry no breakpoint classes.
+Only the shell reads `mode`. Screens carry no breakpoints of their own.
+
+### A sheet over the screen it was opened from
+
+A table entry's `sheet` makes its level a sheet at every width: the whole of a
+phone, and centred over the page from the pane width. `?from=` names the screen
+under it by its path in the workspace (`menu`, or `today` for Today). Every step
+of the flow carries `from`, the way through Stripe included, and closing returns
+to that screen. `always` is a sheet without `from` too, over the level above it;
+`opened` is an ordinary leaf without one.
+
+### Offers
+
+`shared/offers.ts` describes the three offers (Blawby Payments, managed ads and
+the strategy service), the kinds of business each applies to and the order they
+are made in. The Menu shows the first one the business does not have as one
+tappable card; payments stays there until Stripe has enabled charges. The card
+opens the offer's introduction: `artwork` with `artwork_style: 'panel'`, the name
+and one sentence, benefit rows ending in the price, and `pinned_action`, the next
+step the business actually needs. Any screen that offers one of these opens the
+same introduction with its own `from`, an address under the dashboard with its
+query, which closing returns to. An introduction for payments is at
+`/dashboard/:organization/billing/payments?from=…`. Stripe setup needs a plan
+that includes payments: How you get paid leads to the introduction, and that to
+the upgrade, until the plan has them. `paymentsSetup` and `hasPayments` in
+`shared/offers.ts` decide that everywhere: an agency is not offered payments, so
+it has no Payments row, screens or setup unless it already has a Stripe account.
+A business that lists homes reads the
+per-home charge beside the Business price.
 
 ### Pairing and auto-selection
 
@@ -584,16 +667,16 @@ it. Temporary state (a picker, popover, confirmation) is not in it.
 
 - Keyed items use ids: `price/amounts/:variantId`, `sections/:blockId`.
 - Views keep their query: `?collection=`, `?tab=`, `?kind=`.
-- Data is awaited with `await useAsyncData`, so the old screen stays until the
-  next can render. No skeleton for first paint.
-- An empty destination waiting on a client read uses `DashboardContentLoading`: a
-  small indicator in a clear region, with its label available to assistive
-  technology. List and grid editors share it; loading never fabricates records
+- The server reads the first paint's documents in the request for the page and
+  sends them in its HTML (`server/routes/dashboard/[...path].ts`); the
+  browser draws from them without a request. No skeleton for first paint.
+- An empty destination waiting on a client read shows a small indicator in a
+  clear region, with its label available to assistive technology. List and grid editors share it; loading never fabricates records
   or adds card borders. Existing records stay visible during refresh. Saving,
   uploads and image loading keep feedback local to the operation.
 - A mode is a query on its record's URL: translations are
-  `?editMode=translations&locale=<locale>`, opened by
-  `DashboardResourceLocalization`.
+  `?editMode=translations&locale=<locale>`, opened by the catalog screen's
+  Translations control and saved through `/api/dashboard/localization`.
 
 ### Closing and Back
 
@@ -602,24 +685,24 @@ below `lg`. Close, Cancel, backdrop, Escape and swipe discard unsaved edits and
 return to the parent: `router.back()` if the user came from there, otherwise
 navigation to the parent with `{ replace: true }`.
 
-The nested route tree is the only parent graph. When the same levels need a
-second parent, the `pages:extend` hook in `nuxt.config.ts` mounts the same
-files again: `build/booking-routes.ts` mounts bookings under calendar days and
-Today, and `build/form-question-routes.ts` mounts a form's Questions under a
-product's Booking and a home, with `formQuestions` meta naming the record.
-Nothing else is mounted twice.
+The screen tables are the only parent graph. When the same levels need a
+second parent they are listed under it again: `bookingScreens()` puts a booking
+under calendar days, Today and a conversation, and a form's Questions are under
+the website's inquiry form and a home. Nothing else is listed twice.
 
 ## Creating
 
 Creation presents the whole task. `Add` opens `new` in the record's own slot. A
 Post opens its composer, an Article its canvas, and a dish asks for photo,
-name, description and amount on one screen. Context supplied by the entrance
+name, description and amount on one screen. A practice area is named on a step
+of its own, then its photo, description and price follow; the form keeps both
+steps and Create saves them once. Context supplied by the entrance
 (kind, section, location) is not asked again. Practice areas need no photos.
 An empty lodging Catalog offers manual creation and Airbnb import side by side.
 
 Optional facts do not block a draft; publishing names what is missing. A task
-that truly needs steps uses `useCreateWalk`. Opening never persists an empty
-record: the draft lives in `useState` with its idempotency key until Save draft,
+that truly needs steps is a form in steps. Opening never persists an empty
+record: the editor keeps the draft with its idempotency key until Save draft,
 Create or Publish. A retry after failure creates nothing new and keeps the
 author's input.
 
@@ -637,23 +720,10 @@ prepared resource queries in `server/utils/dashboard-context.ts` or
 `server/utils/dashboard-editor-resources.ts`).
 
 Never introduce sequential API waterfalls or per-field endpoints:
-- An index or leaf does not fetch its pieces through multiple unbatched
-  `useAsyncData`/`useFetch` calls. Data arrives in the initial document or one
-  batched loader.
-- Avoid speculative cold-load preloading loops; user interactions
-  (`@pointerenter`, `@focus`) handle just-in-time prefetching.
-- Mutations commit in one batch write and broadcast changes via
-  `useDashboardInvalidations`.
-
-## Editing states
-
-`DashboardListEditor` has three states. Browse: each row is a link to the
-record's URL. Edit: the same rows with controls, and nothing navigates. Select
-(`selectable`): checkboxes, with the count and actions in the header.
-
-`DashboardGridEditor` handles media. `DashboardListItemDialog` is one leaf: a
-sheet on mobile, a dialog above. Leaf size still applies to sheets and
-slideovers.
+- An index or leaf reads its data in the initial document or one batched loader.
+- User interactions handle just-in-time prefetching.
+- Mutations commit in one batch write and broadcast changes over the
+  dashboard's realtime connection (`apps/blawby/src/web/realtime.ts`).
 
 ## Ordering and membership
 
@@ -661,7 +731,7 @@ Reorder is a mode. Rearranging stays local and commits one complete order when
 the mode closes; order endpoints reject a partial order.
 
 Move is separate from Reorder: it transfers membership from an explicit source
-to an explicit destination, through `CollectionMoveDialog`. It is one operation
+to an explicit destination. It is one operation
 carrying both sections' expected orders and appends moved items in source
 order. A stale snapshot changes nothing and offers Use current items. Moving a
 dish between sections does not change where it is offered or whether it is
@@ -692,25 +762,25 @@ overlapping its lower edge. An absent photo stays absent; organization artwork
 never stands in. A group's primary avatar is 84px on mobile and 112px on
 desktop, beside a raised circle with the remaining guest count; a single guest
 is 108/144px. Use the Better Auth portrait, otherwise the first initial; never
-invent portraits. The 32px title is the first name, or "Ana's group of 2", then
-dates, nights and the resource name.
+invent portraits. The title, 28px on mobile and 32px on
+desktop, is the first name, or "Ana's group of 2", then
+dates, nights and the resource name. Under the name, a stay
+says where it stands ("Currently hosting · 2 days left").
 
 Arrival facts come first, then private team notes (the ledger composer inline),
 guests and cancellation, total, payment and booking metadata. A stay's request
 text is Guest requests, which guests can read. Missing facts never become
 invented rows.
 
-Message and Call are 56px neutral floating pills centred 40px above the pane's
-bottom. The label is Message, with an accessible name naming the guest.
+Message and Call appear with the party and dates in the reservation header
+when the viewer has access to contact the guest.
 
 List rows without an image show a muted icon in the same footprint.
 
 ## Errors and empty states
 
-A route or record that does not exist for this organization 404s, raised by
-the level that cannot render it with `showError`, never a bare `throw` in
-setup. Never redirect or render a fallback. A guard that must re-run on route
-change goes in a `watchEffect`.
+A route or record that does not exist for this organization returns 404 at the
+level that cannot render it.
 
 A missing record 404s; a failed request is a state the screen shows, because
 the record may still exist. `isNotFoundError` in `utils/errors.ts` tells them
@@ -723,17 +793,15 @@ state.
 
 Read the Airbnb page before drawing anything: open the real screen in the
 owner's logged-in browser and mirror its sections, headings, rows, labels and
-card shapes. Earnings is Performance, Upcoming, Paid, Reports. Payouts is How
+card shapes. Earnings is the Performance month card, Payments to collect, one
+Payouts row and Reports; Stripe's dashboard lists the payouts. Payouts is How
 you get paid, Add payout method and Need help?. When Airbnb has no equivalent,
 say so in a comment and build the smallest honest screen.
 
 One screen per concept. Today, the Inbox, messaging settings and automatic
 messages are server layout documents drawn by the one Expo renderer, across
-workspace and personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
-`AgendaFilters` and `PaymentDetails` use a `personal-scope` prop and a scoped
-data source for the second audience. A buyer's and a tenant's booking are the
-same `BookingDetails`. A page file with list or record markup should be a
-one-line mount.
+workspace and personal documents. A buyer's and a tenant's booking are the
+same screen, read from the document of the scope it is opened in.
 
 Personal Payments (`/dashboard/account/profile/payments`) opens payment and
 refund history directly. A member's profile saves separately from their
@@ -765,15 +833,13 @@ plurals for public pages.
 
 ## Connections
 
-Every connection opens the one `IntegrationLeaf`, drawn like Airbnb's settings
+Every connection opens a settings leaf, drawn like Airbnb's settings
 pages: no card outline, section headings at 18px semibold, rows parted by one
 hairline, a picture on every row, and Disconnect as an underlined text link.
 The panel's save bar is the only other line. What a host reads (name, purpose,
 the three "What you get" lines, what the provider asks to approve, the item
-noun) is the provider's definition in `shared/integrations.ts`; what differs
-in loading and saving is its adapter in `composables/integrationAdapters.ts`,
-served by `O/integrations/:provider`. Airbnb, Google Calendar and Google Maps
-keep their own screens and render the same leaf.
+noun) comes from `shared/integrations.ts`. The server supplies the document at
+`O/integrations/:provider`.
 
 Not connected shows What you get, one button and the approval line. Signed
 in, it asks "Which Page is this business?" from the provider's list; connected,
@@ -784,17 +850,22 @@ generic glyph; the same holds for every workspace row and the switcher.
 
 ## Moving from Hostaway
 
-The one-time migration lives at `O/integrations/hostaway-migration`, reached
-from Connections. The host uploads a reservation export, confirms columns and
-home matches, reviews manual blocked dates and approves stays. Its Upload,
-Columns, Homes, Review and Verification leaves use the creation walk. There is
-no ongoing Hostaway connection.
+The move lives at `O/integrations/hostaway-migration`, reached from
+Connections. The host pauses the affected Airbnb listings, uploads a Hostaway
+reservation CSV, matches its columns and homes, and adds manually blocked
+dates. The guide shows the planned imports before the host saves them and
+checks the connected calendars before the host reopens the listings. During
+home matching, the host can also supply an account ID and API secret from
+Hostaway’s Settings → Hostaway API. Blawby uses those credentials to read
+rules and dates through [Hostaway’s public API](https://api.hostaway.com/documentation)
+for the matching listings. The credentials stay in the open form. A stay
+that needs attention appears in the review so the host can resolve it before
+importing.
 
-Re-uploading matches reservation ids against saved stays and never duplicates.
-The importer invents no payment, sends no confirmation and collects nothing.
-Verification compares saved occupancy with connected Airbnb availability, names
-every mismatch, and keeps the handover open until they pass. The host pauses and
-reopens listings on Airbnb; the wizard does not.
+Moving again writes only what a home does not already hold, so a stay the host
+has since edited keeps the edit. The move invents no payment, sends no
+confirmation and collects nothing. Checking reads Airbnb itself for every moved
+stay and blocked night.
 
 A Products block can use the Recently viewed source instead of selected products
 or a collection. The page owns its placement and heading, edited through the

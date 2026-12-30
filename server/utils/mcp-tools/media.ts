@@ -9,7 +9,7 @@ import type { McpExecutorContext } from './execution'
 import { assertCloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { MAX_POSTER_BYTES } from '~/server/utils/media-mime'
 import { getMediaUploadReplay, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
-import { storeReferencePhoto } from '~/server/domain/home-checklists'
+import { storePrivateHomePhoto } from '~/server/domain/home-checklists'
 import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { mcpPageInfo, mcpPageWindow } from '~/server/utils/mcp-pagination'
@@ -117,6 +117,7 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
         idempotency_key: { type: 'string', minLength: 1, maxLength: 200 },
         placement: mediaPlacementObject,
         checklist_product_id: { type: 'string', minLength: 1, description: 'Makes it a private checklist photo for this home.' },
+        check_in_product_id: { type: 'string', minLength: 1, description: 'Makes it a private check-in photo for this home; then name it in update_product stay.arrival_guide.check_in_photo_ids.' },
         poster_file: { ...fileInput, description: 'Videos only, required.' },
         category: { type: 'string', enum: [...WRITABLE_MEDIA_CATEGORIES], description: 'Library subject; places it nowhere.' },
         description: { type: 'string', description: 'Alt text.' },
@@ -247,13 +248,17 @@ export async function handleMediaTools(ctx: McpExecutorContext): Promise<unknown
 
       const identity = { organizationId: organization.organizationId, idempotencyKey: requiredString(args, 'idempotency_key'), sourceFileId: fileReference.file_id, posterSourceFileId: posterReference?.file_id, category: category as import('~/server/utils/media-asset-manager').MediaAsset['category'] | null, altText: description ?? fileReference.file_name ?? fileReference.file_id }
       const checklistProductId = optionalString(args, 'checklist_product_id')
-      if (checklistProductId) {
-        if (args.placement !== undefined) throw mcpProtocolError(MCP_ERROR.invalidParams, 'Pass placement or checklist_product_id, not both.')
-        if (posterReference) throw mcpProtocolError(MCP_ERROR.invalidParams, 'A checklist reference photo cannot have a video poster.')
-        const reference = await storeReferencePhoto(organization.db, organization.env, { ...identity, userId: organization.userId, productId: checklistProductId,
+      const checkInProductId = optionalString(args, 'check_in_product_id')
+      if (checklistProductId && checkInProductId) throw mcpProtocolError(MCP_ERROR.invalidParams, 'Pass checklist_product_id or check_in_product_id, not both.')
+      const privateProductId = checklistProductId ?? checkInProductId
+      if (privateProductId) {
+        const photo = checklistProductId ? 'A checklist reference photo' : 'A check-in photo'
+        if (args.placement !== undefined) throw mcpProtocolError(MCP_ERROR.invalidParams, `Pass placement or ${checklistProductId ? 'checklist_product_id' : 'check_in_product_id'}, not both.`)
+        if (posterReference) throw mcpProtocolError(MCP_ERROR.invalidParams, `${photo} cannot have a video poster.`)
+        const reference = await storePrivateHomePhoto(organization.db, organization.env, { ...identity, purpose: checklistProductId ? 'checklist' : 'check_in', userId: organization.userId, productId: privateProductId,
           file: async () => {
             const resolved = await resolveUserUploadedMediaFile(fileReference)
-            if (resolved.kind !== 'image') throw mcpProtocolError(MCP_ERROR.invalidParams, 'A checklist reference photo must be an image.')
+            if (resolved.kind !== 'image') throw mcpProtocolError(MCP_ERROR.invalidParams, `${photo} must be an image.`)
             return resolved
           } })
         return { asset_id: reference.asset_id, status: 'active', public_url: null, url: reference.url, thumbnail_url: reference.thumbnail_url, kind: 'image', placement: null, context: await mutationContextPayload(organization) }

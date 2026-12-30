@@ -17,6 +17,7 @@ import { toE164 } from '~/utils/phone'
 import { getPublishedCareerJob } from '~/server/domain/career-jobs'
 import { CAREER_JOB_SLUG_MAX_LENGTH } from '~/shared/career-jobs'
 import { discardMessagePhotos, MessagePhotoRejection, messagePhotoHashes, messagePhotoPlacements, uploadMessageDocuments, type MessagePhoto } from '~/server/domain/guest-threads/attachments'
+import { isEmailAddress } from '~/shared/email-address'
 
 const VALID_SUBJECTS = ['general', 'press', 'partnerships', 'catering', 'careers']
 
@@ -65,7 +66,7 @@ async function notifyInquiry(env: CloudflareEnv, db: DbClient, organization: { i
  * Without inquiry questions a message is what the visitor has to say. With
  * them, the answers are the substance and a message is optional.
  */
-export async function createInquiry(event: H3Event, input: { organizationId: string; body: Record<string, unknown>; operator?: InquiryOperator; files?: MessagePhoto[] }): Promise<InquiryResult> {
+export async function createInquiry(event: H3Event, input: { organizationId: string; body: Record<string, unknown>; /** The form a visitor sent it from, named by the route that received it. */ source?: string; operator?: InquiryOperator; files?: MessagePhoto[] }): Promise<InquiryResult> {
   const { organizationId, body, operator, files = [] } = input
   const env = cloudflareEnv(event)
   const db = env.db
@@ -87,7 +88,7 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   const careerJobSlug = cleanString(careerJobSlugInput, CAREER_JOB_SLUG_MAX_LENGTH)
   // Free-text context the Blawby contact form and support escalations attach.
   const topic = cleanString(body.topic, 200)
-  const source = operator?.source ?? cleanString(body.source, 100)
+  const source = operator?.source ?? input.source
   const routeContext = cleanString(body.route_context, 500)
   const suggestedSummary = cleanString(body.suggested_summary, 1000)
   // Metadata the caller sent but that cannot round-trip is the caller's error,
@@ -105,7 +106,7 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   const locationIdInput = cleanString(body.location_id, 100) || cleanString(body.locationId, 100)
 
   if (!name) return result({ error: 'Please enter your name.', code: 'NAME_REQUIRED', field: 'name' }, 400)
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return result({ error: 'Please enter a valid email address.', code: 'EMAIL_INVALID', field: 'email' }, 400)
+  if (!email || !isEmailAddress(email)) return result({ error: 'Please enter a valid email address.', code: 'EMAIL_INVALID', field: 'email' }, 400)
   if (enteredPhone && !phone) return result({ error: 'Please enter a valid phone number.', code: 'PHONE_INVALID', field: 'phone' }, 400)
   if (subject && !VALID_SUBJECTS.includes(subject)) return result({ error: 'Please choose a valid subject.', code: 'SUBJECT_INVALID', field: 'subject' }, 400)
   // A résumé and cover letter come with a job application, and with nothing else.

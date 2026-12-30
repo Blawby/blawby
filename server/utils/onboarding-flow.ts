@@ -1,43 +1,33 @@
-import { isAPIError } from 'better-auth/api'
-import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
-import { isSystemSubdomainSpent, platformHostname } from '~/server/utils/domains'
+import type { CloudflareEnv } from '~/server/utils/auth'
+import { freeSystemSubdomain } from '~/server/utils/domains'
+import { platformHostname } from '~/server/utils/tenant-hosts'
 import { z } from 'zod'
-import { lodgingBookingChoices, LODGING_CONFIRMATION_MODES } from '~/shared/lodging-booking'
-import { ONBOARDING_STEP_IDS, type OnboardingFlow, type OnboardingStep, type OnboardingStepField } from '~/shared/onboarding-flow'
-import { PLATFORM_LOCALES, platformLocale } from '~/shared/platform-locales'
-import { currencyChoices, currencyForCountry, isCurrencyCode } from '~/shared/currencies'
-import { TIMEZONE_OPTIONS, isValidTimezone, singleTimezoneForCountry, timezoneLabel } from '~/utils/timezone'
-import { getPhoneCountry, listPhoneCountries } from '~/utils/phone'
-import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
-import { isOnboardingSubdomain, onboardingSubdomainCandidate } from '~/server/utils/onboarding-drafts'
+import { LODGING_CONFIRMATION_MODES } from '~/shared/lodging-booking'
+import { ONBOARDING_STEP_IDS, onboardingSubdomainCandidate, type OnboardingStepId } from '~/shared/onboarding-flow'
+import { platformLocale } from '~/shared/platform-locales'
+import { currencyForCountry, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
+import { isValidTimezone } from '~/utils/timezone'
+import { singleTimezoneForCountry } from '~/utils/timezone-options'
+import { getPhoneCountry } from '~/utils/phone'
+import { ALL_VERTICALS } from '~/utils/vertical-copy'
+import { isOnboardingSubdomain } from '~/server/utils/onboarding-drafts'
 
-const presentation: Record<OrganizationVertical, Omit<OnboardingFlow['businessTypes'][number], 'value'>> = {
-  restaurant: {
-    label: 'Restaurant, café or bar',
-    icon: 'i-lucide-utensils',
-    example: { name: 'Kikuzuki', image: '/images/products/kikuzuki.png' },
-  },
-  experience: {
-    label: 'Experience or activity',
-    icon: 'i-lucide-ticket',
-    example: { name: 'Pottery House Krabi', image: '/images/products/pottery-house-website.webp' },
-  },
-  service: {
-    label: 'Law firm or legal practice',
-    icon: 'i-lucide-briefcase',
-    example: { name: 'North Carolina Legal Services', image: '/images/products/ncls.jpg' },
-  },
-  lodging: {
-    label: 'Lodging or vacation rentals',
-    icon: 'i-lucide-house',
-    example: { name: 'Saltleaf Stays', image: '/images/products/saltleaf-stays-website.webp' },
-  },
-  agency: {
-    label: 'Agency',
-    description: 'Agencies, studios, consultants and creators: a website, blog, case studies and video, with a contact form.',
-    icon: 'i-lucide-pen-tool',
-    example: { name: 'Your agency website', image: '/images/website/onboarding-neutral.webp' },
-  },
+export interface OnboardingStep {
+  id: OnboardingStepId
+  canAdvance: boolean
+  action?: 'commit'
+}
+
+export interface OnboardingFlow {
+  subdomain_validation: 'pending' | 'available' | 'taken' | 'not_required'
+  steps: OnboardingStep[]
+  resumeStep: OnboardingStepId
+  canSave: boolean
+  canFinish: boolean
+  proposedTimezone: string | null
+  proposedCurrency: CurrencyCode | null
+  includedDomain?: string
+  subdomainError?: 'taken' | 'invalid'
 }
 
 export const onboardingAnswers = z.object({
@@ -50,26 +40,13 @@ export const onboardingAnswers = z.object({
   sourceLocale: z.string().nullable(),
   country: z.string(),
   timezone: z.string(),
-  timezoneStepVisited: z.boolean().optional(),
   pausedStep: z.enum(ONBOARDING_STEP_IDS).optional(),
   currency: z.string().nullable(),
   confirmationMode: z.enum(LODGING_CONFIRMATION_MODES).nullish(),
 })
 
-const locationFields: OnboardingStepField[] = [
-  { key: 'country', label: 'Country' },
-  { key: 'streetAddress', label: 'Street address' },
-  { key: 'addressLine2', label: 'Unit, floor, or neighborhood' },
-  { key: 'city', label: 'City or town' },
-  { key: 'region', label: 'Province or region' },
-  { key: 'postalCode', label: 'Postal code' },
-]
-const timezoneField: OnboardingStepField = { key: 'timezone', label: 'Time zone' }
-
-let timezoneChoices: { day: string; items: OnboardingFlow['timezones'] } | undefined
-
 export function proposedOnboardingSubdomain(answers: z.infer<typeof onboardingAnswers>) {
-  return answers.savedSubdomain ?? (answers.subdomain ?? onboardingSubdomainCandidate(answers.name.trim())).trim().toLowerCase()
+  return answers.savedSubdomain ?? (answers.subdomain?.trim().toLowerCase() || onboardingSubdomainCandidate(answers.name))
 }
 
 export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, options: { includedDomain?: string; subdomainTaken?: boolean } = {}): OnboardingFlow {
@@ -78,63 +55,22 @@ export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, optio
   const proposedCurrency = currencyForCountry(country)
   const zone = answers.timezone || proposedTimezone
   const timezoneKnown = isValidTimezone(zone)
-  const askTimezone = !timezoneKnown || answers.timezoneStepVisited === true
   const name = answers.name.trim()
   const subdomain = proposedOnboardingSubdomain(answers)
   const validSubdomain = isOnboardingSubdomain(subdomain)
-  const askSubdomain = !answers.savedSubdomain && (answers.subdomain !== undefined || Boolean(name && (!validSubdomain || options.subdomainTaken)))
-  const day = new Date().toISOString().slice(0, 10)
-  if (timezoneChoices?.day !== day) {
-    timezoneChoices = { day, items: TIMEZONE_OPTIONS.map(value => ({ value, label: timezoneLabel(value) })) }
-  }
-  const timezones = timezoneKnown && !TIMEZONE_OPTIONS.includes(zone)
-    ? [{ value: zone, label: timezoneLabel(zone) }, ...timezoneChoices.items]
-    : timezoneChoices.items
 
-  const steps: OnboardingStep[] = [
-    {
-      id: 'type', title: 'What kind of business do you run?', fields: [],
-      nextLabel: 'Continue', canAdvance: answers.vertical !== null,
-    },
-    {
-      id: 'business', title: 'What’s your business called?',
-      fields: [{ key: 'name', label: 'Business name' }, ...(askSubdomain ? [{ key: 'subdomain', label: 'Website address', description: 'Use letters A–Z, numbers, or hyphens.' } as const] : [])],
-      nextLabel: 'Next', canAdvance: Boolean(name) && validSubdomain && !options.subdomainTaken && (answers.source === 'manual' || (
-        answers.source === 'google_places' && Boolean(answers.placeId)
-      )),
-    },
-    {
-      id: 'location', title: 'Where is your business based?',
-      fields: timezoneKnown ? [...locationFields, timezoneField] : locationFields,
-      nextLabel: 'Next', canAdvance: Boolean(country),
-    },
-  ]
-  if (askTimezone) {
-    steps.push({
-      id: 'timezone', title: 'What time zone do you use?', fields: [timezoneField],
-      nextLabel: 'Next', canAdvance: timezoneKnown,
-    })
-  }
   const lodging = answers.vertical === 'lodging'
-  steps.push(
-    {
-      id: 'language', title: 'What language is your website in?', fields: [{ key: 'sourceLocale', label: 'Website language' }],
-      nextLabel: 'Next', canAdvance: answers.sourceLocale !== null && Boolean(platformLocale(answers.sourceLocale)),
-    },
-    {
-      id: 'currency', title: 'What currency do you price in?', fields: [{ key: 'currency', label: 'Pricing currency' }],
-      nextLabel: lodging ? 'Next' : 'Finish',
-      canAdvance: isCurrencyCode(answers.currency ?? proposedCurrency),
-      ...(lodging ? {} : { action: 'commit' }),
-    },
-  )
-
-  if (lodging) {
-    steps.push({
-      id: 'booking', title: 'Pick your booking settings', detail: 'You can change this anytime.', fields: [],
-      nextLabel: 'Finish', canAdvance: Boolean(answers.confirmationMode), action: 'commit',
-    })
-  }
+  const steps: OnboardingStep[] = [
+    { id: 'type', canAdvance: answers.vertical !== null },
+    { id: 'business', canAdvance: Boolean(name) && validSubdomain && !options.subdomainTaken && (answers.source === 'manual' || (
+      answers.source === 'google_places' && Boolean(answers.placeId)
+    )) },
+    { id: 'location', canAdvance: Boolean(country) },
+    ...(proposedTimezone ? [] : [{ id: 'timezone' as const, canAdvance: timezoneKnown }]),
+    { id: 'language', canAdvance: answers.sourceLocale !== null && Boolean(platformLocale(answers.sourceLocale)) },
+    { id: 'currency', canAdvance: isCurrencyCode(answers.currency ?? proposedCurrency), ...(lodging ? {} : { action: 'commit' as const }) },
+    ...(lodging ? [{ id: 'booking' as const, canAdvance: Boolean(answers.confirmationMode), action: 'commit' as const }] : []),
+  ]
 
   const subdomain_validation = answers.savedSubdomain ? 'not_required' : options.subdomainTaken === true ? 'taken' : options.subdomainTaken === false ? 'available' : 'pending'
   const firstIncomplete = steps.findIndex(step => !step.canAdvance)
@@ -145,37 +81,19 @@ export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, optio
     resumeStep: steps[paused === -1 ? furthest : Math.min(paused, furthest)]!.id,
     canSave: answers.vertical !== null,
     canFinish: firstIncomplete === -1 && subdomain_validation !== 'pending',
-    exitLabel: answers.vertical ? 'Save & exit' : 'Exit',
-    backLabel: 'Back',
     proposedTimezone,
     proposedCurrency,
     includedDomain: options.includedDomain,
-    subdomainError: options.subdomainTaken
-      ? 'That website address is taken. Choose another.'
-      : answers.subdomain?.trim() && !validSubdomain ? 'Start and end with a letter or number.' : undefined,
-    neutralWebsiteExample: { name: 'Your business website', image: '/images/website/onboarding-neutral.webp' },
-    businessLookup: { importLabel: 'Import from Google Maps', manualLabel: 'Enter details manually', searchPlaceholder: 'Search for your business' },
-    countries: listPhoneCountries(),
-    currencies: currencyChoices(),
-    timezones,
-    bookingChoices: lodging ? lodgingBookingChoices() : [],
-    languages: PLATFORM_LOCALES.map(({ locale, label }) => ({ value: locale, label, icon: 'i-lucide-languages' })),
-    businessTypes: ALL_VERTICALS.map(value => ({ value, ...presentation[value] })),
+    subdomainError: options.subdomainTaken ? 'taken' : answers.subdomain?.trim() && !validSubdomain ? 'invalid' : undefined,
   }
 }
 
-/** The first read and later answers evaluate the same flow and organization slug rules. */
+/** The first read and later answers evaluate the same flow. An address the owner typed is refused when another website has it; one made from the name is numbered when the draft is saved. */
 export async function readOnboardingFlow(env: CloudflareEnv, answers: z.infer<typeof onboardingAnswers>, options: { validateSubdomain: boolean } = { validateSubdomain: true }) {
   const slug = proposedOnboardingSubdomain(answers)
   let subdomainTaken: boolean | undefined
   if (options.validateSubdomain && answers.name.trim() && !answers.savedSubdomain && isOnboardingSubdomain(slug)) {
-    try {
-      await createAuth(env).api.checkOrganizationSlug({ body: { slug } })
-      subdomainTaken = await isSystemSubdomainSpent(env, env.DB, slug)
-    } catch (error) {
-      if (!isAPIError(error) || error.body?.code !== 'ORGANIZATION_SLUG_ALREADY_TAKEN') throw error
-      subdomainTaken = true
-    }
+    subdomainTaken = Boolean(answers.subdomain?.trim()) && await freeSystemSubdomain(env, env.DB, slug) !== slug
   }
   const domain = platformHostname(env)
   return onboardingFlow(answers, { includedDomain: domain.includes('.') && !domain.includes(':') ? domain : undefined, subdomainTaken })

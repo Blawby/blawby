@@ -6,7 +6,7 @@
       <h2 class="tenant-display-md text-default">{{ data.heading }}</h2>
       <NuxtLink
         v-if="items.length && linkTarget"
-        :to="localePath(linkTarget)"
+        :to="route(linkTarget)"
         class="mt-4 inline-block border-b border-default pb-1 text-xs uppercase tracking-widest text-default no-underline transition hover:opacity-60"
       >
         {{ t('site.common.view_all') }} →
@@ -22,7 +22,7 @@
         :is="item.href ? NuxtLinkComponent : 'div'"
         v-for="(item, i) in items"
         :key="i"
-        :to="item.href ? localePath(item.href) : undefined"
+        :to="item.href ? route(item.href) : undefined"
         data-carousel-item
         class="group relative flex w-[85vw] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl bg-elevated no-underline text-default transition hover:opacity-90 sm:w-[45vw] lg:w-[30vw]"
       >
@@ -100,6 +100,7 @@
 </template>
 
 <script setup lang="ts">
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import AppSection from '~/components/ui/AppSection.vue'
 import { cfImageSrcset } from '~/utils/cf-image'
 
@@ -137,8 +138,8 @@ const props = withDefaults(defineProps<Props>(), {
 })
 const { localePath, t } = useI18n()
 
-const items = computed(() => props.data?.items || [])
-const linkTarget = computed(() => props.data?.linkTarget || '')
+const items = computed(() => (props.data?.items || []).map(item => ({ ...item, href: siteHref(item.href ?? '') || null })))
+const linkTarget = computed(() => siteHref(props.data?.linkTarget || ''))
 
 // --- Carousel state ---
 const trackRef = ref<HTMLElement | null>(null)
@@ -189,4 +190,5 @@ function setupObserver() {
 watch(items, () => nextTick(setupObserver))
 onMounted(setupObserver)
 onBeforeUnmount(() => observer?.disconnect())
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
 </script>

@@ -1,0 +1,1 @@
+ALTER TABLE `product_nights` ADD `cancellation_policy` text;

@@ -7,6 +7,9 @@ homes, nightly availability and prices, direct stay bookings and guest messaging
 
 Open source under [AGPL-3.0](LICENSE).
 
+If Blawby is useful to you, [star the repo](https://github.com/Blawby/blawby). It helps
+other people find it.
+
 - **Report a bug or request a feature:** [open an issue](https://github.com/Blawby/blawby/issues/new/choose).
   Assistants filing for a user can prefill the form; see the field ids in
   [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE).
@@ -14,7 +17,7 @@ Open source under [AGPL-3.0](LICENSE).
 - **Security:** [SECURITY.md](SECURITY.md).
 - **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Nuxt 5 nightly + Nitro 3 + Cloudflare Workers + D1. Public tenant websites are Nuxt; new dashboard screens are Expo in `apps/dashboard`, mounted by the one app in `apps/blawby`; screens not yet moved are still Vue pages under `pages/dashboard` (see `DESIGN.md`, "Where screens are built").
+Nuxt 5 nightly + Nitro 3 + Cloudflare Workers + D1. Nuxt serves public tenant websites, marketing, docs and web authentication. Nitro serves the Expo web build at `/dashboard`. The app in `apps/blawby` renders the shared screens in `apps/dashboard` (see `DESIGN.md`, "Where screens are built").
 
 **Package manager: yarn only.** Never npm or pnpm.
 
@@ -58,6 +61,14 @@ Use the exact Node version in `.nvmrc`. `.env` is the single local
 configuration for Nuxt, Wrangler, setup scripts and E2E tests; if an older
 checkout has `.dev.vars`, move its values into `.env` and delete it, because
 Wrangler skips `.env` when `.dev.vars` exists.
+
+The standalone Expo app (`apps/blawby`) needs `EXPO_PUBLIC_API_BASE_URL` (the
+API it signs in to; EAS sets it per profile in `apps/blawby/eas.json`) on the
+command that builds and serves it, for example
+`EXPO_PUBLIC_API_BASE_URL=https://staging.blawby.com npx expo run:ios` (or
+`run:android`) from `apps/blawby`.
+Its screens resolve routes with `shared/`, and Metro can keep serving an old copy
+after you edit it: restart Metro with `--clear`.
 
 `local:seed` builds the same synthetic businesses Playwright uses
 (`tests/e2e/seed`) through the app's own boundaries: Better Auth, provisioning,

@@ -5,34 +5,16 @@ import { organizationAccessControl, organizationRoles } from '~/utils/organizati
 import { oauthProviderClient } from '@better-auth/oauth-provider/client'
 import { stripeClient } from '@better-auth/stripe/client'
 import { pageEventIdFor, whenLeaving } from '~/utils/pageview-tracking-runtime.client'
-import { forgetPushSubscription } from '~/composables/usePushSubscription'
 
 // Every auth request names the page visit it came from, so the signup it may produce is recorded with
 // that visit's page, language and attribution. The server believes it only for the visitor's own session.
 export const authClient = createAuthClient({
   fetchOptions: {
     async onRequest(context) {
-      // The same session can switch workspace in a native app while this browser is hidden.
-      // Keep Better Auth's mount/visibility refresh lifecycle, but read the current selection.
-      if (import.meta.client && context.method === 'GET' && /^\/dashboard(?:\/|$)/.test(window.location.pathname)) {
-        const url = new URL(context.url, window.location.origin)
-        if (url.pathname === '/api/auth/get-session') {
-          url.searchParams.set('disableCookieCache', 'true')
-          context.url = url
-        }
-      }
       const pageEventId = import.meta.client
         ? await Promise.race([pageEventIdFor(window.location.pathname), whenLeaving()])
         : null
       if (pageEventId) context.headers.set('x-analytics-page-event', pageEventId)
-    },
-    // Once signed out, this browser drops its subscription so whoever signs in next starts with push
-    // off. The sign-out has already happened, so a subscription the browser keeps is reported, not
-    // turned into a failed sign-out.
-    async onSuccess(context) {
-      if (import.meta.client && new URL(context.request.url, window.location.origin).pathname.endsWith('/sign-out')) {
-        await forgetPushSubscription().catch(error => globalThis.reportError(error))
-      }
     },
   },
   plugins: [

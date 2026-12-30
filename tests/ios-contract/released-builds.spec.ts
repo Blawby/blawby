@@ -9,16 +9,24 @@ import { ALL_VERTICALS, getVerticalLabel } from '../../utils/vertical-copy'
 import { testBaseUrl } from '../e2e/test-env'
 
 // Every iOS build people have installed reads this server. Each one is built
-// from its own released source and signed in to the local Worker, where the
-// app's own loaders read every main screen of every seeded business. A value a
-// build cannot decode fails here, named, instead of on a customer's phone.
+// from its own released source. The app's loaders read the seeded workspaces
+// on the local Worker or the canary's workspaces on a deployed server.
 
 const repository = process.env.IOS_APP_REPOSITORY ?? 'https://github.com/Blawby/blawby-ios-app.git'
 const dashboardRepository = 'https://github.com/Blawby/blawby.git'
-const admin = findE2eAuthFixture(E2E_ADMIN_ID)
+const deployed = Boolean(process.env.PLAYWRIGHT_PREVIEW_URL)
 // The app repository is read with the developer's own GitHub login. The project's .env, which
 // Playwright loads, carries a token for other work that has no access to it.
 const { GITHUB_TOKEN: _projectToken, GH_TOKEN: _projectCliToken, ...developer } = process.env
+
+function contractLogin() {
+  if (!deployed) return { email: findE2eAuthFixture(E2E_ADMIN_ID).email, password: E2E_PASSWORD }
+
+  const email = process.env.CANARY_LOGIN_EMAIL
+  const password = process.env.CANARY_LOGIN_PASSWORD
+  if (!email || !password) throw new Error('Deployed checks sign in with CANARY_LOGIN_EMAIL and CANARY_LOGIN_PASSWORD.')
+  return { email, password }
+}
 
 interface Build { label: string; sha: string }
 
@@ -103,21 +111,139 @@ async function simulator() {
   return phone.udid
 }
 
-test('the seed has a workspace of every business type the server can send', async () => {
-  const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
-  try {
-    const signedIn = await api.post('/api/auth/sign-in/email', { data: { email: admin.email, password: E2E_PASSWORD } })
-    expect(signedIn.status()).toBe(200)
-    const listed = await api.get('/api/account/organizations?onboarding_status=active')
-    expect(listed.status()).toBe(200)
-    const { organizations } = await listed.json() as { organizations: Array<{ workspace: { label: string } }> }
-    const seeded = new Set(organizations.map(organization => organization.workspace.label))
-    expect(ALL_VERTICALS.filter(vertical => !seeded.has(getVerticalLabel(vertical))), 'Add a business of each missing type to tests/e2e/seed, owned by the platform administrator').toEqual([])
-  } finally { await api.dispose() }
+if (!deployed) {
+  test('the seed has a workspace of every business type the server can send', async () => {
+    const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
+    try {
+      const signedIn = await api.post('/api/auth/sign-in/email', { data: contractLogin() })
+      expect(signedIn.status()).toBe(200)
+      const listed = await api.get('/api/account/organizations?onboarding_status=active')
+      expect(listed.status()).toBe(200)
+      const { organizations } = await listed.json() as { organizations: Array<{ workspace: { label: string } }> }
+      const seeded = new Set(organizations.map(organization => organization.workspace.label))
+      expect(ALL_VERTICALS.filter(vertical => !seeded.has(getVerticalLabel(vertical))), 'Add a business of each missing type to tests/e2e/seed, owned by the platform administrator').toEqual([])
+    } finally { await api.dispose() }
+  })
+}
+
+/**
+ * A released build draws Today and All Homes with the dashboard it bundles, pinned in `ios/dashboard-revision`. Each pinned revision's own
+ * schemas decode what this server sends those screens: Today, every Today it opens, every form a Today dialog opens, and All Homes with its
+ * night window and booking search, and its renderer has every icon Today asks it to draw: it throws on one it does not know. Each document is
+ * read as the build asks for it, naming its version. A deployed server is read as the canary login, a local one as the seed's administrator.
+ */
+const BUNDLED_TODAY = ['/api/account/today?document=true&range=today', ...['today', 'upcoming'].map(range => `/api/dashboard/today?document=true&range=${range}`)]
+
+async function bundledDashboards() {
+  const bundled: Array<{ label: string; version: string; revision: string }> = []
+  for (const build of supportedBuilds()) {
+    const directory = await source(build.sha), pin = `${directory}/ios/dashboard-revision`
+    if (!existsSync(pin)) continue
+    const project = readFileSync(`${directory}/ios/project.yml`, 'utf8')
+    // XcodeGen takes a build setting quoted or bare: build 78 writes `CURRENT_PROJECT_VERSION: 78`.
+    const setting = (name: string) => {
+      const value = new RegExp(`^ +${name}: "?([^"\\s]+)"?$`, 'm').exec(project)?.[1]
+      if (!value) throw new Error(`iOS ${build.label} ios/project.yml has no ${name}`)
+      return value
+    }
+    bundled.push({ label: build.label, version: `${setting('MARKETING_VERSION')} (${setting('CURRENT_PROJECT_VERSION')})`, revision: readFileSync(pin, 'utf8').trim() })
+  }
+  return bundled
+}
+
+async function bundledSchemas(revision: string) {
+  const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
+  if (!existsSync(`${directory}/shared/today-screen.ts`)) await checkout(directory, dashboardRepository, revision)
+  const [today, form, viewport, capabilities] = await Promise.all(['today-screen', 'task-form', 'home-calendar-viewport', 'calendar-capabilities'].map(name => import(`${directory}/shared/${name}.ts`)))
+  // A renderer keeps the icons it draws keyed by the names a document sends: in its layout, or in the files later ones moved them to.
+  const icons = new Set(['Layout.tsx', 'icons.ts', 'pictures.ts'].map(name => `${directory}/apps/dashboard/src/${name}`).filter(existsSync)
+    .flatMap(path => [...readFileSync(path, 'utf8').matchAll(/'(i-lucide-[^']+)':/g)].map(match => match[1]!)))
+  const schemas = { today: today.todayScreenResponseSchema, form: form.taskFormSchema, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
+    search: viewport.homeCalendarBookingSearchSchema, capabilities: capabilities.calendarCapabilitiesSchema } as Record<string, { safeParse(value: unknown): { success: boolean; error?: { issues: Array<{ path: PropertyKey[]; message: string }> } } }>
+  return { schemas, icons }
+}
+
+/** The icons a Today document has its renderer draw; a menu's options name theirs for the phone's own menu. */
+function iconsDrawn(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(iconsDrawn)
+  if (!value || typeof value !== 'object') return []
+  const node = value as { kind?: unknown; icon?: unknown }
+  return [...node.kind === 'icon' ? [String(node.icon)] : [], ...Object.values(value).flatMap(iconsDrawn)]
+}
+
+/** Each route action a Today document carries, as the bundled Today follows it: an agenda reads another Today, a dialog opens its form. */
+function documentsOpened(value: unknown, found: Array<{ schema: 'today' | 'form'; endpoint: string }> = []) {
+  if (Array.isArray(value)) value.forEach(item => documentsOpened(item, found))
+  else if (value && typeof value === 'object') {
+    const action = value as { kind?: unknown; presentation?: unknown; document?: { kind?: unknown; endpoint?: unknown } }
+    if (action.kind === 'route' && typeof action.document?.endpoint === 'string') {
+      if (action.document.kind === 'agenda') found.push({ schema: 'today', endpoint: action.document.endpoint })
+      else if (action.presentation === 'dialog') found.push({ schema: 'form', endpoint: action.document.endpoint })
+    }
+    Object.values(value).forEach(item => documentsOpened(item, found))
+  }
+  return found
+}
+
+test.describe('bundled dashboards', () => {
+  test('every bundled dashboard decodes and draws Today, the forms it opens and All Homes', async () => {
+    const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
+    try {
+      expect((await api.post('/api/auth/sign-in/email', { data: contractLogin() })).status()).toBe(200)
+      const { organizations } = await (await api.get('/api/account/organizations?onboarding_status=active')).json() as { organizations: Array<{ slug: string }> }
+      const get = async (path: string, version: string) => {
+        const response = await api.get(path, { headers: { 'x-blawby-app-version': version } })
+        expect(response.status(), path).toBe(200)
+        return response.json() as Promise<unknown>
+      }
+      const rejected: string[] = []
+      const decoded = new Set<string>()
+      for (const { label, version, revision } of await bundledDashboards()) {
+        const { schemas, icons } = await bundledSchemas(revision)
+        // Today and Upcoming link back to the same agendas. Decode every link against this build’s response.
+        const responses = new Map<string, Promise<unknown>>()
+        const read = (path: string) => {
+          const response = responses.get(path) ?? get(path, version)
+          responses.set(path, response)
+          return response
+        }
+        const decode = async (schema: string, path: string, value?: unknown) => {
+          const parsed = schemas[schema]!.safeParse(value ?? await read(path))
+          decoded.add(schema)
+          if (!parsed.success) rejected.push(`iOS ${label} · ${schema} ${path}: ${parsed.error!.issues.slice(0, 4).map(issue => `${issue.path.join('.')} ${issue.message}`).join('; ')}`)
+          return parsed.success
+        }
+        const todays = [BUNDLED_TODAY[0]!, ...organizations.flatMap(({ slug }) => BUNDLED_TODAY.slice(1).map(path => `${path}&org=${encodeURIComponent(slug)}`))]
+        for (const path of todays) {
+          const document = await read(path)
+          if (!await decode('today', path, document)) continue
+          for (const icon of new Set(iconsDrawn(document)).difference(icons)) rejected.push(`iOS ${label} · today ${path}: its renderer has no ${icon}`)
+          for (const opened of documentsOpened(document)) await decode(opened.schema, opened.endpoint)
+        }
+        for (const { slug } of organizations) {
+          const path = `/api/dashboard/bookings/calendar?view=scope&org=${encodeURIComponent(slug)}`
+          const scope = await read(path) as { all_homes?: { viewport?: { endpoint: string; anchor: string }; booking_search?: { endpoint: string } }; calendar?: unknown }
+          if (!scope.all_homes) continue
+          const shown = await decode('viewport', path, scope.all_homes)
+          await decode('capabilities', path, scope.calendar)
+          if (!shown) continue
+          const { endpoint, anchor } = scope.all_homes.viewport!
+          const to = new Date(Date.parse(`${anchor}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10)
+          await decode('window', `${endpoint}&from=${anchor}&to=${to}`)
+          const [searchPath, query] = scope.all_homes.booking_search!.endpoint.split('?')
+          await decode('search', `${searchPath}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(query)), q: 'a' })}`)
+        }
+      }
+      expect(rejected).toEqual([])
+      // Every kind of document was read: a workspace with homes and a Today with an Add task dialog are in the data read.
+      expect([...decoded].sort()).toEqual(['capabilities', 'form', 'search', 'today', 'viewport', 'window'])
+    } finally { await api.dispose() }
+  })
 })
 
 for (const build of supportedBuilds()) {
   test(`iOS ${build.label} reads every screen of every workspace`, async () => {
+    const { email, password } = contractLogin()
     const directory = await source(build.sha)
     await prepareDashboard(directory)
     const result = await run('xcodebuild', [
@@ -125,14 +251,15 @@ for (const build of supportedBuilds()) {
       '-derivedDataPath', '.derived', `BLAWBY_IDENTITY_URL=${testBaseUrl()}`,
     ], {
       cwd: directory, maxBuffer: 512 * 1024 * 1024,
-      env: { ...process.env, TEST_RUNNER_CONTRACT_BASE_URL: testBaseUrl(), TEST_RUNNER_CONTRACT_EMAIL: admin.email, TEST_RUNNER_CONTRACT_PASSWORD: E2E_PASSWORD },
+      env: { ...process.env, TEST_RUNNER_CONTRACT_BASE_URL: testBaseUrl(), TEST_RUNNER_CONTRACT_EMAIL: email, TEST_RUNNER_CONTRACT_PASSWORD: password },
     }).catch((error: { stdout: string; stderr: string }) => error)
     const output = `${result.stdout}\n${result.stderr}`
     const failures = [...new Set(output.split('\n').filter(line => line.startsWith('CONTRACT-FAILURE\t')))]
       .map(line => line.split('\t').slice(1)).map(([workspace, screen, reason]) => `iOS ${build.label} · ${workspace} · ${screen}: ${reason}`)
     expect(failures).toEqual([])
-    // No named failure and no success means the build or the Simulator itself failed.
-    expect(output.split('\n').filter(line => /error:|\*\* TEST FAILED \*\*|\*\* BUILD FAILED \*\*/.test(line)).slice(0, 40), `xcodebuild for iOS ${build.label}`).toEqual([])
+    // No named failure and no success means the build or the Simulator itself failed. A diagnostic starts its line or follows its
+    // file with `error:`; the running app's own log says `StoreKitServiceError(error: …)` on a passing Simulator.
+    expect(output.split('\n').filter(line => /(?:^|: )(?:fatal )?error:|\*\* TEST FAILED \*\*|\*\* BUILD FAILED \*\*/.test(line)).slice(0, 40), `xcodebuild for iOS ${build.label}`).toEqual([])
     expect(output).toContain('** TEST SUCCEEDED **')
   })
 }

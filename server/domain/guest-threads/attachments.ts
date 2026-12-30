@@ -3,7 +3,7 @@ import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, t
 import { buildMediaPlacementInsertQuery, deleteMediaAsset } from '~/server/utils/media-asset-manager'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
 import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
-import { mediaLinks, type MediaLinkEnv as PhotoLinkEnv } from '~/server/utils/private-media'
+import { mediaLinks, privatePhotoPreviewLink, type MediaLinkEnv as PhotoLinkEnv } from '~/server/utils/private-media'
 import type { InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './types'
 
@@ -34,7 +34,6 @@ export function assertMessagePhotos(photos: MessagePhoto[], max = MAX_MESSAGE_PH
 }
 // Photos, not drawings: an SVG is a document, and nobody sends one as a photo.
 const MESSAGE_PHOTO_TYPES = new Set([...RESOLVED_MEDIA_IMAGE_TYPES].filter(type => type !== 'image/svg+xml'))
-
 /** A photo a message cannot carry. The message is the one the sender reads. */
 export class MessagePhotoRejection extends Error {}
 
@@ -129,12 +128,15 @@ export async function uploadMessagePhotos(
   uploader: Uploader,
   /** A turnover checklist's message carries one photo per item besides its note's. */
   max = MAX_MESSAGE_PHOTOS,
+  provider?: UploadResolvedMediaInput['provider'],
 ): Promise<string[]> {
   const checked = assertMessagePhotos(photos, max)
 
   const assetIds: string[] = []
+  let filename: string | undefined
   try {
     for (const photo of checked) {
+      filename = photo.filename
       const uploaded = await uploadResolvedMediaToAssetStore({
         db, env, organizationId,
         ...uploader,
@@ -142,6 +144,7 @@ export async function uploadMessagePhotos(
         contentType: photo.contentType,
         filename: photo.filename,
         kind: 'image',
+        provider,
         fileSize: photo.bytes.byteLength,
         placement: MESSAGE_PHOTOS,
       })
@@ -149,6 +152,7 @@ export async function uploadMessagePhotos(
     }
   } catch (error) {
     await discardMessagePhotos(db, env, organizationId, assetIds, uploader.userId, error)
+    if (provider === 'cloudflare_r2' && filename) throw new MessagePhotoRejection(`${filename} could not be saved. Try again.`, { cause: error })
     throw error
   }
   return assetIds
@@ -201,6 +205,7 @@ export interface MessagePhotoRow {
   alt_text: string | null
   width: number | null
   height: number | null
+  mime_type?: string | null
 }
 
 export function messagePhotoRowsSql(scope: string, from = '', columns = '', order = 'mp.owner_id, mp.sort_order') {
@@ -295,13 +300,15 @@ export async function messagePhotoLinks(env: PhotoLinkEnv, row: MessagePhotoRow)
   return await mediaLinks(env, row, MESSAGE_PHOTOS)
 }
 
-export async function groupMessagePhotos(env: PhotoLinkEnv, rows: MessagePhotoRow[]): Promise<Map<string, GuestThreadEntryAttachmentViewModel[]>> {
+export async function groupMessagePhotos(env: PhotoLinkEnv, rows: MessagePhotoRow[], hasTaskOutcome?: (ownerId: string) => boolean): Promise<Map<string, GuestThreadEntryAttachmentViewModel[]>> {
   const photos = new Map<string, GuestThreadEntryAttachmentViewModel[]>()
-  const linked = await Promise.all(rows.map(row => messagePhotoLinks(env, row)))
+  const linked = await Promise.all(rows.map(row => Promise.all([
+    messagePhotoLinks(env, row), hasTaskOutcome?.(row.owner_id) ? privatePhotoPreviewLink(env, row) : undefined,
+  ])))
   rows.forEach((row, index) => {
-    const links = linked[index]!
+    const [links, previewUrl] = linked[index]!
     const list = photos.get(row.owner_id) ?? []
-    list.push({ id: row.id, url: links.url, thumbnailUrl: links.thumbnail_url ?? links.url, alt: row.alt_text, width: row.width, height: row.height })
+    list.push({ id: row.id, url: links.url, thumbnailUrl: links.thumbnail_url ?? links.url, ...(previewUrl ? { previewUrl } : {}), alt: row.alt_text, width: row.width, height: row.height })
     photos.set(row.owner_id, list)
   })
   return photos

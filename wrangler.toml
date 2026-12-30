@@ -13,7 +13,7 @@ minify = true
 # failed. Minification keeps function names, which is what stack traces read.
 upload_source_maps = false
 
-# The Worker's platform locale catalogs are uploaded as bytes.
+# The locale catalogs are uploaded beside the script as bytes (shared/platform-catalogs.workerd.ts).
 [[rules]]
 type = "Data"
 globs = ["**/i18n/catalogs/*.json"]
@@ -24,7 +24,7 @@ fallthrough = false
 # visitor paid 8-27 trans-continental hops per page. Run next to the database.
 [placement]
 mode = "targeted"
-region = "aws:us-west-2"
+region = "gcp:us-west2"
 
 [assets]
 directory = ".output/public"
@@ -64,7 +64,7 @@ zone_name = "blawby.com"
 
 [vars]
 # Empty disables the iOS minimum. Otherwise: marketing version (build), e.g. "1.8.7 (51)".
-IOS_MINIMUM_VERSION = "1.9.2 (65)"
+IOS_MINIMUM_VERSION = "1.9.4 (68)"
 STRIPE_BILLING_METER_MIGRATION = "true"
 # Sign in with Apple audience: the native app's bundle id.
 APPLE_APP_BUNDLE_ID = "com.krabiclaw.app"
@@ -126,8 +126,8 @@ MCP_DIAGNOSTICS_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v31"
-database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
+database_name = "blawby-rehearsal-v32r-d"
+database_id = "8d266f9d-71b5-4f71-b16c-696de7cdb391"
 migrations_dir = "migrations"
 remote = false
 
@@ -144,18 +144,6 @@ tag = "v2_delete_guest_thread_command"
 deleted_classes = ["GuestThreadCommandObject"]
 
 # What a write announces, delivered by Cloudflare to whatever reacts (server/events.ts). No timer looks for it.
-[[queues.producers]]
-binding = "RESERVATION_WEBHOOKS"
-queue = "blawby-reservation-webhooks"
-
-[[queues.consumers]]
-queue = "blawby-reservation-webhooks"
-# A failing endpoint retries independently of other recipients.
-max_batch_size = 1
-max_batch_timeout = 1
-max_retries = 5
-dead_letter_queue = "blawby-reservation-webhooks-dlq"
-
 [[queues.producers]]
 binding = "EVENTS"
 queue = "blawby-events"
@@ -183,6 +171,19 @@ max_batch_timeout = 1
 max_retries = 5
 max_concurrency = 1
 dead_letter_queue = "blawby-airbnb-sync-dlq"
+
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks"
+
+[[queues.consumers]]
+queue = "blawby-reservation-webhooks"
+# A failing endpoint retries independently of other recipients.
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "blawby-reservation-webhooks-dlq"
 
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
@@ -256,8 +257,8 @@ WHATSAPP_DELIVERY_MODE = "provider"
 
 [[env.dev.d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v31"
-database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
+database_name = "blawby-rehearsal-v32r-d"
+database_id = "8d266f9d-71b5-4f71-b16c-696de7cdb391"
 migrations_dir = "migrations"
 remote = false
 
@@ -276,6 +277,11 @@ queue = "blawby-events-local"
 [[env.dev.queues.producers]]
 binding = "AIRBNB_SYNC"
 queue = "blawby-airbnb-sync-local"
+
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.dev.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-local"
 
 [[env.dev.r2_buckets]]
 binding = "MEDIA_BUCKET"
@@ -307,10 +313,11 @@ routes = [
   { pattern = "*-staging.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging runs where production runs, beside the database, so its timings predict production's.
+# Staging's D1 is served from LAX (blawby-staging-v32h-c, read 2026-12-30), beside gcp:us-west2.
+# The previous database moved its primary to DEN on 2026-12-22, where no placement region runs.
 [env.staging.placement]
 mode = "targeted"
-region = "aws:us-west-2"
+region = "gcp:us-west2"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production
@@ -323,7 +330,7 @@ crons = []
 # Staging App Links for the Android development signing certificate.
 ANDROID_APP_LINKS_CERT_SHA256 = "A4:2B:C2:F4:62:88:A9:88:98:27:7E:1B:72:D5:43:25:C7:38:FD:D5:65:80:20:62:A0:13:83:99:3F:D1:27:7D"
 # Empty disables the iOS minimum. Otherwise: marketing version (build), e.g. "1.8.7 (51)".
-IOS_MINIMUM_VERSION = "1.9.2 (65)"
+IOS_MINIMUM_VERSION = "1.9.4 (68)"
 STRIPE_BILLING_METER_MIGRATION = "true"
 # Channex staging, where the Airbnb test accounts live. CHANNEX_API_KEY is a secret.
 CHANNEX_BASE_URL = "https://staging.channex.io/api/v1"
@@ -364,8 +371,8 @@ E2E_ALLOW_DEV_ROUTES = "true"
 
 [[env.staging.d1_databases]]
 binding = "DB"
-database_name = "blawby-staging-v31"
-database_id = "2e855e0e-19c4-45ec-bfb7-d7e50e591588"
+database_name = "blawby-staging-v32h-c"
+database_id = "30168512-2e32-4450-ade4-86d32bb0bd8c"
 migrations_dir = "migrations"
 remote = false
 
@@ -382,18 +389,6 @@ tag = "v2_delete_guest_thread_command"
 deleted_classes = ["GuestThreadCommandObject"]
 
 # What a write announces, delivered by Cloudflare to whatever reacts (server/events.ts). No timer looks for it.
-[[env.staging.queues.producers]]
-binding = "RESERVATION_WEBHOOKS"
-queue = "blawby-reservation-webhooks-staging"
-
-[[env.staging.queues.consumers]]
-queue = "blawby-reservation-webhooks-staging"
-# A failing endpoint retries independently of other recipients.
-max_batch_size = 1
-max_batch_timeout = 1
-max_retries = 5
-dead_letter_queue = "blawby-reservation-webhooks-staging-dlq"
-
 [[env.staging.queues.producers]]
 binding = "EVENTS"
 queue = "blawby-events-staging"
@@ -421,6 +416,19 @@ max_batch_timeout = 1
 max_retries = 5
 max_concurrency = 1
 dead_letter_queue = "blawby-airbnb-sync-staging-dlq"
+
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.staging.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-staging"
+
+[[env.staging.queues.consumers]]
+queue = "blawby-reservation-webhooks-staging"
+# A failing endpoint retries independently of other recipients.
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "blawby-reservation-webhooks-staging-dlq"
 
 [[env.staging.r2_buckets]]
 binding = "MEDIA_BUCKET"
@@ -450,9 +458,137 @@ enabled = true
 
 [env.staging.observability.traces]
 enabled = true
+head_sampling_rate = 0.05
 
 # Built local Worker used by Playwright. It shares the local D1/KV identities
 # prepared by e2e:local:prepare and has its own in-process Durable Object.
+# A second staging Worker for the Expo migration (#2296): screenshots and correctness checks run here while timing A/Bs hold `staging`.
+# It reads staging's database, buckets and cache, sends to staging's queues without consuming them, and is deleted when that work ends.
+[env.staging2]
+name = "blawby-staging2"
+routes = [
+  { pattern = "staging2.blawby.com/*", zone_name = "blawby.com" },
+  { pattern = "*-staging2.blawby.com/*", zone_name = "blawby.com" }
+]
+
+# Staging's D1 is served from LAX (blawby-staging-v32h-c, read 2026-12-30), beside gcp:us-west2.
+# The previous database moved its primary to DEN on 2026-12-22, where no placement region runs.
+[env.staging2.placement]
+mode = "targeted"
+region = "gcp:us-west2"
+
+# Top-level [triggers] crons are inherited by named environments unless
+# overridden. Scheduled tasks never run against staging's copy of production
+# data: scanning a growing, never-cleaned non-production database every few
+# minutes once drove a 93B-row D1 billing spike.
+[env.staging2.triggers]
+crons = []
+
+[env.staging2.vars]
+# Staging App Links for the Android development signing certificate.
+ANDROID_APP_LINKS_CERT_SHA256 = "A4:2B:C2:F4:62:88:A9:88:98:27:7E:1B:72:D5:43:25:C7:38:FD:D5:65:80:20:62:A0:13:83:99:3F:D1:27:7D"
+# Empty disables the iOS minimum. Otherwise: marketing version (build), e.g. "1.8.7 (51)".
+IOS_MINIMUM_VERSION = "1.9.4 (68)"
+STRIPE_BILLING_METER_MIGRATION = "true"
+# Channex staging, where the Airbnb test accounts live. CHANNEX_API_KEY is a secret.
+CHANNEX_BASE_URL = "https://staging.channex.io/api/v1"
+# Sign in with Apple audience: the native app's bundle id.
+APPLE_APP_BUNDLE_ID = "com.krabiclaw.app"
+APPLE_SERVICES_ID = "com.krabiclaw.web"
+# Google Sign-In audience for the iPhone app: its iOS OAuth client (public, not a secret).
+GOOGLE_IOS_CLIENT_ID = "799728932262-q966lhbncjn84gt85fgbscki6t9ruvpg.apps.googleusercontent.com"
+# APNs token authentication (APNS_PRIVATE_KEY is a secret: yarn wrangler secret put APNS_PRIVATE_KEY).
+APNS_KEY_ID = "M6MMSR6BM3"
+APNS_TEAM_ID = "WDXU8XZ7J6"
+APNS_BUNDLE_ID = "com.krabiclaw.app"
+# Web push (VAPID). The public key is what browsers subscribe with; VAPID_PRIVATE_KEY is its secret.
+NUXT_PUBLIC_VAPID_PUBLIC_KEY = "BK_xrjKKq-juVkp961DdsBtXYnf38NvPsSHUN0gESru1OCtvWjXukSFzDZTY2qDIV4RtDpl4_qvoNfcc0fwaMTo"
+# Staging shares production's custom-hostname zone, so it may only create,
+# check or delete hostnames under this test suffix; every customer hostname
+# is refused in code before Cloudflare is called.
+CF_CUSTOM_HOSTNAMES_ZONE_ID = "cdde6f2a8040e76dd081c08c18ad41dd"
+CF_CUSTOM_HOSTNAMES_TEST_SUFFIX = "blawby-staging-test.paulchrisluke.com"
+CF_SAAS_CNAME_TARGET = "customers.blawby.com"
+BETTER_AUTH_URL = "https://staging2.blawby.com"
+NUXT_PUBLIC_PLATFORM_DOMAIN = "https://staging2.blawby.com"
+MEDIA_BASE_URL = "https://staging2.blawby.com/__media"
+NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN = "https://blawby.com"
+NUXT_PUBLIC_APP_NAME = "Blawby"
+NUXT_PUBLIC_SITE_URL = "https://staging2.blawby.com"
+NUXT_PUBLIC_HELP_URL = "https://staging2.blawby.com/help"
+NUXT_PUBLIC_WHATSAPP_NUMBER = "16197200000"
+# Staging runs on a copy of production's rows and has no Zaraz zone of its own;
+# reconciling would rewrite production's tags. Production leaves this unset.
+ZARAZ_ANALYTICS = "absent"
+EMAIL_DELIVERY_MODE = "log_only"
+EMAIL_FROM = "Blawby <hello@blawby.com>"
+EMAIL_REPLY_DOMAIN = "reply.blawby.com"
+WHATSAPP_DELIVERY_MODE = "log_only"
+E2E_ALLOW_DEV_ROUTES = "true"
+# E2E_DEV_ROUTE_SECRET is pushed via `wrangler secret put` in ci.yml, not a plaintext var here.
+
+[[env.staging2.d1_databases]]
+binding = "DB"
+database_name = "blawby-staging-v32h-c"
+database_id = "30168512-2e32-4450-ade4-86d32bb0bd8c"
+migrations_dir = "migrations"
+remote = false
+
+[[env.staging2.durable_objects.bindings]]
+name = "GUEST_INBOX_HUBS"
+class_name = "GuestInboxHubObject"
+
+[[env.staging2.migrations]]
+tag = "v1_guest_inbox_hub"
+new_sqlite_classes = ["GuestInboxHubObject"]
+
+# What a write announces, delivered by Cloudflare to whatever reacts (server/events.ts). No timer looks for it.
+[[env.staging2.queues.producers]]
+binding = "EVENTS"
+queue = "blawby-events-staging"
+
+[[env.staging2.queues.producers]]
+binding = "AIRBNB_SYNC"
+queue = "blawby-airbnb-sync-staging"
+
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.staging2.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-staging"
+
+[[env.staging2.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "blawby-media-staging"
+remote = false
+
+[[env.staging2.r2_buckets]]
+# A private slot's files (shared/media-placement-contract.ts): no public domain; read only through /api/media.
+binding = "PRIVATE_MEDIA_BUCKET"
+bucket_name = "blawby-media-private-staging"
+remote = false
+
+[[env.staging2.kv_namespaces]]
+binding = "ORGANIZATION_CACHE"
+id = "9e829557fd2b46dba4148f2ed27a5c0b"
+remote = false
+
+[env.staging2.ai]
+binding = "AI"
+remote = true
+
+[env.staging2.images]
+binding = "IMAGES"
+
+[env.staging2.observability]
+enabled = true
+
+[env.staging2.observability.traces]
+enabled = true
+head_sampling_rate = 0.05
+
+# Built local Worker used by Playwright. It shares the local D1/KV identities
+# prepared by e2e:local:prepare and has its own in-process Durable Object.
+
 [env.e2e]
 routes = []
 
@@ -490,8 +626,8 @@ WHATSAPP_DELIVERY_MODE = "log_only"
 
 [[env.e2e.d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v31"
-database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
+database_name = "blawby-rehearsal-v32r-d"
+database_id = "8d266f9d-71b5-4f71-b16c-696de7cdb391"
 migrations_dir = "migrations"
 remote = false
 
@@ -508,17 +644,6 @@ tag = "v2_delete_guest_thread_command"
 deleted_classes = ["GuestThreadCommandObject"]
 
 # What a write announces, delivered by Cloudflare to whatever reacts (server/events.ts). No timer looks for it.
-[[env.e2e.queues.producers]]
-binding = "RESERVATION_WEBHOOKS"
-queue = "blawby-reservation-webhooks-local"
-
-[[env.e2e.queues.consumers]]
-queue = "blawby-reservation-webhooks-local"
-# A failing endpoint retries independently of other recipients.
-max_batch_size = 1
-max_batch_timeout = 1
-max_retries = 5
-
 [[env.e2e.queues.producers]]
 binding = "EVENTS"
 queue = "blawby-events-local"
@@ -541,6 +666,18 @@ max_batch_size = 10
 max_batch_timeout = 1
 max_retries = 5
 max_concurrency = 1
+
+# Reservation events for a workspace's own endpoints (server/domain/reservation-webhooks.ts).
+[[env.e2e.queues.producers]]
+binding = "RESERVATION_WEBHOOKS"
+queue = "blawby-reservation-webhooks-local"
+
+[[env.e2e.queues.consumers]]
+queue = "blawby-reservation-webhooks-local"
+# A failing endpoint retries independently of other recipients.
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
 
 [[env.e2e.r2_buckets]]
 binding = "MEDIA_BUCKET"

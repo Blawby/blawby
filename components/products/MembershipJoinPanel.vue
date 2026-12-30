@@ -30,6 +30,7 @@
 <script setup lang="ts">
 import type { PublicProduct } from '~/server/types/products'
 import { membershipPrice } from '~/shared/memberships'
+import { isEmailAddress } from '~/shared/email-address'
 import { formatProductMoney } from '~/utils/product-money'
 import { isRecord, publicApiMutation } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
@@ -45,7 +46,7 @@ const terms = computed(() => {
   return formatProductMoney(offer)
 })
 const guest = reactive({ name: '', email: '', phone: '' })
-const ready = computed(() => Boolean(terms.value && guest.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(guest.email.trim())))
+const ready = computed(() => Boolean(terms.value && guest.name.trim() && isEmailAddress(guest.email.trim())))
 const submitting = ref(false)
 const error = ref('')
 const requestKey = ref<string | null>(null)

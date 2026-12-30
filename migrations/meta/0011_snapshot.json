@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "094e077b-a56c-4ffd-b546-08e89bd9b3a1",
-  "prevId": "7561122c-5ecd-44d3-a3f8-50a427b89e2f",
+  "id": "2dc75803-447d-4e18-bcaa-88f1f0492b8d",
+  "prevId": "2be929f8-2049-484f-89d7-79ce66b81132",
   "tables": {
     "account": {
       "name": "account",
@@ -327,14 +327,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "own_home": {
-          "name": "own_home",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "state": {
           "name": "state",
@@ -1274,6 +1266,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "monthly_rate_minor": {
+          "name": "monthly_rate_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "deposit_minor": {
           "name": "deposit_minor",
           "type": "integer",
@@ -1357,13 +1356,6 @@
         },
         "booked_product_id": {
           "name": "booked_product_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "channel_listing_id": {
-          "name": "channel_listing_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -2040,6 +2032,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "applicant_country": {
+          "name": "applicant_country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "employment_type": {
           "name": "employment_type",
           "type": "text",
@@ -2482,7 +2481,7 @@
           "name": "product_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "conversation_id": {
@@ -2623,7 +2622,7 @@
       "checkConstraints": {
         "channel_threads_provider_check": {
           "name": "channel_threads_provider_check",
-          "value": "provider = 'channex'"
+          "value": "provider IN ('channex', 'instagram', 'facebook') AND (provider = 'channex') = (product_id IS NOT NULL) AND (provider = 'channex' OR external_booking_id IS NULL)"
         },
         "channel_threads_instants_check": {
           "name": "channel_threads_instants_check",
@@ -3609,22 +3608,20 @@
           "name": "content_documents_route_unique",
           "columns": [
             "organization_id",
-            "locale",
             "path"
           ],
           "isUnique": true,
-          "where": "row_role IN ('root','representation') AND path IS NOT NULL"
+          "where": "row_role = 'root' AND path IS NOT NULL"
         },
         "content_documents_slug_unique": {
           "name": "content_documents_slug_unique",
           "columns": [
             "organization_id",
             "kind",
-            "locale",
             "slug"
           ],
           "isUnique": true,
-          "where": "row_role IN ('root','representation') AND slug IS NOT NULL"
+          "where": "row_role = 'root' AND slug IS NOT NULL"
         },
         "content_documents_org_kind_status_idx": {
           "name": "content_documents_org_kind_status_idx",
@@ -3789,7 +3786,7 @@
         },
         "content_documents_role_check": {
           "name": "content_documents_role_check",
-          "value": "(row_role = 'root' AND root_id IS NULL AND root_role IS NULL AND locale IS NOT NULL) OR (row_role = 'representation' AND ((kind = 'resource' AND root_id IS NULL AND root_role IS NULL) OR (kind <> 'resource' AND root_id IS NOT NULL AND root_id <> id AND root_role = 'root')) AND locale IS NOT NULL AND product_id IS NULL AND location_id IS NULL AND scope_path IS NULL AND status IS NULL AND visibility IS NULL AND source IS NULL AND author_id IS NULL AND published_at IS NULL AND first_published_at IS NULL)"
+          "value": "(row_role = 'root' AND root_id IS NULL AND root_role IS NULL AND locale IS NOT NULL) OR (row_role = 'representation' AND ((kind = 'resource' AND root_id IS NULL AND root_role IS NULL) OR (kind <> 'resource' AND root_id IS NOT NULL AND root_id <> id AND root_role = 'root')) AND locale IS NOT NULL AND slug IS NULL AND path IS NULL AND product_id IS NULL AND location_id IS NULL AND scope_path IS NULL AND status IS NULL AND visibility IS NULL AND source IS NULL AND author_id IS NULL AND published_at IS NULL AND first_published_at IS NULL)"
         },
         "content_documents_resource_check": {
           "name": "content_documents_resource_check",
@@ -3801,7 +3798,7 @@
         },
         "content_documents_page_copy_check": {
           "name": "content_documents_page_copy_check",
-          "value": "kind <> 'page' OR (path IS NOT NULL AND title IS NOT NULL)"
+          "value": "kind <> 'page' OR (title IS NOT NULL AND (row_role <> 'root' OR path IS NOT NULL))"
         },
         "content_documents_qa_scope_check": {
           "name": "content_documents_qa_scope_check",
@@ -5252,7 +5249,7 @@
         },
         "guest_thread_deliveries_provider_check": {
           "name": "guest_thread_deliveries_provider_check",
-          "value": "(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))"
+          "value": "(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel IN ('instagram', 'facebook') AND provider = 'meta') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))"
         }
       }
     },
@@ -6440,6 +6437,224 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "member_busy_calendars": {
+      "name": "member_busy_calendars",
+      "columns": {
+        "member_id": {
+          "name": "member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "calendar_id": {
+          "name": "calendar_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "channel_token": {
+          "name": "channel_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "resource_id": {
+          "name": "resource_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "channel_expires_at": {
+          "name": "channel_expires_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sync_token": {
+          "name": "sync_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "pulled_at": {
+          "name": "pulled_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "member_busy_calendars_channel_id_unique": {
+          "name": "member_busy_calendars_channel_id_unique",
+          "columns": [
+            "channel_id"
+          ],
+          "isUnique": true
+        },
+        "member_busy_calendars_org_idx": {
+          "name": "member_busy_calendars_org_idx",
+          "columns": [
+            "organization_id",
+            "channel_expires_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "member_busy_calendars_account_id_account_id_fk": {
+          "name": "member_busy_calendars_account_id_account_id_fk",
+          "tableFrom": "member_busy_calendars",
+          "tableTo": "account",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "member_busy_calendars_member_id_organization_id_member_id_organizationId_fk": {
+          "name": "member_busy_calendars_member_id_organization_id_member_id_organizationId_fk",
+          "tableFrom": "member_busy_calendars",
+          "tableTo": "member",
+          "columnsFrom": [
+            "member_id",
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id",
+            "organizationId"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "member_busy_calendars_member_id_calendar_id_pk": {
+          "columns": [
+            "member_id",
+            "calendar_id"
+          ],
+          "name": "member_busy_calendars_member_id_calendar_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "member_busy_calendars_channel_check": {
+          "name": "member_busy_calendars_channel_check",
+          "value": "(\"member_busy_calendars\".\"channel_id\" IS NULL AND \"member_busy_calendars\".\"channel_token\" IS NULL AND \"member_busy_calendars\".\"resource_id\" IS NULL AND \"member_busy_calendars\".\"channel_expires_at\" IS NULL AND \"member_busy_calendars\".\"sync_token\" IS NULL AND \"member_busy_calendars\".\"pulled_at\" IS NULL)\n  OR (\"member_busy_calendars\".\"channel_id\" IS NOT NULL AND \"member_busy_calendars\".\"channel_token\" IS NOT NULL AND \"member_busy_calendars\".\"resource_id\" IS NOT NULL AND \"member_busy_calendars\".\"channel_expires_at\" IS NOT NULL AND \"member_busy_calendars\".\"sync_token\" IS NOT NULL AND \"member_busy_calendars\".\"pulled_at\" IS NOT NULL)"
+        }
+      }
+    },
+    "member_busy_times": {
+      "name": "member_busy_times",
+      "columns": {
+        "member_id": {
+          "name": "member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "calendar_id": {
+          "name": "calendar_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "member_busy_times_span_idx": {
+          "name": "member_busy_times_span_idx",
+          "columns": [
+            "member_id",
+            "starts_at",
+            "ends_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "member_busy_times_member_id_calendar_id_member_busy_calendars_member_id_calendar_id_fk": {
+          "name": "member_busy_times_member_id_calendar_id_member_busy_calendars_member_id_calendar_id_fk",
+          "tableFrom": "member_busy_times",
+          "tableTo": "member_busy_calendars",
+          "columnsFrom": [
+            "member_id",
+            "calendar_id"
+          ],
+          "columnsTo": [
+            "member_id",
+            "calendar_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "member_busy_times_member_id_calendar_id_event_id_pk": {
+          "columns": [
+            "member_id",
+            "calendar_id",
+            "event_id"
+          ],
+          "name": "member_busy_times_member_id_calendar_id_event_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "member_scheduling": {
       "name": "member_scheduling",
       "columns": {
@@ -6506,21 +6721,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "calendar_account_id": {
-          "name": "calendar_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "calendar_ids_json": {
-          "name": "calendar_ids_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
         },
         "updated_at": {
           "name": "updated_at",
@@ -6686,7 +6886,7 @@
         },
         "message_templates_schedule_check": {
           "name": "message_templates_schedule_check",
-          "value": "(schedule_json IS NULL AND schedule_enabled_at IS NULL) OR (schedule_json IS NOT NULL AND schedule_enabled_at IS NOT NULL AND json_valid(schedule_json) AND json_type(schedule_json) IS 'object' AND json_type(schedule_json, '$.product_ids') IS 'array' AND json_array_length(schedule_json, '$.product_ids') BETWEEN 1 AND 100 AND ((json_extract(schedule_json, '$.trigger') = 'booking_received' AND json_extract(schedule_json, '$.delay_minutes') = 5) OR (json_extract(schedule_json, '$.trigger') IN ('check_in', 'check_out') AND ((json_type(schedule_json, '$.offset_hours') IS NULL AND json_type(schedule_json, '$.offset_days') IS 'integer' AND json_extract(schedule_json, '$.offset_days') BETWEEN -7 AND 7 AND json_extract(schedule_json, '$.local_time') GLOB '[0-2][0-9]:[0-5][0-9]' AND json_extract(schedule_json, '$.local_time') < '24:00') OR (json_type(schedule_json, '$.offset_days') IS NULL AND json_type(schedule_json, '$.local_time') IS NULL AND json_type(schedule_json, '$.offset_hours') IS 'integer' AND json_extract(schedule_json, '$.offset_hours') BETWEEN -72 AND 72))))) IS TRUE"
+          "value": "(schedule_json IS NULL AND schedule_enabled_at IS NULL) OR (schedule_json IS NOT NULL AND schedule_enabled_at IS NOT NULL AND json_valid(schedule_json) AND json_type(schedule_json) IS 'object' AND json_type(schedule_json, '$.product_ids') IS 'array' AND json_array_length(schedule_json, '$.product_ids') BETWEEN 1 AND 100 AND ((json_extract(schedule_json, '$.trigger') = 'booking_received' AND json_type(schedule_json, '$.delay_minutes') IN ('integer', 'real') AND json_extract(schedule_json, '$.delay_minutes') IN (0, 1, 5) AND json_type(schedule_json, '$.send_if_booked_late') IS NULL) OR (json_extract(schedule_json, '$.trigger') IN ('check_in', 'check_out') AND (json_type(schedule_json, '$.send_if_booked_late') IS NULL OR (json_extract(schedule_json, '$.trigger') = 'check_in' AND json_type(schedule_json, '$.send_if_booked_late') IS 'true')) AND ((json_type(schedule_json, '$.offset_hours') IS NULL AND json_type(schedule_json, '$.offset_days') IS 'integer' AND json_extract(schedule_json, '$.offset_days') BETWEEN -365 AND 365 AND (json_type(schedule_json, '$.local_time') IS NULL OR (json_extract(schedule_json, '$.local_time') GLOB '[0-2][0-9]:[0-5][0-9]' AND json_extract(schedule_json, '$.local_time') < '24:00'))) OR (json_type(schedule_json, '$.offset_days') IS NULL AND json_type(schedule_json, '$.local_time') IS NULL AND json_type(schedule_json, '$.offset_hours') IS 'integer' AND json_extract(schedule_json, '$.offset_hours') BETWEEN -72 AND 72))))) IS TRUE"
         },
         "message_templates_instants_check": {
           "name": "message_templates_instants_check",
@@ -11419,13 +11619,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "rate_plan_id": {
-          "name": "rate_plan_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "import_stage": {
           "name": "import_stage",
           "type": "text",
@@ -11454,20 +11647,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "price_adjustment_type": {
-          "name": "price_adjustment_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "price_adjustment": {
-          "name": "price_adjustment",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",
@@ -11501,14 +11680,6 @@
             "channel_id"
           ],
           "isUnique": false
-        },
-        "product_airbnb_listings_rate_plan_unique": {
-          "name": "product_airbnb_listings_rate_plan_unique",
-          "columns": [
-            "rate_plan_id"
-          ],
-          "isUnique": true,
-          "where": "rate_plan_id IS NOT NULL"
         }
       },
       "foreignKeys": {
@@ -11991,6 +12162,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "non_refundable_option": {
+          "name": "non_refundable_option",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -14077,6 +14256,13 @@
           "autoincrement": false,
           "default": true
         },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "order_url": {
           "name": "order_url",
           "type": "text",
@@ -15916,6 +16102,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "held_order": {
+          "name": "held_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -15923,7 +16116,8 @@
           "name": "stay_nights_home_date_idx",
           "columns": [
             "product_id",
-            "date"
+            "date",
+            "booking_id"
           ],
           "isUnique": false
         }
@@ -15948,12 +16142,10 @@
           "tableTo": "bookings",
           "columnsFrom": [
             "organization_id",
-            "product_id",
             "booking_id"
           ],
           "columnsTo": [
             "organization_id",
-            "product_id",
             "id"
           ],
           "onDelete": "cascade",
@@ -17643,11 +17835,18 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "held_order": {
+          "name": "held_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         }
       },
       "name": "occupied_stay_nights",
       "isExisting": false,
-      "definition": "\n  SELECT n.organization_id, n.product_id, n.date, n.booking_id FROM stay_nights n\n  UNION ALL\n  SELECT n.organization_id, b.booked_product_id, n.date, n.booking_id FROM bookings b\n  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id\n  WHERE b.status = 'confirmed' AND b.booked_product_id IS NOT NULL AND b.booked_product_id <> n.product_id\n"
+      "definition": "\n  SELECT n.organization_id, n.product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, (SELECT CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)\n      FROM bookings b WHERE b.organization_id = n.organization_id AND b.id = n.booking_id)) AS held_order\n  FROM stay_nights n\n  UNION ALL\n  SELECT n.organization_id, b.booked_product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order FROM bookings b\n  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id\n  WHERE b.status = 'confirmed' AND b.booked_product_id IS NOT NULL AND b.booked_product_id <> n.product_id\n"
     },
     "search_character_folds": {
       "columns": {

@@ -1,29 +1,8 @@
-import type { H3Event } from 'h3'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
-import { cloudflareEnv } from '~/server/utils/api-response'
-import { getAuthSession, type CloudflareEnv } from '~/server/utils/auth'
-import { getOrganizationBillingStatus } from '~/server/utils/billing'
-import { resolveRequestedOrganization } from '~/server/utils/dashboard-context'
-import { createStripeClient } from '~/server/utils/stripe-client'
+import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsStripe } from '~/server/utils/stripe-connect'
-
-/**
- * Whose cards a business's Payments page shows: the operating customer Better
- * Auth's Stripe plugin keeps for its subscription, managed by its owners and admins.
- */
-export async function resolveBillingCustomer(event: H3Event, organizationId: string) {
-  const env = cloudflareEnv(event)
-  const session = await getAuthSession(event, env)
-  if (!session?.user?.id) throw new HTTPError({ statusCode: 401, statusMessage: 'Authentication required', data: { code: 'AUTHENTICATION_REQUIRED', field: 'session' } })
-  if (!env.STRIPE_SECRET_KEY) throw new HTTPError({ statusCode: 503, statusMessage: 'Stripe is not configured', data: { code: 'BILLING_NOT_CONFIGURED', field: 'stripe' } })
-  const organization = await resolveRequestedOrganization(event, env.DB, session.user.id, { explicitOrganizationId: organizationId })
-  if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'No organization found', data: { code: 'ORGANIZATION_REQUIRED', field: 'organizationId' } })
-  if (organization.role !== 'owner' && organization.role !== 'admin') throw new HTTPError({ statusCode: 403, statusMessage: 'Only owners and admins manage billing', data: { code: 'BILLING_FORBIDDEN', field: 'role' } })
-  const billing = await getOrganizationBillingStatus(env, env.DB, organization.id)
-  return { stripe: createStripeClient(env.STRIPE_SECRET_KEY), customerId: billing.stripeCustomerId ?? null, label: organization.name }
-}
 
 export interface PaymentMethodRow { id: string; brand: string; last4: string; exp_month: number; exp_year: number; default: boolean }
 

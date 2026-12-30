@@ -1,12 +1,19 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { isStayAmenity, type StayAmenity } from './stay-listing'
 import { isStayRoomAccessibility, stayRoomAccessibilityFeatures, type StayRoomAccessibility } from './stay-accessibility'
 
 const PHOTO_ARTWORK = '/images/empty-states/photos.webp'
 
+/** The photo tour's outstanding edits, in the order a manager can take them. */
+export function stayPhotoTourTasks(rooms: readonly StayPhotoRoom[], photoCount: number): string[] {
+  if (!photoCount) return ['add']
+  if (!rooms.length) return ['rooms/add']
+  return rooms.filter(room => !room.photo_ids.length).map(room => `rooms/${encodeURIComponent(room.id)}/add`)
+}
+
 /** Authored rooms and spaces in a home's photo tour. Their existence implies no capacity or amenities. */
-export const stayPhotoRoomTypes = useMemoize((locale: string = 'en') => ({
+export const stayPhotoRoomTypes = memoize((locale: string = 'en') => ({
   art_studio: { label: platformText(locale, 'stay.photo_room_types.art_studio'), artwork: PHOTO_ARTWORK },
   backyard: { label: platformText(locale, 'stay.photo_room_types.backyard'), artwork: PHOTO_ARTWORK },
   balcony: { label: platformText(locale, 'stay.photo_room_types.balcony'), artwork: PHOTO_ARTWORK },
@@ -51,7 +58,7 @@ export const stayPhotoRoomTypes = useMemoize((locale: string = 'en') => ({
 
 export type StayPhotoRoomType = keyof ReturnType<typeof stayPhotoRoomTypes>
 
-export const stayBedTypes = useMemoize((locale: string = 'en') => ({
+export const stayBedTypes = memoize((locale: string = 'en') => ({
   single: { label: platformText(locale, 'cms_metadata.registry.single_8888a0'), icon: 'i-lucide-bed-single' },
   double: { label: platformText(locale, 'cms_metadata.registry.double_529441'), icon: 'i-lucide-bed-double' },
   queen: { label: platformText(locale, 'cms_metadata.registry.queen_153f6e'), icon: 'i-lucide-bed-double' },

@@ -2,6 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
+import { executeBatch } from '../../server/db/index.ts'
 import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { appendMessage, markConversationRead, markConversationUnread, type ConversationRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
@@ -12,9 +13,9 @@ import { claimSessionCapacity } from '../../server/utils/availability.ts'
 import { buildReplyToAddress, parseReplyToAddress } from '../../server/utils/reply-address.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
-import { archiveConversation, listConversations, readGuestInbox, readGuestUnreadCount, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
+import { archiveConversation, listConversations, prepareUnreadMailboxes, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
-import { joinedMemberPrincipal, listOrganizationNotificationMembers } from '../../server/utils/member-access.ts'
+import { joinedMemberPrincipal, listOrganizationNotificationMembers, withViewer } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
 
 // Unread is one statement (conversations.ts unreadSql): a message from someone
@@ -24,6 +25,12 @@ import { applySchema } from './support/schema.ts'
 
 const ORG = 'org', OWNER = 'owner', CLEANER = 'cleaner', GUEST = 'guest', ADMIN = 'admin', SUCCESSOR = 'successor'
 const NOW = '2026-11-01T00:00:00.000Z'
+
+async function mailboxes(db: D1Database, userId: string) {
+  const plan = prepareUnreadMailboxes()
+  const viewer = { query: 'SELECT ? AS user_id', params: [userId] }
+  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))))
+}
 
 test('unread is a message from someone else after your read position, the same count everywhere, for guest and team conversations alike', { timeout: 120_000 }, async () => {
   const runtime = new Miniflare({ workers: [{ config: {
@@ -51,7 +58,7 @@ test('unread is a message from someone else after your read position, the same c
       const inbox = await readGuestInbox(db, { userId, mailbox: 'current' })
       const unread = inbox.threads.filter(row => row.unread).length
       assert.equal(inbox.has_unread, unread > 0, 'the dot is the rows marked unread')
-      assert.equal(await readGuestUnreadCount(db, userId), unread, 'the older iOS count uses the same unread rows')
+      assert.deepEqual(await mailboxes(db, userId), { account_has_unread: unread > 0, organizations: [], badge_count: unread })
       return unread
     }
     /** Every surface's reading of one person's unread state, which must agree. */
@@ -65,6 +72,9 @@ test('unread is a message from someone else after your read position, the same c
       assert.deepEqual(inbox.threads.filter(row => row.unread).map(row => row.id), unread, 'the inbox response lists the same rows')
       assert.equal(inbox.has_unread, unread.length > 0, 'the dot is the rows marked unread')
       assert.equal(badge, unread.length, 'the app badge counts the same rows')
+      assert.deepEqual(await mailboxes(db, userId), {
+        account_has_unread: false, organizations: [{ organization_id: ORG, has_unread: unread.length > 0 }], badge_count: badge,
+      })
       return unread.sort()
     }
 
@@ -80,7 +90,7 @@ test('unread is a message from someone else after your read position, the same c
     assert.deepEqual(await surfaces(OWNER), [])
 
     // Blawby's messages count as unread: an event in the conversation (here a payment) is unread to the business and the guest.
-    await appendMessage(db, { conversationId: 'booking-conversation', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: 'Payment received' })
+    await appendMessage(db, { conversationId: 'booking-conversation', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, eventName: 'payment.payment_captured', body: 'Payment received', payload: { amount: 10000, currency: 'USD' } })
     assert.deepEqual(await surfaces(OWNER), ['booking-conversation'])
     assert.equal(await guestUnread(GUEST), 1)
     // A business reply is the guest's to read; the member who wrote it has read it.
@@ -124,8 +134,11 @@ test('unread is a message from someone else after your read position, the same c
       loadConversationPage(db, env, { userId, conversationId }, { before: null, limit: 40 })
     const guestThreads = async (userId: string, mailbox: 'current' | 'past' = 'current') =>
       (await readWorkspaceInbox(db, ORG, { userId, mailbox, kind: 'guest' }, new Date('2026-12-03T00:00:00.000Z'))).threads.map(row => row.id).sort()
+    const bookingLinks = async (userId: string, conversationId: string) =>
+      (await readWorkspaceInbox(db, ORG, { userId, conversationIds: [conversationId], includeReservation: true })).threads.map(row => [row.id, row.booking_id])
     const adminThread = { organizationId: ORG, conversationId: 'booking-conversation', userId: ADMIN }
     assert.deepEqual(await surfaces(ADMIN), ['booking-conversation'], 'admin sees a guest thread without an assigned role or seat')
+    assert.deepEqual(await bookingLinks(ADMIN, adminThread.conversationId), [[adminThread.conversationId, 'booking']])
     const history = await transcript(ADMIN, adminThread.conversationId)
     assert.equal(history.viewer_role, 'member')
     assert(history.entries.some(entry => entry.type === 'message' && entry.body === 'See you then'))
@@ -174,6 +187,8 @@ test('unread is a message from someone else after your read position, the same c
     assert.deepEqual(await guestThreads(ADMIN), assigned)
     assert.deepEqual(await guestThreads(SUCCESSOR), assigned)
     assert.deepEqual(await guestThreads(CLEANER), ['home-conversation'], 'an independent host grant survives reassignment of that home')
+    assert.deepEqual(await bookingLinks(SUCCESSOR, 'home-conversation'), [['home-conversation', 'home-booking']])
+    assert.deepEqual(await bookingLinks(CLEANER, 'home-conversation'), [['home-conversation', undefined]])
     assert.equal((await transcript(CLEANER, 'home-conversation')).viewer_role, 'member')
     await assert.rejects(transcript(CLEANER, 'booking-conversation'), { statusCode: 404 })
     await assert.rejects(markConversationRead(db, { ...adminThread, userId: CLEANER }), { statusCode: 404 })
@@ -257,6 +272,7 @@ test('a class date is one conversation: the host writes once to everyone booked,
     assert.equal((await listed(OWNER))[0], session.id)
     for (const guest of [ANA, BEN]) {
       assert.equal((await guestListed(guest))[0], session.id, 'the newest conversation in each guest’s inbox')
+      assert.equal((await mailboxes(db, guest)).badge_count, 1, 'the booking gives the guest one unread session conversation')
       const page = await loadConversationPage(db, env, { userId: guest, conversationId: session.id }, { before: null, limit: 40 })
       assert.equal(page.viewer_role, 'guest')
       assert.equal(page.conversation.title, 'Pizza Night')
@@ -304,6 +320,7 @@ test('a class date is one conversation: the host writes once to everyone booked,
     await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ?").bind(NOW, benBooking).run()
     await assert.rejects(loadConversationPage(db, env, { userId: BEN, conversationId: session.id }, { before: null, limit: 40 }), { statusCode: 404 })
     assert.equal((await guestListed(BEN)).includes(session.id), false)
+    assert.equal((await mailboxes(db, BEN)).badge_count, 0, 'the cancelled booking no longer gives access to the unread session')
     const later = await write({ userId: OWNER, role: 'member', body: 'Doors open at 5:45', key: 'session-note-2' })
     assert.deepEqual((await receipts(later.id)).map(row => row.to), [`${ANA}@guest.example`])
   } finally {

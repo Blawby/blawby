@@ -4,7 +4,6 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { getPlatformDomain, type DashboardNotificationLinkEnv } from '~/server/utils/dashboard-notification-links'
 import { hashEmail, sendEmail } from '~/server/utils/email-delivery'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { contentReportedMessage } from '~/server/notifications/events'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
 import { teamMessageRemovalQueries } from '~/server/domain/team-messages'
@@ -165,7 +164,7 @@ export async function announceContentReport(env: ContentReportEnv, db: DbClient,
     excerpt: report.excerpt,
     reviewUrl: `https://${platformDomain}/dashboard/${platform.slug}/platform-reports`,
   })
-  const email = await renderNotificationEmail(message, { platformDomain })
+  const email = await (await import('~/server/emails/render')).renderNotificationEmail(message, { platformDomain })
   const results = await Promise.all(recipients.map(to => sendEmail(env, {
     to, ...email, idempotencyKey: `content-report:${report.id}:${hashEmail(to)}`,
   })))

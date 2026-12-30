@@ -1,0 +1,1 @@
+ALTER TABLE `products` ADD `removed_at` text;

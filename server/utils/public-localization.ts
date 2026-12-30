@@ -1,3 +1,5 @@
+import { localePath } from '~/utils/tenant-locale-path'
+import { publicLocationPath } from '~/utils/product-presentation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import {
@@ -21,7 +23,6 @@ export interface StoredPublicLocalizationRow {
   resource_id: string
   locale: string
   values_json: string
-  route_path: string | null
 }
 
 export interface ExactPublicLocalization {
@@ -29,7 +30,6 @@ export interface ExactPublicLocalization {
   resourceId: string
   locale: string
   values: LocalizedValues
-  routePath: string | null
 }
 
 export async function loadExactPublicLocalizations(
@@ -47,7 +47,7 @@ export async function loadExactPublicLocalizations(
 export function publicLocalizationsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }, shell = false): BatchQuery {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   return { query: `
-    SELECT rl.resource_type, rl.resource_id, rl.locale, rl.values_json, rl.route_path, p.kind AS product_kind
+    SELECT rl.resource_type, rl.resource_id, rl.locale, rl.values_json, p.kind AS product_kind
       FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
       LEFT JOIN products p ON rl.resource_type = 'product' AND p.id = rl.resource_id AND p.organization_id = rl.organization_id
      WHERE rl.organization_id = ${organization} AND rl.locale = ${typeof locale === 'string' ? '?' : locale.sql}
@@ -61,11 +61,6 @@ export function preloadedPublicLocalizations(event: H3Event, organizationId: str
   if (stored?.organizationId === organizationId && stored.locale === locale) return stored.rows
 }
 
-function localizedSlug(routePath: string | null): string | null {
-  if (!routePath) return null
-  return routePath.split('/').filter(Boolean).at(-1) ?? null
-}
-
 export function indexStoredPublicLocalizations(
   rows: readonly StoredPublicLocalizationRow[],
 ): ExactPublicLocalization[] {
@@ -77,7 +72,6 @@ export function indexStoredPublicLocalizations(
       resourceId: row.resource_id,
       locale: row.locale,
       values: validateLocalizedValues(resourceType, parsedValues, row.product_kind),
-      routePath: row.route_path,
     }
   })
 }
@@ -143,7 +137,6 @@ export function projectExactLocalizedResource<T extends { id: string }>(
       ? [[key, { ...config, questions: localizeFormQuestions(config.questions as FormQuestion[], questionWording) }]]
       : []
   }))
-  const slug = localizedSlug(localization.routePath)
   // An address localizes the parts that are words. The ISO region code and the
   // postcode read the same in every language and are not in the translation, so
   // the translated parts sit on top of the location's own address instead of
@@ -153,11 +146,12 @@ export function projectExactLocalizedResource<T extends { id: string }>(
     ? { address: { ...canonicalAddress, ...projectedValues.address } }
     : {}
 
-  const routeFields = {
-    ...(slug && 'slug' in canonical ? { slug } : {}),
-    ...(localization.routePath && 'public_path' in canonical ? { public_path: localization.routePath } : {}),
-    ...(localization.routePath && 'canonical_url' in canonical ? { canonical_url: null } : {}),
-  }
+  // A translated location's page is its source page in the translation's language.
+  const locationSlug = resourceType === 'business_location' ? (canonical as { slug?: unknown }).slug : undefined
+  const routeFields = typeof locationSlug === 'string' ? {
+    public_path: localePath(publicLocationPath({ slug: locationSlug }), localization.locale),
+    ...('canonical_url' in canonical ? { canonical_url: null } : {}),
+  } : {}
   return {
     ...canonical,
     ...clearedValues,
@@ -184,16 +178,6 @@ export function projectExactLocalizedCollection<T extends { id: string }>(
       ? [projectExactLocalizedResource(resourceType, resource, localization)]
       : []
   })
-}
-
-export function resolveLocalizedRouteResourceId(
-  localizations: readonly ExactPublicLocalization[],
-  resourceType: LocalizedResourceType,
-  routePath: string,
-): string | null {
-  return localizations.find(localization =>
-    localization.resourceType === resourceType && localization.routePath === routePath,
-  )?.resourceId ?? null
 }
 
 export function projectLocalizedMediaAlt<T extends { asset_id: string; alt_text: string | null }>(

@@ -1,31 +1,78 @@
-import React from 'react'
-import { ActivityIndicator, Text } from 'react-native'
-import { Stack } from 'expo-router'
-import { useFonts } from 'expo-font'
-import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
-import { Jost_700Bold } from '@expo-google-fonts/jost/700Bold'
-import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular'
-import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
+import React, { useEffect, useMemo, useRef } from 'react'
+import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
+import { Stack } from 'expo-router/stack'
+import { Slot } from 'expo-router/build/views/Navigator'
+import { usePathname } from 'expo-router/build/hooks/usePathname'
+import { useLocales } from 'expo-localization'
+import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
+import { createDocuments, DashboardDocuments } from '@blawby/dashboard/native'
+import { api, useUpdateRequired } from '../src/api'
+import { reportExpoError } from '../src/error-report'
+import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
+// The browser's platform also starts the arriving screens' code as it loads, ahead of the first draw.
+import { platform } from '../src/platform'
+import { useDashboardFonts } from '../src/fonts'
+import { usePushTap } from '../src/use-push-tap'
+import { readWorkspaces } from '../src/workspace'
+import { isUnreachable } from '@blawby/dashboard/host'
+import { OfflineScreen, UpdateRequiredScreen } from '../src/AppStateScreen'
+import { dashboardPageUnavailable } from '../src/web/dashboard-page'
+
+export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
+
+const web = Platform.OS === 'web'
 
 export default function Layout() {
   const session = authClient.useSession()
-  const [fontsReady, fontError] = useFonts({
-    'Jost-600': Jost_600SemiBold, 'Jost-700': Jost_700Bold,
-    'Poppins-400': Poppins_400Regular, 'Poppins-600': Poppins_600SemiBold,
-  })
-  if (fontError) return <Text accessibilityRole="alert">{fontError.message}</Text>
-  if (session.error) return <Text accessibilityRole="alert">{session.error.message}</Text>
-  if (!fontsReady || session.isPending) return <ActivityIndicator />
+  const [fontsReady, fontError] = useDashboardFonts()
+  const dark = useColorScheme() === 'dark'
+  const firstReadFailed = Boolean(dashboardPageUnavailable(useUnstableGlobalHref())?.read_failure)
   const signedIn = Boolean(session.data)
-  return <Stack screenOptions={{ headerShown: false }}>
+  const updateRequired = useUpdateRequired()
+  const sessionRestored = useRef(false)
+  useEffect(() => {
+    if (!session.isPending) sessionRestored.current = true
+  }, [session.isPending])
+  usePushTap(session.data?.user.id, fontsReady && !session.isPending && !session.error)
+  // The browser signs in on Blawby's own sign-in page, which returns to the address it was sent from.
+  const signedOut = web && !firstReadFailed && !session.isPending && !session.error && !signedIn
+  useEffect(() => {
+    if (signedOut) window.location.assign(buildLoginUrl({ redirect: window.location.pathname + window.location.search }))
+  }, [signedOut])
+  if (fontError) throw fontError
+  if (updateRequired && fontsReady) return <UpdateRequiredScreen />
+  if (firstReadFailed) return fontsReady ? <Slot /> : <ActivityIndicator />
+  if (isUnreachable(session.error) && !session.data) return <OfflineScreen retry={session.refetch} />
+  if (session.error && !isUnreachable(session.error)) throw session.error
+  // Once the native stack is mounted, keep the invitation route in it while sign-in refreshes the session.
+  if (!fontsReady || (session.isPending && (web || !sessionRestored.current)) || signedOut) return <ActivityIndicator />
+  if (web) return <Slot />
+  return <NativeStack signedIn={signedIn} dark={dark} sessionId={session.data?.session.id} userId={session.data?.user.id} />
+}
+
+function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean; dark: boolean; sessionId?: string; userId?: string }) {
+  const scope = usePathname().split('/')[2]
+  // Android can change the app language without restarting. The server translates both the tabs and their documents.
+  const languages = useLocales().map(locale => locale.languageTag).join(',')
+  const previousLanguages = useRef(languages)
+  useEffect(() => {
+    if (previousLanguages.current === languages) return
+    previousLanguages.current = languages
+    if (sessionId) void readWorkspaces()
+  }, [languages, sessionId])
+  const documents = useMemo(() => createDocuments(() => api, () => reportExpoError), [scope, sessionId, userId, languages])
+  // The connection ends with the session, and behind the update screen, which takes this stack away.
+  useEffect(() => signedIn ? () => { void platform.ended(buildLoginUrl()) } : undefined, [signedIn])
+  // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
+  return <DashboardDocuments.Provider value={documents}><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="dashboard/[org]/index" />
-      <Stack.Screen name="dashboard/[org]/calendar" />
+      <Stack.Screen name="dashboard" />
     </Stack.Protected>
     <Stack.Protected guard={!signedIn}>
       <Stack.Screen name="sign-in" />
     </Stack.Protected>
-  </Stack>
+    <Stack.Screen name="invitation" />
+  </Stack></DashboardDocuments.Provider>
 }

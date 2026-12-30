@@ -111,14 +111,17 @@ test('a service, its default variant, its page and their binding commit together
     }), { statusCode: 400, message: 'slug must contain at least one letter or digit' })
     assert.deepEqual(await db.prepare('SELECT * FROM products WHERE id = ?').bind(created.id).first(), productBefore)
 
-    // Renaming and changing the offering's kind are content edits. The saved
-    // slug and its independently bound page survive them.
+    // A law firm offers practice areas and consultations only: a kind outside its vertical is refused and nothing is saved.
+    await assert.rejects(updateProduct(db, { organizationId: ORG, productId: created.id, actor: ACTOR, env,
+      patch: { name: 'Family Law Workshop', kind: 'experience' } }), (error: { statusCode?: number; data?: { code?: string; field?: string; kinds?: string[] } }) => {
+      assert.equal(error.statusCode, 400)
+      assert.deepEqual([error.data?.code, error.data?.field, error.data?.kinds], ['PRODUCT_KIND_OUTSIDE_VERTICAL', 'kind', ['service']])
+      return true
+    })
+    assert.deepEqual(await db.prepare('SELECT * FROM products WHERE id = ?').bind(created.id).first(), productBefore)
+    // Renaming is a content edit. The saved slug and its independently bound page survive it.
     await updateProduct(db, { organizationId: ORG, productId: created.id, actor: ACTOR, env,
-      patch: { name: 'Family Law Workshop', kind: 'experience' } })
-    assert.deepEqual(await db.prepare('SELECT kind, name, slug FROM products WHERE id = ?').bind(created.id).first(),
-      { kind: 'experience', name: 'Family Law Workshop', slug: 'family-law' })
-    await updateProduct(db, { organizationId: ORG, productId: created.id, actor: ACTOR, env,
-      patch: { name: 'Family Law Consultation', kind: 'service' } })
+      patch: { name: 'Family Law Consultation' } })
     assert.deepEqual(await db.prepare('SELECT kind, name, slug FROM products WHERE id = ?').bind(created.id).first(),
       { kind: 'service', name: 'Family Law Consultation', slug: 'family-law' })
     assert.deepEqual(await db.prepare('SELECT id, path, title FROM content_documents WHERE product_id = ?').bind(created.id).first(),

@@ -15,7 +15,7 @@ import { listOrganizationReviews, setReviewStatus } from '../../server/utils/org
 import validateRoute from '../../server/api/public/review-requests/validate.get.ts'
 import submitRoute from '../../server/api/public/review-requests/submit.post.ts'
 import googleClickRoute from '../../server/api/public/review-requests/google-click.post.ts'
-import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -122,7 +122,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
       await nameConversationBooking(db, T[id]!, `${id}-record`)
     }
 
-    await reservation('dinner', 'g-dinner', 'room', at(-25 * HOUR))
+    // Dinner three evenings ago, 10:30 PM to 12:30 AM at the restaurant, over a day ago at any hour the suite runs: it runs past midnight, and its review still names the evening it began.
+    await reservation('dinner', 'g-dinner', 'room', localDateTimeToInstant(addLocalDays(localDateAt(new Date(), 'Asia/Bangkok'), -2), '00:30', 'Asia/Bangkok').toISOString())
     await reservation('early', 'g-early', 'room', at(-2 * HOUR))
     await reservation('cancelled', 'g-cancelled', 'room', at(-25 * HOUR), 'cancelled')
     await reservation('old', 'g-old', 'patio', at(-40 * 24 * HOUR))
@@ -149,6 +150,10 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     await appendMessage(db, { conversationId: T.absent!, authorKind: 'member', authorUserId: 'owner',
       eventName: 'reservation.no_show', body: 'Marked as a no-show', occurredAt: at(-HOUR) })
     const sendDue = (bindings = env) => sendDueReviewInvitations(bindings, 'org', Date.now())
+    assert.deepEqual(await sendDue(), { next: null })
+    assert.equal(await db.prepare('SELECT count(*) AS total FROM review_requests').first('total'), 0)
+    const saved = await updateOrganizationSettingsFields(db, env, 'org', { automatic_review_requests: true }, 'owner')
+    assert.equal(saved.status, 200)
     const run = await sendDue()
     assert.equal(run.next, Date.parse((await db.prepare("SELECT ends_at FROM bookings WHERE id = 'early-record'").first<string>('ends_at'))!) + 24 * HOUR, 'the early visit sets the next deadline')
     // Read back through the bookings each invitation names.
@@ -311,6 +316,8 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     const owner = await feedbackFor('owner', true)
     assert.deepEqual(owner.map(review => [review.id, review.private_feedback]), [[dinnerReviewId, 'The patio heater was broken.']])
     assert.equal(owner.find(review => review.id === dinnerReviewId)?.categories, 'Atmosphere 3 · Food 5')
+    const dined = await db.prepare("SELECT starts_at FROM bookings WHERE id = 'dinner-record'").first<string>('starts_at')
+    assert.equal(owner.find(review => review.id === dinnerReviewId)?.line, `${formatCalendarDate(localDateAt(new Date(dined!), organization.timezone), 'en')} • room tables`)
     const host = await feedbackFor('host', false)
     assert.deepEqual(host.map(review => [review.id, review.private_feedback]), [[dinnerReviewId, 'The patio heater was broken.']])
     assert.deepEqual(await feedbackFor('other', false), [])
@@ -318,6 +325,9 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
       (error: { statusCode?: number }) => error.statusCode === 403)
 
     // The responsible host is told about the review on their visit; the unrelated member is not.
+    const alert = await db.prepare("SELECT json_extract(email_json, '$.message') AS message FROM guest_thread_deliveries WHERE purpose = 'owner_alert' AND email_json LIKE ? LIMIT 1").bind(`%${dinnerReviewId}%`).first<string>('message')
+    const reviewedOn = localDateAt(new Date(), organization.timezone)
+    assert.ok(alert?.includes(`review=${dinnerReviewId}`) && alert.includes(`start_date=${addLocalDays(reviewedOn, -29)}`) && alert.includes(`end_date=${reviewedOn}`), 'the link holds the days its review is in')
     const alerted = (await db.prepare(`SELECT json_extract(email_json, '$.message.to') AS recipient FROM guest_thread_deliveries WHERE purpose = 'owner_alert' ORDER BY recipient`).all<{ recipient: string }>()).results.map(row => row.recipient)
     assert.ok(alerted.includes('owner@proof.example') && alerted.includes('host@proof.example'))
     assert.equal(alerted.includes('other@proof.example'), false)

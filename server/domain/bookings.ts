@@ -7,6 +7,23 @@ import { publishEvent } from '~/server/events'
 import { revokeReviewRequestQuery } from '~/server/utils/review-requests'
 import type { CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price } from '~/shared/prices'
+import { platformText } from '~/shared/platform-locales'
+
+const PAYMENT_FAILED_REASON = 'The payment failed.'
+/** The reasons the platform stores when it cancels, by the sentence people read. Anything else stored is what the host wrote. */
+const CANCELLATION_REASON_KEYS: Record<string, string> = {
+  guest_cancelled: 'cms.cancellation_reason_guest_cancelled',
+  guest_withdrew: 'cms.cancellation_reason_guest_withdrew',
+  stay_request_expired: 'cms.cancellation_reason_stay_request_expired',
+  host_rejected: 'cms.cancellation_reason_host_rejected',
+  host_cancelled: 'cms.cancellation_reason_host_cancelled',
+  [PAYMENT_FAILED_REASON]: 'cms.cancellation_reason_payment_failed',
+}
+/** Why a booking was cancelled, in the reader's language, or the host's own words as written. */
+export function cancellationReasonText(reason: string, locale: string) {
+  const key = CANCELLATION_REASON_KEYS[reason]
+  return key ? platformText(locale, key) : reason
+}
 
 interface BookingScope {
   organizationId: string
@@ -48,7 +65,7 @@ export async function cancelFailedCheckoutBooking(db: DbClient, env: CloudflareE
       (SELECT c.id FROM conversations c WHERE c.organization_id = bookings.organization_id AND c.booking_id = bookings.id AND c.kind = 'booking') AS conversation_id
     FROM bookings WHERE organization_id = ? AND id = ? AND ${failedCheckout.query}`,
   [organizationId, bookingId, ...failedCheckout.params])
-  const reason = 'The payment failed.'
+  const reason = PAYMENT_FAILED_REASON
   if (!target || (target.status !== 'confirmed' && (target.status !== 'cancelled' || target.cancellation_reason !== reason))) return
   if (!target.conversation_id) throw new Error(`Booking ${bookingId} has no conversation`)
   const now = new Date().toISOString()

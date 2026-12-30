@@ -3,11 +3,10 @@ import test from 'node:test'
 import { captureEvents } from './support/events.ts'
 import { Miniflare } from 'miniflare'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { createTables } from './support/table-product.ts'
 import { listOrganizationNotificationMembers, memberAccessPrincipal, reconcileResponsibilities, type MemberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { assertConversationAccess, markConversationRead, markConversationUnread, parseTranscriptWindow, resolveConversationAccess } from '../../server/domain/conversations.ts'
-import { listConversations } from '../../server/domain/guest-threads/repository.ts'
+import { archiveConversation, listConversations, setConversationSeat } from '../../server/domain/guest-threads/repository.ts'
 import { createStay, listStayHomes, stayAccessFor, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { receiveMemberEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { InboundEmailRejection, parseReplyToAddress } from '../../server/utils/reply-address.ts'
@@ -114,7 +113,15 @@ test('members talk in team conversations, see unread state and receive recorded 
       [['m-owner', 'owner', 'owner', null], ['m-cleaner', 'cleaner', 'member', null], ['m-cook', 'cook', 'member', null]])
 
     // A conversation has another current member of this organization in it, and is reused for the same people.
+    const teamRows = () => db.prepare("SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' ORDER BY id")
+      .bind(ORG).all<{ id: string }>().then(result => result.results)
+    const teamBefore = await teamRows()
     await assert.rejects(createTeamThread(env, db, cleaner, { member_user_ids: ['outsider'] }), refused(422, 'INVALID_TEAM_MEMBERS', 'member_user_ids'))
+    assert.deepEqual(await teamRows(), teamBefore)
+    const refusedSeat = await db.prepare('SELECT conversation_id FROM conversation_participants WHERE organization_id = ? AND user_id = ?')
+      .bind(ORG, 'outsider').first()
+    assert.equal(refusedSeat, null)
+
     await assert.rejects(createTeamThread(env, db, cleaner, { member_user_ids: ['cleaner'] }), refused(422, 'TEAM_THREAD_MEMBERS_REQUIRED', 'member_user_ids'))
     const publicationCache = await runtime.getKVNamespace('ORGANIZATION_CACHE')
     // Anything published before this (a stay's cleaning job posted when the stay was made) is not this conversation's.
@@ -176,10 +183,14 @@ test('members talk in team conversations, see unread state and receive recorded 
     assert.notEqual(floorChat.id, direct.id)
     assert.notEqual(floorChat.id, about.id)
 
-    // Giving cook the site's tables gives cook access to reuse and view the location conversation
-    await createTables(db, env, { organizationId: ORG, locationId: 'cabin-site', actorId: 'owner', memberId: 'm-cook', name: 'Cabin tables', durationMinutes: 90, seats: 12, open: '18:00', lastSeating: '20:00', idempotencyKey: 'cabin-tables' })
+    // Giving cook the site's experience gives cook access to reuse and view the location conversation
+    await db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_approved, updated_at, updated_by)
+      VALUES ('m-cook', ?, 'UTC', '[]', '[]', 'Cook', 1, '2026-10-15T00:00:00.000Z', 'owner')`).bind(ORG).run()
+    await createProduct(db, { env, organizationId: ORG, actor: { actorId: 'owner' }, idempotencyKey: 'cabin-cooking-class', product: {
+      kind: 'experience', name: 'Cabin cooking class', variants: [{ name: 'Guest', prices: [{ unit_amount: 4_000, currency: 'USD', type: 'one_time' }] }],
+    }, booking: { env, data: { location_id: 'cabin-site', duration_minutes: 90, default_capacity: 12, confirmation_mode: 'instant', scheduling_mode: 'business', assigned_member_id: 'm-cook', weekly_slots: [{ weekday: 6, start_time: '10:00' }] } } })
     await assert.rejects(assertConversationAccess(db, principal('cook', 'member'), stayConversation), refused(404, 'THREAD_NOT_FOUND', 'conversation_id'))
-    assert.deepEqual((await listOrganizationNotificationMembers(env, ORG, { requestId: stayConversation, guestMessage: true })).map(member => member.userId).sort(), ['cleaner', 'owner'], 'handling the site\'s tables does not reach a lodging conversation either')
+    assert.deepEqual((await listOrganizationNotificationMembers(env, ORG, { requestId: stayConversation, guestMessage: true })).map(member => member.userId).sort(), ['cleaner', 'owner'], 'hosting the site\'s experience does not reach a lodging conversation either')
     assert.deepEqual(await createTeamThread(env, db, cook, { member_user_ids: ['owner'], location_id: 'cabin-site' }), { id: floorChat.id, created: false })
     const cookFloorView = await teamThread(cook, floorChat.id)
     assert.deepEqual([cookFloorView.id, cookFloorView.capabilities.can_leave], [floorChat.id, false])
@@ -192,10 +203,18 @@ test('members talk in team conversations, see unread state and receive recorded 
 
     assert.equal(sent.body, 'Towels are out')
     assert.equal(sent.author_user_id, 'cleaner')
-    // The owner's device was tried and Apple's refusal is recorded on the message.
+    // The receipt keeps the diagnostic, and the conversation shares the next step in the reader's language.
     assert.equal(sent.deliveries.length, 1)
-    assert.equal(sent.deliveries[0]!.status, 'failed')
-    assert.match(sent.deliveries[0]!.error ?? '', /^APNS_CONFIG_REQUIRED: /)
+    const [delivery] = sent.deliveries
+    assert.equal(delivery!.status, 'failed')
+    const diagnostic = await db.prepare("SELECT error FROM guest_thread_deliveries WHERE message_id = ? AND id = ? AND channel = 'push'")
+      .bind(sent.id, delivery!.id).first<string>('error')
+    assert.match(diagnostic ?? '', /^APNS_CONFIG_REQUIRED: /)
+    assert.equal(delivery!.error, 'iPhone notifications are unavailable. Ask your teammate to open the conversation in Blawby.')
+    const { entries } = await conversationPageFor(db, env, cleaner, direct.id)
+    const readBack = entries.find(entry => entry.type === 'message' && entry.id === sent.id)
+    assert.ok(readBack?.type === 'message')
+    assert.deepEqual(readBack.deliveries, sent.deliveries)
     const replay = await send(cleaner, direct.id, { body: 'Towels are out', photos: [], idempotencyKey: 'team-key-1', senderName: 'cleaner' })
     assert.deepEqual({ id: replay.id, deliveries: replay.deliveries.length }, { id: sent.id, deliveries: 1 })
     await assert.rejects(send(cleaner, direct.id, { body: 'Different', photos: [], idempotencyKey: 'team-key-1', senderName: 'cleaner' }), refused(409, 'IDEMPOTENCY_KEY_REUSED', 'idempotency_key'))
@@ -271,7 +290,7 @@ test('members talk in team conversations, see unread state and receive recorded 
     const groupMessage = await send(cook, group.id, { body: 'The three of us can see this', photos: [], idempotencyKey: 'group-message', senderName: 'cook' })
     assert.equal((await conversationPageFor(db, env, cleaner, group.id)).entries.filter(entry => entry.type === 'message').at(-1)?.id, groupMessage.id)
     // A team alert's email answers the team conversation as the member who replied, once.
-    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('cleaner', 'messages', 1, 0, 1)").run()
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('cleaner', 'messages', 1, 0, 1), ('cook', 'messages', 1, 0, 1)").run()
     const alerted = await send(cook, contextualGroup.id, { body: 'Is the cabin ready?', photos: [], idempotencyKey: 'email-reply-alert', senderName: 'cook' })
     const alertEmail = await db.prepare("SELECT email_json FROM guest_thread_deliveries WHERE message_id = ? AND channel = 'email' AND email_json LIKE '%cleaner@example.test%'")
       .bind(alerted.id).first<string>('email_json')
@@ -284,6 +303,27 @@ test('members talk in team conversations, see unread state and receive recorded 
       WHERE message_id = ? AND channel = 'email' AND email_json LIKE '%cleaner@example.test%'`).bind(messageId).first<string>('email_json'))!).message as { subject: string }
     assert.equal((await cleanerAlert(alerted.id)).subject, 'Message from cook: Is the cabin ready?')
     assert.equal((await cleanerAlert(followUp.id)).subject, 'Message from owner: Checking in too')
+    // Mute is the member's own: while the cook has the conversation muted the owner's message alerts the cleaner and not the cook, and unmuted it alerts both.
+    const emailedTo = async (messageId: string, email: string) => db.prepare("SELECT COUNT(*) AS n FROM guest_thread_deliveries WHERE message_id = ? AND channel = 'email' AND email_json LIKE ?")
+      .bind(messageId, `%${email}%`).first<number>('n')
+    const cookSeat = { organizationId: ORG, conversationId: contextualGroup.id, userId: 'cook' }
+    const muted = await setConversationSeat(db, { ...cookSeat, muted_at: true })
+    assert.ok(muted.muted_at && Date.parse(muted.muted_at) <= Date.now())
+    const whileMuted = await send(owner, contextualGroup.id, { body: 'The cook muted this', photos: [], idempotencyKey: 'muted-alert', senderName: 'owner' })
+    assert.deepEqual([await emailedTo(whileMuted.id, 'cleaner@example.test'), await emailedTo(whileMuted.id, 'cook@example.test')], [1, 0])
+    // Muting again keeps when it was first muted.
+    assert.deepEqual(await setConversationSeat(db, { ...cookSeat, muted_at: true }), muted)
+    assert.deepEqual(await setConversationSeat(db, { ...cookSeat, muted_at: false }), { muted_at: null })
+    const unmuted = await send(owner, contextualGroup.id, { body: 'Unmuted again', photos: [], idempotencyKey: 'unmuted-alert', senderName: 'owner' })
+    assert.deepEqual([await emailedTo(unmuted.id, 'cleaner@example.test'), await emailedTo(unmuted.id, 'cook@example.test')], [1, 1])
+    // Messages no longer lists a conversation the cook archived.
+    await archiveConversation(db, { ...cookSeat, archived: true })
+    assert.equal((await listConversations(db, ORG, { userId: 'cook', mailbox: 'current' })).some(row => row.id === contextualGroup.id), false)
+    await archiveConversation(db, { ...cookSeat, archived: false })
+    // A member of another organization has no seat here to set.
+    await assert.rejects(setConversationSeat(db, { ...cookSeat, userId: 'outsider', muted_at: true }), refused(404, 'THREAD_NOT_FOUND', 'conversation_id'))
+    await assert.rejects(setConversationSeat(db, { organizationId: OTHER, conversationId: contextualGroup.id, userId: 'outsider', muted_at: true }), refused(404, 'THREAD_NOT_FOUND', 'conversation_id'))
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM conversation_participants WHERE conversation_id = ? AND user_id = ?').bind(contextualGroup.id, 'outsider').first('n'), 0)
     const emailedReply = { entryId: address.messageId, token: address.token, from: 'Cleaner@example.test', body: 'On my way', files: [], messageId: '<team-reply@mail.example.test>' }
     const unexpectedReport = async (error: unknown) => { throw error }
     await receiveMemberEmail(env, emailedReply, unexpectedReport)
@@ -437,7 +477,7 @@ test('members talk in team conversations, see unread state and receive recorded 
     const promotedMember = await auth.api.updateMemberRole({ headers, body: { organizationId: ORG, memberId: 'm-cook', role: 'admin' } })
     assert.equal(promotedMember.role, 'admin')
     assert.equal(await assignee(), 'm-cook')
-    // Each departure releases the home, the open turnover that followed the home's assignee, and the tables the cook handled.
+    // Each departure releases the home, the open turnover that followed the home's assignee, and the experience the cook hosts.
     assert.deepEqual((await db.prepare("SELECT json_extract(payload_json, '$.entityType') AS entity, COUNT(*) AS n FROM activity_entries WHERE event_name = 'member.access_scope_revoked' AND actor_kind = 'system' AND organization_id = ? GROUP BY entity ORDER BY entity").bind(ORG).all()).results,
       [{ entity: 'product_booking_configs', n: 3 }, { entity: 'tasks', n: 2 }])
     assert.deepEqual((await db.prepare(`SELECT json_extract(payload_json, '$.afterState.assigned_member_id') AS assigned_member_id

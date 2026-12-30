@@ -2,13 +2,18 @@ import type { ChannexEnv } from '~/server/integrations/channex/client'
 import { ACCOUNT_PHONE_OTP_LENGTH } from '~/shared/account-screen'
 import { platformText } from '~/shared/platform-locales'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { APIError, betterAuth, type Account, type BetterAuthPlugin } from 'better-auth'
-import { createAuthMiddleware, getOAuthState, isAPIError } from 'better-auth/api'
+import type { Account, BetterAuthPlugin } from 'better-auth'
+// The adapter owns the database, so Better Auth's Kysely connection and migrations stay out of the Worker.
+import { betterAuth } from 'better-auth/minimal'
+import { APIError, createAuthMiddleware, getOAuthState, isAPIError } from 'better-auth/api'
+import { drizzle } from 'drizzle-orm/d1'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { generateRandomString } from 'better-auth/crypto'
 import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
 import { loginMethodForPath } from '~/shared/auth/login-method'
-import { admin, anonymous, bearer, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
+import { admin, anonymous, bearer, emailOTP, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
+import { teamNotificationRecipient } from '~/server/utils/team-notification-link'
+import { invitationSender, pendingInvitationRecipient } from '~/server/utils/invitation-recipient'
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
@@ -18,40 +23,49 @@ import type { GenericEndpointContext } from '@better-auth/core'
 import { defineRequestState, getCurrentAuthEndpointContext, hasRequestState, runWithAdapter } from '@better-auth/core/context'
 import { setCookieCache } from 'better-auth/cookies'
 import { HTTPError, type H3Event } from 'nitro';
-import { MAX_D1_BATCH_STATEMENTS, createDb, executeBatch, queryAll, queryFirst, schema, type BatchQuery, type DbClient } from '~/server/db'
+import { MAX_D1_BATCH_STATEMENTS, createDb, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { sendWhatsAppOtp } from '~/server/utils/whatsapp'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { isCurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
-import { reconcileGuestListingParticipants } from '~/server/domain/conversation-participants'
-import { conversationProductSql, departedParticipantsQuery } from '~/server/domain/conversations'
-import { measurementOutcome, readPageEventId, recordAndDeliverConversion } from '~/server/utils/organization-conversions'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
-import { sendPasswordResetEmail, sendVerificationEmail } from '~/server/utils/auth-email'
 import { validatePassword } from '~/utils/password-validation'
+import { applicationLocale } from '~/server/utils/localization'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
 import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
-import { platformAdminAccessControl, platformAdminRoles } from '~/utils/platform-admin-access'
+import { platformAdminAccessControl, platformAdminRoles } from '~/server/utils/platform-admin-access'
 import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
-import { handleStripeGa4Event } from '~/server/utils/stripe-ga4'
-import { ingestStripeFeeReportEvent } from '~/server/domain/payments/costs'
 import { createStripeClient } from '~/server/utils/stripe-client'
-import { deleteBuyerCustomers } from '~/server/utils/billing-customer'
-import { anonymousLinkQueries, linkGuestIdentitiesByVerifiedEmail } from '~/server/utils/guest-accounts'
 import { isTracingTranscript, recordRequestExternalCall, timeTranscriptPhase, unwrapInstrumentedD1 } from '~/server/utils/request-metrics'
 import { timingSafeEqualText } from '~/server/utils/dev-route-auth'
-import { notifyOrganizationInvited, notifyOrganizationInvitationAccepted } from '~/server/utils/notifications'
-import { PRODUCT_NEWS_ELIGIBILITY_FIELDS, removeProductNewsContact, syncProductNewsContact } from '~/server/domain/product-news-contacts'
-import { cleanupOrganizationBeforeDelete } from '~/server/utils/tenant-deletion'
+import { PRODUCT_NEWS_ELIGIBILITY_FIELDS } from '~/server/domain/product-news-contacts'
 import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, appleDeletionClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
-import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
-import { publishAccessInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { reconcileResponsibilities } from '~/server/utils/member-access'
 import { publishEvent } from '~/server/events'
+
+// Modules only some paths use, loaded by the path that needs one.
+const loadTenantDeletion = () => import('~/server/utils/tenant-deletion')
+const loadZarazAnalytics = () => import('~/server/utils/zaraz-analytics')
+const loadConversations = () => import('~/server/domain/conversations')
+const loadConversationParticipants = () => import('~/server/domain/conversation-participants')
+const loadNotifications = () => import('~/server/utils/notifications')
+const loadGuestAccounts = () => import('~/server/utils/guest-accounts')
+const loadProductNewsContacts = () => import('~/server/domain/product-news-contacts')
+const loadBillingCustomer = () => import('~/server/utils/billing-customer')
+const loadOrganizationConversions = () => import('~/server/utils/organization-conversions')
+const loadAuthEmail = () => import('~/server/utils/auth-email')
+const loadStripeGa4 = () => import('~/server/utils/stripe-ga4')
+const loadStripeMeterUsage = () => import('~/server/utils/stripe-meter-usage')
+const loadBilling = () => import('~/server/utils/billing')
+const loadBillingPlanEnd = () => import('~/server/utils/billing-plan-end')
+const loadPaymentCosts = () => import('~/server/domain/payments/costs')
+const loadPaymentNotifications = () => import('~/server/domain/payments/notifications')
+const loadWhatsapp = () => import('~/server/utils/whatsapp')
 
 type IntegrationCallbackContext = GenericEndpointContext['context'] & { integrationAccountId?: string }
 
@@ -85,6 +99,7 @@ export function oauthSigningConfig(authBaseUrl: string) {
 
 export const organizationOptions = {
   creatorRole: 'owner',
+  requireEmailVerificationOnInvitation: true,
   ac: organizationAccessControl,
   roles: organizationRoles,
   // A business cannot exist without the currency it sells in and the clock it
@@ -146,13 +161,13 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
         ...existingHooks,
         beforeDeleteOrganization: async (data, hookCtx) => {
           await beforeDeleteOrganization?.(data, hookCtx)
-          await cleanupOrganizationBeforeDelete(env, data.organization.id, data.user.id)
+          await (await loadTenantDeletion()).cleanupOrganizationBeforeDelete(env, data.organization.id, data.user.id)
         },
         afterDeleteOrganization: async (data, hookCtx) => {
           await afterDeleteOrganization?.(data, hookCtx)
           await publishEvent(env, { type: 'calendar.cleanup', organization_id: data.organization.id })
           await publishAccessInvalidation(env, { organizationId: data.organization.id })
-          await reconcileZarazAnalytics(env, env.DB)
+          await (await loadZarazAnalytics()).reconcileZarazAnalytics(env, env.DB)
         },
       }
     },
@@ -164,6 +179,10 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
 // derive the type actually produced by this file's own createAuth() instead.
 
 export interface CloudflareEnv extends ChannexEnv {
+  /** The request's waitUntil: events a request publishes are sent after its response (server/events.ts). */
+  waitUntil?: (_promise: Promise<unknown>) => void
+  /** The events the request announced (server/cloudflare/guest-inbox-events.ts). */
+  announced?: string[]
   IOS_MINIMUM_VERSION?: string
   ANDROID_APP_LINKS_CERT_SHA256?: string
   STAFF_ACCESS_WRITES?: string
@@ -239,8 +258,9 @@ export interface CloudflareEnv extends ChannexEnv {
   ASSETS?: Fetcher
   GUEST_INBOX_HUBS?: DurableObjectNamespace
   /** Cloudflare's queue of what writes announce (server/events.ts). */
-  RESERVATION_WEBHOOKS?: Pick<Queue<import('~/server/domain/reservation-webhooks').ReservationWebhookDelivery>, 'sendBatch'>
   EVENTS?: import('~/server/events').EventsEnv['EVENTS']
+  /** Reservation events waiting to be sent to a workspace's own endpoints (server/domain/reservation-webhooks.ts). */
+  RESERVATION_WEBHOOKS?: Pick<Queue<import('~/server/domain/reservation-webhooks').ReservationWebhookDelivery>, 'sendBatch'>
   /** The serial queue that runs Airbnb sync and disconnect steps (server/integrations/channex/airbnb-sync.ts). */
   AIRBNB_SYNC?: import('~/server/events').AirbnbSyncEnv['AIRBNB_SYNC']
   db?: ReturnType<typeof createDb>
@@ -293,7 +313,9 @@ export const NATIVE_CONNECTION_RETURN_ORIGIN = 'krabiclaw://connections'
 export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
 const NATIVE_RETURN_SCHEMES = ['blawby:', 'krabiclaw:']
-const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize'])
+/** Where the app's sign-in and connections authorize: the endpoints of the Better Auth providers it uses (Meta Ads signs in through Facebook). */
+const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize',
+  'https://www.facebook.com/v24.0/dialog/oauth', 'https://discord.com/api/oauth2/authorize', 'https://www.instagram.com/oauth/authorize'])
 
 function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Request) => string[]) {
   const origins = new Set<string>()
@@ -412,6 +434,8 @@ export function dashboardSessionUserQuery(token: string): BatchQuery {
 }
 
 const dashboardAuthRead = new AsyncLocalStorage<DashboardAuthRead>()
+/** What the session lookup joins. */
+const SESSION_SCHEMA = { session: schema.session, user: schema.user, sessionRelations: schema.sessionRelations }
 
 /** Drizzle's session/user join normally executes through raw(). Include it in the
  * document's D1 batch and let the Better Auth adapter decode the same result. */
@@ -451,7 +475,7 @@ export function createAuth(env: CloudflareEnv) {
 
 function buildAuth(env: CloudflareEnv) {
   const d1 = unwrapInstrumentedD1(env.DB)
-  const db = d1 === env.DB && env.db ? env.db : createDb(d1)
+  const db = createDb(d1)
   // Members are indexed for the dashboard's search; a change to one is a change
   // to every site of the organization. Better Auth has already committed the
   // member row by the time its after-hook runs, and D1 has no transaction a
@@ -460,7 +484,7 @@ function buildAuth(env: CloudflareEnv) {
   const recordMemberChange = async (organizationId: string, audit: BatchQuery[] = []) => {
     await reconcileResponsibilities(env, db, { organizationId })
     // A person who left keeps no seat or read position in the organization's conversations.
-    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), departedParticipantsQuery(organizationId), ...audit])
+    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), (await loadConversations()).departedParticipantsQuery(organizationId), ...audit])
     await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
     await publishAccessInvalidation(env, { organizationId })
   }
@@ -494,11 +518,10 @@ function buildAuth(env: CloudflareEnv) {
         verifyNewStaffAccess(roles, invitation.listing_access)
         await validateInvitationGrants(db, { id: organization.id, vertical: organization.vertical ?? null }, roles, invitation.listing_access)
       },
-      beforeAcceptInvitation: async ({ invitation, organization, user }: { invitation: { role: string; listing_access?: unknown }; organization: { id: string; vertical?: string }; user: { emailVerified: boolean } }) => {
+      beforeAcceptInvitation: async ({ invitation, organization }: { invitation: { role: string; listing_access?: unknown }; organization: { id: string; vertical?: string } }) => {
         const grants = invitation.listing_access
         const roles = assertStaffRoles(organization.vertical ?? null, invitation.role)
         if (grants == null) return
-        if (!user.emailVerified) throw new APIError('FORBIDDEN', { code: 'INVITATION_EMAIL_UNVERIFIED', message: 'Verify your email before accepting listing access.' })
         await validateInvitationGrants(db, { id: organization.id, vertical: organization.vertical ?? null }, roles, grants)
       },
       beforeUpdateMemberRole: async ({ newRole, organization }: { newRole: string; organization: { id: string; vertical?: string } }) => {
@@ -524,13 +547,13 @@ function buildAuth(env: CloudflareEnv) {
       },
       afterAddMember: async ({ member }: { member: { organizationId: string } }) => recordMemberChange(member.organizationId),
       afterAcceptInvitation: async ({ invitation, member, user, organization }: { invitation: { id: string; inviterId?: string | null; email: string; listing_access?: string | null }; member: { organizationId: string }; user?: { email?: string | null } | null; organization?: { id: string; name: string; slug: string } | null }) => {
-        await recordMemberChange(member.organizationId, invitation.listing_access ? reconcileGuestListingParticipants(member.organizationId, {
-          query: `${conversationProductSql('c')} IN (SELECT json_extract(value, '$.listing_id') FROM json_each(?))`,
+        await recordMemberChange(member.organizationId, invitation.listing_access ? (await loadConversationParticipants()).reconcileGuestListingParticipants(member.organizationId, {
+          query: `${(await loadConversations()).conversationProductSql('c')} IN (SELECT json_extract(value, '$.listing_id') FROM json_each(?))`,
           params: [invitation.listing_access],
         }) : [])
         const org = organization ?? await queryFirst<{ id: string; name: string; slug: string }>(db, 'SELECT id, name, slug FROM organization WHERE id = ?', [member.organizationId])
         if (org && invitation.inviterId) {
-          await notifyOrganizationInvitationAccepted(env, db, {
+          await (await loadNotifications()).notifyOrganizationInvitationAccepted(env, db, {
             organizationId: org.id,
             organizationName: org.name,
             organizationSlug: org.slug,
@@ -571,7 +594,7 @@ function buildAuth(env: CloudflareEnv) {
       inviter: { user: { name: string; email: string } }
       invitation: { expiresAt: Date; inviterId: string }
     }) => {
-      await notifyOrganizationInvited(env, db, {
+      await (await loadNotifications()).notifyOrganizationInvited(env, db, {
         organizationId: data.organization.id,
         invitationId: data.id,
         expiresAt: data.invitation.expiresAt.toISOString(),
@@ -579,7 +602,7 @@ function buildAuth(env: CloudflareEnv) {
         email: data.email,
         role: data.role,
         organizationName: data.organization.name,
-        inviterName: data.inviter.user.name || data.inviter.user.email,
+        inviterName: invitationSender(data.inviter.user, true),
       })
     },
   } as const
@@ -588,7 +611,8 @@ function buildAuth(env: CloudflareEnv) {
   if (!env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY is required')
   const stripeClient = createStripeClient(env.STRIPE_SECRET_KEY)
   const loadStripePlans = createStripePlanLoader(stripeClient, env)
-  const upgradeItems = defineRequestState<ReadonlySet<string> | undefined>(() => undefined)
+  const signInCode = defineRequestState(() => ({ recovery: false, deliveryFailed: false }))
+  const upgradeBilling = defineRequestState<{ items?: ReadonlySet<string>; separate: boolean } | undefined>(() => undefined)
 
   const instance = betterAuth({
     baseURL: authBaseUrl,
@@ -608,15 +632,42 @@ function buildAuth(env: CloudflareEnv) {
     disabledPaths: [
       '/sign-in/phone-number', '/phone-number/request-password-reset', '/phone-number/reset-password', '/admin/remove-user',
       '/one-time-token/generate', '/one-time-token/verify',
+      '/email-otp/check-verification-otp', '/email-otp/verify-email', '/email-otp/request-password-reset',
+      '/forget-password/email-otp', '/email-otp/reset-password', '/email-otp/request-email-change', '/email-otp/change-email',
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/email-otp/send-verification-otp' || ctx.path === '/sign-in/email-otp') {
+          ctx.setHeader('cache-control', 'no-store')
+          const sending = ctx.path === '/email-otp/send-verification-otp'
+          const recovery = Object.hasOwn(ctx.body ?? {}, 'delivery_ref')
+          const reference = recovery ? 'delivery_ref' : 'invitation_id'
+          const fields = sending ? [reference] : [reference, 'otp']
+          if (Object.keys(ctx.body ?? {}).some(field => !fields.includes(field))) {
+            throw new APIError('BAD_REQUEST', { code: 'INVALID_LINK_VERIFICATION', message: 'Open the link from your email to request a code.' })
+          }
+          const recipient = recovery ? await teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET)
+            : await pendingInvitationRecipient(getOrgAdapter(ctx.context, configuredOrganizationOptions), ctx.body?.invitation_id)
+          const email = recipient?.email
+          if (!email) {
+            if (!recovery) throw new APIError('NOT_FOUND', { code: 'INVITATION_UNAVAILABLE', message: 'Invitation unavailable' })
+            if (sending) return ctx.json({ success: true })
+            throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
+          }
+          if (sending) {
+            await signInCode.set({ recovery, deliveryFailed: false })
+            return { context: { body: { email, type: 'sign-in' } } }
+          }
+          // The address comes from the invitation or delivery. Better Auth signs in
+          // that mailbox owner and replaces the current session cookie on success.
+          return { context: { body: { email } } }
+        }
         // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
-        // The app only signs in through Google's and Apple's authorization endpoints.
+        // The app opens only its own providers' authorization endpoints.
         if (ctx.path === '/expo-authorization-proxy') {
           const target = URL.parse(String(ctx.query?.authorizationURL ?? ''))
           if (!target || !EXPO_AUTHORIZATION_ENDPOINTS.has(target.origin + target.pathname)) {
-            throw new APIError('BAD_REQUEST', { message: 'Sign in through Google or Apple.' })
+            throw new APIError('BAD_REQUEST', { message: 'Sign in or connect through Google, Apple, Facebook, Discord or Instagram.' })
           }
         }
         if (ctx.path === '/phone-number/verify' && ctx.body?.updatePhoneNumber !== true) {
@@ -645,11 +696,15 @@ function buildAuth(env: CloudflareEnv) {
         const field = NEW_PASSWORD_FIELD[ctx.path]
         const chosen = field ? ctx.body?.[field] : undefined
         if (typeof chosen === 'string') {
-          const passwordError = validatePassword(chosen)
+          const locale = applicationLocale({ req: new Request('https://blawby.com', { headers: ctx.headers }) })
+          const passwordError = validatePassword(chosen, (key, values) => platformText(locale, key, values), locale)
           if (passwordError) throw APIError.from('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: passwordError })
         }
       }),
       after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/email-otp/send-verification-otp' && (await signInCode.get()).deliveryFailed) {
+          return Response.json({ code: 'CODE_DELIVERY_FAILED', message: 'The code could not be sent. Try again.' }, { status: 502 })
+        }
         if (ctx.path === '/get-session' && dashboardAuthRead.getStore()?.results && ctx.context.session
           && ctx.context.returned && !(ctx.context.returned instanceof Error)
           && await ctx.getSignedCookie(ctx.context.authCookies.dontRememberToken.name, ctx.context.secret)) {
@@ -726,13 +781,28 @@ function buildAuth(env: CloudflareEnv) {
           : currentRule,
       },
     },
-    database: drizzleAdapter(db, {
+    // Better Auth joins through Drizzle's relational queries, which read the schema.
+    database: drizzleAdapter(drizzle(d1, { schema }), {
       provider: 'sqlite',
       schema,
     }),
     databaseHooks: {
       session: {
         create: {
+          // A new sign-in starts in the business the person was last in: the active organization of their most recently
+          // used session that is still a member's (Better Auth's own record). With none, post-login offers the chooser.
+          before: async (session, context) => {
+            if (context?.path === '/sign-in/email-otp' && context.body?.delivery_ref !== undefined) {
+              const recipient = await teamNotificationRecipient(db, context.body.delivery_ref, env.BETTER_AUTH_SECRET)
+              if (recipient?.user_id !== session.userId) throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
+              return { data: { ...session, activeOrganizationId: recipient.organization_id } }
+            }
+            if (session.activeOrganizationId || session.impersonatedBy) return
+            const last = await queryFirst<{ organization_id: string }>(db, `SELECT s.activeOrganizationId AS organization_id FROM session s
+              JOIN member m ON m.organizationId = s.activeOrganizationId AND m.userId = s.userId
+              WHERE s.userId = ? AND s.activeOrganizationId IS NOT NULL AND s.impersonatedBy IS NULL ORDER BY s.updatedAt DESC LIMIT 1`, [session.userId])
+            if (last) return { data: { ...session, activeOrganizationId: last.organization_id } }
+          },
           after: async (session, context) => {
             // The anonymous endpoint creates an unverified identity, so there is no verified email to link.
             if (context?.path === '/sign-in/anonymous') return
@@ -740,7 +810,7 @@ function buildAuth(env: CloudflareEnv) {
               model: 'user', where: [{ field: 'id', value: session.userId }], select: ['id', 'email', 'emailVerified', 'isAnonymous'],
             })
             if (!user) throw new Error('A session was created for a user that does not exist')
-            await linkGuestIdentitiesByVerifiedEmail(db, user)
+            await (await loadGuestAccounts()).linkGuestIdentitiesByVerifiedEmail(db, user)
           },
         },
       },
@@ -752,9 +822,9 @@ function buildAuth(env: CloudflareEnv) {
       user: {
         delete: {
           before: async (user) => {
-            await removeProductNewsContact(env, user.email)
+            await (await loadProductNewsContacts()).removeProductNewsContact(env, user.email)
             // A deleted account's Customer at every business it paid goes with it, and the cards saved there.
-            await deleteBuyerCustomers(db, env, user.id)
+            await (await loadBillingCustomer()).deleteBuyerCustomers(db, env, user.id)
             accountDepartures.set(user.id, await queryAll<AccountDeparture>(db, `
               SELECT 'member' AS kind, id, "organizationId", "userId" FROM member WHERE "userId"=?
               UNION ALL
@@ -785,7 +855,7 @@ function buildAuth(env: CloudflareEnv) {
           after: async (user, context) => {
             // Verification, ban, unban and an email change, whichever route made them.
             if (context && productNewsEligibilityChanged.has(context) && !(user as { isAnonymous?: boolean }).isAnonymous) {
-              await syncProductNewsContact(db, env, user.id, 'reconcile')
+              await (await loadProductNewsContacts()).syncProductNewsContact(db, env, user.id, 'reconcile')
             }
             // A renamed member reads under the new name wherever they are a member.
             const memberships = await queryAll<{ organizationId: string }>(db, 'SELECT "organizationId" FROM member WHERE "userId" = ?', [user.id])
@@ -793,11 +863,16 @@ function buildAuth(env: CloudflareEnv) {
           }
         },
         create: {
+          before: async (_user, context) => {
+            if (context?.path === '/sign-in/email-otp' && context.body?.delivery_ref !== undefined) {
+              throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
+            }
+          },
           after: async (user, context) => {
             if ((user as { isAnonymous?: boolean }).isAnonymous) return
             // A social sign-up arrives already verified, so it joins Product News
             // here; a password sign-up joins when update.after sees it verified.
-            if (user.emailVerified) await syncProductNewsContact(db, env, user.id, 'reconcile')
+            if (user.emailVerified) await (await loadProductNewsContacts()).syncProductNewsContact(db, env, user.id, 'reconcile')
             // Organizations are created on demand — either by organization-provisioning.ts
             // (first site) or by an admin/invitation flow the user is joining.
             // Signup itself must not assume why the user is here: they may be
@@ -812,14 +887,14 @@ function buildAuth(env: CloudflareEnv) {
             // browser session.
             if (context?.path === '/admin/create-user') return
             const [result] = await Promise.allSettled([(async () => {
-              await recordAndDeliverConversion(env, db, context?.request ?? null, {
+              await (await loadOrganizationConversions()).recordAndDeliverConversion(env, db, context?.request ?? null, {
                 organizationId: (await getPlatformOrganization(db)).id,
                 eventName: 'sign_up', stage: 'completed', surface: 'auth',
                 entityType: 'user', entityId: user.id,
-                originEventId: readPageEventId(context?.request?.headers.get('x-analytics-page-event')),
+                originEventId: (await loadOrganizationConversions()).readPageEventId(context?.request?.headers.get('x-analytics-page-event')),
               })
             })()])
-            const measurement = measurementOutcome(result!)
+            const measurement = (await loadOrganizationConversions()).measurementOutcome(result!)
             // The user already exists. Report measurement separately from the auth result,
             // including for internal creations that have no HTTP response context.
             context?.setHeader('x-signup-measurement', encodeURIComponent(JSON.stringify(measurement)))
@@ -836,7 +911,7 @@ function buildAuth(env: CloudflareEnv) {
       autoSignIn: false,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        await sendPasswordResetEmail(env, {
+        await (await loadAuthEmail()).sendPasswordResetEmail(env, {
           email: user.email,
           resetUrl: url,
         })
@@ -850,7 +925,7 @@ function buildAuth(env: CloudflareEnv) {
       sendOnSignIn: true,
       autoSignInAfterVerification: false,
       sendVerificationEmail: async ({ user, url }) => {
-        await sendVerificationEmail(env, {
+        await (await loadAuthEmail()).sendVerificationEmail(env, {
           email: user.email,
           verificationUrl: url,
         })
@@ -859,6 +934,20 @@ function buildAuth(env: CloudflareEnv) {
     plugins: [
       expo(),
       bearer(),
+      emailOTP({
+        storeOTP: 'hashed',
+        async sendVerificationOTP({ email, otp }, ctx) {
+          const locale = applicationLocale({ req: new Request(authBaseUrl, { headers: ctx?.headers }) })
+          const code = await signInCode.get()
+          try {
+            await (await loadAuthEmail()).sendSignInCode(env, { email, otp, locale, recovery: code.recovery })
+          } catch (error) {
+            // Better Auth reports its callback error and still answers success. The after hook surfaces the failed send.
+            await signInCode.set({ ...code, deliveryFailed: true })
+            throw error
+          }
+        },
+      }),
       oneTimeToken({
         disableClientRequest: true, disableSetSessionCookie: false, storeToken: 'hashed', expiresIn: 1,
         generateToken: async (_session, context) => {
@@ -898,7 +987,7 @@ function buildAuth(env: CloudflareEnv) {
           const from = anonymousUser.user.id
           const to = newUser.user.id
           if (from === to) return
-          await executeBatch(db, anonymousLinkQueries(from, to, new Date().toISOString()), { operation: 'anonymous-account-link' })
+          await executeBatch(db, (await loadGuestAccounts()).anonymousLinkQueries(from, to, new Date().toISOString()), { operation: 'anonymous-account-link' })
         },
       }),
       oauthProvider({
@@ -940,7 +1029,10 @@ function buildAuth(env: CloudflareEnv) {
         organization: { enabled: true },
         subscription: {
           enabled: true,
-          plans: async () => loadStripePlans(await hasRequestState() ? await upgradeItems.get() : undefined),
+          plans: async () => {
+            const billing = await hasRequestState() ? await upgradeBilling.get() : undefined
+            return loadStripePlans(billing?.items, billing?.separate)
+          },
           requireEmailVerification: true,
           authorizeReference: async ({ user, referenceId, action }, ctx) => {
             const member = await getOrgAdapter(ctx.context, configuredOrganizationOptions).findMemberByOrgId({
@@ -954,7 +1046,7 @@ function buildAuth(env: CloudflareEnv) {
               options: configuredOrganizationOptions,
               permissions: { billing: ['update'] },
             }, ctx)
-            if (allowed && action === 'upgrade-subscription' && env.STRIPE_BILLING_METER_MIGRATION === 'true') {
+            if (allowed && action === 'upgrade-subscription') {
               // The plugin computes plan changes from price IDs. Use the
               // same generation as the existing contract throughout upgrade.
               const subscriptions = await ctx.context.adapter.findMany<Subscription>({
@@ -970,10 +1062,12 @@ function buildAuth(env: CloudflareEnv) {
               })
               if (subscriptions.length > 1) throw new Error(`Organization ${referenceId} has more than one billed subscription`)
               const stripeSubscriptionId = subscriptions[0]?.stripeSubscriptionId
-              if (stripeSubscriptionId) {
-                const contract = await stripeClient.subscriptions.retrieve(stripeSubscriptionId)
-                await upgradeItems.set(new Set(contract.items.data.map(item => item.price.id)))
-              }
+              const [contract, account] = await Promise.all([
+                stripeSubscriptionId ? stripeClient.subscriptions.retrieve(stripeSubscriptionId) : null,
+                queryFirst<{ fee_mode: string }>(db, 'SELECT fee_mode FROM stripe_connected_accounts WHERE organization_id=?', [referenceId]),
+              ])
+              if (contract?.items.has_more) throw new Error('Stripe subscription items are incomplete')
+              await upgradeBilling.set({ separate: account?.fee_mode === 'separate', items: contract ? new Set(contract.items.data.map(item => item.price.id)) : undefined })
             }
             return allowed
           },
@@ -982,24 +1076,38 @@ function buildAuth(env: CloudflareEnv) {
         // `subscription` table, and Stripe's delivery retries are the retry
         // mechanism. A throw in this signed event hook reaches Stripe.
         onEvent: async (event) => {
-          await handleStripeGa4Event(env, db, stripeClient, event)
+          await (await loadStripeGa4()).handleStripeGa4Event(env, db, stripeClient, event)
           if (env.STRIPE_BILLING_METER_MIGRATION === 'true') {
-            const { replaceRenewedStripeMeters } = await import('~/server/utils/stripe-meter-usage')
+            const { replaceRenewedStripeMeters } = await loadStripeMeterUsage()
             await replaceRenewedStripeMeters(stripeClient, event)
           }
-          const { reportBillingUsageForSubscriptionEvent } = await import('~/server/utils/billing')
+          if (!event.account && event.type === 'invoice.finalized') {
+            const { publishFinalizedVolumeRefunds } = await import('~/server/domain/payments/refund-fees')
+            await publishFinalizedVolumeRefunds(env, stripeClient, event.data.object)
+          }
+          if (!event.account && event.type === 'application_fee.refunded') {
+            const { recordApplicationFeeReturns } = await import('~/server/domain/payments/refund-fees')
+            await recordApplicationFeeReturns(db, stripeClient, event.data.object)
+          }
+          const { reportBillingUsageForSubscriptionEvent } = await loadBilling()
           const organizationId = await reportBillingUsageForSubscriptionEvent(env, db, event)
-          if (organizationId) await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
-          const { returnExtrasToDraftsForPlanEnd } = await import('~/server/utils/billing-plan-end')
-          await returnExtrasToDraftsForPlanEnd(env, d1, event)
-          await ingestStripeFeeReportEvent(db, stripeClient, env, event)
-          const { notifySubscriptionPlanForEvent } = await import('~/server/domain/payments/notifications')
+          if (organizationId) {
+            await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
+          }
+          const { returnExtrasToDraftsForPlanEnd } = await loadBillingPlanEnd()
+          const ended = await returnExtrasToDraftsForPlanEnd(env, d1, event)
+          // The plan screens an owner came back to from Stripe read the subscription again, and what its end returned to drafts.
+          const changed = organizationId ?? ended
+          if (changed) await publishBusinessInvalidation(env, changed)
+          await (await loadPaymentCosts()).ingestStripeFeeReportEvent(db, stripeClient, env, event)
+          const { notifySubscriptionPlanForEvent } = await loadPaymentNotifications()
           await notifySubscriptionPlanForEvent(env, db, event, loadStripePlans)
           if (!event.account && event.type === 'checkout.session.completed') {
             const checkout = event.data.object
             const referenceId = checkout.client_reference_id ?? checkout.metadata?.referenceId
             if (checkout.mode === 'subscription' && checkout.metadata?.subscriptionId && referenceId) {
               await publishEvent(env, { type: 'calendar.changed', organization_id: referenceId, booking_id: null })
+              await publishBusinessInvalidation(env, referenceId)
             }
           }
         },
@@ -1015,7 +1123,7 @@ function buildAuth(env: CloudflareEnv) {
       phoneNumber({
         sendOTP: async ({ phoneNumber: phone, code }) => {
           try {
-            await sendWhatsAppOtp(env, phone, code)
+            await (await loadWhatsapp()).sendWhatsAppOtp(env, phone, code)
           } catch (error) {
             console.error('auth_whatsapp_otp_failed', {
               error: error instanceof Error ? error.message : String(error),
@@ -1180,6 +1288,16 @@ function buildAuth(env: CloudflareEnv) {
   return instance
 }
 
+/** A link that opens one dashboard page signed in as this request's user, for the browser sheet an app shows it in. */
+export async function dashboardAuthorizationUrl(env: CloudflareEnv, requestHeaders: Headers, path: string): Promise<string> {
+  const headers = new Headers(requestHeaders)
+  headers.set(NATIVE_TOKEN_PURPOSE_HEADER, 'dashboard')
+  const { token } = await createAuth(env).api.generateOneTimeToken({ headers })
+  const url = new URL('/api/dashboard/web-authorization', env.BETTER_AUTH_URL)
+  url.search = new URLSearchParams({ path, token }).toString()
+  return url.href
+}
+
 export async function findVerifiedAuthUserByPhone(
   env: CloudflareEnv,
   phoneNumber: string,
@@ -1196,6 +1314,11 @@ export async function findVerifiedAuthUserByPhone(
 
 export type AuthUserIdentity = Pick<ReturnType<typeof createAuth>['$Infer']['Session']['user'], 'id' | 'name' | 'image'>
 
+// content_documents stores author_id as a plain
+// reference — that's fine, it's just a foreign-looking string, not a query.
+// The name/image shown next to an author is Better Auth's data, so it must be
+// read through Better Auth's own adapter (findMany, batched by id) rather than
+// a raw SQL join against the user table.
 export async function findAuthUsersByIds(env: CloudflareEnv, userIds: Array<string | null | undefined>): Promise<Map<string, AuthUserIdentity>> {
   const uniqueIds = Array.from(new Set(userIds.filter((id): id is string => Boolean(id))))
   if (uniqueIds.length === 0) return new Map()
@@ -1290,12 +1413,12 @@ export async function requireIntegrationAccount(
 export async function getAuthSession(
   event: H3Event,
   env: CloudflareEnv,
-  options: { forwardCookies?: boolean; document?: DashboardAuthRead; authoritative?: boolean } = {},
+  options: { document?: DashboardAuthRead; authoritative?: boolean } = {},
 ): Promise<Awaited<ReturnType<ReturnType<typeof createAuth>['api']['getSession']>>> {
   const headers = event.req.headers
   const query = options.authoritative ? { disableCookieCache: true } : undefined
   const read = async (auth: ReturnType<typeof createAuth>) => {
-    if (!options.forwardCookies) return auth.api.getSession({ headers, query })
+    // Better Auth refreshes the session cookie cache past its maxAge; its Set-Cookie rides on every response that read the session.
     const getSession = () => auth.api.getSession({ headers, query, returnHeaders: true })
     const document = options.document
     const result = document ? await dashboardAuthRead.run(document, async () => {
@@ -1306,7 +1429,7 @@ export async function getAuthSession(
           const credential = input.where[0]
           if (input.model !== 'session' || input.where.length !== 1 || credential?.field !== 'token'
             || typeof credential.value !== 'string' || input.join?.user !== true) return adapter.findOne(input)
-          const db = createDb(dashboardSessionDatabase(env.DB, document, credential.value))
+          const db = drizzle(dashboardSessionDatabase(env.DB, document, credential.value), { schema: SESSION_SCHEMA })
           return drizzleAdapter(db, { provider: 'sqlite', schema })(auth.options).findOne(input)
         },
       }, getSession)

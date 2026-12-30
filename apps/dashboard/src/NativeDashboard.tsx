@@ -1,19 +1,16 @@
 import React, { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { ActivityIndicator, Platform, Text } from 'react-native'
-import { useFonts } from 'expo-font'
-import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
-import { Jost_700Bold } from '@expo-google-fonts/jost/700Bold'
-import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular'
-import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
+import { ActivityIndicator, Platform } from 'react-native'
 import * as Brownfield from 'expo-brownfield'
+import { uuid } from 'expo'
+import { BROWSER_ERROR_PATH, confirmErrorReport, expoErrorReport } from '../../../shared/error-telemetry'
 import { Dashboard } from './Dashboard'
+import { useDashboardFonts } from './useDashboardFonts'
 import { newRequestId } from './requestId'
-import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
+import { apiPath, handRouteDraft, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
 
 interface NativeProps extends Omit<DashboardProps, 'host'> {
   hostId: string
   apiBaseUrl: string
-  calendarModeSelection?: boolean
 }
 
 const appearanceKey = 'blawby.appearance.colorScheme'
@@ -25,9 +22,9 @@ function readAppearance() {
   return Brownfield.getSharedStateValue<'light' | 'dark'>(appearanceKey)
 }
 
-function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
+function connect({ hostId, apiBaseUrl }: NativeProps) {
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
-  const refresh = new Set<(home?: string) => void>()
+  const refresh = new Set<() => void>()
   const deviceListeners = new Set<() => void>()
   let connected = false
 
@@ -54,10 +51,23 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
   }
   const host: DashboardHost = {
     apiBaseUrl,
+    // The shared report, posted to the collector through the native app's own requests, which carry the host app's version; a report that cannot be delivered is said on the console, as the app's own reporter does.
+    async reportError(error, context) {
+      const report = expoErrorReport(error, context, { event_id: uuid.v4(), platform: Platform.OS, path: '/dashboard' })
+      await rpc('request', { path: apiPath(BROWSER_ERROR_PATH, apiBaseUrl), method: 'POST', body: report }).then(result => confirmErrorReport(result, report.event_id)).then(undefined, (cause: unknown) => {
+        console.error('Expo error report delivery failed', report.event_id, cause instanceof Error ? cause.name : 'transport')
+      })
+    },
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
-    async openRoute(action) { await rpc('openRoute', { action }) },
-    selectCalendarMode: calendarModeSelection ? async (mode, date) => { await rpc('selectCalendarMode', { mode, date }) } : undefined,
+    // The draft also rides in the action, for a destination the native app draws itself; a navigation that failed hands nothing over.
+    async openRoute(action) {
+      handRouteDraft(action.to, action.draft)
+      try { await rpc('openRoute', { action }) } catch (cause) { handRouteDraft(action.to, undefined); throw cause }
+    },
+    // The native app draws one screen here, with nothing beside it.
+    useNavigating: () => false,
+    async dismiss(to) { await rpc('openRoute', { action: { to, presentation: 'page', replace: true } }) },
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },
     subscribeRefresh(fn) { refresh.add(fn); return () => refresh.delete(fn) },
     subscribeDevice(fn) { deviceListeners.add(fn); return () => deviceListeners.delete(fn) },
@@ -66,7 +76,7 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
     connected = true
     const subscription = Brownfield.addMessageListener(message => {
       if (message.hostId !== hostId) return
-      if (message.type === 'refresh') { refresh.forEach(fn => fn(message.product_id)); return }
+      if (message.type === 'refresh') { refresh.forEach(fn => fn()); return }
       if (message.type === 'notificationChanged') { deviceListeners.forEach(fn => fn()); return }
       if (message.type !== 'response') return
       const waiter = pending.get(message.id)
@@ -86,18 +96,15 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
 }
 
 function NativeToday(props: DashboardProps) {
-  const [fontsReady, fontError] = useFonts({
-    'Jost-600': Jost_600SemiBold, 'Jost-700': Jost_700Bold,
-    'Poppins-400': Poppins_400Regular, 'Poppins-600': Poppins_600SemiBold,
-  })
-  if (fontError) return <Text accessibilityRole="alert">{fontError.message}</Text>
+  const [fontsReady, fontError] = useDashboardFonts()
+  if (fontError) throw fontError
   if (!fontsReady) return <ActivityIndicator />
   return <Dashboard {...props} />
 }
 
 export function NativeDashboard(props: NativeProps) {
   const appearance = useSyncExternalStore(subscribeAppearance, readAppearance)
-  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.calendarModeSelection])
+  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl])
   const [active, setActive] = React.useState<typeof connection>()
   useEffect(() => {
     const stop = connection.start()
@@ -105,6 +112,6 @@ export function NativeDashboard(props: NativeProps) {
     return stop
   }, [connection])
   if (active !== connection) return null
-  const Screen = props.screen === 'all_homes' || props.screen === 'insights' ? Dashboard : NativeToday
+  const Screen = props.screen === 'all_homes' || props.screen === 'insights' || props.screen === 'preview' ? Dashboard : NativeToday
   return <Screen {...props} host={connection.host} colorScheme={appearance ?? props.colorScheme} />
 }

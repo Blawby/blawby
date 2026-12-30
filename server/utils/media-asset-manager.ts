@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro';
 import { deleteImage } from './cloudflare-images'
 import { deleteFromR2 } from './cloudflare-r2'
-import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, selectedColumnNames, type BatchQuery, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { organizationEventQuery } from '~/server/utils/organization-events'
@@ -316,7 +316,12 @@ export function stayAccessibilityEvidenceWriteError(error: unknown): unknown {
   return error
 }
 
-export function toResolvedMediaAsset(row: MediaAsset): ResolvedMediaAsset {
+type ResolvableMediaAsset = Pick<MediaAsset,
+  'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url' | 'mime_type' | 'width' | 'height' | 'duration' | 'alt_text' | 'provider'>
+
+type PictureAsset = Pick<ResolvableMediaAsset, 'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url'>
+
+function validateMediaFile(row: PictureAsset): asserts row is PictureAsset & { public_url: string } {
   if (!row.public_url) {
     throw new HTTPError({ statusCode: 400, statusMessage: `Media asset ${row.id} does not have a public URL` })
   }
@@ -326,7 +331,10 @@ export function toResolvedMediaAsset(row: MediaAsset): ResolvedMediaAsset {
   if (row.kind === 'video' && !row.thumbnail_url?.trim()) {
     throw new HTTPError({ statusCode: 500, statusMessage: `Active video asset ${row.id} does not have a thumbnail` })
   }
+}
 
+export function toResolvedMediaAsset(row: ResolvableMediaAsset): ResolvedMediaAsset {
+  validateMediaFile(row)
   const base = {
     asset_id: row.id,
     public_url: row.public_url,
@@ -345,13 +353,27 @@ export function toResolvedMediaAsset(row: MediaAsset): ResolvedMediaAsset {
   return { ...base, kind: 'file', thumbnail_url: null }
 }
 
-type MediaPlacementRow = MediaAsset & {
+const PLACED_ASSET_COLUMNS = [
+  'id', 'kind', 'provider', 'source', 'public_url', 'thumbnail_url', 'mime_type', 'file_name',
+  'width', 'height', 'duration', 'alt_text', 'generation_key', 'status', 'updated_at',
+] as const satisfies readonly (keyof MediaAsset)[]
+
+type MediaPlacementRow = Pick<MediaAsset, (typeof PLACED_ASSET_COLUMNS)[number]> & {
   placement_id: string
   owner_type: MediaPlacementOwnerType
   owner_id: string
   slot: string
   sort_order: number
   presentation_json: string | null
+}
+
+/** The active product cover, or the first active gallery placement, sought in slot order. */
+export function productCoverPlacementIdSql(organization: string, product: string) {
+  const first = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
+    JOIN media_assets asset ON asset.organization_id = p.organization_id AND asset.id = p.asset_id AND asset.status = 'active'
+    WHERE p.owner_type = 'product' AND p.owner_id = ${product} AND p.organization_id = ${organization}
+      AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
+  return `COALESCE(${first('image')}, ${first('gallery')})`
 }
 
 /**
@@ -364,12 +386,15 @@ export function mediaPlacementsQuery(input: {
   organizationId: string | { sql: string }
   ownerType: MediaPlacementOwnerType | { sql: string }
   /** Owner ids, a subquery naming them, or the placements themselves by id (a SQL term over media_placements.id). */
-  owners: string[] | { sql: string; params?: unknown[] } | { placementIds: string; params?: unknown[] }
+  owners: string[] | { sql: string; params?: unknown[] } | { placementIds: string; params?: unknown[]; driveFromIds?: boolean }
   /** One slot, or several: rows come back in slot name order. */
   slot?: string | string[]
   includePendingSocialCard?: boolean
   includeOrganizationFallback?: boolean
+  /** Raw placement readers use organization_id for grouping and category for the public gallery. */
+  includeRawAssetColumns?: boolean
 }): BatchQuery {
+  const fromIds = 'placementIds' in input.owners && input.owners.driveFromIds ? input.owners : null
   const owners = Array.isArray(input.owners) ? { sql: 'mp.owner_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet([...new Set(input.owners)].filter(Boolean))] }
     : 'placementIds' in input.owners ? { sql: `mp.id IN (${input.owners.placementIds})`, params: input.owners.params ?? [] }
     : { sql: `mp.owner_id IN (${input.owners.sql})`, params: input.owners.params ?? [] }
@@ -378,12 +403,12 @@ export function mediaPlacementsQuery(input: {
   return {
     query: `
     SELECT mp.id AS placement_id, mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.presentation_json,
-           ${tableColumnsSql(schema.media_assets, 'ma')}
-      FROM media_placements mp
+           ${PLACED_ASSET_COLUMNS.map(column => `ma.${column}`).join(', ')}${input.includeRawAssetColumns === false ? '' : ', ma.organization_id, ma.category'}
+      FROM ${fromIds ? `(${fromIds.placementIds}) placements CROSS JOIN media_placements mp ON mp.id = placements.id` : 'media_placements mp'}
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
-     -- A named owner type reads by owner, so the business's other placements are not walked.
-     WHERE ${typeof input.ownerType === 'string' ? '+' : ''}mp.organization_id = ${organization}
-       AND ((mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND ${owners.sql})
+     -- Placements are read by owner (or by id), so the business's other placements are not walked.
+     WHERE +mp.organization_id = ${organization}
+       AND ((mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND ${fromIds ? '1' : owners.sql})
          ${input.includeOrganizationFallback ? `OR (mp.owner_type = 'organization' AND mp.owner_id = ${organization} AND mp.slot = 'social_share')` : ''})
        -- A turnover checklist's reference photos are read only by the checklist (server/domain/turnover-checklists.ts).
        ${input.slot ? 'AND mp.slot IN (SELECT value FROM json_each(?))' : "AND mp.slot NOT GLOB 'turnover_checklist.*'"}
@@ -392,9 +417,31 @@ export function mediaPlacementsQuery(input: {
        AND NOT ${privateMediaPlacementSql('mp')}
      ORDER BY mp.owner_id, mp.slot, mp.sort_order
   `,
-    params: [...organizationParams, ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...owners.params,
+    params: [...fromIds?.params ?? [], ...organizationParams, ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...fromIds ? [] : owners.params,
       ...(input.includeOrganizationFallback ? organizationParams : []), ...(input.slot ? [d1JsonStringSet([input.slot].flat())] : [])],
   }
+}
+
+/** `mediaPlacementsQuery`'s rows as one JSON column, for a statement that already reads their owner. */
+export function mediaPlacementsJsonSql(input: Parameters<typeof mediaPlacementsQuery>[0]): BatchQuery {
+  const placements = mediaPlacementsQuery(input)
+  const columns = selectedColumnNames(placements.query)
+  return { query: `(SELECT json_group_array(json_object(${columns.map(column => `'${column}', placed.${column}`).join(', ')})) FROM (${placements.query}) placed)`,
+    params: placements.params }
+}
+
+function placementPresentation(json: string | null) {
+  return json ? parseLogoPresentation(JSON.parse(json)) : null
+}
+
+/** Card pictures need only the ordered files and their slots. */
+export function mediaPlacementPictures(rows: unknown[]) {
+  type Picture = PictureAsset & Pick<MediaPlacementRow, 'owner_id' | 'slot' | 'presentation_json'>
+  return Map.groupBy(rows as Picture[], row => {
+    validateMediaFile(row)
+    placementPresentation(row.presentation_json)
+    return row.owner_id
+  })
 }
 
 /** `mediaPlacementsQuery`'s rows by owner, every named owner present. */
@@ -413,7 +460,7 @@ export function groupMediaPlacements(rows: unknown[], ownerIds: string[] = []): 
       owner_id: row.owner_id,
       slot: row.slot,
       sort_order: row.sort_order,
-      presentation: row.presentation_json ? parseLogoPresentation(JSON.parse(row.presentation_json)) : null,
+      presentation: placementPresentation(row.presentation_json),
     })
     result.set(row.owner_id, list)
   }

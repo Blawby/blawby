@@ -1,6 +1,9 @@
+import { negotiatePlatformLocale } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
+import { getSourceLocale } from '~/server/utils/organization-locales'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { fileInput, paginationInputSchema, pageInfoObject, organizationTool, type McpToolDefinition } from './shared'
-import { PRODUCT_KINDS } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { HTTPError } from 'nitro'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { assertResourceAccess, assertProductAccess, assertAssignedBookingAccess, assertRoleAllows, assignedMemberSql, roleAllows, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -66,8 +69,9 @@ const unpaidItem = { type: 'object', properties: {
 const unpaidBooking = { type: 'object', properties: {
   booking_id: text, unit: { type: 'string', enum: ['nights', 'slot'] }, conversation_id: nullableText, guest_name: nullableText, product_id: text, product_kind: productKind, product_name: text,
   location_id: nullableText, location_title: nullableText, currency: text, owed_minor: { type: 'integer', minimum: 1, description: 'Everything owed now, in the smallest unit of currency.' },
-  owed_since: { ...text, description: 'The local day the oldest of it fell due (YYYY-MM-DD).' }, items: { type: 'array', items: unpaidItem },
-}, required: ['booking_id', 'unit', 'conversation_id', 'guest_name', 'product_id', 'product_kind', 'product_name', 'location_id', 'location_title', 'currency', 'owed_minor', 'owed_since', 'items'] }
+  owed_since: { ...text, description: 'The local day the oldest of it fell due (YYYY-MM-DD).' },
+  money_requested: { type: ['object', 'null'], description: 'The unpaid request, if any.', properties: { amount_minor: { type: 'integer' }, sent_at: text }, required: ['amount_minor', 'sent_at'] }, items: { type: 'array', items: unpaidItem },
+}, required: ['booking_id', 'unit', 'conversation_id', 'guest_name', 'product_id', 'product_kind', 'product_name', 'location_id', 'location_title', 'currency', 'owed_minor', 'owed_since', 'money_requested', 'items'] }
 
 export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'create_product_session', domain: 'bookings', minimumRole: 'member', description: 'Add a dated session at a location to a bookable offering. Not for tables, which follow opening hours, or online offerings, which follow their provider’s hours.',
@@ -161,7 +165,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     required: ['booking_id', 'entry_id'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },
   }),
   organizationTool({ name: 'list_unpaid_bookings', domain: 'bookings', minimumRole: 'admin',
-    description: 'List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask for payment in the booking’s conversation.',
+    description: 'List bookings that owe money, oldest first: rent past due, stays begun with a balance, deposits not received. Ask with request_money, or in the booking’s conversation.',
     inputSchema: {}, required: [],
     outputSchema: { type: 'object', properties: { bookings: { type: 'array', items: unpaidBooking } }, required: ['bookings'] },
   }),
@@ -178,6 +182,8 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   const { db, env, organizationId } = organization
   const principal = memberAccessPrincipal(organization.membership, { env })
   const managesBookings = await roleAllows({ ...principal, permissions: { operations: ['update'] } })
+  // The caller's application language, as the dashboard reads it; a call with no request speaks the business's language.
+  const callerLocale = async () => event ? applicationLocale(event) : negotiatePlatformLocale(await getSourceLocale(db, organizationId))
   if (toolName === 'create_product_session' || toolName === 'update_product_session') {
     const productId = requiredString(args, 'product_id')
     await assertProductAccess(db, { ...principal, productId })
@@ -330,7 +336,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     nightBookingMutation(stay, extension && await roleAllows({ ...principal, permissions: { payments: ['read'] } }) ? extension : undefined)
   if (toolName === 'update_product_booking') {
     const { booking_id: _bookingId, ...patch } = args
-    if (access) return stayReceipt(await updateStay(db, env, access, id, { ...patch, version: args.version }))
+    if (access) return stayReceipt(await updateStay(db, env, access, id, { ...patch, version: args.version }, await callerLocale()))
     if (Object.keys(patch).some(field => field !== 'version' && field !== 'private_notes')) throw new HTTPError({ statusCode: 422, message: 'Use request_product_booking_change to update a timed booking' })
     const booking = await setBookingNote(db, { organizationId, bookingId: id }, { ...patch, private_notes: patch.private_notes ?? '' })
     await publishConversationEvent(env, db, { conversationId: row.conversation_id, type: 'MESSAGE_UPDATE' })
@@ -380,7 +386,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   if (toolName === 'request_product_booking_change') {
     const proposal = await changeBooking(db, env, {
       organizationId, bookingId: id, actorUserId: organization.userId, body: args, apply: args.apply === true, idempotencyKey: key, stayAccess: access,
-    })
+    }, await callerLocale())
     if (proposal.kind === 'stay') return stayReceipt(proposal.stay)
     operationalRecord = await getThreadOperationalRecord(db, proposal.conversationId)
     if (!operationalRecord || operationalRecord.id !== id || operationalRecord.organization_id !== organizationId) throw new HTTPError({ statusCode: 404, message: 'Operational booking record not found in this organization' })

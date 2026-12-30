@@ -21,6 +21,13 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
+/**
+ * The scopes Discord records on the linked account's token. `bot` is not one of
+ * them (it adds the bot to a server), so only `guilds` is checked; the bot's
+ * presence is read from Discord by listConnectableGuilds.
+ */
+export const DISCORD_GRANTED_SCOPES = ['guilds']
+
 /** View Channel, Send Messages, Embed Links, Attach Files and Read Message History: what the bot is added with. */
 export const DISCORD_BOT_PERMISSIONS = 1024 + 2048 + 16384 + 32768 + 65536
 

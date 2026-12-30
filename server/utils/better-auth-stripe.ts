@@ -22,7 +22,7 @@ export async function getBetterAuthStripePlans(stripe: Stripe): Promise<StripePl
   return plansFromCatalog(await readStripeCatalog(stripe))
 }
 
-function plansFromCatalog(catalog: StripeCatalog, metered = selectMeteredPrices(catalog)): StripePlan[] {
+function plansFromCatalog(catalog: StripeCatalog, metered: Partial<MeteredPrices> = selectMeteredPrices(catalog)): StripePlan[] {
   const plans: StripePlan[] = []
   const planIds = new Set<string>()
 
@@ -42,7 +42,7 @@ function plansFromCatalog(catalog: StripeCatalog, metered = selectMeteredPrices(
       monthly = productPrices.find(price => price.id === product.metadata?.monthly_price_id?.trim()) ?? null
       if (!monthly) throw new Error(`Stripe product ${product.id} has an invalid monthly_price_id contract price`)
     }
-    const lineItems = planMeters(planId).map(key => ({ price: metered[key].id }))
+    const lineItems = planMeters(planId).flatMap(key => metered[key] ? [{ price: metered[key].id }] : [])
     const plan = { limits: getPlanEntitlements(planId), ...(lineItems.length ? { lineItems } : {}) }
     // Put the current offer first: Better Auth selects upgrades by plan name,
     // but resolves webhook identity by every configured exact price ID.
@@ -56,27 +56,31 @@ function plansFromCatalog(catalog: StripeCatalog, metered = selectMeteredPrices(
   return plans
 }
 
-export type StripePlanLoader = (existingItems?: ReadonlySet<string>) => Promise<StripePlan[]>
+export type StripePlanLoader = (existingItems?: ReadonlySet<string>, separateBilling?: boolean) => Promise<StripePlan[]>
 
 interface PlanSnapshot {
   plans: StripePlan[]
-  offers: MeteredPrices
-  legacy?: MeteredPrices
-  replacement?: MeteredPrices
+  offers: Partial<MeteredPrices>
+  legacy?: Partial<MeteredPrices>
+  replacement?: Partial<MeteredPrices>
 }
 
-function selectContractPlans(snapshot: PlanSnapshot, existingItems?: ReadonlySet<string>): StripePlan[] {
+function selectContractPlans(snapshot: PlanSnapshot, existingItems?: ReadonlySet<string>, separateBilling = false): StripePlan[] {
   const prices = new Map<string, string>()
   if (existingItems && snapshot.legacy && snapshot.replacement) {
     for (const key of BILLING_METER_KEYS) {
-      const attached = [snapshot.legacy[key].id, snapshot.replacement[key].id].filter(id => existingItems.has(id))
+      const offer = snapshot.offers[key]
+      if (!offer) continue
+      const attached = [snapshot.legacy[key]?.id, snapshot.replacement[key]?.id].filter((id): id is string => Boolean(id && existingItems.has(id)))
       if (attached.length > 1) throw new Error(`The Stripe subscription has two prices for the ${key} meter`)
-      if (attached[0]) prices.set(snapshot.offers[key].id, attached[0])
+      if (attached[0]) prices.set(offer.id, attached[0])
     }
   }
+  const paymentPrices = [snapshot.offers.captured_volume?.id, snapshot.offers.stripe_cost?.id]
+  if (separateBilling && paymentPrices.some(id => !id)) throw new Error('Separate fee billing requires both payment meters in Stripe')
   return snapshot.plans.map(plan => ({
     ...plan,
-    ...(plan.lineItems ? { lineItems: plan.lineItems.map(item => ({
+    ...(plan.lineItems ? { lineItems: plan.lineItems.filter(item => typeof item.price !== 'string' || !paymentPrices.includes(item.price) || separateBilling || existingItems?.has(prices.get(item.price) ?? item.price)).map(item => ({
       ...item, ...(typeof item.price === 'string' ? { price: prices.get(item.price) ?? item.price } : {}),
     })) } : {}),
   }))
@@ -111,14 +115,14 @@ export function createStripePlanLoader(
   ttlMs = STRIPE_PLAN_CACHE_TTL_MS,
   cacheScope = stripePlanCacheScope(env),
 ): StripePlanLoader {
-  return async existingItems => selectContractPlans(await readStripePlanSnapshot(stripe, env, ttlMs, cacheScope), existingItems)
+  return async (existingItems, separateBilling) => selectContractPlans(await readStripePlanSnapshot(stripe, env, ttlMs, cacheScope), existingItems, separateBilling)
 }
 
 export async function attachedBlawbyMeters(stripe: Stripe, env: ApiRecord, subscription: Stripe.Subscription) {
   const { replacement } = await readStripePlanSnapshot(stripe, env)
   if (subscription.items.has_more || !replacement) throw new Error(`Could not read the meters on Stripe subscription ${subscription.id}`)
   const priceIds = new Set(subscription.items.data.map(item => item.price.id))
-  return new Set(BILLING_METER_KEYS.filter(key => priceIds.has(replacement[key].id)))
+  return new Set(BILLING_METER_KEYS.filter(key => Boolean(replacement[key] && priceIds.has(replacement[key].id))))
 }
 
 async function readStripePlanSnapshot(
@@ -133,12 +137,14 @@ async function readStripePlanSnapshot(
 
   const refresh = readStripeCatalog(stripe)
     .then((catalog) => {
-      const offers = selectMeteredPrices(catalog)
+      const keys = BILLING_METER_KEYS.filter(key => key === 'homes' || key === 'ad_spend'
+        || catalog.products.some(product => product.active && product.metadata.product_family === key))
+      const offers = selectMeteredPrices(catalog, 'offer', keys)
       const refreshed = {
         plans: plansFromCatalog(catalog, offers),
         offers,
-        legacy: migrateMeters ? selectMeteredPrices(catalog, 'legacy') : undefined,
-        replacement: migrateMeters ? selectMeteredPrices(catalog, 'blawby') : undefined,
+        legacy: migrateMeters ? selectMeteredPrices(catalog, 'legacy', keys) : undefined,
+        replacement: migrateMeters ? selectMeteredPrices(catalog, 'blawby', keys) : undefined,
       }
       stripePlanSnapshots.set(key, { ...refreshed, expiresAt: Date.now() + ttlMs })
       return refreshed
@@ -146,4 +152,24 @@ async function readStripePlanSnapshot(
     .finally(() => stripePlanPending.delete(key))
   stripePlanPending.set(key, refresh)
   return refresh
+}
+
+/** Add the two existing usage prices to the same Business subscription during enrollment. */
+export async function attachPaymentMeterPrices(stripe: Stripe, env: ApiRecord, subscription: Stripe.Subscription) {
+  if (subscription.items.has_more) throw new Error('Stripe subscription items are incomplete')
+  const keys = ['captured_volume', 'stripe_cost'] as const
+  const missing = keys.filter(key => !subscription.items.data.some(({ price }) => typeof price.product !== 'string' && !price.product.deleted && price.product.metadata.product_family === key))
+  if (!missing.length) return subscription
+  if (subscription.schedule || subscription.pending_update || subscription.cancel_at_period_end || subscription.cancel_at) {
+    throw new Error('Finish the scheduled subscription change before enrolling in Separate fee billing')
+  }
+  const { offers } = await readStripePlanSnapshot(stripe, env)
+  const items = missing.map(key => {
+    const price = offers[key]
+    if (!price) throw new Error(`Separate fee billing requires a Stripe price for ${key}`)
+    return { price: price.id }
+  })
+  return stripe.subscriptions.update(subscription.id, { items, proration_behavior: 'none', expand: ['items.data.price.product'] }, {
+    idempotencyKey: `payments-fee-enrollment:${subscription.id}:${items.map(item => item.price).join(':')}`,
+  })
 }

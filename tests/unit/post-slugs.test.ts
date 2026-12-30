@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parsePostInput, providerCaption } from '../../shared/posts.ts'
-import { normalizePostSlug, postPublicPath } from '../../utils/post-slugs.ts'
+import { normalizePostSlug, postPublicPath } from '../../server/utils/post-slugs.ts'
 
 test('a post route segment comes from its words, and words with nothing usable yield none', () => {
   assert.equal(normalizePostSlug(' Fresh Clay & Sunset: July Workshop! '), 'fresh-clay-and-sunset-july-workshop')

@@ -1,7 +1,8 @@
 import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
 import type { PublicLocationDisclosure, PublicLocationArea } from '~/types/public-location'
-import { calculateMapEmbedUrl, coordinatesFailure } from '~/utils/location-map'
+import { calculateMapEmbedUrl, coordinatesFailure, mapPin } from '~/utils/location-map'
 import { getPhoneCountry } from '~/utils/phone'
+import { publicArea as areaAround } from '~/shared/public-area'
 import type { PostalAddress } from '~/utils/postal-address'
 
 export interface PublicLocationPrivacySource {
@@ -31,8 +32,7 @@ type LocationInput = {
 const coordinatePair = (location: LocationInput): { latitude: number; longitude: number } | null => {
   const coordinates = coordinatesFailure(location)
   if (coordinates) throw new TypeError(coordinates.error)
-  if (location.latitude == null || location.longitude == null) return null
-  return { latitude: location.latitude, longitude: location.longitude }
+  return mapPin(location)
 }
 
 /** Call after localization, before constructing a map or serializing any public location. */
@@ -59,23 +59,20 @@ export function projectPublicLocation<T extends LocationInput>(location: T, sour
   if (regionCode && !country) throw new TypeError('Public location country is invalid')
   const label = [...new Set([locality, administrativeArea, country].filter((part): part is string => Boolean(part)))].join(', ') || null
   const approximate = privacy.mode === 'general' || pin === null
-  // A fixed cell center does not expose the original point or change between requests.
-  const center = pin && approximate ? {
-    latitude: Number(Math.min(89.99, Math.max(-89.99, Math.floor(pin.latitude / 0.02) * 0.02 + 0.01)).toFixed(2)),
-    longitude: Number(Math.min(179.99, Math.max(-179.99, Math.floor(pin.longitude / 0.02) * 0.02 + 0.01)).toFixed(2)),
-  } : pin
+  const area = pin && approximate ? areaAround(pin) : null
+  const center = area ? { latitude: area.latitude, longitude: area.longitude } : pin
   const publicArea: PublicLocationArea = {
     label,
     locality,
     administrative_area: administrativeArea,
     region_code: regionCode,
     center,
-    radius_meters: approximate && center ? 2000 : null,
+    radius_meters: area?.radius_meters ?? null,
     approximate,
   }
   const mapEmbedUrl = center
-    ? calculateMapEmbedUrl({ title: '', latitude: center.latitude, longitude: center.longitude })
-    : calculateMapEmbedUrl({ title: '', area_label: label })
+    ? calculateMapEmbedUrl({ title: '', latitude: center.latitude, longitude: center.longitude }, privacy.mode === 'general')
+    : calculateMapEmbedUrl({ title: '', area_label: label }, privacy.mode === 'general')
   return {
     ...location,
     phone: null,

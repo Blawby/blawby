@@ -1,4 +1,4 @@
-import { queryAll, type DbClient } from '~/server/db'
+import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 
 export type BookingChangeStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'stale' | 'expired'
 export interface BookingChangeState { status: BookingChangeStatus; decisionId: string | null; message?: string }
@@ -33,6 +33,17 @@ function statusSql(proposal: string, owner: string, decision: string, now: strin
     WHEN ${proposal}.id IS NOT (SELECT latest.id FROM messages latest WHERE latest.conversation_id=${owner}.id AND latest.event_name='booking_change.requested' ORDER BY latest.sequence DESC LIMIT 1)
       OR NOT ${sourceMatchesSql(proposal, owner)} THEN 'stale'
     ELSE 'pending' END)`
+}
+
+/**
+ * A conversation's latest change proposal, with `columns` of `proposal` and its conversation `owner`, and its state as `change_status`.
+ * `conversation` is SQL for the conversation's id; the app-clock instant is bound, so the statement's text is the same on every read.
+ */
+export function latestBookingChangeQuery(conversation: string, columns: string, now = new Date().toISOString()): BatchQuery {
+  return { query: `SELECT ${columns}, ${statusSql('proposal', 'owner', 'decision', '?')} AS change_status
+    FROM messages proposal JOIN conversations owner ON owner.id=proposal.conversation_id
+    LEFT JOIN messages decision ON decision.conversation_id=proposal.conversation_id AND decision.dedupe_key='booking-change-decision:'||proposal.id
+    WHERE proposal.conversation_id=${conversation} AND proposal.event_name='booking_change.requested' ORDER BY proposal.sequence DESC LIMIT 1`, params: [new Date(now).toISOString(), new Date(now).toISOString()] }
 }
 
 /** One app-clock instant is shared by all expressions in a read. The ISO value is generated here. */

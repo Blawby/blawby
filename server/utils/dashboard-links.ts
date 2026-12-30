@@ -5,7 +5,7 @@ export const DASHBOARD_DESTINATIONS = {
   'settings.members': 'team',
   'organization.overview': '',
   'organization.locations.new': 'locations/new',
-  'organization.domains': 'website/domains',
+  'organization.domains': 'website/preferences/domains',
   'organization.settings': 'menu',
   'location.overview': 'locations/:locationSlug',
   'location.settings': 'locations/:locationSlug/settings',
@@ -104,6 +104,10 @@ export function collectionEditorPath(orgSlug: string, collectionId: string, loca
 /** Every page is edited in Pages, including the page a Product owns. */
 export function pageEditorPath(orgSlug: string, page: { id: string }): string {
   return `${organizationBase(orgSlug)}/website/pages/${encodeURIComponent(page.id)}`
+}
+
+export function pageTranslationPath(orgSlug: string, page: { page_id: string; locale: string }): string {
+  return `${pageEditorPath(orgSlug, { id: page.page_id })}?${new URLSearchParams({ editMode: 'translations', locale: page.locale })}`
 }
 
 export function blogEditorPath(orgSlug: string, articleId: string): string {

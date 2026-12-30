@@ -1,0 +1,113 @@
+import React, { useState } from 'react'
+import { View } from 'react-native'
+import { Text } from '../Typography'
+import { isFullDayOpeningPeriod, parseOpeningHours, TIME_PATTERN, toMinutes, toTimeString, type OpeningHours, type WeekPoint } from '../../../../shared/reservation-hours'
+import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import type { DashboardHost } from '../host'
+import { useMessage, type CatalogInk } from './ink'
+import { IconButton, OutlineButton, SelectField, ToggleRow } from '../FormControls'
+import { DateTimeField } from '../DateTimeField'
+import { Plus } from '../Glyphs'
+import { Trash2 } from '../ScreenGlyphs'
+import { SaveBar, TextStep } from '../SaveBar'
+import { Button } from '../agreement/ui'
+
+type Control = NonNullable<CatalogScreenDocument['location_hours']>
+interface Props { doc: CatalogScreenDocument; control: Control; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; close(): void }
+
+const pointTime = (point: WeekPoint) => toTimeString(point.hour * 60 + point.minute)
+
+/** A location's regular hours written through its own update, one concern at a time: its time zone, or one weekday's opening periods. */
+export function Hours({ doc, control, host, ink, saved, close }: Props) {
+  const say = useMessage()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [timezone, setTimezone] = useState(control.timezone)
+  const [hours, setHours] = useState<OpeningHours>(() => structuredClone(control.opening_hours))
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const weekday = control.weekday
+  const periods = (hours?.periods ?? []).map((value, index) => ({ value, index })).filter(entry => entry.value.open.day === weekday)
+  const [closed, setClosed] = useState(control.opening_hours !== null && !periods.length)
+  const allDay = periods.some(entry => isFullDayOpeningPeriod(entry.value))
+  const overnight = periods.some(entry => entry.value.close && entry.value.close.day !== entry.value.open.day && !isFullDayOpeningPeriod(entry.value))
+  const invalid = Object.values(drafts).some(text => !TIME_PATTERN.test(text))
+  const changed = control.kind === 'timezone' ? timezone !== control.timezone : JSON.stringify(hours) !== JSON.stringify(control.opening_hours) || closed !== (control.opening_hours !== null && !periods.length)
+  const label = (key: string) => {
+    const value = control.labels[key]
+    if (!value?.trim()) throw new Error(`The hours control is missing its ${key} label`)
+    return value
+  }
+
+  const edit = (change: (next: NonNullable<OpeningHours>) => void) => setHours(current => { const next = structuredClone(current ?? { periods: [] }); change(next); return next })
+  const point = (day: number, time: string) => ({ day, hour: Math.floor(toMinutes(time) / 60), minute: toMinutes(time) % 60 })
+  const add = () => edit(next => {
+    const day = weekday!
+    const later = next.periods.some(period => period.open.day === day)
+    const open = point(day, later ? control.second_start ?? '18:00' : control.default_start ?? '09:00')
+    const close = point(day, later ? control.second_end ?? '22:00' : control.default_end ?? '17:00')
+    if (close.hour * 60 + close.minute <= open.hour * 60 + open.minute) close.day = (day + 1) % 7
+    next.periods.push({ open, close })
+  })
+  const setOpen = (open: boolean) => {
+    setClosed(!open)
+    if (!open) edit(next => { next.periods = next.periods.filter(period => period.open.day !== weekday) })
+    else if (!periods.length) add()
+  }
+  const remove = (index: number) => { edit(next => { next.periods.splice(index, 1) }); if (periods.length === 1) setClosed(true) }
+  // A bar that opens at 18:00 and closes at 01:00 closes the next day: the stored close day follows the times.
+  const setTime = (index: number, edge: 'open' | 'close', text: string) => {
+    const key = `${index}:${edge}`
+    if (!TIME_PATTERN.test(text)) { setDrafts(current => ({ ...current, [key]: text })); return }
+    setDrafts(current => Object.fromEntries(Object.entries(current).filter(([name]) => name !== key)))
+    edit(next => {
+      const period = next.periods[index]!
+      const target = period[edge]!
+      const minutes = toMinutes(text)
+      target.hour = Math.floor(minutes / 60)
+      target.minute = minutes % 60
+      const opens = period.open.hour * 60 + period.open.minute
+      const closes = period.close!.hour * 60 + period.close!.minute
+      period.close!.day = closes <= opens ? (period.open.day + 1) % 7 : period.open.day
+    })
+  }
+
+  async function save() {
+    if (busy) return
+    setBusy(true)
+    setFailure('')
+    try {
+      await host.request(control.path, 'PATCH', { opening_hours: parseOpeningHours(hours), special_hours: control.special_hours, timezone, updated_at: control.updated_at })
+      await saved()
+      close()
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
+  }
+
+  const body = control.kind === 'timezone'
+    ? <SelectField label={label('input')} value={timezone} choices={control.options ?? []} placeholder={label('placeholder')} searchLabel={label('search')} setValue={setTimezone} ink={ink} />
+    : <View style={{ gap: 12 }}>
+      <ToggleRow label={closed ? label('closed') : label('open')} value={!closed} setValue={setOpen} last ink={ink} />
+      {!closed ? periods.map(({ value, index }) => isFullDayOpeningPeriod(value)
+        ? <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Text style={{ flex: 1, color: ink.text }}>{label('all_day')}</Text>
+          <IconButton icon={Trash2} label={label('remove_all_day')} onPress={() => remove(index)} ink={ink} />
+        </View>
+        : <View key={index} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+          {([['open', 'start'], ['close', 'end']] as const).map(([edge, name]) => <View key={edge} style={{ flex: 1, gap: 4 }}>
+            <Text style={{ color: ink.text }}>{label(name)}</Text>
+            <DateTimeField kind="time" label={label(name)} value={drafts[`${index}:${edge}`] ?? pointTime(value[edge]!)} setValue={text => setTime(index, edge, text)} ink={ink} />
+          </View>)}
+          <IconButton icon={Trash2} label={label('remove')} onPress={() => remove(index)} ink={ink} />
+        </View>) : null}
+      {!closed && overnight ? <Text style={{ color: ink.secondary }}>{label('overnight')}</Text> : null}
+      {!closed && !allDay ? <OutlineButton icon={Plus} label={label('add')} onPress={add} ink={ink} /> : null}
+    </View>
+  const saveLabel = doc.save_label
+  if (!saveLabel) throw new Error('Opening hours name their Save')
+  return <View style={{ gap: doc.presentation.gap }}>
+    {body}
+    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={!changed || invalid} busy={busy} label={saveLabel} onPress={() => void save()} />}>
+      {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={close} /> : null}
+    </SaveBar>
+  </View>
+}

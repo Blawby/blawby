@@ -1,19 +1,22 @@
-import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-screen'
+import { negotiatePlatformLocale } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
+import { getSourceLocale } from '~/server/utils/organization-locales'
+import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-routes'
 import { queryFirst, type DbClient } from '~/server/db'
 import { STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT } from '~/shared/stay-arrival'
 import { formAnswerSnapshotsJsonSchema } from '~/shared/form-questions'
 import { organizationTool, PHONE_FORMAT, type McpToolDefinition } from './shared'
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
-import { STAY_BOOKED_POLICIES } from '~/shared/stay-cancellation'
+import { STAY_NIGHT_CANCELLATION_POLICIES, STAY_BOOKED_POLICIES } from '~/shared/stay-cancellation'
 import { STAY_MAP_SHARING_MODES, stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, stayPhotoRoomTypes } from '~/shared/stay-photos'
 import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
-import { deleteSessionPayment, deleteStayPayment, recordSessionPayment, readHomeCalendar, recordStayPayment, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
-import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, STAY_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
+import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
+import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, AIRBNB_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
 const nullableText = { type: ['string', 'null'] }
@@ -22,16 +25,18 @@ const time = { type: ['string', 'null'], pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' 
 const minor = { type: 'integer', minimum: 0, description: 'Whole minor units of the organization currency, e.g. cents.' }
 export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], description: 'null removes them. Dated settings win. booking_lead_time to standard_fees are Airbnb’s own settings and are sent to the listing.', properties: {
   day_of_week_min_nights: { type: 'array', minItems: 7, maxItems: 7, items: { anyOf: [{ type: 'integer', const: -1 }, { type: 'integer', minimum: 1, maximum: MAX_STAY_NIGHTS }] }, description: 'From Monday; -1 uses the default.' },
-  weekend_price_minor: minor,
+  weekend_adjustment_percent: { type: 'number', description: 'Percent, Friday and Saturday.' },
   pricing_rules: { type: ['array', 'null'], maxItems: 20, description: 'Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.',
     items: { type: 'object', additionalProperties: false, required: ['rule_type', 'threshold_one', 'price_change'], properties: {
       rule_type: { type: 'string', enum: Object.keys(STAY_PRICING_RULE_TYPES) }, threshold_one: { type: 'integer', minimum: 0, maximum: MAX_STAY_NIGHTS },
       price_change: { type: 'integer', minimum: 1, maximum: 99, description: 'Percent off.' } } } },
   booking_lead_time: { type: ['integer', 'null'], enum: [...STAY_BOOKING_LEAD_TIMES, null], description: 'Advance notice in hours.' },
-  max_days_notice: { type: ['integer', 'null'], enum: [...STAY_AVAILABILITY_WINDOWS, null], description: 'Days ahead guests can book; -1: any.' },
-  turnover_days: { type: ['integer', 'null'], enum: [...STAY_TURNOVER_DAYS, null], description: 'Nights kept free after each stay.' },
+  max_days_notice: { type: ['integer', 'null'], minimum: -1, description: 'How many days ahead guests can book. Use -1 for all future dates.' },
+  turnover_days: { type: ['integer', 'null'], enum: [...STAY_TURNOVER_DAYS, null], description: 'Nights blocked around each reservation.' },
   default_max_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS },
-  allow_rtb_below_booking_lead_time: { type: ['boolean', 'null'], description: 'Allow requests inside the advance notice.' },
+  allow_rtb_below_booking_lead_time: { type: ['boolean', 'null'], description: 'Allow requests inside a booking_lead_time above 0.' },
+  allow_rtb_above_max_nights: { type: ['boolean', 'null'], description: 'Allow requests above default_max_nights (28 or more).' },
+  allow_rtb_beyond_max_days_notice: { type: ['boolean', 'null'], description: 'Allow requests beyond max_days_notice.' },
   guests_included: { type: ['integer', 'null'], minimum: 1, maximum: 99, description: 'Guests the nightly price covers.' },
   price_per_extra_person: { anyOf: [{ type: 'null' }, { type: 'integer', const: 0 }, { type: 'integer', minimum: STAY_EXTRA_PERSON_PRICE.min, maximum: STAY_EXTRA_PERSON_PRICE.max }], description: `Per extra guest a night, whole currency units: 0, or ${STAY_EXTRA_PERSON_PRICE.min} to ${STAY_EXTRA_PERSON_PRICE.max}.` },
   standard_fees: { type: ['object', 'null'], additionalProperties: false, description: 'Per booking, in whole currency units; 0 for none. One left out stays.',
@@ -41,7 +46,7 @@ export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], descriptio
   last_minute_min_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS, description: 'All channels.' },
 }, additionalProperties: false, dependentRequired: { last_minute_days: ['last_minute_min_nights'], last_minute_min_nights: ['last_minute_days'] } }
 const productId = { type: 'string', minLength: 1, description: 'A stay product.' }
-const stayId = { type: 'string', minLength: 1, description: 'booking_id from list_product_bookings.' }
+const stayId = { type: 'string', minLength: 1, description: 'From list_product_bookings.' }
 /** A session's booking takes outside receipts toward the balance its deposit left (#2179); any other is a stay's. */
 async function isSessionBooking(db: DbClient, organizationId: string, bookingId: string): Promise<boolean> {
   return Boolean((await queryFirst<{ product_session_id: string | null }>(db, 'SELECT product_session_id FROM bookings WHERE organization_id = ? AND id = ?', [organizationId, bookingId]))?.product_session_id)
@@ -68,16 +73,25 @@ const stayProperties = {
 }
 const channelPush = { ...CHANNEL_PUSH_SCHEMA, description: "What the home's connected channel took from this change: null when no channel push is needed; pushed when delivery completed; pending, with the reason, while it waits out Channex's rate limit or an unconfirmed attempt it sends again. A refused channel update returns a committed error." }
 const onlinePayment = { type: 'object', description: 'A Stripe payment the guest made for this stay on the site: the checkout, then each month of a stay paid monthly. paid_minor counts each net of refunds.',
-  properties: { period_start: { ...nullableText, description: 'The month a monthly stay’s later payment paid; null for the checkout payment.' }, payment_id: text, currency: text, amount_minor: { type: 'integer' }, captured_minor: { type: 'integer' }, refunded_minor: { type: 'integer' }, receipt_url: nullableText, created_at: text },
+  properties: { period_start: { ...nullableText, description: 'The month a monthly stay’s later payment paid; null for the checkout payment or a money request.' }, requested: { type: 'boolean' }, payment_id: text, currency: text, amount_minor: { type: 'integer' }, captured_minor: { type: 'integer' }, refunded_minor: { type: 'integer' }, receipt_url: nullableText, created_at: text },
   required: ['period_start', 'payment_id', 'currency', 'amount_minor', 'captured_minor', 'refunded_minor', 'receipt_url', 'created_at'] }
 const stayTurnoverProperties = Object.fromEntries(STAY_TURNOVER_FIELDS.map(field => [field, stayProperties[field]]))
 /** What a member responsible for the home reads of a stay: dates, arrival, the guest's first name and party. */
 const readiness = { anyOf: [{ type: 'object', properties: { state: { type: 'string', enum: ['ready', 'not_cleaned'] }, label: { type: 'string', description: '"Ready", "Ready · shortage flagged" or "Not cleaned yet".' },
   shortage: { type: 'boolean' }, urgent: { type: 'boolean', description: 'Not cleaned with two hours or less before the guests arrive.' }, confirmed: { type: 'boolean', description: 'The cleaner accepted the clean.' }, task_id: { type: 'string' } }, required: ['state', 'label', 'shortage', 'urgent', 'confirmed', 'task_id'] }, { type: 'null' }],
   description: 'Whether the home is ready for this stay, from the turnover before it: done, with or without a flagged shortage, or still open. Null with no turnover before it.' }
+export const STAY_CALENDAR_RULES_WRITE_SCHEMA = { ...STAY_CALENDAR_RULES_SCHEMA,
+  description: 'Updates keep omitted rules and fees. A null rule clears the local override. Use 0 to charge no fee on Airbnb. Set calendar_rules to null to remove all local rules. Dated settings win.',
+  properties: { ...STAY_CALENDAR_RULES_SCHEMA.properties,
+    day_of_week_min_nights: { ...STAY_CALENDAR_RULES_SCHEMA.properties.day_of_week_min_nights, type: ['array', 'null'] },
+    max_days_notice: { ...STAY_CALENDAR_RULES_SCHEMA.properties.max_days_notice, enum: [...AIRBNB_AVAILABILITY_WINDOWS, null] },
+    weekend_adjustment_percent: { ...STAY_CALENDAR_RULES_SCHEMA.properties.weekend_adjustment_percent, type: ['number', 'null'], minimum: STAY_WEEKEND_ADJUSTMENT_MIN, maximum: STAY_WEEKEND_ADJUSTMENT_MAX },
+  },
+}
+
 export const stayTurnover = { type: 'object', description: 'A member’s view of a stay at a home they look after: dates, arrival time, the guest’s first name and party. Owners and admins read the whole stay.', properties: stayTurnoverProperties, required: [...STAY_TURNOVER_FIELDS], additionalProperties: false }
 export const stayTurnoverDetail = { ...stayTurnover, properties: { ...stayTurnoverProperties, readiness }, required: [...STAY_TURNOVER_FIELDS, 'readiness'] }
-export const stayDetail = { type: 'object', properties: { ...stayProperties, readiness, guest_image_url: { ...nullableText, description: 'The linked Better Auth account’s current portrait. Null for guests without an account portrait.' }, payments: { type: 'array', items: payment }, online_payments: { type: 'array', items: onlinePayment }, installments: { type: ['array', 'null'], items: ledgerPeriod, description: 'A stay paid monthly: each month and where it stands. Null for a stay paid at once.' }, paid_minor: { type: 'integer' }, refunded_minor: { type: 'integer' }, balance_minor: { type: 'integer' }, payment_status: { type: ['string', 'null'], enum: ['unpaid', 'partial', 'paid', 'overpaid', null] } },
+export const stayDetail = { type: 'object', properties: { ...stayProperties, readiness, guest_image_url: { ...nullableText, description: 'The linked Better Auth account’s current portrait. Null for guests without an account portrait.' }, payments: { type: 'array', items: payment }, online_payments: { type: 'array', items: onlinePayment }, installments: { type: ['array', 'null'], items: ledgerPeriod, description: 'A stay paid monthly: each month and where it stands. Null for a stay paid at once.' }, paid_minor: { type: 'integer', description: 'What the guest paid, net of refunds.' }, refunded_minor: { type: 'integer', description: 'What the host refunded of it.' }, balance_minor: { type: 'integer', description: 'What the guest still owes: the total less everything they paid. A refund the host sends never adds to it.' }, payment_status: { type: ['string', 'null'], enum: ['unpaid', 'partial', 'paid', 'overpaid', null] } },
   required: [...Object.keys(stayProperties), 'readiness', 'guest_image_url', 'payments', 'online_payments', 'installments', 'paid_minor', 'refunded_minor', 'balance_minor', 'payment_status'] }
 const nullableCode = (vocabulary: Record<string, unknown>, description: string) => ({ type: ['string', 'null'], enum: [...Object.keys(vocabulary), null], description })
 /** What a home is and offers: public product stay settings. */
@@ -97,6 +111,7 @@ export const STAY_LISTING_SCHEMA = {
   amenity_answers: { type: 'array', items: { type: 'object', properties: { code: { type: 'string', enum: Object.keys(stayAmenities()) }, available: { type: 'boolean' } }, required: ['code', 'available'], additionalProperties: false }, description: 'Explicit amenity reports, each code once, in catalog order. Missing codes are unknown. amenities is the true-only projection.' },
   cancellation_policy: nullableCode(stayCancellationPolicies(), 'Stays under 28 nights. New homes: flexible.'),
   long_term_cancellation_policy: nullableCode(stayLongTermCancellationPolicies(), 'Stays of 28 nights or more. New homes: firm.'),
+  non_refundable_option: { type: 'boolean', description: 'true also offers 10% off for no refund after 24 hours. Goes to Airbnb.' },
 }
 export const STAY_LISTING_WRITE_SCHEMA = { ...STAY_LISTING_SCHEMA,
   property_type_group: { ...STAY_LISTING_SCHEMA.property_type_group, description: `${STAY_LISTING_SCHEMA.property_type_group.description} Needed only for a type in several groups.` },
@@ -141,7 +156,8 @@ const accessibilityAnswerReadSchema = (answer: ReturnType<typeof accessibilityAn
 } })
 /** The parts of a home update_product writes beside its stay settings, each through its own writer. Not sent to Airbnb. */
 export const HOME_PARTS_SCHEMA = {
-  arrival_guide: { type: 'object', properties: STAY_ARRIVAL_SCHEMA, additionalProperties: false, description: 'The private arrival guide; fields left out stay.' },
+  arrival_guide: { type: 'object', additionalProperties: false, description: 'The private arrival guide; fields left out stay.', properties: { ...STAY_ARRIVAL_SCHEMA,
+    check_in_photo_ids: { type: ['array', 'null'], items: text, maxItems: MAX_ORDERED_MEDIA_ASSETS, uniqueItems: true, description: 'In order, saved with check_in_product_id; replaces all, null removes them. Only confirmed direct guests see them.' } } },
   accessibility: { type: 'array', minItems: 1, items: homeAccessibilityAnswer, description: 'Answers to change. true needs photos as evidence, which join the home’s photos.' },
   rooms: { type: 'array', description: 'Every photo room, as get_product product.stay.photo_rooms reads them; one left out must be in removed_room_ids.', items: { type: 'object', properties: {
     id: { ...text, description: 'Omit for a new room.' },
@@ -169,14 +185,14 @@ export const AIRBNB_UNSYNCED_SCHEMA = {
   type: 'array', description: 'Fields saved in Blawby that Airbnb does not receive, each with its page in the listing’s Airbnb editor, for the host to make the same change in Airbnb. Empty when none were saved or the home is not syncing with Airbnb.', items: { type: 'object', properties: { field: text, airbnb_url: { type: 'string', format: 'uri', description: 'The field’s page in the Airbnb listing editor; the listing’s Preferences when locked.' }, locked: { type: 'boolean', description: 'Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.' }, help_url: { type: 'string', format: 'uri', description: 'Blawby’s help article on making this change on Airbnb yourself.' } }, required: ['field', 'airbnb_url', 'locked', 'help_url'], additionalProperties: false } }
 /** The Airbnb-only fields an assistant asks get_product to finish, by the names airbnb_unsynced reports. */
 export const AIRBNB_FINISH_FIELDS_INPUT = { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: [...AIRBNB_ONLY_FIELD_KEYS] },
-  description: 'Fields from airbnb_unsynced; the answer adds how to change each one in Airbnb. Nothing is saved.' } as const
+  description: 'Fields from airbnb_unsynced (check_in_method for check-in instructions); the answer adds how to change each one in Airbnb. Nothing is saved.' } as const
 export const AIRBNB_FINISH_SCHEMA = {
-  type: 'array', description: 'For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, the page of each synced listing’s Airbnb editor that holds it and the steps there. Add to the Airbnb page what it lacks; before removing or replacing anything already on Airbnb, show the host and ask. If Airbnb shows the field locked, unlock it in the listing’s Preferences first. Never type a password: the host types it. Photos are the files as uploaded, to upload as files. Empty for a home not syncing.',
+  type: 'array', description: 'For a home syncing with Airbnb, read by its owners and admins: each listing field asked for (or, after a save, each one Airbnb did not receive), with Blawby’s value, each synced Airbnb editor URL, browser instructions in steps, and help_url for the host. Use the host’s signed-in Airbnb browser through the ChatGPT or Claude extension only when the host requested an Airbnb edit. Review replacements or removals with the host and verify after saving. If browser access is unavailable, give the host help_url for extension setup or manual steps, and report the Airbnb edit as pending. The host handles sign-in, passwords and locked fields. Photos are the files as uploaded. Empty for a home not syncing.',
   items: { type: 'object', properties: { field: text, value: { description: 'Blawby’s value: text, a number, amenities as {code, label} with Airbnb’s label, photos in order with the cover first as {url, caption, bytes, too_small}, where url is the file as uploaded and is null when too_small (Airbnb refuses files under 50 KB: tell the host that photo needs a larger file), {method, method_label, instructions} or {network}.' }, steps: text,
     airbnb_urls: { type: 'array', items: { type: 'string', format: 'uri' } }, help_url: { type: 'string', format: 'uri' } }, required: ['field', 'value', 'steps', 'airbnb_urls', 'help_url'], additionalProperties: false },
 } as const
 export const stayHomeObject = {
-  type: 'object', properties: { unit_id: nullableText, product_id: text, updated_at: { ...text, description: 'The current Product revision required when saving listing accessibility.' }, name: text, internal_name: text, location_id: text, timezone: text, currency: text, airbnb_listings: { type: 'array', items: { type: 'object', properties: { listing_id: text, channel_id: text, enabled: { type: 'boolean' }, airbnb_editor_url: { ...text, format: 'uri' } }, required: ['listing_id', 'channel_id', 'enabled', 'airbnb_editor_url'], additionalProperties: false } }, airbnb_listing_id: { ...nullableText, description: 'First mapped Airbnb listing ID; null when no listing is mapped.' }, airbnb_editor_url: { ...nullableText, format: 'uri', description: 'The mapped listing’s Airbnb editor, or null when no listing is mapped.' }, base_price_minor: { type: ['integer', 'null'] }, base_price_tax_behavior: { type: ['string', 'null'], enum: ['unspecified', 'inclusive', 'exclusive', null] }, check_in_time: nullableText, check_in_end_time: { ...nullableText, description: 'The end of the check-in window, local HH:MM; null is a flexible end.' }, check_out_time: nullableText, max_guests: { type: 'integer' }, min_nights: { type: 'integer' }, calendar_rules: STAY_CALENDAR_RULES_SCHEMA,
+  type: 'object', properties: { unit_id: nullableText, product_id: text, updated_at: { ...text, description: 'The current Product revision required when saving listing accessibility.' }, name: text, internal_name: text, location_id: text, timezone: text, currency: text, airbnb_listings: { type: 'array', items: { type: 'object', properties: { listing_id: text, channel_id: text, enabled: { type: 'boolean' }, airbnb_editor_url: { ...text, format: 'uri' } }, required: ['listing_id', 'channel_id', 'enabled', 'airbnb_editor_url'], additionalProperties: false } }, airbnb_listing_id: { ...nullableText, description: 'First mapped Airbnb listing ID; null when no listing is mapped.' }, airbnb_editor_url: { ...nullableText, format: 'uri', description: 'The mapped listing’s Airbnb editor, or null when no listing is mapped.' }, base_price_minor: { type: ['integer', 'null'] }, base_price_tax_behavior: { type: ['string', 'null'], enum: ['unspecified', 'inclusive', 'exclusive', null] }, check_in_time: nullableText, check_in_end_time: { ...nullableText, description: 'The end of the check-in window, local HH:MM; null is a flexible end.' }, check_out_time: nullableText, max_guests: { type: 'integer' }, min_nights: { type: 'integer' }, confirmation_mode: { type: 'string', enum: ['instant', 'review'] }, calendar_rules: STAY_CALENDAR_RULES_SCHEMA,
   description: { type: 'string', description: 'The listing description; empty when none is written.' }, published: { type: 'boolean', description: 'Whether the home is listed on the site.' },
   address: { ...homeAddress, description: "The home's address: street, city, state, ISO country and postal code. Null only for a location saved without one." }, latitude: { type: ['number', 'null'] }, longitude: { type: ['number', 'null'] },
   stay_map_sharing: { type: 'string', enum: [...STAY_MAP_SHARING_MODES], description: 'The shared Location map setting. The street address stays private in either mode; confirmed guests receive the exact Location.' },
@@ -188,25 +204,40 @@ export const stayHomeObject = {
   channel: { type: ['object', 'null'], description: 'The channel this home is connected to; null when it is kept only in Blawby and its night changes go nowhere else.', properties: { provider: { type: 'string', enum: ['channex'] }, status: { type: 'string', enum: ['importing', 'connected', 'disconnected'] } }, required: ['provider', 'status'] },
   photos: { type: 'array', description: "The home's photos in order, the cover first: its product's image, then its gallery. id is the media asset id; set_media and update_media_asset change them.", items: photo },
   photo_rooms: { type: 'array', description: 'Authored photo-tour rooms and spaces. photo_ids follow the Product photo order; unassigned photos are Additional photos. Counts and amenities never create rooms.', items: STAY_PHOTO_ROOM_SCHEMA }, accessibility: STAY_HOME_ACCESSIBILITY_SCHEMA },
-  required: ['product_id', 'updated_at', 'name', 'internal_name', 'location_id', 'timezone', 'currency', 'airbnb_listings', 'airbnb_listing_id', 'airbnb_editor_url', 'base_price_minor', 'base_price_tax_behavior', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules',
+  required: ['product_id', 'updated_at', 'name', 'internal_name', 'location_id', 'timezone', 'currency', 'airbnb_listings', 'airbnb_listing_id', 'airbnb_editor_url', 'base_price_minor', 'base_price_tax_behavior', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'confirmation_mode', 'calendar_rules',
     'description', 'published', 'address', 'latitude', 'longitude', 'stay_map_sharing', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(STAY_ARRIVAL_SCHEMA), 'smoke_detector_details', 'carbon_monoxide_detector_details', 'assigned_member_id', 'channel', 'photos', 'photo_rooms', 'accessibility'] }
-const night = { type: 'object', properties: { closed_on_home: { type: 'boolean' }, sibling_closure: { type: ['object', 'null'], properties: { product_id: nullableText, internal_name: nullableText, booking_id: nullableText, code: { type: 'string', enum: ['booked', 'blocked'] } }, required: ['product_id', 'internal_name', 'booking_id', 'code'] }, date: day, available: { type: 'boolean' }, booking_id: nullableText, closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'] }, min_stay_arrival: { type: 'integer' }, max_stay: { type: ['integer', 'null'] }, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, source: { type: ['string', 'null'], enum: ['host', 'import', null] },
+const nightCancellationPolicy = { type: ['string', 'null'], enum: [...STAY_NIGHT_CANCELLATION_POLICIES, null], description: 'For arrivals on these dates; null: the home’s.' }
+const night = { type: 'object', properties: { closed_on_home: { type: 'boolean' }, sibling_closure: { type: ['object', 'null'], properties: { product_id: nullableText, internal_name: nullableText, booking_id: nullableText, code: { type: 'string', enum: ['booked', 'blocked'] } }, required: ['product_id', 'internal_name', 'booking_id', 'code'] }, date: day, available: { type: 'boolean' }, booking_id: nullableText, closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'] }, min_stay_arrival: { type: 'integer' }, max_stay: { type: ['integer', 'null'] }, cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, source: { type: ['string', 'null'], enum: ['host', 'import', null] },
   channel: { type: ['object', 'null'], properties: { state: { type: 'string', enum: ['pending', 'pushed', 'needs_review'] }, detail: nullableText }, required: ['state', 'detail'] } },
-  required: ['date', 'available', 'booking_id', 'closed', 'price_minor', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure', 'source', 'channel'] }
+  required: ['date', 'available', 'booking_id', 'closed', 'price_minor', 'min_stay_arrival', 'max_stay', 'cancellation_policy', 'closed_to_arrival', 'closed_to_departure', 'source', 'channel'] }
 // The home's calendar as the host Calendar reads it: the home's name, clock, price, minimum nights, rules, address and cancellation terms, and its stays.
 const calendarHomeProperties = { unit_id: nullableText, product_id: text, name: text, internal_name: text, timezone: text, currency: text, photos: stayHomeObject.properties.photos, base_price_minor: stayHomeObject.properties.base_price_minor,
   min_nights: { type: 'integer' }, calendar_rules: STAY_CALENDAR_RULES_SCHEMA, address: stayHomeObject.properties.address,
-  cancellation_policy: STAY_LISTING_SCHEMA.cancellation_policy, long_term_cancellation_policy: STAY_LISTING_SCHEMA.long_term_cancellation_policy }
+  cancellation_policy: STAY_LISTING_SCHEMA.cancellation_policy, long_term_cancellation_policy: STAY_LISTING_SCHEMA.long_term_cancellation_policy, non_refundable_option: STAY_LISTING_SCHEMA.non_refundable_option }
 const calendarHome = { type: 'object', properties: calendarHomeProperties, required: Object.keys(calendarHomeProperties), additionalProperties: false }
 const calendarStayProperties = { unit: { const: 'nights' }, booking_id: text, conversation_id: { ...nullableText, description: 'The reservation conversation if the caller has access to it.' }, product_id: text, status: stayProperties.status,
   overbooked: { ...stayProperties.overbooked, const: true },
-  total_minor: stayProperties.total_minor, paid_minor: { type: 'integer' }, owed_minor: { type: 'integer' },
+  total_minor: stayProperties.total_minor, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status,
+  billed_nights: { type: 'object', description: 'On a stay with a rent schedule, the nights its billed months cover; `to` is exclusive. payment_status says nothing of other nights.', properties: { from: day, to: day }, required: ['from', 'to'], additionalProperties: false }, owed_minor: { type: 'integer' },
   dues: { type: 'array', items: { type: 'object', properties: { from: day, to: day, due_on: day, amount_minor: { type: 'integer' }, owed: { type: 'boolean' } },
     required: ['from', 'to', 'due_on', 'amount_minor', 'owed'], additionalProperties: false } },
   guest_name: { ...nullableText, description: 'The guest as their conversation names them; a member reads the first name.' }, adults: { type: 'integer' }, children: { type: 'integer' },
   check_in_date: day, check_out_date: day, channel: { ...stayProperties.channel, description: 'Where the stay was booked; owners and admins only.' } }
-const calendarStay = { type: 'object', properties: calendarStayProperties, required: ['unit', 'booking_id', 'conversation_id', 'product_id', 'status', 'guest_name', 'adults', 'children', 'check_in_date', 'check_out_date'], additionalProperties: false }
-const calendar = { type: 'object', properties: { home: calendarHome, nights: { type: 'array', items: night }, stays: { type: 'array', items: calendarStay }, channel_push: channelPush }, required: ['home', 'nights', 'stays'] }
+const calendarStayRequired = ['unit', 'booking_id', 'conversation_id', 'product_id', 'status', 'guest_name', 'adults', 'children', 'check_in_date', 'check_out_date']
+const calendarStay = { type: 'object', properties: calendarStayProperties, required: calendarStayRequired, additionalProperties: false }
+const calendarSegmentProperties = { ...calendarStayProperties, product_id: { ...text, description: 'The home the guest slept at for this part.' },
+  check_in_date: { ...day, description: 'The first night of this part.' }, check_out_date: { ...day, description: 'The morning after the last night of this part.' },
+  segment_key: text, continues_from: { type: 'boolean', description: 'This part began when the guest moved in from another home, not at check-in.' },
+  continues_to: { type: 'boolean', description: 'This part ends when the guest moves to another home, not at checkout.' } }
+const calendarSegment = { type: 'object', properties: calendarSegmentProperties, required: [...calendarStayRequired, 'segment_key', 'continues_from', 'continues_to'], additionalProperties: false }
+const calendar = { type: 'object', properties: { home: calendarHome, nights: { type: 'array', items: night },
+  stays: { type: 'array', items: calendarStay, description: 'One entry per stay holding a night of the range, at the home it is at now.' },
+  segments: { type: 'array', items: calendarSegment, description: 'A stay whose guest was moved partway through, as its part at each home they slept at in turn. Empty when no stay in the range moved.' },
+  channel_push: channelPush, airbnb_unsynced: {
+    ...AIRBNB_UNSYNCED_SCHEMA, items: { ...AIRBNB_UNSYNCED_SCHEMA.items, properties: { ...AIRBNB_UNSYNCED_SCHEMA.items.properties,
+      context: { type: 'object', properties: { listing_url: text, dates: { type: 'array', items: day }, cancellation_policy: nightCancellationPolicy } },
+    } },
+  } }, required: ['home', 'nights', 'stays', 'segments'] }
 const nightReceiptProperties = { booking_id: text, unit: { const: 'nights' }, product_id: text, conversation_id: text, status: stayProperties.status, version: stayProperties.version, updated_at: text, check_in_date: day, check_out_date: day }
 const extensionProperties = { from: { ...day, description: 'The first night added: the check-out before the change.' }, nights: { type: 'integer', minimum: 1, description: 'How many nights were added.' },
   amount_minor: { type: ['integer', 'null'], description: 'Null when the home has no price for one of those nights: ask the host for the amount. Otherwise what the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home\'s nightly prices and length-of-stay discounts, which the total does not include until it is updated.' } }
@@ -237,9 +268,12 @@ export function nightBookingMutation(stay: StayDetail, extension?: StayExtension
 export const STAYS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'get_stay_calendar', domain: 'stays', minimumRole: 'member', description: 'Read a home’s nights in a date range: availability, price, stay rules and the stays holding them. sibling_closure means another home in the same unit holds the night.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive.' } }, required: ['product_id', 'from', 'to'], outputSchema: calendar }),
-  organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby, such as cash or a bank transfer, for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.',
+  organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.',
     inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', not: { const: 0 }, description: 'In the stay’s minor units; negative is an offline refund.' }, method: { type: 'string', enum: [...STAY_PAYMENT_METHODS] }, paid_on: day, reference: { type: 'string', maxLength: 200 }, note: { type: 'string', maxLength: 1000 }, period_start: { ...day, description: 'Monthly stays: a period_start from record.installments.' }, idempotency_key: { ...key, description: 'Reuse only to retry the identical payment.' } },
     required: ['booking_id', 'amount_minor', 'method', 'paid_on', 'idempotency_key'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, payment: { type: 'object', properties: paymentReceiptProperties, required: Object.keys(paymentReceiptProperties), additionalProperties: false } }, required: [...Object.keys(paymentBalanceProperties), 'payment'], additionalProperties: false } }),
+  organizationTool({ name: 'request_money', domain: 'stays', minimumRole: 'admin', description: 'Message the guest of a host-entered stay a Stripe page to pay on, oldest month first. For everything due on a lease, also asks to charge later rent.',
+    inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', minimum: 1, description: 'Omit for everything due, or what falls due next.' }, note: { type: 'string', maxLength: 1000 }, idempotency_key: key },
+    required: ['booking_id', 'idempotency_key'], outputSchema: { type: 'object', properties: { booking_id: text, money_requested: { type: 'boolean' }, amount_minor: { type: 'integer' }, currency: text, covers: { type: 'array', items: text }, autopay_requested: { type: 'boolean' } }, required: ['booking_id', 'money_requested', 'amount_minor', 'currency', 'covers', 'autopay_requested'], additionalProperties: false } }),
   organizationTool({ name: 'delete_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Remove an offline payment recorded by mistake; its ID is in get_product_booking. Refunds nothing.',
     inputSchema: { booking_id: stayId, payment_id: { ...text, description: 'From get_product_booking record.payments. Removes the offline record, not money.' } }, required: ['booking_id', 'payment_id'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, deleted_payment_id: text }, required: [...Object.keys(paymentBalanceProperties), 'deleted_payment_id'], additionalProperties: false } }),
   organizationTool({ name: 'update_home_rooms', domain: 'stays', minimumRole: 'admin', description: 'Save a home’s photo rooms whole, in one save: each room listed is kept, changed, or created when it has no id; one left out must be in removed_room_ids. photo_ids, when sent, are all of that room’s photos; one left out goes to Additional photos. Beds can’t exceed the home’s total. Not sent to Airbnb.',
@@ -253,9 +287,12 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
       closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'], minimum: 0 },
       price_change_percent: { type: 'integer', minimum: -50, maximum: 50, not: { const: 0 }, description: 'Changes each night’s own price. Not with price_minor or reset.' },
       min_stay_arrival: { type: ['integer', 'null'], minimum: 1 }, max_stay: { type: ['integer', 'null'], minimum: 1 },
-      closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, reset: { type: 'boolean', description: 'Removes all nightly settings in the range; not with others.' },
+      cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, reset: { type: 'boolean', description: 'Removes all nightly settings in the range; not with others.' },
       allOf: [{ not: { required: ['price_minor', 'price_change_percent'] } }, { not: { required: ['reset', 'price_change_percent'], properties: { reset: { const: true } } } }] },
     required: ['product_id', 'from', 'to'], outputSchema: calendar }),
+  organizationTool({ name: 'move_stay', domain: 'stays', minimumRole: 'member', description: 'Move a guest to another of the business’s homes for the same nights. The new home must be free and in the same currency. Dates and total don’t change; cleaning follows. The guest isn’t messaged. An Airbnb booking keeps its original listing blocked.',
+    inputSchema: { booking_id: stayId, version: { type: 'integer', minimum: 1, description: 'record.version from get_product_booking.' }, product_id: { ...productId, description: 'The home to move to.' } },
+    required: ['booking_id', 'version', 'product_id'], outputSchema: nightBookingReceipt }),
 ]
 
 export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown> {
@@ -285,6 +322,8 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
       const { stay, payment: { created_by: _createdBy, ...payment } } = await recordStayPayment(db, env, access, bookingId, args)
       return { booking_id: stay.id, payment, currency: stay.currency, paid_minor: stay.paid_minor, payment_status: stay.payment_status }
     }
+    case 'request_money':
+      return requestStayMoney(db, env, access, requiredString(args, 'booking_id'), args)
     case 'delete_stay_payment': {
       const paymentId = requiredString(args, 'payment_id')
       const bookingId = requiredString(args, 'booking_id')
@@ -295,6 +334,9 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
       const stay = await deleteStayPayment(db, env, access, bookingId, paymentId)
       return { booking_id: stay.id, deleted_payment_id: paymentId, currency: stay.currency, paid_minor: stay.paid_minor, payment_status: stay.payment_status }
     }
+    case 'move_stay': return nightBookingMutation(await moveStay(db, env, access, requiredString(args, 'booking_id'), { version: args.version, product_id: args.product_id },
+      // The caller's application language, as the dashboard reads it; a call with no request speaks the business's language.
+      ctx.event ? applicationLocale(ctx.event) : negotiatePlatformLocale(await getSourceLocale(db, organization.organizationId))))
     case 'set_stay_nights': return setStayNights(db, env, access, { ...args, product_id: requiredString(args, 'product_id'), from: args.from, to: args.to })
     default: return NOT_HANDLED
   }

@@ -3,12 +3,13 @@ import { HTTPError } from 'nitro'
 import { publishEvent } from '~/server/events'
 import { automaticReviewRequestsSql } from '~/server/utils/review-requests'
 import { websiteContentEditors } from '~/config/cms-registry'
+import { platformText } from '~/shared/platform-locales'
+import { bookingBatchWriteRefused } from '~/server/utils/availability'
 import { isLodgingConfirmationMode, lodgingBookingChoices } from '~/shared/lodging-booking'
-import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
 import { publicConsultationChoices, publicConsultationFromJson } from '~/server/utils/professional-services'
 import { CONFIG_COLUMNS, getConfig, parseConfig, type ConfigRow } from '~/server/utils/organization-config'
-import { createSystemSubdomain, isSystemSubdomainSpent } from '~/server/utils/domains'
+import { createSystemSubdomain, isReservedSubdomain, isSystemSubdomainSpent } from '~/server/utils/domains'
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
@@ -17,7 +18,8 @@ import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-reso
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
 import { integrationSummary, integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
-import { executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, MAX_D1_BATCH_STATEMENTS, presentProductSql, queryFirst, type DbClient } from '~/server/db'
+import { prepareWorkspaceHomeBookingMethod } from '~/server/utils/product-management'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { buildMediaPlacementReplacementQueries, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { applySitePalettePatch, resolveSitePalette } from '~/shared/site-palette'
@@ -28,12 +30,14 @@ import { BUSINESS_CURRENCY_FIXED, businessCurrencyFixed, type CloudflareEnv } fr
 import { prepareFormQuestionsWrite, readFormQuestions } from '~/server/domain/form-questions'
 import { formQuestionsRevision, parseStoredFormQuestions, type FormQuestion } from '~/shared/form-questions'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { pageTasks, prepareTenantPages } from '~/server/utils/content/pages'
+import { prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
 import { recentPostCardsQuery } from '~/server/utils/post-management'
 import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
-import { newsletterOrganizationQuery, newsletterIndexCount, type NewsletterOrganization } from '~/server/domain/newsletter'
+import { newsletterOrganizationQuery, type NewsletterOrganization } from '~/server/domain/newsletter'
+import { readNewsletterSettings } from '~/shared/newsletter'
+import { isEmailAddress } from '~/shared/email-address'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
 
@@ -60,8 +64,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
   consultation_settings_json: string | null
   address_visibility: string | null
   questions: string | null
-  policy_type: string | null
-  confirmation_mode: unknown
+  stay_booking_summary: 'instant' | 'review' | 'mixed' | null
   contact_email: string | null
   seo_title: string | null
   seo_description: string | null
@@ -74,7 +77,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
 
 export interface OrganizationSettingsUpdateResult {
   status: number
-  data: Record<string, unknown>
+  data: Record<string, unknown> & { settings?: Awaited<ReturnType<typeof loadSettingsPayload>> }
 }
 
 
@@ -89,7 +92,7 @@ function buildSlug(value: string): string {
 const INTEGRATION_LOCATIONS_JSON = `(SELECT json_group_array(json_object('id', id, 'slug', slug, 'title', title, 'address', address,
                      'phone', phone, 'website_url', website_url, 'image', image,
                      'google_place_id', google_place_id, 'rating', rating, 'review_count', review_count,
-                     'last_synced_at', last_synced_at))
+                     'last_synced_at', last_synced_at, 'timezone', timezone))
               FROM (SELECT bl.*, COALESCE(hma.thumbnail_url, hma.public_url) AS image FROM business_locations bl
                       LEFT JOIN media_placements hmp ON hmp.organization_id = bl.organization_id AND hmp.owner_type = 'business_location' AND hmp.owner_id = bl.id
                         AND hmp.slot = 'hero' AND hmp.sort_order = 0 AND hmp.status = 'active'
@@ -131,6 +134,11 @@ export async function loadSettingsPayload(
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read website settings' }))
 }
 
+export function serializeWebsiteSettings(settings: Awaited<ReturnType<typeof loadSettingsPayload>>) {
+  // Released clients decode a number and use a zero review count to show “No reviews yet”.
+  return { ...settings, average_rating: settings.reviews_count === 0 ? 0 : settings.average_rating }
+}
+
 export function prepareWebsiteSettings(organizationId: string | { sql: string }, env: CloudflareEnv) {
   const settings = prepareSettingsPayload(organizationId, env)
   const pages = prepareTenantPages(organizationId)
@@ -139,33 +147,36 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
     : { query: `SELECT status, COUNT(*) AS count FROM career_jobs WHERE organization_id = ${organizationId.sql} GROUP BY status` }
   return {
     queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId), careersQuery],
-    async read(rows: D1Result[], slug: string, newsletterSummary?: { contacts: number | null }) {
+    read(rows: D1Result[], slug: string, locale: string) {
+      const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
       const saved = settings.read(rows.slice(0, settings.queries.length))
       const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -4), saved.id)
       const articles = recentArticleCards(rows.at(-4)!.results)
       const posts = rows.at(-3)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
-      const newsletter = newsletterSummary ?? { contacts: await newsletterIndexCount(env, rows.at(-2)!.results[0] as NewsletterOrganization) }
+      // The sending address the business saved; its contacts and consent stay in Resend and are not read on this screen.
+      const newsletter = readNewsletterSettings((rows.at(-2)!.results[0] as NewsletterOrganization).newsletter_json)
       const careerCounts = rows.at(-1)!.results as Array<{ status: string; count: number }>
       const openCount = careerCounts.find(row => row.status === 'published')?.count ?? 0
       const totalCount = careerCounts.reduce((total, row) => total + row.count, 0)
       const titles = (items: Record<string, unknown>[]) =>
         items.map(item => item.title).filter(title => typeof title === 'string' && title.length > 0).slice(0, 3).join(' · ')
-      const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
+      // Each editor's line, in the reader's language: its first titles, or what it holds.
       const summaries = {
-        pages: titles(pageRows) || 'No pages yet',
-        blog: titles(articles) || 'No articles published yet',
-        careers: totalCount ? `${openCount} open position${openCount === 1 ? '' : 's'} · ${totalCount} listing${totalCount === 1 ? '' : 's'}` : 'No job listings yet',
-        newsletter: newsletter.contacts === null ? 'Not set up' : countLabel(newsletter.contacts, 'newsletter contact'),
-        posts: titles(posts) || (posts[0] ? countLabel(posts[0].total, 'social post') : 'No social posts published yet'),
-        qa: 'Questions and answers on your website',
+        pages: titles(pageRows) || t('no_pages_yet'),
+        blog: titles(articles) || t('no_articles_published_yet'),
+        careers: totalCount ? t('open_positions_value_1_listings_value_2', { value_1: openCount, value_2: totalCount }) : t('no_job_listings_yet'),
+        newsletter: newsletter?.from_email ?? t('newsletter_not_set_up'),
+        posts: titles(posts) || (posts[0] ? t('social_posts_value_1', { value_1: posts[0].total }) : t('no_social_posts_published_yet')),
+        qa: t('questions_and_answers_on_your_website'),
       }
+      const labels = { pages: t('pages'), careers: t('careers'), blog: t('blog'), newsletter: t('newsletter'), posts: t('posts'), qa: t('q_and_a') }
       return {
         success: true, settings: saved,
-        pages: pageRows, tasks: pageTasks(pageRows),
+        pages: pageRows,
         source_locale,
-        articles, posts, newsletter,
-        content_editors: websiteContentEditors.map(({ id, label, route }) => ({
-          id, label, summary: summaries[id], to: `/dashboard/${encodeURIComponent(slug)}/website/${route}`,
+        articles, posts,
+        content_editors: websiteContentEditors.map(({ id, route }) => ({
+          id, label: labels[id], summary: summaries[id], to: `/dashboard/${encodeURIComponent(slug)}/website/${route}`,
         })),
       }
     },
@@ -184,7 +195,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
            json_extract(o.settings_json, '$.config.announcement') AS announcement_json,
            json_extract(o.settings_json, '$.config.navigation') AS navigation_json,
            ${CONFIG_COLUMNS},
-           ${LODGING_BOOKING_POLICY_COLUMNS},
+           (SELECT CASE WHEN MIN(b.confirmation_mode) <> MAX(b.confirmation_mode) THEN 'mixed' ELSE MIN(b.confirmation_mode) END
+              FROM product_booking_configs b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+             WHERE b.organization_id = o.id AND b.unit = 'nights' AND p.kind = 'stay' AND ${presentProductSql('p')}) AS stay_booking_summary,
            json_extract(o.settings_json, '$.inquiry.questions') AS questions,
            json_extract(o.settings_json, '$.compliance.address_visibility') AS address_visibility,
            CASE WHEN json_type(o.consultation_settings_json) = 'object' THEN o.consultation_settings_json END AS consultation_settings_json,
@@ -219,12 +232,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     const navigation = updatedOrganization.navigation_json === null ? null : parseSiteNavigation(JSON.parse(updatedOrganization.navigation_json))
     if (!['active', 'inactive', 'suspended'].includes(updatedOrganization.status)) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
-    const lodging_booking = updatedOrganization.vertical === 'lodging' ? lodgingBookingPolicy(id, updatedOrganization) : null
-    const lodgingChoice = lodging_booking ? lodgingBookingChoices().find(choice => choice.value === lodging_booking.confirmation_mode) : null
-    if (lodging_booking && !lodgingChoice) throw new HTTPError({ statusCode: 409, message: 'The stay confirmation choice is missing', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'lodging_booking.confirmation_mode' } })
     const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
     const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
-      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, lodging_booking, inquiry_questions: questions })
+      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, stay_booking_summary: updatedOrganization.stay_booking_summary, inquiry_questions: questions })
 
     return {
       id: updatedOrganization.id,
@@ -260,7 +270,12 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       consultation_mode: updatedOrganization.consultation_mode,
       consultation_choices,
       ...(updatedOrganization.vertical === 'lodging' ? {
-        lodging_booking: lodging_booking!,
+        stay_booking_summary: updatedOrganization.stay_booking_summary,
+        lodging_booking: {
+          // Released apps accept only the two home methods. Review keeps the stricter choice visible for mixed homes.
+          confirmation_mode: updatedOrganization.stay_booking_summary === 'instant' || updatedOrganization.stay_booking_summary === null ? 'instant' as const : 'review' as const,
+          online_payment_required: true as const,
+        },
         lodging_booking_choices: lodgingBookingChoices(),
       } : {}),
       ...(consultation ? { address_visibility: updatedOrganization.address_visibility === 'visible' ? 'visible' as const : 'hidden' as const } : {}),
@@ -294,6 +309,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
 }
 
 interface IntegrationLocation {
+  timezone: string
   id: string
   slug: string
   title: string
@@ -343,11 +359,10 @@ function integrationsSummary(
 const CONFIG_EMAIL_KEYS = ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const
 
 function invalidConfigEmail(updates: UpdateOrganizationSettingsRequest): OrganizationSettingsUpdateResult | null {
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
   for (const key of CONFIG_EMAIL_KEYS) {
     if (updates[key] !== undefined && updates[key] !== null) {
       const emailVal = String(updates[key]).trim()
-      if (emailVal !== '' && !emailPattern.test(emailVal)) {
+      if (emailVal !== '' && !isEmailAddress(emailVal)) {
         return {
           status: 400,
           data: { error: `Invalid email address for ${key.replace('_', ' ')}` },
@@ -369,6 +384,7 @@ async function attemptOrganizationUpdate(
   subdomain: string | null,
   /** The stored navigation the caller's revision was checked against: the guard holds the write to it. */
   navigationRead: string | null,
+  locale: string,
 ): Promise<OrganizationSettingsUpdateResult> {
   const setParts: string[] = []
   const params: Array<string | null> = []
@@ -381,9 +397,6 @@ async function attemptOrganizationUpdate(
 
   const settingsPatch: Record<string, unknown> = {}
   if (updates.automatic_review_requests !== undefined) settingsPatch.automatic_review_requests = updates.automatic_review_requests
-  if (updates.lodging_booking) {
-    settingsPatch.lodging_booking = { confirmation_mode: updates.lodging_booking.confirmation_mode }
-  }
   if (updates.font_preset !== undefined) settingsPatch.config = { font_preset: updates.font_preset }
   for (const key of SITE_RECIPE_KEYS) {
     if (updates[key] !== undefined) settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), [key]: updates[key] }
@@ -465,8 +478,7 @@ async function attemptOrganizationUpdate(
   }
   if (updates.contact_email !== undefined) {
     if (updates.contact_email !== null && updates.contact_email !== '') {
-      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailPattern.test(String(updates.contact_email).trim())) {
+      if (!isEmailAddress(String(updates.contact_email).trim())) {
         return {
           status: 400,
           data: { error: 'Invalid email address for contact email' },
@@ -523,18 +535,6 @@ async function attemptOrganizationUpdate(
     setParts.push('seo_description = ?')
     params.push(updates.seo_description ?? null)
   }
-  if (setParts.length === 0 && organizationMedia === undefined) {
-    const settings = await loadSettingsPayload(db, env, organizationId)
-    return {
-      status: 200,
-      data: {
-        success: true,
-        settings,
-        message: 'Organization settings updated successfully',
-      },
-    }
-  }
-
   const now = new Date().toISOString()
   if (setParts.length > 0) {
     setParts.push('updated_at = ?', 'updated_by = ?')
@@ -556,13 +556,28 @@ async function attemptOrganizationUpdate(
       .map(item => ({ asset_id: String(item.asset_id), presentation: item.presentation ?? null })),
     now,
   }))
+  const homeBooking = updates.lodging_booking && await prepareWorkspaceHomeBookingMethod(db, env, organizationId, userId, updates.lodging_booking.confirmation_mode)
+  const isRename = updates.name !== undefined && subdomain !== null && subdomain !== organization.subdomain
+  const publicSettingsWritten = updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined
+    || updates.font_preset !== undefined || updates.palette !== undefined || updates.announcement !== undefined || updates.navigation !== undefined
+    || SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
+    || mediaWrites.length > 0
+    || updates.brand_description !== undefined || updates.seo_title !== undefined || updates.seo_description !== undefined
+    || updates.default_currency !== undefined || (updates.contact_email !== undefined && organization.vertical !== 'lodging')
+    || CONFIG_EMAIL_KEYS.some(key => updates[key] !== undefined)
   const organizationWrites = [
     ...(setParts.length > 0 ? [organizationUpdate] : []),
     ...(guards.length === 0 ? [] : [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'ORGANIZATION_SETTINGS_CHANGED') END" }]),
     ...(socialCardRefresh?.queries ?? []),
     ...mediaWrites,
-    publicResourceCacheInvalidationQuery(organizationId, 'organization-settings'),
+    ...(homeBooking?.writes ?? []),
+    // A rename already records the site revision in its social-card cursor.
+    ...(!socialCardRefresh && (publicSettingsWritten || homeBooking?.changed)
+      ? [publicResourceCacheInvalidationQuery(organizationId, homeBooking?.changed ? 'product_updated' : 'organization-settings')] : []),
   ]
+  if (organizationWrites.length > MAX_D1_BATCH_STATEMENTS) {
+    return { status: 422, data: { error: platformText(locale, 'cms.edit_home_booking_methods_individually') } }
+  }
 
   // A guard that matched nothing means the row no longer answers to this
   // write — a suspended tenant being told to go Live. Reporting success would
@@ -575,28 +590,28 @@ async function attemptOrganizationUpdate(
     }
   }
 
-  const isRename = updates.name !== undefined && subdomain && subdomain !== organization.subdomain
   try {
-    if (isRename && setParts.length > 0) {
+    if (isRename) {
       await createSystemSubdomain(env, db, organizationId, subdomain, { organizationWrites })
-    } else if (setParts.length > 0 || mediaWrites.length > 0) {
+    } else if (organizationWrites.length > 0) {
       await executeBatch(db, organizationWrites, { operation: 'Update organization settings' })
     }
   } catch (error) {
-    if (error instanceof Error && error.message.includes('ORGANIZATION_SETTINGS_CHANGED')) {
+    if (bookingBatchWriteRefused(error)) {
+      return { status: 409, data: { code: 'WORKSPACE_HOMES_CHANGED', error: platformText(locale, 'cms.workspace_homes_changed') } }
+    }
+    if (error instanceof Error && /ORGANIZATION_SETTINGS_CHANGED|NOT NULL constraint failed: (products|product_booking_configs)\.updated_at/.test(error.message)) {
       return { status: 409, data: { error: 'Organization settings changed while saving. Read them again.' } }
     }
     throw error
   }
+  if (organizationWrites.length > 0) await publishBusinessInvalidation(env, organizationId)
+  await homeBooking?.complete()
 
   // A guarded question write that lost the race changed nothing; saying it saved would hide that.
   if (inquiryQuestions !== null) {
     const saved = await readFormQuestions(db, { kind: 'inquiry', organizationId })
     if (formQuestionsRevision(saved) !== formQuestionsRevision(inquiryQuestions)) return { status: 409, data: { error: 'The inquiry questions changed before saving. Read them again.', code: 'questions_changed' } }
-  }
-
-  if (updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined) {
-    await publishBusinessInvalidation(env, organizationId)
   }
 
   // Zaraz serves analytics only for tenants that are Live, so taking one to
@@ -627,6 +642,7 @@ async function attemptOrganizationUpdate(
     data: {
       success: true,
       settings,
+      ...(homeBooking ? { airbnb_unsynced: homeBooking.airbnb_unsynced } : {}),
       message: 'Organization settings updated successfully',
     },
   }
@@ -637,7 +653,8 @@ export async function updateOrganizationSettingsFields(
   env: SetupEnv & CloudflareEnv,
   organizationId: string,
   updates: UpdateOrganizationSettingsRequest,
-  userId: string
+  userId: string,
+  locale = 'en',
 ): Promise<OrganizationSettingsUpdateResult> {
   if (Object.keys(updates).length === 0) {
     return {
@@ -748,15 +765,8 @@ export async function updateOrganizationSettingsFields(
     if (format !== undefined && format !== null && format !== 'modal' && format !== 'banner') {
       return { status: 400, data: { error: "Announcement format must be 'modal' or 'banner'" } }
     }
-    // A disabled announcement may be saved with a blank headline — the owner is turning it off,
-    // not necessarily deleting draft text they intend to re-enable later. It still has to be a
-    // string within the length limit either way: attemptOrganizationUpdate trims it unconditionally,
-    // and a missing/null headline would throw there rather than fail this validation cleanly.
     if (typeof headline !== 'string' || headline.trim().length > 120) {
       return { status: 400, data: { error: 'Announcement headline must be a string of 120 characters or fewer' } }
-    }
-    if (enabled !== false && !headline.trim()) {
-      return { status: 400, data: { error: 'Announcement headline is required' } }
     }
     if (description !== undefined && description !== null && (typeof description !== 'string' || description.trim().length > 500)) {
       return { status: 400, data: { error: 'Announcement description must be 500 characters or fewer' } }
@@ -824,7 +834,7 @@ export async function updateOrganizationSettingsFields(
     // The platform hostname is deployment configuration. Its stored alias
     // remains routable across a display name change.
     if (isPlatformSite({ themeId: organization.theme_id })) {
-      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead)
+      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead, locale)
     }
 
     for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
@@ -837,10 +847,10 @@ export async function updateOrganizationSettingsFields(
         LIMIT 1
       `, [subdomain, organizationId])
       if (existing) continue
-      if (await isSystemSubdomainSpent(env, db, subdomain)) continue
+      if (subdomain !== organization.subdomain && (isReservedSubdomain(env, subdomain) || await isSystemSubdomainSpent(env, db, subdomain))) continue
 
       try {
-        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead)
+        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead, locale)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (/UNIQUE constraint failed/i.test(message)) continue
@@ -863,5 +873,6 @@ export async function updateOrganizationSettingsFields(
     userId,
     null,
     navigationRead,
+    locale,
   )
 }

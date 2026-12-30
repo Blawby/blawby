@@ -1,3 +1,4 @@
+import { siteHref } from '../shared/site-link';
 import { marked, type MarkedOptions, type Token, type Tokens } from "marked";
 
 // marked's text renderer HTML-escapes apostrophes/quotes (e.g. "you're"
@@ -85,7 +86,7 @@ export function renderMarkdownToHtml(markdown: string, blockIndex?: number, link
   // is not the instance the heading renderer above was bound to, so it has no parser to call.
   const tokens = marked.lexer(markdown, options);
   if (linkPath) marked.walkTokens(tokens, token => { if (token.type === "link") token.href = linkPath(token.href); });
-  const rendered = marked.parser(tokens, { ...marked.defaults, ...options }) as string;
+  const rendered = sanitizeHtmlForSsr(marked.parser(tokens, { ...marked.defaults, ...options }) as string);
   return blockIndex === undefined ? rendered : rendered.replace(/(<h[23] id="[^"]+)(")/g, `$1-${blockIndex}$2`);
 }
 
@@ -175,7 +176,7 @@ export function sanitizeHtmlForSsr(html: string) {
             // eslint-disable-next-line no-control-regex -- intentionally stripping control chars used to obfuscate protocols
             .replace(/[\u0000-\u001f\u007f\s]+/g, "")
             .toLowerCase();
-          if (/^(javascript|data|vbscript|file):/i.test(normalized)) {
+          if ((attr.toLowerCase() === 'href' && value !== '' && !siteHref(value)) || /^(javascript|data|vbscript|file):/i.test(normalized)) {
             return quote ? `${attr}=${quote}#${quote}` : `${attr}=#`;
           }
           return match;

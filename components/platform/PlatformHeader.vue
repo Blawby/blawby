@@ -1,5 +1,5 @@
 <template>
-  <header class="sticky top-0 z-50 bg-default/85 backdrop-blur-md border-b border-default" :class="{ 'kc-platform-home-header': section === 'platform' && route.path === localePath('/') }">
+  <header class="sticky top-0 z-50 bg-default/85 backdrop-blur-md border-b border-default" :class="{ 'overflow-x-clip': section === 'platform', 'kc-platform-home-header': section === 'platform' && route.path === localePath('/') }">
     <div class="mx-auto flex h-16 items-center justify-between gap-6 px-6" :class="containerClass">
 
       <!-- Wordmark. Docs and blog carry their own contextual word; there is no
@@ -10,44 +10,6 @@
         </span>
       </NuxtLink>
 
-      <!-- Desktop nav pill -->
-      <nav v-if="section === 'platform'" :aria-label="$t('cms.main')" class="hidden items-center gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex">
-        <template v-for="item in navigation.header" :key="item.label">
-          <div v-if="isNavigationGroup(item)" class="group relative">
-            <button
-              type="button"
-              class="flex cursor-pointer items-center gap-1.5 rounded-full py-2 pl-4 pr-3.5 text-[15px] font-medium text-muted transition-colors hover:text-default"
-              :class="item.children.some(link => isActiveRoute(link.href)) ? 'bg-elevated text-default shadow-xs' : ''"
-              aria-haspopup="true"
-            >
-              <span>{{ item.label }}</span>
-              <PlatformIcon name="chevron-down" class="size-3.5 transition-transform duration-200 group-hover:rotate-180 group-focus-within:rotate-180" />
-            </button>
-            <div class="invisible absolute left-1/2 top-full z-50 -translate-x-1/2 pt-3 opacity-0 transition-all duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-              <div class="flex min-w-59 flex-col gap-0.5 rounded-[14px] border border-default bg-elevated p-2 shadow-lg">
-                <NuxtLink
-                  v-for="link in item.children"
-                  :key="link.href"
-                  v-bind="linkAttributes(link)"
-                  class="whitespace-nowrap rounded-lg px-3 py-2.25 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default"
-                  :class="isActiveRoute(link.href) ? 'bg-muted text-default' : ''"
-                >
-                  {{ link.label }}
-                </NuxtLink>
-              </div>
-            </div>
-          </div>
-          <NuxtLink
-            v-else
-            v-bind="linkAttributes(item)"
-            class="rounded-full px-4 py-2 text-[15px] font-medium text-muted no-underline transition-colors hover:text-default"
-            :class="isActiveRoute(item.href) ? 'bg-elevated text-default shadow-xs' : ''"
-          >
-            {{ item.label }}
-          </NuxtLink>
-        </template>
-      </nav>
-
       <PlatformCommandSearchTrigger
         v-if="section !== 'platform' && !documentOnly"
         :surface="searchSurface"
@@ -56,29 +18,77 @@
         class="hidden max-w-96 nav:flex"
       />
 
-      <!-- Account actions + the one shared hamburger -->
-      <div class="flex shrink-0 items-center gap-2.5">
-        <PlatformCommandSearchTrigger
-          v-if="section !== 'platform' && !documentOnly"
-          :surface="searchSurface"
-          :aria-label="searchLabel"
-          compact
-          class="size-11 border-0 nav:hidden"
-        />
-        <PlatformAccountCta account :hide-signed-out-on-mobile="section !== 'platform'" />
-        <button
-          ref="toggleButton"
-          type="button"
-          class="grid size-11 shrink-0 place-items-center rounded-lg border border-default text-default transition-colors hover:bg-muted"
-          :class="section === 'platform' ? 'nav:hidden' : ''"
-          :aria-label="documentOnly ? $t('cms.site') : mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
-          :aria-expanded="documentOnly ? undefined : mobileOpen"
-          :popovertarget="documentOnly ? 'platform-mobile-nav' : undefined"
-          aria-controls="platform-mobile-nav"
-          @click="mobileOpen = !mobileOpen"
-        >
-          <PlatformIcon :name="mobileOpen ? 'x' : 'menu'" class="size-4.75" />
-        </button>
+      <div class="flex shrink-0 items-center gap-2.5" :class="{ 'nav:min-w-0 nav:flex-1 nav:gap-6': section === 'platform' }">
+        <!-- Keep the account controls outside the clipping track so their dropdown can open. -->
+        <div class="flex shrink-0 items-center gap-2.5">
+          <PlatformCommandSearchTrigger
+            v-if="section !== 'platform' && !documentOnly"
+            :surface="searchSurface"
+            :aria-label="searchLabel"
+            compact
+            class="size-11 border-0 nav:hidden"
+          />
+          <PlatformAccountCta account :hide-signed-out-on-mobile="section !== 'platform'" />
+        </div>
+        <div ref="navTrack" :class="{ 'kc-nav-priority': section === 'platform' }">
+          <div class="kc-nav-line">
+            <nav
+              v-if="section === 'platform'"
+              ref="desktopNav"
+              :aria-label="$t('cms.main')"
+              class="hidden w-max items-center whitespace-nowrap gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex"
+            >
+              <template v-for="item in navigation.header" :key="item.label">
+                <div v-if="isNavigationGroup(item)" class="group flex flex-col items-center">
+                  <button
+                    type="button"
+                    class="flex cursor-pointer items-center gap-1.5 rounded-full py-2 pl-4 pr-3.5 text-[15px] font-medium text-muted transition-colors hover:text-default"
+                    :class="item.children.some(link => isActiveRoute(link.href)) ? 'bg-elevated text-default shadow-xs' : ''"
+                    aria-haspopup="true"
+                  >
+                    <span>{{ item.label }}</span>
+                    <PlatformIcon name="chevron-down" class="size-3.5 transition-transform duration-200 group-hover:rotate-180 group-focus-within:rotate-180" />
+                  </button>
+                  <!-- The header owns the dropdown’s containing block, outside the clipped links. -->
+                  <div class="invisible fixed top-10 z-50 pt-4 opacity-0 transition-all duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+                    <div class="flex min-w-59 flex-col gap-0.5 rounded-[14px] border border-default bg-elevated p-2 shadow-lg">
+                      <NuxtLink
+                        v-for="link in item.children"
+                        :key="link.href"
+                        v-bind="linkAttributes(link)"
+                        class="whitespace-nowrap rounded-lg px-3 py-2.25 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default"
+                        :class="isActiveRoute(link.href) ? 'bg-muted text-default' : ''"
+                      >
+                        {{ link.label }}
+                      </NuxtLink>
+                    </div>
+                  </div>
+                </div>
+                <NuxtLink
+                  v-else
+                  v-bind="linkAttributes(item)"
+                  class="rounded-full px-4 py-2 text-[15px] font-medium text-muted no-underline transition-colors hover:text-default"
+                  :class="isActiveRoute(item.href) ? 'bg-elevated text-default shadow-xs' : ''"
+                >
+                  {{ item.label }}
+                </NuxtLink>
+              </template>
+            </nav>
+            <button
+              ref="toggleButton"
+              type="button"
+              :disabled="!documentOnly && !mounted"
+              class="grid size-11 shrink-0 place-items-center rounded-lg border border-default text-default transition-colors hover:bg-muted"
+              :aria-label="documentOnly ? $t('cms.site') : mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
+              :aria-expanded="documentOnly ? undefined : mobileOpen"
+              :popovertarget="documentOnly ? 'platform-mobile-nav' : undefined"
+              aria-controls="platform-mobile-nav"
+              @click="mobileOpen = !mobileOpen"
+            >
+              <PlatformIcon :name="mobileOpen ? 'x' : 'menu'" class="size-4.75" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -88,7 +98,7 @@
       id="platform-mobile-nav"
       :popover="documentOnly ? 'auto' : undefined"
       class="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-default bg-default py-4.5"
-      :class="[section === 'platform' ? 'nav:hidden' : '', documentOnly ? 'fixed inset-x-0 top-16 bottom-auto m-0 w-full max-w-none border-x-0 border-b-0' : '']"
+      :class="documentOnly ? 'fixed inset-x-0 top-16 bottom-auto m-0 w-full max-w-none border-x-0 border-b-0' : ''"
     >
       <nav :aria-label="$t('cms.site')" class="mx-auto px-6" :class="containerClass">
         <PlatformCommandSearchTrigger
@@ -163,7 +173,7 @@
 </template>
 
 <script setup lang="ts">
-import { authClient } from '~/lib/auth-client'
+import { useMounted, useResizeObserver } from '@vueuse/core'
 import PlatformCommandSearchTrigger from '~/components/platform/search/PlatformCommandSearchTrigger.vue'
 import ArticleSidebar from '~/components/blog/ArticleSidebar.vue'
 import { isMcpToolReferencePath } from '~/shared/public-locale-routes'
@@ -190,16 +200,30 @@ function linkAttributes(link: NavigationLink) {
 
 const route = useRoute()
 const documentOnly = computed(() => isMcpToolReferencePath(route.path))
-// The same client-only session read as PlatformAccountCta, gated the same way
-// so the server and the hydrating client agree on the signed-out link.
-const session = authClient.useSession()
-const mounted = ref(false)
-onMounted(() => { mounted.value = true })
-const user = computed(() => mounted.value ? session.value.data?.user ?? null : null)
+const { data: accountData } = usePlatformAccount()
+const user = computed(() => accountData.value?.user ?? null)
 const mobileOpen = ref(false)
+const mounted = useMounted()
 const articleNav = inject(articleNavKey, null)
 const toggleButton = ref<HTMLButtonElement | null>(null)
 const { acquire: acquireScrollLock, release: releaseScrollLock } = useScrollLock()
+
+const navTrack = ref<HTMLElement | null>(null)
+const desktopNav = ref<HTMLElement | null>(null)
+
+// CSS clips the spare line. Mirror that in the tab order and accessibility tree.
+function syncNavigationAccessibility() {
+  const track = navTrack.value
+  const nav = desktopNav.value
+  const toggle = toggleButton.value
+  if (!track || !toggle) return
+  const { top, bottom } = track.getBoundingClientRect()
+  if (nav) nav.inert = nav.getBoundingClientRect().top >= bottom
+  toggle.inert = !!nav && toggle.getBoundingClientRect().bottom <= top
+}
+
+useResizeObserver([navTrack, desktopNav], syncNavigationAccessibility)
+watch([mobileOpen, desktopNav], syncNavigationAccessibility, { flush: 'post' })
 
 const sectionSuffix = computed(() => (props.section === 'platform' ? null : props.section))
 // Docs and blog keep their own wider information architecture; the marketing
@@ -239,7 +263,10 @@ watch(mobileOpen, (open) => {
 // browser's back button) leaves the menu closed and the page scrollable.
 watch(() => route.fullPath, close)
 
-onMounted(() => document.addEventListener('keydown', onKeydown))
+onMounted(() => {
+  syncNavigationAccessibility()
+  document.addEventListener('keydown', onKeydown)
+})
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   releaseScrollLock()
@@ -247,6 +274,56 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+@reference "../../assets/css/base.css";
+
+@variant nav {
+  /* The zero-width first item leaves an empty line when the unbreakable nav
+     wraps. The button sits one line above its nav, so only one is in the track. */
+  .kc-nav-priority {
+    position: relative;
+    order: -1;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    justify-content: center;
+    height: 4rem;
+    overflow: clip;
+  }
+  /* Without scripts, keyboard users need the actual links even if the row wrapped. */
+  .kc-nav-priority:has(.kc-nav-line > button:disabled):focus-within {
+    overflow: visible;
+    & nav {
+      position: absolute;
+      inset: 0.5rem 0 auto;
+      margin-inline: auto;
+      max-width: 100%;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: var(--ui-bg);
+    }
+    & .kc-nav-line > button { visibility: hidden; }
+  }
+  .kc-nav-priority::before {
+    content: '';
+    flex: 0 0 0;
+    height: 4rem;
+  }
+  /* Keep an open menu reachable while its scroll lock or a resize changes the width. */
+  .kc-nav-priority:has(button[aria-expanded="true"])::before { flex-basis: 100%; }
+  .kc-nav-priority .kc-nav-line {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 4rem;
+  }
+  .kc-nav-priority .kc-nav-line > button {
+    position: absolute;
+    inset-inline-end: 0;
+    translate: 0 -4rem;
+  }
+}
 @media (max-width: 359px) {
   .kc-platform-home-header > div { gap: 4px; }
   .kc-platform-home-header > div > div { gap: 4px; }

@@ -2,14 +2,14 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publishAccessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
-import { guestConversationMemberSql } from '~/server/domain/conversations'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import type { CloudflareEnv, organizationOptions } from '~/server/utils/auth'
 import type { OrganizationPermissions } from '~/utils/organization-access'
@@ -149,6 +149,18 @@ export async function roleAllows(
   }, undefined as never)
 }
 
+export async function canManageGroups(access: Pick<MemberAccessPrincipal, 'organizationId' | 'role'>): Promise<boolean> {
+  return await roleAllows({ ...access, permissions: { member: ['update'] } })
+}
+
+export async function conversationGroupCapabilities(access: Pick<MemberAccessPrincipal, 'organizationId' | 'role' | 'userId'> | null, thread: ConversationRow) {
+  const mutableGroup = access !== null && thread.kind === 'team' && thread.is_group === 1 && !thread.booking_id && !thread.location_id
+  return {
+    can_manage_participants: mutableGroup && (thread.created_by_user_id === access.userId || await canManageGroups(access)),
+    can_leave: mutableGroup,
+  }
+}
+
 export async function assertRoleAllows(
   input: { organizationId: string; role: string; permissions: OrganizationPermissions; message?: string },
 ): Promise<void> {
@@ -263,19 +275,25 @@ export async function resolveUserOrganization(
   })
 }
 
-// adapter.listMembers pages at 100 by default — every caller that needs the
-// complete membership (not just a bounded page for display) must walk every
-// page via its own total, or a large organization silently loses members
-// past the first 100.
-export async function listAllOrganizationMembers(adapter: OrganizationAdapter, organizationId: string) {
-  const pageSize = 100
-  const firstPage = await adapter.listMembers({ organizationId, limit: pageSize, offset: 0, sortBy: 'createdAt', sortOrder: 'asc' })
-  const members = [...firstPage.members]
-  for (let offset = pageSize; offset < firstPage.total; offset += pageSize) {
-    const page = await adapter.listMembers({ organizationId, limit: pageSize, offset, sortBy: 'createdAt', sortOrder: 'asc' })
-    members.push(...page.members)
-  }
-  return members
+/**
+ * Every member of a business with their user, oldest first, as Better Auth's organization adapter lists them (listMembers, every page): its
+ * member and user rows, read here as one statement so a screen's batch can carry it. A read only; Better Auth writes memberships.
+ */
+export function organizationMembersQuery(organization: BatchQuery): BatchQuery {
+  return { query: `SELECT m.id, m.userId, m.role, u.id AS user_id, u.name, u.email, u.image FROM member m JOIN user u ON u.id = m.userId
+    WHERE m.organizationId = ${organization.query} ORDER BY m.createdAt, m.id`, params: organization.params ?? [] }
+}
+
+export interface OrganizationMemberRow { id: string; userId: string; role: string; user: { id: string; name: string; email: string; image: string | null } }
+
+export function organizationMembersFrom(result: D1Result): OrganizationMemberRow[] {
+  return (result.results as Array<{ id: string; userId: string; role: string; user_id: string; name: string; email: string; image: string | null }>)
+    .map(({ user_id, name, email, image, ...member }) => ({ ...member, user: { id: user_id, name, email, image } }))
+}
+
+export async function listOrganizationMembers(db: DbClient, organizationId: string): Promise<OrganizationMemberRow[]> {
+  const [result] = await executeBatch(db, [organizationMembersQuery({ query: '?', params: [organizationId] })], { operation: 'Read the members' })
+  return organizationMembersFrom(result!)
 }
 
 /**
@@ -305,38 +323,70 @@ export interface OrganizationNotificationMember {
   phone: string | null
   /** An owner or admin; anyone else receives an alert because it names them. */
   organizationWide: boolean
+  formerAssignee: boolean
+  conversation_id: string | null
+  booking_id: string | null
 }
 
 export async function listOrganizationNotificationMembers(
   env: CloudflareEnv,
   organizationId: string,
-  options: { /** Explicit previous/new provider notices. */ includeMemberIds?: readonly string[]; /** Operational notices about an assigned booking or location. */ requestId?: string; guestMessage?: boolean } = {},
+  options: {
+    /** Explicit previous/new provider notices. */
+    includeMemberIds?: readonly string[]
+    formerAssigneeMemberId?: string
+    /** Operational notices about an assigned booking or location. */
+    requestId?: string
+    guestMessage?: boolean
+    schedule?: { conversation_id: string; booking_id: string }
+  } = {},
 ): Promise<OrganizationNotificationMember[]> {
-  const adapter = await organizationAdapter(env)
-  const members = await listAllOrganizationMembers(adapter, organizationId)
+  const queries = [organizationMembersQuery({ query: '?', params: [organizationId] })]
   // Keyed by user, not by member row: a duplicated membership must not become
   // a duplicated alert.
   const workspaceRoles = options.requestId ? workspaceOperationsRoles : workspaceManagementRoles
   const isWorkspaceRecipient = (role: string) => role.split(',').some(value => workspaceRoles.some(allowed => allowed === value.trim()))
-  const byUserId = new Map<string, { id: string; email: string; organizationWide: boolean }>()
-  const included = new Set(options.includeMemberIds)
-  if (options.guestMessage) {
-    if (!options.requestId) throw new Error('Guest message notifications require a conversation')
-    const recipients = await queryAll<{ id: string }>(env.DB, `SELECT m.id FROM conversations c
-      JOIN member m ON m.organizationId = c.organization_id
-      WHERE c.organization_id = ? AND c.id = ? AND ${guestConversationMemberSql('c', 'm')}`, [organizationId, options.requestId])
-    included.clear()
-    for (const recipient of recipients) included.add(recipient.id)
-  } else if (options.requestId) {
-    const scope = assignedGuestThreadScope('r', { column: 'recipient.userId' })
-    const responsible = await queryAll<{ id: string }>(env.DB, `SELECT recipient.id FROM member recipient JOIN conversations r ON r.organization_id = recipient.organizationId
-      WHERE recipient.organizationId = ? AND r.id = ? AND ${scope.sql}`, [organizationId, options.requestId])
-    for (const member of responsible) included.add(member.id)
+  const byUserId = new Map<string, Omit<OrganizationNotificationMember, 'userId' | 'phone'>>()
+  const included = new Set(options.guestMessage ? [] : options.includeMemberIds)
+  const destinations = new Map<string, Pick<OrganizationNotificationMember, 'conversation_id' | 'booking_id'>>()
+  const conversationId = options.schedule?.conversation_id ?? options.requestId
+  if (conversationId) {
+    const scope = assignedGuestThreadScope('c', { column: 'm.userId' })
+    const canReadThread = guestConversationMemberSql('c', 'm')
+    queries.push({ query: `
+      SELECT m.id, ${options.guestMessage ? canReadThread : options.requestId ? scope.sql : '0'} AS included,
+        CASE WHEN ${canReadThread} THEN c.id END AS conversation_id,
+        CASE WHEN c.kind = 'booking' AND NOT ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')}
+          ${options.schedule ? '' : `AND ${canReadThread}`}
+          AND ${conversationBookingDetailsSql('b', 'm.id', 'm.role')} THEN b.id END AS booking_id
+      FROM conversations c LEFT JOIN member m ON m.organizationId = c.organization_id
+      LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
+      WHERE c.organization_id = ? AND c.id = ?
+        ${options.schedule ? "AND c.kind = 'booking' AND b.id = ?" : ''}`,
+      params: [organizationId, conversationId, ...options.schedule ? [options.schedule.booking_id] : []],
+    })
+  } else if (options.guestMessage) throw new Error('Guest message notifications require a conversation')
+  const [membersResult, conversationResult] = await executeBatch(env.DB, queries, { operation: 'Read notification recipients' })
+  if (options.schedule && !conversationResult?.results.length) {
+    throw new Error(`Booking ${options.schedule.booking_id} has no notification conversation ${conversationId}`)
   }
-  for (const member of members) {
+  if (conversationResult) {
+    const recipients = conversationResult.results as Array<{ id: string | null; included: number | null; conversation_id: string | null; booking_id: string | null }>
+    for (const recipient of recipients) {
+      if (recipient.id === null) continue
+      if (recipient.included) included.add(recipient.id)
+      destinations.set(recipient.id, recipient)
+    }
+  }
+  for (const member of organizationMembersFrom(membersResult!)) {
     if (!included.has(member.id) && (options.guestMessage || !isWorkspaceRecipient(member.role))) continue
-    const organizationWide = isWorkspaceRecipient(member.role) || byUserId.get(member.user.id)?.organizationWide === true
-    byUserId.set(member.user.id, { id: member.user.id, email: member.user.email, organizationWide })
+    const previous = byUserId.get(member.user.id)
+    const destination = destinations.get(member.id)
+    byUserId.set(member.user.id, { email: member.user.email,
+      organizationWide: isWorkspaceRecipient(member.role) || previous?.organizationWide === true,
+      formerAssignee: member.id === options.formerAssigneeMemberId || previous?.formerAssignee === true,
+      conversation_id: destination?.conversation_id ?? previous?.conversation_id ?? null,
+      booking_id: destination?.booking_id ?? previous?.booking_id ?? null })
   }
   if (byUserId.size === 0) return []
 
@@ -359,12 +409,7 @@ export async function listOrganizationNotificationMembers(
   return ids.map(id => {
     const user = usersById.get(id)
     if (!user) throw new Error(`Better Auth user ${id} is missing for an organization notification member`)
-    return {
-      userId: id,
-      email: byUserId.get(id)!.email,
-      organizationWide: byUserId.get(id)!.organizationWide,
-      phone: user.phoneNumber && user.phoneNumberVerified ? user.phoneNumber : null,
-    }
+    return { userId: id, ...byUserId.get(id)!, phone: user.phoneNumber && user.phoneNumberVerified ? user.phoneNumber : null }
   })
 }
 
@@ -393,10 +438,11 @@ export async function assertOrganizationWideAccess(_db: DbClient, input: MemberA
  * `current` is not re-checked, so an unrelated edit still saves after its
  * member has left, and reconcileResponsibilities releases that member.
  */
-export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null): Promise<string | null> {
+export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null, found?: boolean): Promise<string | null> {
   const memberId = patch.assigned_member_id === undefined ? current : patch.assigned_member_id
   if (memberId !== null && (typeof memberId !== 'string' || !memberId.trim())) throw new HTTPError({ statusCode: 422, message: 'Choose a current member of this workspace, or leave responsibility unassigned', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
-  if (patch.assigned_member_id !== undefined && memberId !== null && !await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId])) {
+  if (patch.assigned_member_id !== undefined && memberId !== null
+    && !(found ?? await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId]))) {
     throw new HTTPError({ statusCode: 422, message: 'The responsible member must belong to this organization', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
   }
   return memberId as string | null
@@ -452,41 +498,52 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
   if (changed) await publishAccessInvalidation(env, { organizationId: input.organizationId })
 }
 
-/** One predicate for a resource's assigned member; user is bound once. */
 /**
  * The viewer as SQL terms a statement reads: an organization, a user, their
  * member row and whether they are an owner or admin (isOrganizationWideRole).
  * BATCH_VIEWER reads them from the `viewer` row `withViewer` puts in front of a
  * statement, so a batch resolves the membership and its data in one round trip.
+ * D1 plans the row's statement again at every `(SELECT … FROM viewer)`, so a
+ * statement that reads the viewer often takes JOINED_VIEWER: `join` goes in
+ * front of the first table of each SELECT whose terms it reads, and the terms,
+ * and every subquery in that SELECT, read the joined row's columns.
  */
-export interface ViewerTerms { organization: string; user: string; member: string; organizationWide: string; role?: string }
-export const BATCH_VIEWER: ViewerTerms = {
+export interface ViewerTerms { organization: string; user: string; member: string; organizationWide: string; role?: string; join?: string }
+export const BATCH_VIEWER = {
   organization: '(SELECT organization_id FROM viewer)', user: '(SELECT user_id FROM viewer)',
   member: '(SELECT member_id FROM viewer)', role: '(SELECT role FROM viewer)', organizationWide: '(SELECT organization_wide FROM viewer)',
-}
+} satisfies ViewerTerms
+export const JOINED_VIEWER = {
+  organization: 'viewer.organization_id', user: 'viewer.user_id', member: 'viewer.member_id', role: 'viewer.role', organizationWide: 'viewer.organization_wide',
+  join: 'viewer CROSS JOIN ',
+} satisfies ViewerTerms
 
-export const DASHBOARD_ORGANIZATION_COLUMNS = `o.theme_id, o.vertical, o.subdomain,
-  (SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS custom_domain,
-  (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url,
-  o.status, o.onboarding_status, o.default_currency, o.timezone`
+/** A membership as its own statement, and `viewer`: the row a statement beside it reads, with only the columns such statements read. */
+export type MembershipQuery = BatchQuery & { viewer?: BatchQuery }
 
-function membershipQuery(field: 'slug' | 'id', value: string | BatchQuery, userId: string | BatchQuery): BatchQuery {
+function membershipQuery(field: 'slug' | 'id', value: string | BatchQuery, userId: string | BatchQuery): MembershipQuery {
   const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
   const target = typeof value === 'string' ? { query: '?', params: [value] } : value
-  return {
-    query: `SELECT o.id AS organization_id, o.name, o.slug, m.id AS member_id, m.userId AS user_id, m.role,
-        ${roleMatchesSql('m.role', workspaceOperationsRoles)} AS organization_wide, ${DASHBOARD_ORGANIZATION_COLUMNS}
+  const read = (columns: string): BatchQuery => ({
+    query: `SELECT ${columns}
       FROM organization o JOIN member m ON m.organizationId = o.id AND m.userId = ${user.query} WHERE o.${field} = ${target.query}`,
     params: [...user.params ?? [], ...target.params ?? []],
-  }
+  })
+  const organizationWide = `${roleMatchesSql('m.role', workspaceOperationsRoles)} AS organization_wide`
+  // Each column of `viewer` is planned again wherever a statement reads the row.
+  return { ...read(`o.id AS organization_id, o.name, o.slug, m.id AS member_id, m.userId AS user_id, m.role,
+        ${organizationWide}, o.theme_id, o.vertical, o.subdomain, (SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS custom_domain,
+        (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url,
+        o.status, o.onboarding_status, o.default_currency, o.timezone`),
+  viewer: read(`o.id AS organization_id, m.id AS member_id, m.userId AS user_id, m.role, ${organizationWide}, o.vertical, o.subdomain, o.status, o.default_currency`) }
 }
 
 /** The viewer's current Better Auth membership and the tenant it names. */
-export function membershipBySlugQuery(slug: string, userId: string | BatchQuery): BatchQuery {
+export function membershipBySlugQuery(slug: string, userId: string | BatchQuery): MembershipQuery {
   return membershipQuery('slug', slug, userId)
 }
 
-export function membershipByIdQuery(id: string | BatchQuery, userId: string | BatchQuery): BatchQuery {
+export function membershipByIdQuery(id: string | BatchQuery, userId: string | BatchQuery): MembershipQuery {
   return membershipQuery('id', id, userId)
 }
 
@@ -494,13 +551,10 @@ export function joinedMembership(row: { organization_id: string; member_id: stri
   return resolvedMembershipOf({ organizationId: row.organization_id, memberId: row.member_id, userId: row.user_id, role: row.role })
 }
 
-/** A statement that reads BATCH_VIEWER, with the membership row it reads in front. */
-export function withViewer(membership: BatchQuery, statement: BatchQuery): BatchQuery {
-  const query = statement.query.trimStart()
-  return {
-    query: /^WITH\s/i.test(query) ? `WITH viewer AS (${membership.query}), ${query.slice(5)}` : `WITH viewer AS (${membership.query}) ${query}`,
-    params: [...membership.params ?? [], ...statement.params ?? []],
-  }
+/** A statement that reads BATCH_VIEWER, with the membership row it reads in front: materialized, so it is read once rather than planned again at
+ * every reference to it. */
+export function withViewer(membership: MembershipQuery, statement: BatchQuery): BatchQuery {
+  return withCte('viewer', membership.viewer ?? membership, statement, true)
 }
 
 export function assignedMemberSql(alias: string, userSql = '?'): string {
@@ -576,6 +630,16 @@ export function bookingListingScopeSql(organization: string, product: string, me
   return `((${roleMatchesSql(role, assignedOperationsRoles)} AND EXISTS (SELECT 1 FROM product_booking_configs cfg
     WHERE cfg.organization_id = ${organization} AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}))
     OR ${listingGrantSql(organization, product, member, action, role)})`
+}
+
+/** The reservation a seated workspace member may read in their conversation. */
+export function conversationBookingDetailsSql(booking: string, member: string, role: string) {
+  return `(${roleMatchesSql(role, workspaceOperationsRoles)} OR ${bookingListingScopeSql(`${booking}.organization_id`, `${booking}.product_id`, member, role, 'details')})`
+}
+
+/** The account record belongs to the buyer of both the booking and its conversation. */
+export function ownConversationBookingSql(conversation: string, booking: string, user: string) {
+  return `${booking}.owner = 'app' AND ${booking}.user_id = ${user} AND ${conversation}.user_id = ${user}`
 }
 
 export async function assertCanOperateBookingProduct(db: DbClient, principal: MemberAccessPrincipal, productId: string) {

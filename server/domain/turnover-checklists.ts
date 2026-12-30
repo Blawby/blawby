@@ -1,12 +1,12 @@
 import { HTTPError } from 'nitro'
-import { d1JsonStringSet, queryAll, type DbClient } from '~/server/db'
+import { hostHoldsCleanSql } from './tasks'
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { formatCalendarDate } from '~/utils/timezone'
 import { isRecord } from '~/utils/api-clients'
 import {
   CHECKLIST_ITEM_TYPES, CHECKLIST_LIMITS, checklistSummary, flaggedFirst, requiredCount, submittedItemLine,
   type ChecklistArrival, type ChecklistPhoto, type ChecklistSubmission, type ChecklistSubmissionView, type HomeTurnoverChecklist,
-  type SubmittedChecklistItem, type TaskChecklist, type TurnoverChecklistItem,
+  type SubmittedChecklistItem, type TaskChecklist, type TaskChecklistItem, type TurnoverChecklistItem,
 } from '~/shared/turnover-checklist'
 
 /*
@@ -36,14 +36,17 @@ async function referencePhoto(env: MediaLinkEnv, asset: ReferenceAsset, slot = `
   return { id: asset.id, url: links.url, thumbnail_url: links.thumbnail_url ?? links.url }
 }
 
-/** The reference photos submissions name, by asset id, linked for their reader. */
-export async function submittedReferencePhotos(db: DbClient, env: MediaLinkEnv, organizationId: string, payloads: unknown[]): Promise<Map<string, ChecklistPhoto>> {
-  const ids = [...new Set(payloads.flatMap(payload => isRecord(payload) && Array.isArray(payload.items)
-    ? payload.items.flatMap(item => isRecord(item) && isRecord(item.reference_photo) && typeof item.reference_photo.id === 'string' ? [item.reference_photo.id] : []) : []))]
-  if (!ids.length) return new Map()
-  const rows = await queryAll<ReferenceAsset>(db, `SELECT ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url FROM media_assets ma WHERE ma.organization_id = ? AND ma.id IN (SELECT value FROM json_each(?)) AND ma.status = 'active'`,
-    [organizationId, d1JsonStringSet(ids)])
-  return new Map(await Promise.all(rows.map(async row => [row.id, await referencePhoto(env, row)] as const)))
+/** The active reference photos a submitted checklist names, as a column of a query that reads its message as `alias`: a JSON array, or NULL. */
+export function referenceAssetsSql(alias: string): string {
+  return `CASE WHEN json_type(${alias}.payload_json, '$.checklist') = 'object' THEN (SELECT json_group_array(json_object(${referenceAssetColumns}))
+    FROM media_assets ma WHERE ma.organization_id = ${alias}.organization_id AND ma.status = 'active'
+      AND ma.id IN (SELECT CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.reference_photo.id') END FROM json_each(${alias}.payload_json, '$.checklist.items') item)) END`
+}
+
+/** The reference photos submissions' rows carry (`referenceAssetsSql`), by asset id, linked for their reader. */
+export async function submittedReferencePhotos(env: MediaLinkEnv, columns: Array<string | null | undefined>): Promise<Map<string, ChecklistPhoto>> {
+  const assets = new Map(columns.flatMap(column => column ? JSON.parse(column) as ReferenceAsset[] : []).map(asset => [asset.id, asset]))
+  return new Map(await Promise.all([...assets.values()].map(async asset => [asset.id, await referencePhoto(env, asset)] as const)))
 }
 
 /** The checklist and its reference photos, as columns of a projection that reads the home as `alias`. */
@@ -131,7 +134,13 @@ export function resolveTaskChecklist(items: HomeTurnoverChecklist['items'], arri
   if (!items.length) return null
   return {
     arrival, arrival_label: arrivalLabel(arrival), close_without: closeWithout,
-    items: items.map(item => ({ id: item.id, title: item.title, instructions: item.instructions, type: item.type, required: requiredCount(item, arrival), photo_required: item.photo_required, reference_photo: item.reference_photo })),
+    items: items.map((item): TaskChecklistItem => {
+      const base = { id: item.id, title: item.title, instructions: item.instructions, photo_required: item.photo_required, reference_photo: item.reference_photo }
+      if (item.type === 'confirm') return { ...base, type: 'confirm', required: null }
+      const required = requiredCount(item, arrival)
+      if (required === null) throw new Error(`Checklist item ${item.id} is a count with no number`)
+      return { ...base, type: 'count', required }
+    }),
   }
 }
 
@@ -140,7 +149,7 @@ export function resolveTaskChecklist(items: HomeTurnoverChecklist['items'], arri
  * needs an answer and every photo-required item its photo; a refusal names
  * each one. A shortage is not a refusal. `photos` are the items that carry one.
  */
-export function checkedSubmission(taskId: string, checklist: TaskChecklist, raw: unknown, photos: ReadonlySet<string>): Omit<ChecklistSubmission, 'items' | 'note'> & { items: Array<Omit<SubmittedChecklistItem, 'photo_id'>> } {
+export function checkedSubmission(taskId: string, checklist: TaskChecklist, raw: unknown, photos: ReadonlySet<string>): Omit<ChecklistSubmission, 'items' | 'note'> & { items: SubmittedChecklistItem[] } {
   if (!isRecord(raw) || !Array.isArray(raw.items) || Object.keys(raw).some(key => key !== 'items')) fail(422, 'INVALID_CHECKLIST', 'checklist must be { items: [{ id, confirmed } or { id, counted }] }', 'checklist')
   const known = new Set(checklist.items.map(item => item.id))
   const answers = new Map<string, Record<string, unknown>>()
@@ -151,21 +160,29 @@ export function checkedSubmission(taskId: string, checklist: TaskChecklist, raw:
     answers.set(answer.id, answer)
   }
   for (const id of photos) if (!known.has(id)) fail(409, 'CHECKLIST_CHANGED', 'The checklist changed since you opened it; reload it', `photo:${id}`)
+  const confirmedOf = (id: string) => { const value = answers.get(id)?.confirmed; return typeof value === 'boolean' ? value : null }
+  const countedOf = (id: string) => { const value = answers.get(id)?.counted; return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null }
   const missing: Array<{ id: string; title: string; missing: 'answer' | 'photo' }> = []
-  const items = checklist.items.map((item) => {
-    const answer = answers.get(item.id)
-    const confirmed = item.type === 'confirm' && typeof answer?.confirmed === 'boolean' ? answer.confirmed : null
-    const counted = item.type === 'count' && Number.isSafeInteger(answer?.counted) && (answer!.counted as number) >= 0 ? answer!.counted as number : null
-    if (item.type === 'confirm' ? confirmed === null : counted === null) missing.push({ id: item.id, title: item.title, missing: 'answer' })
+  for (const item of checklist.items) {
+    if ((item.type === 'confirm' ? confirmedOf(item.id) : countedOf(item.id)) === null) missing.push({ id: item.id, title: item.title, missing: 'answer' })
     if (item.photo_required && !photos.has(item.id)) missing.push({ id: item.id, title: item.title, missing: 'photo' })
-    const shortage = item.type === 'count' && counted !== null ? Math.max(0, item.required! - counted) : null
-    return { id: item.id, title: item.title, instructions: item.instructions, type: item.type, photo_required: item.photo_required, required: item.required,
-      counted, confirmed, shortage, flagged: item.type === 'count' ? (shortage ?? 0) > 0 : confirmed === false, reference_photo: item.reference_photo ? { id: item.reference_photo.id } : null }
-  })
+  }
   if (missing.length) {
     const needs = missing.map(entry => entry.missing === 'photo' ? `add a photo of ${entry.title}` : `answer ${entry.title}`)
     fail(422, 'CHECKLIST_INCOMPLETE', `Before Done: ${needs.join('; ')}.`, 'checklist', { missing })
   }
+  // Every item is answered: each reads its own answer.
+  const items = checklist.items.map((item): SubmittedChecklistItem => {
+    const base = { id: item.id, title: item.title, instructions: item.instructions, photo_required: item.photo_required, photo_id: null,
+      reference_photo: item.reference_photo ? { id: item.reference_photo.id } : null }
+    if (item.type === 'confirm') {
+      const confirmed = confirmedOf(item.id)!
+      return { ...base, type: 'confirm', required: null, counted: null, confirmed, shortage: null, flagged: !confirmed }
+    }
+    const counted = countedOf(item.id)!
+    const shortage = Math.max(0, item.required - counted)
+    return { ...base, type: 'count', required: item.required, counted, confirmed: null, shortage, flagged: shortage > 0 }
+  })
   return { task_id: taskId, arrival: checklist.arrival, arrival_label: checklist.arrival_label, items }
 }
 
@@ -190,21 +207,35 @@ export function submissionView(stored: unknown, photos: ReadonlyArray<{ id: stri
 }
 
 /**
- * The turnover before an arrival, as JSON `{ task_id, status, short }` or NULL: the turnover of the
- * last confirmed stay at the same home to check out on or before `booking` arrives. `booking` is the
- * alias of the arriving stay in a projection that reads it.
+ * Before arrival, read the preceding stay’s turnover. After checkout, read this stay’s own turnover.
+ * A pending request holds its nights too, so the preceding stay is the home's latest earlier night of a confirmed stay.
  */
-export function turnoverBeforeSql(booking: string): string {
-  return `(SELECT json_object('task_id', t.id, 'status', t.status,
+export function stayTurnoverSql(booking: string, phase: 'before' | 'after'): string {
+  const task = `json_object('task_id', t.id, 'status', t.status,
       'confirmed', t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id,
-      'cleaner', (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id),
-      'short', EXISTS (SELECT 1 FROM messages m, json_each(m.payload_json, '$.checklist.items') item
-      WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND json_extract(item.value, '$.flagged') = 1))
-    FROM tasks t JOIN bookings left_stay ON left_stay.organization_id = t.organization_id AND left_stay.id = t.subject_id
-    WHERE t.organization_id = ${booking}.organization_id AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
-      AND left_stay.id <> ${booking}.id AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL
-      AND substr(COALESCE(left_stay.actual_check_out_date, left_stay.ends_at), 1, 10) <= substr(${booking}.starts_at, 1, 10)
-    ORDER BY COALESCE(left_stay.actual_check_out_date, left_stay.ends_at) DESC, t.id DESC LIMIT 1)`
+      'host_held', ${hostHoldsCleanSql('t')},
+      'cleaner', CASE WHEN t.status = 'open' AND t.accepted_member_id = t.assigned_member_id THEN
+        (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id) END,
+      'short', CASE WHEN t.status = 'done' THEN EXISTS (SELECT 1 FROM messages m, json_each(m.payload_json, '$.checklist.items') item
+      WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.flagged') END = 1) ELSE 0 END)`
+  if (phase === 'after') return `(SELECT json_object('status', t.status, 'offered', t.status = 'open' AND t.claim_role IS NOT NULL AND t.accepted_member_id IS NULL, 'cleaner',
+    (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id)) FROM tasks t
+    WHERE t.dedupe_key = 'turnover:' || ${booking}.id AND t.organization_id = ${booking}.organization_id)`
+  return `(SELECT ${task}
+    FROM (SELECT previous.booking_id, previous.date FROM stay_nights previous INDEXED BY stay_nights_home_date_idx
+      WHERE previous.product_id = ${booking}.product_id AND previous.date < (
+        SELECT MIN(n.date) FROM stay_nights n INDEXED BY sqlite_autoindex_stay_nights_1
+        WHERE n.booking_id = ${booking}.id AND n.product_id = ${booking}.product_id)
+        AND EXISTS (SELECT 1 FROM bookings held INDEXED BY bookings_org_id_unique WHERE held.organization_id = ${booking}.organization_id
+          AND held.id = previous.booking_id AND held.status = 'confirmed' AND held.product_session_id IS NULL)
+      ORDER BY previous.date DESC, previous.booking_id DESC LIMIT 1) previous
+    JOIN bookings left_stay ON left_stay.id = previous.booking_id AND left_stay.organization_id = ${booking}.organization_id
+    JOIN tasks t ON t.dedupe_key = 'turnover:' || left_stay.id ||
+      CASE WHEN left_stay.product_id = ${booking}.product_id THEN '' ELSE ':' || ${booking}.product_id || ':' || date(previous.date, '+1 day') END
+      AND t.organization_id = left_stay.organization_id
+    WHERE t.kind = 'turnover' AND t.product_id = ${booking}.product_id
+      AND NOT EXISTS (SELECT 1 FROM stay_nights later INDEXED BY sqlite_autoindex_stay_nights_1
+        WHERE later.booking_id = previous.booking_id AND later.product_id = ${booking}.product_id AND later.date > previous.date))`
 }
 
 /** An open turnover whose next guests' arrival has passed: shown as Not marked done, and no longer open work. */

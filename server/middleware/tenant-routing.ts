@@ -4,10 +4,10 @@ import { HTTPError, defineHandler } from 'nitro'
 import { redirect } from 'nitro/h3'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { isTenantOnlySeoPath } from '~/server/utils/seo-policy'
-import { platformHostname } from '~/server/utils/domains'
+import { platformHostname } from '~/server/utils/tenant-hosts'
 import { hasPublicLocationPages, isPublicLocationPath } from '~/utils/site-routing'
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
-import { TENANT_TYPES } from '~/utils/tenant-routing'
+import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 
 export default defineHandler((event) => {
   const { tenantType, canonicalDomain, tenantHost } = event.context

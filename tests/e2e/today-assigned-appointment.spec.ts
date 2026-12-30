@@ -1,7 +1,7 @@
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type APIResponse } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
-import { dismissPreviewToolbar, openTenantPage, waitForNuxtHydration } from './helpers'
+import { captureWholePage, dismissPreviewToolbar, openTenantPage, embeddedDashboardDocument } from './helpers'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededSiteHeaders } from './test-env'
 import { seededTenant } from './seed/manifest'
@@ -10,6 +10,8 @@ import type { BusinessToday } from '../../shared/dashboard-today'
 import type { TaskView } from '../../server/domain/tasks'
 import type { ConversationPage } from '../../shared/messages-contract'
 import type { DashboardBookingDetails } from '../../server/utils/dashboard-booking-details'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
 
 const SLUG = 'harbor-legal-aid'
 const DASHBOARD = `/dashboard/${SLUG}`
@@ -50,10 +52,12 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
   const schedulePath = `/api/organizations/${ORGANIZATION}/members/${actor.id}/scheduling`
   type Schedule = { timezone: string; weekly: Array<{ weekday: number; start: string; end: string }>; time_off: Array<{ start: string; end: string }>; public_name: string | null; public_photo_url: string | null; public_bio: string | null; public_approved: number; updated_at: string }
   const previousSchedule = (await body<{ scheduling: Schedule | null }>(await page.request.get(schedulePath), 200)).scheduling
-  const previousMode = await body<{ mode: string; external_url: string | null }>(await page.request.get(`${EDITOR}/consultation`), 200)
+  const consultationMode = async () => (await body<{ settings: { consultation_mode: string } }>(
+    await page.request.get('/api/dashboard/settings', { params: { org: SLUG } }), 200)).settings.consultation_mode
+  const previousMode = await consultationMode()
   const dayDate = new Date(Date.now() + 2 * 86_400_000)
   const day = dayDate.toISOString().slice(0, 10)
-  const guestName = `Maya${Date.now()} Chen`
+  const guestName = `Maya Chen${Date.now()}`
   const guestFirstName = guestName.split(' ')[0]!
   try {
     // The consultation's host is this attorney, and publishing it needs their published profile.
@@ -103,6 +107,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const bookingPath = `${DASHBOARD}/bookings/${bookingId}`
     const conversationPath = `${DASHBOARD}/messages/${requestId}`
     const reservationPath = `${conversationPath}/reservation/${bookingId}`
+    const conversationWithReservationPath = `${reservationPath}?pane=beside`
     const read = await body<{ booking: DashboardBookingDetails }>(
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(read.booking).toMatchObject({ status: 'pending', assigned_member_id: actor.id, location_title: 'Online' })
@@ -119,21 +124,31 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       await memberContext.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(assignedRead.booking).toMatchObject({ conversation_id: requestId, assigned_member_id: actor.id })
 
-    // A member's Today is their own work: the request waiting for their decision, with no money. The attorney sits in
-    // the client's conversation, so the card opens it.
+    // A member's Today shows the request waiting for their decision, with no money. The card opens the client's
+    // conversation with the consultation beside it where there is room.
     const when = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', { timeZone: session.timezone, ...options }).format(new Date(session.starts_at))
     const today = await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG } }), 200)
     expect([today.title, today.cards]).toEqual(['You have 1 request', [{
-      id: `booking:${bookingId}`, when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit' })}`, image_url: null, icon: 'i-lucide-scale', done: null,
-      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: 'Accept or decline' }, to: conversationPath, destination: null, draft: null,
+      id: `booking:${bookingId}`, // This read sends no viewer zone, as the released iOS app does not, so the time names the practice's zone (UTC here).
+      when: `${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${when({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, image_url: null, guest: { image_url: null, initial: guestFirstName.charAt(0) }, icon: 'i-lucide-scale', done: null,
+      headline: `${guestFirstName} wants to book`, line: `${product.name} · Online`, action: { title: 'Review the request', detail: '', icon: 'i-lucide-calendar-check' }, to: conversationWithReservationPath, destination: null, draft: null,
     }]])
-    // The consultation is the Calendar's: it is on its day there.
-    const agenda = await body<{ items: Array<{ id: string; conversation_id: string; booking_id: string; starts_at: string; to: string }> }>(await memberContext.request.get('/api/dashboard/agenda', { params: { org: SLUG, from: day, to: new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10) } }), 200)
-    expect(agenda.items.find(item => item.conversation_id === requestId)).toMatchObject({ id: `booking:${requestId}`, booking_id: read.booking.booking_id, starts_at: session.starts_at, to: conversationPath })
 
     const memberPage = await memberContext.newPage()
     await dismissPreviewToolbar(memberPage)
-    await memberPage.setViewportSize({ width: 1440, height: 900 })
+    const requestToday = await memberContext.newPage()
+    await requestToday.setViewportSize({ width: 1440, height: 900 })
+    const requestFrame = await requestToday.goto(DASHBOARD)
+    expect(requestFrame?.status()).toBe(200)
+    const frame = await requestFrame!.text()
+    expect(frame).toContain('data-first-part="today-schedule"')
+    await expect(requestToday.getByTestId('today-title')).toHaveText('You have 1 request')
+    await expect(requestToday.locator('[data-testid^="today-section:"]')).toHaveCount(0)
+    for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {
+      await requestToday.setViewportSize(size)
+      await captureWholePage(requestToday, testInfo.outputPath(`stay-host-parity-legal-today-${size.width}.png`))
+    }
+    await requestToday.close()
     expect((await memberPage.goto(new URL(`${DASHBOARD}/locations`, baseURL!).href))?.status()).toBe(200)
     const offices = memberPage.locator('#dashboard-panel-locations')
     await expect(offices.getByRole('heading', { name: 'Offices', exact: true })).toBeVisible()
@@ -141,13 +156,12 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(offices.getByRole('link', { name: /^Add (office|your first office)$/ })).toHaveCount(0)
     const productPath = `${DASHBOARD}/products/${product.id}`
     expect((await memberPage.goto(new URL(`${productPath}/description`, baseURL!).toString()))?.status()).toBe(200)
-    await waitForNuxtHydration(memberPage)
-    const legalCards = memberPage.getByTestId('legal-editor-cards')
+    const legalCards = memberPage.locator('#dashboard-panel-product')
     await expect(legalCards).toBeVisible()
-    await expect(legalCards.getByTestId('editor-card-name')).toContainText(product.name)
+    await expect(legalCards.getByTestId('catalog-name')).toContainText(product.name)
     await expect(memberPage.getByRole('link', { name: 'View', exact: true })).toHaveCount(0)
     await expect(memberPage.getByRole('link', { name: 'Translations', exact: true })).toHaveCount(0)
-    await expect(legalCards.getByTestId('editor-card-page')).not.toHaveAttribute('href')
+    await expect(legalCards.getByTestId('catalog-page')).not.toHaveAttribute('href')
     const description = `${product.description} Bring your questions about this legal consultation.`
     const descriptionLeaf = memberPage.locator('#dashboard-panel-product-description')
     await descriptionLeaf.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
@@ -157,7 +171,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const descriptionReadback = await body<{ product: Product }>(await page.request.get(`${EDITOR}/products/${product.id}`), 200)
     expect(descriptionReadback.product).toMatchObject({ id: product.id, name: product.name, description, booking: { assigned_member_id: actor.id, held_online: true } })
     expect(descriptionReadback.product.image, 'The independently read Product still has no authored photo').toBeNull()
-    await expect(legalCards.getByTestId('editor-card-description')).toContainText(description)
+    await expect(legalCards.getByTestId('catalog-description')).toContainText(description)
     expect(product.page, 'the assigned Product has a real bound Page').toBeTruthy()
     const ownerPage = await body<{ page: { product_id: string }; preview_token: string }>(await page.request.get(`${EDITOR}/pages/${product.page!.id}`), 200)
     expect(ownerPage.page.product_id).toBe(product.id)
@@ -172,28 +186,39 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect((await memberPage.goto(new URL(`${productPath}/description?editMode=preview&previewViewport=desktop`, baseURL!).toString()))?.status()).toBe(200)
     await expect(memberPage.getByRole('dialog', { name: 'Legal Services preview', exact: true }).getByText('Your role does not have access to website previews.', { exact: true })).toBeVisible()
     await expect(memberPage.getByTestId('content-preview-frame')).toHaveCount(0)
-    const dayReads: string[] = []
-    const watchDayRead = (request: import('@playwright/test').Request) => {
-      const url = new URL(request.url())
-      if (url.pathname === '/api/dashboard/agenda') dayReads.push(url.pathname)
-    }
-    memberPage.on('request', watchDayRead)
-    const calendarDocument = await memberPage.goto(`${DASHBOARD}/calendar/${day}`)
+    // The owner's day agenda includes the online request, while availability follows the seeded office's hours.
+    const calendarPath = `${DASHBOARD}/calendar/${day}?view=month`
+    const ownerCalendarResponse = await page.request.get(calendarPath)
+    expect(ownerCalendarResponse.status()).toBe(200)
+    const ownerCalendarDay = await embeddedDashboardDocument(page, await ownerCalendarResponse.text(), calendarPath, 'calendar-day')
+    expect(ownerCalendarDay.rows.filter(row => row.id === `booking:${requestId}`)).toHaveLength(1)
+    const isWeekend = [0, 6].includes(dayDate.getUTCDay())
+    expect(ownerCalendarDay.business_calendar?.availability).toMatchObject(isWeekend
+      ? { title: 'Blocked', detail: 'Closed in your regular hours.' }
+      : { title: 'Available', detail: 'This date is open in your calendar.' })
+
+    // The assigned member can open the consultation from its day.
+    await memberPage.setViewportSize({ width: 1280, height: 900 })
+    const calendarDocument = await memberPage.goto(calendarPath)
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
-    const calendarHtml = await calendarDocument?.text()
-    const dayPanel = 'id="dashboard-panel-calendar-day"'
-    expect(calendarHtml).toContain(dayPanel)
-    expect(calendarHtml?.slice(calendarHtml.indexOf(dayPanel))).toContain(`href="${conversationPath}"`)
-    await waitForNuxtHydration(memberPage)
-    expect(dayReads).toEqual([])
-    memberPage.off('request', watchDayRead)
-    await memberPage.locator(`#dashboard-panel-calendar-day a[href="${conversationPath}"]`).click()
-    await expect(memberPage).toHaveURL(new URL(reservationPath, baseURL!).toString())
-    const thread = memberPage.locator('#dashboard-panel-organization-messages-thread')
+    const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), calendarPath, 'calendar-day')
+    const calendarReservationPath = `${DASHBOARD}/calendar/reservation/${bookingId}?view=month&month=${day.slice(0, 7)}&date=${day}`
+    expect(calendarDay.rows.filter(row => row.to === calendarReservationPath)).toHaveLength(1)
+    await memberPage.locator(`#dashboard-panel-calendar-day a[href="${calendarReservationPath}"]`).click()
+    await expect(memberPage).toHaveURL(new URL(calendarReservationPath, baseURL!).href)
     const detail = memberPage.locator('#dashboard-panel-booking-details')
+    await expect(detail.getByRole('heading', { name: 'Consultation', level: 1, exact: true })).toBeVisible()
+    await expect(detail.getByTestId('catalog-message')).toHaveAttribute('href', conversationPath)
+
+    // The conversation still has its own paired reservation and its separate phone details.
+    const conversationWithReservationUrl = new URL(conversationWithReservationPath, baseURL!).href
+    const reservationUrl = new URL(reservationPath, baseURL!).href
+    expect((await memberPage.goto(conversationWithReservationUrl))?.status()).toBe(200)
+    await expect(memberPage).toHaveURL(conversationWithReservationUrl)
+    const thread = memberPage.locator('#dashboard-panel-organization-messages-thread')
     await expect(thread).toBeVisible()
-    await expect(detail.getByRole('heading', { name: 'Reservation', level: 1, exact: true })).toBeVisible()
+    await expect(detail.getByRole('heading', { name: 'Consultation', level: 1, exact: true })).toBeVisible()
     const threadBounds = await thread.boundingBox()
     const detailBounds = await detail.boundingBox()
     expect(threadBounds).not.toBeNull()
@@ -201,15 +226,47 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(threadBounds!.x + threadBounds!.width).toBeLessThanOrEqual(detailBounds!.x + 1)
 
     await memberPage.setViewportSize({ width: 390, height: 844 })
+    await expect(memberPage).toHaveURL(conversationWithReservationUrl)
+    await expect(thread).toBeVisible()
+    await expect(detail).toBeHidden()
+    await thread.getByRole('button', { name: 'Details', exact: true }).click()
+    const conversationDetails = memberPage.getByTestId('conversation-sheet')
+    await conversationDetails.getByRole('button', { name: 'Show consultation', exact: true }).click()
+    await expect(memberPage).toHaveURL(reservationUrl)
     await expect(thread).toBeHidden()
-    await expect(detail).toBeVisible()
-    await expect(detail.getByText('Awaiting review', { exact: true })).toBeVisible()
-    await expect(detail.getByRole('heading', { name: product.name, level: 2, exact: true })).toBeVisible()
+    await expect(detail.getByRole('heading', { name: 'Consultation', level: 1, exact: true })).toBeVisible()
+
+    // Browser Back restores the paired visit and shows the client's conversation at phone width.
+    await memberPage.goBack()
+    await expect(memberPage).toHaveURL(conversationWithReservationUrl)
+    await expect(thread.getByTestId('conversation-header')).toBeVisible()
+    await expect(detail).toBeHidden()
+    await memberPage.goForward()
+    await expect(memberPage).toHaveURL(reservationUrl)
+
+    // The record leads with the client's full name, then the day and its times as one range, the practice area booked and its state.
+    await expect(detail.getByRole('heading', { name: guestName, level: 2, exact: true })).toBeVisible()
+    const at = (instant: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...options, timeZone: session.timezone }).format(new Date(instant)).replace(/[\u00a0\u202f]/g, ' ')
+    const range = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: session.timezone }).formatRange(new Date(session.starts_at), new Date(session.ends_at)).replace(/[\u00a0\u2009\u202f]/g, ' ')
+    await expect(detail.getByText(`${at(session.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}\nAwaiting review`, { exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
-    await expect(detail.locator('[data-slot="fallback"]').filter({ hasText: /^M$/u })).toBeVisible()
-    await expect(detail.getByRole('heading', { name: 'Who’s coming', exact: true })).toBeVisible()
-    await expect(detail.getByRole('heading', { name: 'Hosted by Assigned attorney', exact: true })).toBeVisible()
-    await expect(detail.getByRole('link', { name: 'Hosted by Assigned attorney', exact: true })).toHaveCount(0)
+    // The seeded platform owns Help. Never follow a link or redirect to a live site from CI.
+    const help = new URL('/help', baseURL!).href
+    const helpLink = detail.getByTestId('catalog-help')
+    await expect(helpLink).toHaveAttribute('href', '/help')
+    await expect(helpLink).toHaveJSProperty('href', help)
+    const support = await memberPage.request.get(help, { maxRedirects: 0 })
+    expect(support.status()).toBe(200)
+    expect(await support.text()).toContain('Blawby Support')
+    // Their initial is drawn in the header and again in Clients.
+    await expect(detail.getByText('M', { exact: true })).toHaveCount(2)
+    await expect(detail.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()
+    await expect(detail.getByRole('heading', { name: 'Attorney', exact: true })).toBeVisible()
+    await expect(detail.getByText('Assigned attorney', { exact: true })).toBeVisible()
+    await expect(detail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveCount(0)
+    await memberPage.setViewportSize({ width: 375, height: 812 })
+    await captureWholePage(memberPage, testInfo.outputPath('menu-parity-consultation-record-375.png'))
+    await memberPage.setViewportSize({ width: 390, height: 844 })
     await dismissPreviewToolbar(page)
     await page.setViewportSize({ width: 390, height: 844 })
     const initialReservationReads: string[] = []
@@ -221,21 +278,42 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const documentResponse = await page.goto(new URL(bookingPath, baseURL!).toString())
     expect(documentResponse?.status()).toBe(200)
     expect(documentResponse?.headers()['cache-control']).toContain('no-store')
-    expect(await documentResponse?.text()).toContain('id="dashboard-panel-booking-details"')
+    const reservation = await embeddedDashboardDocument(page, await documentResponse?.text(), bookingPath, 'booking-details')
+    expect(reservation.title).toBe('Consultation')
     await expect(page).toHaveURL(new URL(bookingPath, baseURL!).toString())
     // The attorney is the practice area's: the owner reads who handles it and changes it on the practice area.
     const ownerDetail = page.locator('#dashboard-panel-booking-details')
-    await expect(ownerDetail.getByRole('heading', { name: 'Hosted by Assigned attorney', exact: true })).toBeVisible()
-    await expect(ownerDetail.getByRole('link', { name: 'Hosted by Assigned attorney', exact: true })).toHaveCount(0)
+    await expect(ownerDetail.getByRole('heading', { name: 'Attorney', exact: true })).toBeVisible()
+    await expect(ownerDetail.getByText('Assigned attorney', { exact: true })).toBeVisible()
+    await expect(ownerDetail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveCount(0)
     expect(initialReservationReads).toEqual([])
     page.off('request', watchInitialRead)
-    await detail.getByRole('link', { name: 'Change consultation', exact: true }).click()
+    // Changes open from the record's one Manage destination, as Airbnb's Manage reservation.
+    await detail.getByRole('link', { name: 'Manage consultation', exact: true }).click()
+    await expect(memberPage).toHaveURL(`${reservationUrl}/manage`)
+    await memberPage.locator('#dashboard-panel-booking-manage').getByRole('link', { name: 'Change consultation', exact: true }).click()
+    await expect(memberPage).toHaveURL(`${reservationUrl}/change`)
     const change = memberPage.locator('#dashboard-panel-booking-change')
     await expect(change.getByRole('heading', { name: 'Consultation details', exact: true })).toBeVisible()
+    const times = change.getByRole('radiogroup', { name: 'Time', exact: true }).getByRole('radio')
+    await expect(times).toHaveCount(5)
+    await expect(times.first()).toHaveAttribute('aria-checked', 'true')
     await expect(change.getByRole('spinbutton', { name: 'Clients', exact: true })).toHaveValue('1')
     await expect(change.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled()
+    const changeUrl = new URL(memberPage.url())
+    const changePath = changeUrl.pathname + changeUrl.search
+    const changeLevel = resolveDashboardLevels(changePath).find(level => level.id === 'booking-change')
+    if (!changeLevel) throw new Error('The Change route has no booking-change pane')
+    const changeDocumentPath = changeLevel.documentPath
+    const changePage = await memberContext.request.get(changeUrl.href)
+    expect(changePage.status()).toBe(200)
+    const paintedChange = await embeddedDashboardDocument(memberPage, await changePage.text(), changePath, 'booking-change')
+    const changeDocument = await memberContext.request.get(changeDocumentPath)
+    expect(changeDocument.headers()['x-d1-batch-count']).toBe('1')
+    expect(catalogScreenDocumentSchema.parse(await body(changeDocument, 200))).toEqual(paintedChange)
     await change.getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(memberPage).toHaveURL(new URL(reservationPath, baseURL!).toString())
+    await expect(memberPage).toHaveURL(reservationUrl)
+    await expect(change).toBeHidden()
     const confirmed = memberPage.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/bookings/${bookingId}/confirm`))
     await detail.getByRole('button', { name: 'Confirm consultation', exact: true }).click()
     expect((await confirmed).status()).toBe(200)
@@ -243,8 +321,16 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(persisted.booking).toMatchObject({ status: 'confirmed', assigned_member_id: actor.id })
 
+    const moveOptions = await memberContext.request.get(`/api/dashboard/bookings/${bookingId}/move-options`, {
+      params: { org: SLUG, from: day, to: new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10) },
+    })
+    expect(await body(moveOptions, 200)).toMatchObject({ options: expect.arrayContaining([
+      expect.objectContaining({ product_session_id: session.id, starts_at: session.starts_at, ends_at: session.ends_at }),
+    ]) })
+    expect(moveOptions.headers()['x-d1-batch-count']).toBe('1')
+    expect(moveOptions.headers()['x-d1-round-trip-count']).toBe('1')
+
     await page.reload()
-    await waitForNuxtHydration(page)
     const privateNote = 'Share the consultation checklist with the attorney'
     const privateNoteLink = ownerDetail.getByRole('link', { name: /Private note/ })
     await privateNoteLink.click()
@@ -264,27 +350,30 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect([after.title, after.cards]).toEqual(['Nothing needs you today', []])
     const upcoming = await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG, range: 'upcoming' } }), 200)
     expect([upcoming.title, upcoming.cards.map(card => [card.id, card.headline, card.action.title, card.to])]).toEqual(['You have 1 upcoming consultation',
-      [[`booking:${bookingId}`, `${guestFirstName}’s consultation`, 'Say hello to your client', conversationPath]]])
+      [[`booking:${bookingId}`, `${guestFirstName} has a consultation`, 'Say hello to your client', conversationWithReservationPath]]])
     await memberPage.setViewportSize({ width: 1440, height: 900 })
+    // Watch a fresh page so the pending-request capture cannot refresh during the cold read.
+    const coldToday = await memberContext.newPage()
+    await coldToday.setViewportSize({ width: 1440, height: 900 })
     const todayReads: string[] = []
     const watchTodayRead = (request: import('@playwright/test').Request) => {
       const path = new URL(request.url()).pathname
       if (path === '/api/dashboard/context' || path === '/api/dashboard/today') todayReads.push(path)
     }
-    memberPage.on('request', watchTodayRead)
-    const todayDocument = await memberPage.goto(DASHBOARD)
+    coldToday.on('request', watchTodayRead)
+    const todayDocument = await coldToday.goto(DASHBOARD)
     expect(todayDocument?.status()).toBe(200)
     expect(todayDocument?.headers()['cache-control']).toContain('no-store')
     expect(await todayDocument?.text()).toContain('Nothing needs you today')
-    await waitForNuxtHydration(memberPage)
-    await expect(memberPage.getByTestId('today-title')).toHaveText('Nothing needs you today')
+    await expect(coldToday.getByTestId('today-title')).toHaveText('Nothing needs you today')
     expect(todayReads).toEqual([])
-    memberPage.off('request', watchTodayRead)
+    await coldToday.close()
+    await memberPage.setViewportSize({ width: 1440, height: 900 })
     await memberPage.goto(bookingPath)
-    await waitForNuxtHydration(memberPage)
     await memberPage.clock.setFixedTime(new Date(`${day}T13:00:00.000Z`))
     await memberPage.reload()
-    await expect(detail.getByText(when({ weekday: 'short', month: 'short', day: 'numeric' }), { exact: true })).toBeVisible()
+    // The record's line under the client names the consultation's own day, then its times, and the practice area booked.
+    await expect(detail.getByText(`${when({ weekday: 'short', month: 'short', day: 'numeric' })} · ${range}\n${product.name}`, { exact: true })).toBeVisible()
     const missingId = crypto.randomUUID()
     const missingRead = await memberContext.request.get(`/api/dashboard/bookings/${missingId}`, { params: { org: SLUG } })
     expect(await body(missingRead, 404)).not.toHaveProperty('booking')
@@ -297,6 +386,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const reassigned = await body<{ booking: DashboardBookingDetails }>(
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(reassigned.booking.assigned_member_id).toBe(owner.id)
+    expect(await body(await memberContext.request.get(changeDocumentPath), 404)).not.toHaveProperty('fields')
 
     // A client writes to the office that its door sticks. The owner makes a maintenance job of that message, prefilled with the office,
     // for this member, who now does maintenance; their Today has the job, and Done with a note closes it in the job's conversation.
@@ -308,15 +398,14 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const repairTitle = `Lobby door sticks ${Date.now()}`
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(new URL(conversationPath, baseURL!).toString())
-    await waitForNuxtHydration(page)
-    await expect(page.locator('[data-message]').first()).toBeVisible()
+    await expect(page.getByTestId('conversation-header')).toBeVisible()
+    // Before the guest writes, no message exists to act on.
     await expect(page.getByRole('button', { name: /^Actions for .* message$/ })).toHaveCount(0)
     const report = await body<{ conversation_id: string }>(await clientContext.request.post('/api/public/contact', {
       headers: seededSiteHeaders('legal'),
       data: { name: guestName, email: `today-repair-${Date.now()}@playwright.example`, subject: 'general', message: 'The lobby door at your office sticks and is hard to open.', location_id: office.id, consent: true },
     }), 201)
     await page.goto(new URL(`${DASHBOARD}/messages/${report.conversation_id}`, baseURL!).toString())
-    await waitForNuxtHydration(page)
     // The job is made from the message's ⋯ menu, as Airbnb keeps per-message actions.
     await page.getByRole('button', { name: /^Actions for .* message$/ }).first().click()
     await page.getByRole('menuitem', { name: 'Create maintenance job', exact: true }).click()
@@ -340,7 +429,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(card).toMatchObject({ when: 'Maintenance', headline: repairTitle, line: office.title, done: { path: `/api/organizations/${ORGANIZATION}/tasks/${repair.id}/complete` } })
     await memberPage.setViewportSize({ width: 1280, height: 900 })
     await memberPage.goto(new URL(card.to!, baseURL!).toString())
-    await waitForNuxtHydration(memberPage)
     const jobCard = memberPage.getByTestId('conversation-job-card').filter({ hasText: repairTitle })
     await expect(jobCard).toBeVisible()
     await expect(jobCard.getByTestId('conversation-job-done')).toBeVisible()
@@ -375,17 +463,16 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       }
     } catch (error) { failures.push(error) }
     try {
-      await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: previousMode.mode, ...(previousMode.external_url ? { external_url: previousMode.external_url } : {}) } }), 200)
-      const restored = await body<{ mode: string }>(await page.request.get(`${EDITOR}/consultation`), 200)
-      expect(restored.mode).toBe(previousMode.mode)
+      await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: previousMode } }), 200)
+      expect(await consultationMode()).toBe(previousMode)
     } catch (error) { failures.push(error) }
     try {
       if (scheduleWritten && previousSchedule) {
         const current = await body<{ scheduling: Schedule }>(await page.request.get(schedulePath), 200)
         const profile = { public_name: previousSchedule.public_name, public_photo_url: previousSchedule.public_photo_url, public_bio: previousSchedule.public_bio }
         await body(await page.request.put(schedulePath, { data: { timezone: previousSchedule.timezone, weekly: previousSchedule.weekly, time_off: previousSchedule.time_off, updated_at: current.scheduling.updated_at, ...profile, public_approved: Boolean(previousSchedule.public_approved) } }), 200)
-        const restored = await body<{ members: Array<{ id: string; scheduling: Schedule | null }> }>(await page.request.get(`/api/organizations/${ORGANIZATION}/members/scheduling`), 200)
-        expect(restored.members.find(member => member.id === actor.id)?.scheduling).toMatchObject({ timezone: previousSchedule.timezone, weekly: previousSchedule.weekly, time_off: previousSchedule.time_off, ...profile, public_approved: previousSchedule.public_approved })
+        const restored = await body<{ scheduling: Schedule | null }>(await page.request.get(schedulePath), 200)
+        expect(restored.scheduling).toMatchObject({ timezone: previousSchedule.timezone, weekly: previousSchedule.weekly, time_off: previousSchedule.time_off, ...profile, public_approved: previousSchedule.public_approved })
       } else if (scheduleWritten) {
         // An absent schedule is restored through Better Auth's existing removal
         // and invitation lifecycle, rather than direct authentication-row writes.

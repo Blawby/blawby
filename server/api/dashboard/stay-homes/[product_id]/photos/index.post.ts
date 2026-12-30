@@ -1,14 +1,15 @@
+import { dashboardStayHome } from '~/shared/bookings'
 import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { airbnbUnsynced, addStayHomePhoto, stayAccessFor } from '~/server/domain/stays'
 import { isRecord } from '~/server/utils/type-guards'
 
 // Add an image file, or append an explicit asset from the organization's library.
 export default defineHandler(async (event) => {
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   const contentType = event.req.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
@@ -23,5 +24,5 @@ export default defineHandler(async (event) => {
   }
   const home = await addStayHomePhoto(db, env, access, principal, getRouterParam(event, 'product_id') ?? '', photo)
   // Photos are Airbnb's to hold: a home syncing with Airbnb names where to change them there too.
-  return jsonResponse({ home, airbnb_unsynced: await airbnbUnsynced(env, home, ['photos']) }, { status: 201 })
+  return jsonResponse({ home: dashboardStayHome(home), airbnb_unsynced: await airbnbUnsynced(env, home, ['photos']) }, { status: 201 })
 })

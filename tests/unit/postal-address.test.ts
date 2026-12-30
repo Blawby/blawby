@@ -14,6 +14,7 @@ test('postal addresses retain all supported Google business fields and ordered a
   }
   assert.deepEqual(parsePostalAddress(address), address)
   assert.deepEqual(parsePostalAddress(JSON.stringify(address)), address)
+  assert.deepEqual(parsePostalAddress(JSON.stringify({ ...address, regionCode: 'Thailand' })), address)
 })
 
 test('postal addresses preserve absent and blank optional values without inventing content', () => {

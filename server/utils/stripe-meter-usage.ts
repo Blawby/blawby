@@ -60,7 +60,7 @@ export async function reportStripeMeterUsage(
   value: number,
   contract?: StripeMeterContract,
   identifier?: string,
-): Promise<void> {
+) {
   const { eventName, replacementEventName } = BILLING_METERS[key]
   const transition = contract?.transition
   const onReplacement = contract?.replacementMeters.has(key)
@@ -69,7 +69,7 @@ export async function reportStripeMeterUsage(
   }
 
   const sourceIdentifier = onReplacement && identifier ? `blawby:${identifier}` : identifier
-  await stripe.billing.meterEvents.create({
+  return stripe.billing.meterEvents.create({
     event_name: onReplacement ? replacementEventName : eventName,
     payload: { stripe_customer_id: customer, value: String(value) },
     ...(sourceIdentifier ? { identifier: sourceIdentifier } : {}),

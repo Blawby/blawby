@@ -1,27 +1,34 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { createHash } from 'node:crypto'
-import { assertResponsibleMember } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows } from '~/server/utils/member-access'
 import { jobAssigneeSql } from '~/server/domain/tasks'
-import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush } from '~/server/integrations/channex/ari'
 import { assertPublishedHost } from '~/server/utils/public-provider'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { d1JsonValue, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
-import { getDateIntervals, locationAllowsBooking, parseOpeningHours, parseSpecialHours, toTimeString } from '~/shared/reservation-hours'
+import { bookingHours, getDateIntervals, parseOpeningHours, parseSpecialHours, toTimeString } from '~/shared/reservation-hours'
 import { providerAvailabilityParams, providerMemberSql, providerUnavailableSql } from '~/server/utils/provider-allocation'
-import { memberAvailabilityJson, memberBusy, workingWindows } from '~/server/domain/member-scheduling'
+import { memberAvailabilityJson, workingWindowReader } from '~/server/domain/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
 import { outsideNotice } from '~/shared/availability-settings'
 import { HTTPError } from 'nitro'
-import { readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
+import { prepareOrganizationProduct, readStayAdditionalCancellationOption, readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
 import {
   AVAILABILITY_PAGE_DAYS,
   CAPACITY_CONSUMING_SQL,
   PRODUCT_SESSION_STATUSES,
   occurrenceKey,
   BOOKING_HORIZON_DAYS,
+  STAY_CALENDAR_DAYS,
+  STAY_RESTRICTED_WEEKDAY_FIELDS,
+  isStayWeekdayList,
+  readStayRestrictedWeekdays,
+  type StayRestrictedWeekdays,
   type StayCalendarRules,
   type ProductSessionStatus,
 } from '~/shared/bookings'
@@ -31,7 +38,7 @@ import { prepareFormQuestionsWrite } from '~/server/domain/form-questions'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 import { addLocalDays, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
-import { badRequest } from '~/server/utils/api-response'
+import { badRequest, notFound } from '~/server/utils/api-response'
 import { PAYMENT_BASES, type PaymentBasis } from '~/shared/booking-payment'
 
 /**
@@ -54,19 +61,21 @@ export type BookingUnit = 'slot' | 'nights'
 const BOOKING_UNITS: Record<string, BookingUnit> = { experience: 'slot', service: 'slot', table: 'slot', stay: 'nights' }
 
 /** A home's night settings, null on every slot unit. */
-export const NIGHTS_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'min_nights', 'calendar_rules', 'cancellation_policy', 'long_term_cancellation_policy'] as const
+export const NIGHTS_BOOKING_FIELDS = ['check_in_time', 'check_in_end_time', 'check_out_time', 'min_nights', 'calendar_rules', 'weekend_adjustment_percent', 'cancellation_policy', 'long_term_cancellation_policy', 'non_refundable_option'] as const
 export interface NightsBookingSettings {
   check_in_time: string | null
   /** Null is a flexible end. */
   check_in_end_time: string | null
   check_out_time: string | null
   min_nights: number | null
-  calendar_rules: Omit<StayCalendarRules, 'weekend_price_minor'> | null
+  calendar_rules: Omit<StayCalendarRules, 'weekend_adjustment_percent'> | null
+  weekend_adjustment_percent: number | null
   cancellation_policy: StayCancellationPolicy | null
   long_term_cancellation_policy: StayLongTermCancellationPolicy | null
+  non_refundable_option: boolean
 }
 
-export interface ProductBookingConfigRecord extends NightsBookingSettings {
+export interface ProductBookingConfigRecord extends NightsBookingSettings, StayRestrictedWeekdays {
   product_id: string
   organization_id: string
   unit: BookingUnit
@@ -190,8 +199,8 @@ export async function requireBookingConfig(
 
 /** The booking terms any offering may set, beside its schedule. */
 const GUEST_TERMS_FIELDS = ['party_size_min', 'party_size_max', 'minimum_guest_age', 'accessibility_contact_required', 'payment_basis', 'payment_min_party_size', 'deposit_minor', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
-const BOOKING_CONFIG_COLUMNS = ['product_id', 'organization_id', 'unit', 'duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', 'questions', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS] as const
-type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'prepayment_refundable' | 'questions' | 'questions_revision' | 'calendar_rules'> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; prepayment_refundable: number | null; questions: string; calendar_rules: string | null }
+const BOOKING_CONFIG_COLUMNS = ['product_id', 'organization_id', 'unit', 'duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', 'questions', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS, ...STAY_RESTRICTED_WEEKDAY_FIELDS] as const
+type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'prepayment_refundable' | 'questions' | 'questions_revision' | 'calendar_rules' | 'non_refundable_option' | keyof StayRestrictedWeekdays> & Record<keyof StayRestrictedWeekdays, string> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; prepayment_refundable: number | null; questions: string; calendar_rules: string | null; non_refundable_option: number }
 
 /** A stored configuration row as its record; a unit outside the known set is a corrupt row, not a default. */
 export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingConfigRecord {
@@ -202,11 +211,12 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
     || (row.prepayment_basis !== null && !(PAYMENT_BASES as readonly string[]).includes(row.prepayment_basis))) throw new Error(`Product ${row.product_id} has an incomplete deposit setting`)
   const questions = parseStoredFormQuestions(row.questions)
   return {
-    ...row, online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
+    ...row, ...readStayRestrictedWeekdays(row), online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
+    non_refundable_option: readStayAdditionalCancellationOption(row.non_refundable_option),
     prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
     min_nights: row.min_nights === null ? null : Number(row.min_nights),
-    calendar_rules: readStayCalendarRules(row.calendar_rules, null),
+    calendar_rules: readStayCalendarRules(row.calendar_rules, null, row.confirmation_mode),
     questions, questions_revision: formQuestionsRevision(questions),
   }
 }
@@ -215,15 +225,42 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
 export async function prepareProductBookingConfig(db: DbClient, input: {
   organizationId: string; productId: string; actorId: string; env?: import('~/server/utils/auth').CloudflareEnv
   productInSameBatch?: boolean
+  /** Questions belong to an existing booking setup; they never create one. */
+  requireExisting?: boolean
   productKind?: string
   /**
    * A home's night settings, already checked by the stay writer
    * (product-management planStayConfig); refused for a slot unit.
    */
   patch: { duration_minutes?: unknown; seating_interval_minutes?: unknown; default_capacity?: unknown; confirmation_mode?: unknown; online_payment_required?: unknown; held_online?: unknown; scheduling_mode?: unknown; assigned_member_id?: unknown; advance_notice_minutes?: unknown; questions?: unknown; expected_questions_revision?: unknown }
-    & { [K in typeof GUEST_TERMS_FIELDS[number]]?: unknown } & Partial<NightsBookingSettings>
-}): Promise<{ queries: BatchQuery[]; config: ProductBookingConfigRecord }> {
-  const product = input.productInSameBatch ? null : await requireOrganizationProduct(db, input)
+    & { [K in typeof GUEST_TERMS_FIELDS[number]]?: unknown } & Partial<NightsBookingSettings> & Partial<Record<keyof StayRestrictedWeekdays, unknown>>
+}): Promise<{ queries: BatchQuery[]; config: ProductBookingConfigRecord; calendar: { location_id: string; from: string; updated_at: string } | null }> {
+  // The product, its saved setup, the member it names and the actor's role are one snapshot, read in one round trip.
+  const productPlan = input.productInSameBatch ? null : prepareOrganizationProduct(input.organizationId, input.productId)
+  const named = input.patch && typeof input.patch === 'object' ? input.patch.assigned_member_id : undefined
+  const assignee = named === undefined
+    ? { sql: '(SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = ? AND product_id = ?)', params: [input.organizationId, input.productId] }
+    : { sql: '?', params: [typeof named === 'string' ? named : null] }
+  const reads = await executeBatch(db, [
+    ...productPlan?.queries ?? [],
+    { query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `b.${column}`).join(',')}, b.updated_at, c.location_id, l.timezone
+        FROM product_booking_configs b
+        LEFT JOIN product_stay_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+        LEFT JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
+        WHERE b.organization_id = ? AND b.product_id = ?`, params: [input.organizationId, input.productId] },
+    { query: `SELECT m.id, EXISTS (SELECT 1 FROM member_scheduling ms WHERE ms.member_id = m.id AND ms.organization_id = m.organizationId AND ms.timezone IS NOT NULL) AS has_hours
+        FROM member m WHERE m.organizationId = ? AND m.id = ${assignee.sql}`, params: [input.organizationId, ...assignee.params] },
+    { query: 'SELECT role FROM member WHERE organizationId = ? AND userId = ?', params: [input.organizationId, input.actorId] },
+  ], { operation: 'Read the booking setup' })
+  const productCount = productPlan?.queries.length ?? 0
+  const product = productPlan ? productPlan.read(reads.slice(0, productCount))[0] ?? notFound('Product not found') : null
+  const [currentRows, assigneeRows, actorRows] = reads.slice(productCount)
+  const current = currentRows!.results[0] as (StoredBookingConfig & { updated_at: string; location_id: string | null; timezone: string | null }) | undefined
+  const assigneeRow = assigneeRows!.results[0] as { id: string; has_hours: number } | undefined
+  const actor = actorRows!.results[0] as { role: string } | undefined
+  if (input.requireExisting && !current) {
+    throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings. Set up its booking before adding questions.', data: { code: 'BOOKING_CONFIG_NOT_FOUND', field: 'product_id' } })
+  }
   const kind = product?.kind ?? input.productKind ?? ''
   // A physical item is bought and sent, never booked: no booking settings, so it never reaches the booking lists and Calendar.
   if (kind === 'item') throw new HTTPError({ statusCode: 409, statusMessage: 'A physical item is bought, not booked', data: { code: 'ITEM_NOT_BOOKABLE', field: 'booking' } })
@@ -232,13 +269,20 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   const unit = Object.hasOwn(BOOKING_UNITS, kind) ? BOOKING_UNITS[kind]! : badRequest(input.productInSameBatch ? 'The bookable product kind is required before preparing booking setup' : 'Only experiences, services, tables and places to stay take bookings')
   const patch = input.patch
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) badRequest('Invalid request body')
-  const slotFields = ['duration_minutes', 'seating_interval_minutes', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'advance_notice_minutes', 'party_size_min', 'party_size_max', 'payment_basis', 'payment_min_party_size', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
-  const fields = ['duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS] as const
+  const slotFields = ['duration_minutes', 'seating_interval_minutes', 'online_payment_required', 'held_online', 'scheduling_mode', 'advance_notice_minutes', 'party_size_min', 'party_size_max', 'payment_basis', 'payment_min_party_size', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
+  const fields = ['duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS, ...STAY_RESTRICTED_WEEKDAY_FIELDS] as const
   if (Object.keys(patch).some(key => !fields.includes(key as typeof fields[number]) && key !== 'questions' && key !== 'expected_questions_revision')) badRequest('Unknown booking configuration field')
-  // The organization owns direct-stay confirmation and payment settings for all its homes.
-  if (unit === 'nights' && slotFields.some(field => patch[field] !== undefined)) badRequest('A place to stay is booked by the night; it takes no session length, scheduling, notice, confirmation or payment setting')
+  if (unit === 'nights' && patch.confirmation_mode !== undefined && input.productKind !== 'stay') badRequest('Change the booking method through the home’s listing settings')
+  if (unit === 'nights' && slotFields.some(field => patch[field] !== undefined)) badRequest('A place to stay is booked by the night; it takes no session length, scheduling, notice or payment setting')
   if (unit === 'slot' && NIGHTS_BOOKING_FIELDS.some(field => patch[field] !== undefined)) badRequest('Only a place to stay takes check-in, checkout, minimum nights and cancellation settings')
-  if (patch.calendar_rules && 'weekend_price_minor' in patch.calendar_rules) badRequest('Set the weekend price with the home’s pricing settings')
+  const changesWeekdays = STAY_RESTRICTED_WEEKDAY_FIELDS.some(field => patch[field] !== undefined)
+  if (changesWeekdays) {
+    if (unit !== 'nights') badRequest('Only a place to stay takes restricted check-in and checkout weekdays')
+    if (!input.env || !actor) throw new HTTPError({ statusCode: 403, message: 'Authenticated home management is required' })
+    await assertRoleAllows({ organizationId: input.organizationId, role: actor.role, permissions: { products: ['update'], operations: ['update'] } })
+    if (!current?.timezone || !current.location_id) throw new HTTPError({ statusCode: 404, message: 'Home booking settings not found' })
+    await requireChannelPush(db, input.env, input.organizationId, input.productId)
+  }
   if (patch.expected_questions_revision !== undefined && patch.questions === undefined) badRequest('expected_questions_revision is only sent with questions')
   for (const field of ['duration_minutes', 'default_capacity', 'advance_notice_minutes', 'minimum_guest_age'] as const) {
     const value = patch[field]
@@ -271,13 +315,12 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     await requireStripeCheckoutAcceptance(db, input.env, input.organizationId)
   }
   if (patch.held_online !== undefined && typeof patch.held_online !== 'boolean') badRequest('held_online must be boolean')
-  const current = await queryFirst<StoredBookingConfig & { updated_at: string }>(db, `SELECT ${BOOKING_CONFIG_COLUMNS.join(',')},updated_at FROM product_booking_configs WHERE organization_id = ? AND product_id = ?`, [input.organizationId, input.productId])
   if (current && current.unit !== unit) throw new Error(`Product ${input.productId} is booked by the ${current.unit} but is a ${kind}`)
   const currentQuestions = current ? parseStoredFormQuestions(current.questions) : []
   const questions = patch.questions === undefined ? currentQuestions : prepareFormQuestionsWrite(currentQuestions, { questions: patch.questions, expectedRevision: patch.expected_questions_revision })
   const heldOnline = patch.held_online === undefined ? current?.held_online === 1 : patch.held_online === true
   if (patch.scheduling_mode !== undefined && !['business', 'provider'].includes(String(patch.scheduling_mode))) badRequest('Invalid scheduling mode')
-  const assignedMember = await assertResponsibleMember(db, input.organizationId, patch, current?.assigned_member_id)
+  const assignedMember = await assertResponsibleMember(db, input.organizationId, patch, current?.assigned_member_id ?? null, assigneeRow !== undefined)
   const mode = (patch.scheduling_mode ?? current?.scheduling_mode ?? 'business') as ProductBookingConfigRecord['scheduling_mode']
   requireConsultationAttorney(kind, { scheduling_mode: mode, assigned_member_id: assignedMember })
   // Every booking has a person: the member who handles this product's bookings.
@@ -287,19 +330,31 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   // Online, the provider's own hours are the schedule; there is no business clock to hold it in.
   if (heldOnline && mode !== 'provider') badRequest('An online offering is held by a member: assign who provides it')
   if (patch.scheduling_mode !== undefined || patch.assigned_member_id !== undefined) {
-    const { requireSchedulingAccess } = await import('~/server/domain/member-scheduling')
-    // All callers of this shared writer must authenticate provider changes.
-    const { resolveOrganizationMembership, assertRoleAllows }=await import('~/server/utils/member-access')
-    const env=input.env
-    if(!env)throw new HTTPError({statusCode:403,message:'Authenticated provider configuration required'})
-    const membership=await resolveOrganizationMembership(env,{organizationId:input.organizationId,userId:input.actorId})
-    if(!membership)throw new HTTPError({statusCode:403,message:'Organization membership required'})
-    await assertRoleAllows({...membership,permissions:{products:['update']}})
-    if (assignedMember) await requireSchedulingAccess({ env, userId: input.actorId, organizationId: input.organizationId }, assignedMember, true)
-    if (mode === 'provider' && assignedMember && !(await queryFirst(db, 'SELECT member_id FROM member_scheduling WHERE member_id=? AND organization_id=? AND timezone IS NOT NULL', [assignedMember, input.organizationId]))) badRequest('Set working hours for this member before using their hours for bookings')
+    // All callers of this shared writer must authenticate provider changes: who handles an offering is a member change.
+    if (!input.env) throw new HTTPError({ statusCode: 403, message: 'Authenticated provider configuration required' })
+    if (!actor) throw new HTTPError({ statusCode: 403, message: 'Organization membership required' })
+    await assertRoleAllows({ organizationId: input.organizationId, role: actor.role, permissions: { products: ['update'] } })
+    if (assignedMember) {
+      if (!assigneeRow) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
+      await assertRoleAllows({ organizationId: input.organizationId, role: actor.role, permissions: { members: ['update'] } })
+    }
+    if (mode === 'provider' && assignedMember && assigneeRow?.has_hours !== 1) badRequest('Set working hours for this member before using their hours for bookings')
   }
   const now = new Date().toISOString()
   const saved = current ? bookingConfigRecord(current) : null
+  const weekdays = (field: keyof StayRestrictedWeekdays): number[] => {
+    const value = patch[field]
+    if (value === undefined) return saved ? saved[field] : []
+    if (!isStayWeekdayList(value)) badRequest(`${field} must contain distinct weekday numbers from 0 (Sunday) to 6 (Saturday)`)
+    return value.toSorted((a, b) => a - b)
+  }
+  const restricted = {
+    restricted_checkin_weekdays: weekdays('restricted_checkin_weekdays'),
+    restricted_checkout_weekdays: weekdays('restricted_checkout_weekdays'),
+  }
+  const calendar = changesWeekdays
+    ? { location_id: current!.location_id!, from: localDateAt(new Date(now), current!.timezone!), updated_at: now }
+    : null
   const term = <K extends typeof GUEST_TERMS_FIELDS[number]>(field: K, empty: ProductBookingConfigRecord[K]): ProductBookingConfigRecord[K] => (patch[field] === undefined ? saved?.[field] ?? empty : patch[field]) as ProductBookingConfigRecord[K]
   const guestTerms = {
     minimum_guest_age: term('minimum_guest_age', null), accessibility_contact_required: term('accessibility_contact_required', false), deposit_minor: term('deposit_minor', null),
@@ -314,13 +369,14 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     product_id: input.productId, organization_id: input.organizationId, unit,
     duration_minutes: null, seating_interval_minutes: null,
     default_capacity: patch.default_capacity === undefined ? current?.default_capacity ?? null : patch.default_capacity as number | null,
-    confirmation_mode: 'instant', online_payment_required: true, held_online: false, scheduling_mode: 'business', assigned_member_id: assignedMember, advance_notice_minutes: null,
-    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms,
+    confirmation_mode: (patch.confirmation_mode ?? current?.confirmation_mode ?? 'instant') as ProductBookingConfigRecord['confirmation_mode'], online_payment_required: true, held_online: false, scheduling_mode: 'business', assigned_member_id: assignedMember, advance_notice_minutes: null,
+    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms, ...restricted,
     check_in_time: night('check_in_time'), check_in_end_time: night('check_in_end_time'), check_out_time: night('check_out_time'), min_nights: night('min_nights'),
-    calendar_rules: night('calendar_rules'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
+    calendar_rules: night('calendar_rules'), weekend_adjustment_percent: night('weekend_adjustment_percent'), cancellation_policy: night('cancellation_policy'), long_term_cancellation_policy: night('long_term_cancellation_policy'),
+    non_refundable_option: patch.non_refundable_option ?? saved?.non_refundable_option ?? false,
   } : {
     product_id: input.productId, organization_id: input.organizationId, unit,
-    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, cancellation_policy: null, long_term_cancellation_policy: null,
+    check_in_time: null, check_in_end_time: null, check_out_time: null, min_nights: null, calendar_rules: null, weekend_adjustment_percent: null, cancellation_policy: null, long_term_cancellation_policy: null, non_refundable_option: false,
     duration_minutes: patch.duration_minutes === undefined ? current?.duration_minutes ?? null : patch.duration_minutes as number | null,
     seating_interval_minutes: patch.seating_interval_minutes === undefined ? current?.seating_interval_minutes ?? null : patch.seating_interval_minutes as number | null,
     default_capacity: patch.default_capacity === undefined ? current?.default_capacity ?? null : patch.default_capacity as number | null,
@@ -330,7 +386,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     scheduling_mode: mode, assigned_member_id: assignedMember,
     // Zero is no notice, stored as null.
     advance_notice_minutes: patch.advance_notice_minutes === undefined ? current?.advance_notice_minutes ?? null : (patch.advance_notice_minutes as number | null) || null,
-    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms,
+    questions, questions_revision: formQuestionsRevision(questions), ...guestTerms, ...restricted,
   }
   // A table is seated every interval through its location's hours; without one it has no seatings.
   if (kind === 'table' && (config.seating_interval_minutes === null || config.duration_minutes === null)) badRequest('Choose how long a table is held and how often one can be seated (duration_minutes and seating_interval_minutes)')
@@ -339,7 +395,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   }
   const stored = (record: ProductBookingConfigRecord | StoredBookingConfig, field: typeof fields[number]): unknown => {
     const value = record[field]
-    if (field === 'calendar_rules') return value === null || typeof value === 'string' ? value : JSON.stringify(value)
+    if (field === 'calendar_rules' || STAY_RESTRICTED_WEEKDAY_FIELDS.some(key => key === field)) return value === null || typeof value === 'string' ? value : JSON.stringify(value)
     return typeof value === 'boolean' ? (value ? 1 : 0) : value
   }
   const unchanged: BatchQuery = current
@@ -349,7 +405,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   // A rejected configuration must abort the entire native D1 batch, including
   // its sessions and publication. An INSERT ... SELECT that selects no row
   // would instead let those other writes commit.
-  return { config, queries: [
+  return { config, calendar, queries: [
     // A new assignee takes over the home's open cleanings held by its previous assignee.
     ...(reassigned ? [{
       query: `UPDATE tasks SET assigned_member_id = ${jobAssigneeSql('tasks.organization_id', '?')}, version = version + 1, updated_at = ?
@@ -372,7 +428,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     params: [input.productId, input.organizationId, unit, ...fields.map(field => stored(config, field)), JSON.stringify(questions), now,
       ...unchanged.params!, config.duration_minutes, input.productId, input.organizationId, config.scheduling_mode, config.assigned_member_id, input.organizationId,
       now, input.actorId, input.actorId],
-  }] }
+  }, ...(calendar ? [pendingConnectedChannelCalendarQuery(input.organizationId, input.productId, current!.timezone!, now, false)] : [])] }
 }
 
 export function bookingConfigurationWriteError(error: unknown): unknown {
@@ -380,32 +436,27 @@ export function bookingConfigurationWriteError(error: unknown): unknown {
   return new HTTPError({ statusCode: 409, statusMessage: 'The booking settings conflict or none of the requested times can be booked with the current hours, providers and calendars. Nothing was changed; review availability before saving.', cause: error })
 }
 
-export async function setProductBookingConfig(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch'>): Promise<ProductBookingConfigRecord> {
+export async function setProductBookingConfig(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch' | 'requireExisting'>): Promise<ProductBookingConfigRecord> {
   const plan = await planBookingChange(db, input)
   const results = await executeBatch(db, plan.queries, { operation: 'Set product booking config' }).catch(error => { throw bookingConfigurationWriteError(error) })
-  await plan.after(results)
-  return requireBookingConfig(db, input.organizationId, input.productId)
+  return await plan.after(results)
 }
 
 /**
  * A saved booking's settings changed field by field, and its weekly times at a location, planned
  * for one batch: the caller writes them with anything else the same operation saves. Weekly times
- * are planned against the settings this change writes.
+ * are planned against the settings this change writes. after() finishes what follows the commit.
  */
-export async function planBookingChange(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch'> & {
+export async function planBookingChange(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch' | 'requireExisting'> & {
   weekly?: { locationId: string; slots: unknown }
-}): Promise<{ queries: BatchQuery[]; cancellationIndexes: number[]; after: (results: D1Result[]) => Promise<void> }> {
+}): Promise<{ queries: BatchQuery[]; cancellationIndexes: number[]; after: (results: D1Result[]) => Promise<ProductBookingConfigRecord> }> {
   const named = Object.entries(input.patch).filter(([, value]) => value !== undefined).map(([key]) => key)
   // A home's nights, times and cancellation are its stay settings: their writer also tells its channels.
   if (NIGHTS_BOOKING_FIELDS.some(field => input.patch[field] !== undefined)) badRequest('Change a home\'s check-in, checkout, minimum nights and cancellation in its stay settings')
   // A saved booking's dated sessions are added one by one, never sent as a settings change.
   if ('sessions' in input.patch) badRequest('Add a dated session to a saved booking with create_product_session')
   const questionsOnly = named.length > 0 && named.every(key => key === 'questions' || key === 'expected_questions_revision')
-  // Questions belong to an existing booking setup; they never create one.
-  if (questionsOnly && !await queryFirst(db, 'SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [input.organizationId, input.productId])) {
-    throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings. Set up its booking before adding questions.', data: { code: 'BOOKING_CONFIG_NOT_FOUND', field: 'product_id' } })
-  }
-  const prepared = named.length ? await prepareProductBookingConfig(db, input) : null
+  const prepared = named.length ? await prepareProductBookingConfig(db, { ...input, requireExisting: questionsOnly }) : null
   const queries = [...prepared?.queries ?? []]
   let cancellationIndexes: number[] = []
   if (input.weekly) {
@@ -419,12 +470,28 @@ export async function planBookingChange(db: DbClient, input: Omit<Parameters<typ
   return {
     queries, cancellationIndexes,
     after: async (results) => {
+      if (questionsOnly && !input.weekly) return prepared!.config
       if (input.patch.assigned_member_id !== undefined) {
         if (!input.env) throw new HTTPError({ statusCode: 503, message: 'The saved responsibility requires its organization environment', data: { code: 'ORGANIZATION_ENVIRONMENT_REQUIRED', field: 'env', committed: true } })
         await publishAccessInvalidation(input.env, { organizationId: input.organizationId })
         await publishChangedJobs(input.env, input.organizationId, changedTaskIds(results))
       }
       if (input.patch.online_payment_required === true || input.patch.assigned_member_id !== undefined) await publishBusinessInvalidation(input.env!, input.organizationId)
+      const calendar = prepared?.calendar
+      if (calendar) {
+        const { pushNights } = await import('~/server/domain/stays')
+        const { organizationId, productId, actorId } = input
+        const outcome = await pushNights(db, input.env!, { organizationId, actorId, manage: true }, productId,
+          [[calendar.from, addLocalDays(calendar.from, STAY_CALENDAR_DAYS)]], 'saved')
+        const { config: saved } = await completeChannelPush(outcome, { product_id: productId, updated_at: calendar.updated_at }, async () => {
+          const config = await requireBookingConfig(db, organizationId, productId)
+          await publishStayInvalidation(input.env!, { type: 'nights.changed', organization_id: organizationId, product_id: productId,
+            location_id: calendar.location_id, booking_id: null }, { updated_at: calendar.updated_at })
+          return { config }
+        })
+        return saved
+      }
+      return prepared?.config ?? await requireBookingConfig(db, input.organizationId, input.productId)
     },
   }
 }
@@ -477,15 +544,16 @@ function resolvedDuration(config: ProductBookingConfigRecord): number {
 
 type InstantRange = { fromInstant: string; toInstant: string }
 type ProviderHours = { member_id: string; timezone: string; weekly_json: string; time_off_json: string }
+type ReadWorkingWindows = ReturnType<typeof workingWindowReader>
 
-function providerHoursSlots(config: ProductBookingConfigRecord, provider: ProviderHours, range: InstantRange, now: string) {
+function providerHoursSlots(config: ProductBookingConfigRecord, provider: ProviderHours, range: InstantRange, now: string, readWindows: ReadWorkingWindows) {
   const duration = resolvedDuration(config) * 60_000
   const from = new Date(range.fromInstant)
   const until = new Date(range.toInstant)
   if (until <= from) return []
   const slots: Array<{ starts_at: string; ends_at: string }> = []
   const timeOff = JSON.parse(provider.time_off_json) as Array<{ start: string; end: string }>
-  for (const window of workingWindows(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[], { from, until })) {
+  for (const window of readWindows({ from, until })) {
     const anchor = Date.parse(window.start)
     const first = anchor + Math.max(0, Math.ceil((from.getTime() - anchor) / duration)) * duration
     for (let start = first; start < until.getTime() && start + duration <= Date.parse(window.end); start += duration) {
@@ -764,12 +832,13 @@ export async function prepareProductBookingSetup(db: DbClient, input: {
       if (config.scheduling_mode === 'provider' && !provider) badRequest('Set working hours for the assigned member before adding bookable times')
       queries.push(...weekly.queries)
       rules = weekly.rules
+      const opensFor = bookingHours(location)
       for (const session of oneOffSessions ?? []) {
         const instants = sessionInstants(session.starts_at, session.ends_at)
         if (instants.starts_at <= input.now) badRequest('New dated sessions must start in the future')
         const capacity = session.capacity === undefined ? config.default_capacity : session.capacity
         if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity <= 0)) badRequest('Dated sessions need positive capacity or explicit null for unlimited places')
-        if (!locationAllowsBooking(instants, location)) badRequest('A dated session is outside opening hours or during a closure')
+        if (!opensFor(instants)) badRequest('A dated session is outside opening hours or during a closure')
         const id = crypto.randomUUID()
         queries.push(manualSessionQuery({ ...input, location }, { id, ...instants, capacity }))
         authored.push({ session: {
@@ -826,7 +895,7 @@ interface SlotRange extends InstantRange {
 type StoredOpening = ProductSession & SessionClaims
 type ScheduledOpening = { session: SessionFacts; rule?: ProductAvailabilityRule; refresh?: StoredOpening }
 /** The provider whose working hours an offering is booked in, with what the slot reader checks about them. */
-type SlotProvider = ProviderHours & { updated_at: string; calendar_account_id: string | null; calendar_ids_json: string; profile_published: number; calendar_linked: number }
+type SlotProvider = ProviderHours & { updated_at: string; profile_published: number; busy_json: string }
 type SlotSchedule = {
   kind: string
   config: ProductBookingConfigRecord
@@ -863,7 +932,13 @@ function projectedId(slot: Pick<SessionFacts, 'organization_id' | 'product_id' |
 
 const projectedIdPattern = /^p\.(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\.[a-f0-9]{32}$/
 
-function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string): ScheduledOpening[] {
+/** Each location's booking hours, read from it the first time a session there asks. */
+function locationHours() {
+  const read = new Map<string, ReturnType<typeof bookingHours>>()
+  return (location: SessionLocation) => read.get(location.id) ?? read.set(location.id, bookingHours(location)).get(location.id)!
+}
+
+function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string, readWindows: ReadWorkingWindows): ScheduledOpening[] {
   const { config, locations, rules, provider } = schedule
   if (config.duration_minutes === null) return []
   const result: ScheduledOpening[] = []
@@ -894,10 +969,11 @@ function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string):
   }
   if (config.scheduling_mode === 'provider' && !provider) return []
   if (config.held_online && provider && input.locationId == null) {
-    for (const slot of providerHoursSlots(config, provider, rangeIn(provider.timezone), now)) {
+    for (const slot of providerHoursSlots(config, provider, rangeIn(provider.timezone), now, readWindows)) {
       add(slot, null, provider.timezone, `hours:${provider.member_id}:${slot.starts_at}`, config.default_capacity)
     }
   }
+  const opensFor = locationHours()
   for (const rule of rules) {
     const location = locations.get(rule.location_id)
     if (!location || location.status !== 'active') continue
@@ -908,7 +984,7 @@ function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string):
     for (let date = first; date <= last; date = addLocalDays(date, 1)) {
       if (new Date(`${date}T00:00:00Z`).getUTCDay() !== rule.weekday) continue
       const slot = instantsFor(date, rule.start_time, rule.timezone, resolvedDuration(config))
-      if (!slot || slot.starts_at <= now || slot.starts_at < range.fromInstant || slot.starts_at >= range.toInstant || !locationAllowsBooking(slot, location)) continue
+      if (!slot || slot.starts_at <= now || slot.starts_at < range.fromInstant || slot.starts_at >= range.toInstant || !opensFor(location)(slot)) continue
       add(slot, location.id, rule.timezone, occurrenceKey(rule.id, date, rule.start_time), rule.capacity ?? config.default_capacity, rule)
     }
   }
@@ -1006,7 +1082,10 @@ type ProviderCommitment = { member_id: string; session_id: string; starts_at: st
 type StoredConfig = StoredBookingConfig & { product_kind: string; product_on_sale: number }
 type Placement = { product_id: string; location_id: string; active: number; published: number }
 
-/** The statements of one slot read, in the order `slotFacts` reads them. */
+/** The slot read's statements, in the order `slotReadQueries` sends them and `slotCalendars` reads them back. */
+const SLOT_STATEMENTS = ['configs', 'placements', 'locations', 'rules', 'providers', 'sessions', 'commitments'] as const
+type SlotStatement = typeof SLOT_STATEMENTS[number]
+
 export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'> & {
   fromInstant: string | BatchQuery; toInstant: string | BatchQuery
 }): BatchQuery[] {
@@ -1020,51 +1099,80 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
   // A provider's commitment that overlaps any slot in the window: slots start inside it and last at most a day.
   const reachFrom = `strftime('%Y-%m-%dT%H:%M:%fZ', ${from.query}, '-1 day')`
   const reachTo = `strftime('%Y-%m-%dT%H:%M:%fZ', ${to.query}, '+1 day')`
-  // A moved weekly or hours session keeps the occurrence key of the time it came from.
-  const keyDate = `CASE WHEN s.source_occurrence_key LIKE 'hours:%' THEN substr(s.source_occurrence_key,-24,10) ELSE substr(s.source_occurrence_key,-16,10) END`
+  // Moved sessions suppress only openings the current schedule still projects at their original time.
+  const prepared = read.prepared
+  const proposedPrefixes = prepared && [
+    ...(prepared.rules ?? []).map(rule => `${rule.id}:`),
+    ...(prepared.config.assigned_member_id ? [`hours:${prepared.config.assigned_member_id}:`] : []),
+  ]
+  const publicationLocation = read.scope === 'publication' && typeof read.locationId === 'string' ? read.locationId : null
+  const sourcePrefixes = `SELECT product_id, id || ':' AS prefix FROM product_availability_rules
+      WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products)
+    UNION ALL SELECT product_id, 'hours:' || location_id || ':' FROM product_locations
+      WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products)
+    UNION ALL SELECT product_id, 'hours:' || assigned_member_id || ':' FROM product_booking_configs
+      WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products) AND assigned_member_id IS NOT NULL
+    ${publicationLocation === null ? '' : "UNION ALL SELECT id, 'hours:' || ? || ':' FROM session_products"}
+    ${proposedPrefixes?.length ? 'UNION ALL SELECT ?, value FROM json_each(?)' : ''}`
   const consuming = `FROM bookings b WHERE b.organization_id=s.organization_id AND b.product_session_id=s.id AND ${CAPACITY_CONSUMING_SQL}`
-  return [{
+  const statements: Record<SlotStatement, BatchQuery> = { configs: {
     query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `c.${column}`).join(', ')}, p.kind AS product_kind,
         p.active AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1) AS product_on_sale
       FROM product_booking_configs c
       JOIN products p ON p.id=c.product_id AND p.organization_id=c.organization_id
       WHERE c.organization_id=${org.query} AND c.product_id IN (${products.query})`,
     params: [...org.params!, ...products.params!],
-  }, {
+  }, placements: {
     query: `SELECT product_id, location_id, active, published FROM product_locations WHERE organization_id=${org.query} AND product_id IN (${products.query})`,
     params: [...org.params!, ...products.params!],
-  }, {
+  }, locations: {
     query: `SELECT l.id, l.title, l.timezone, l.status, l.opening_hours, l.special_hours FROM business_locations l
       WHERE l.organization_id=${org.query} AND (l.id IN (SELECT location_id FROM product_locations WHERE organization_id=l.organization_id AND product_id IN (${products.query}))
         OR l.id IN (SELECT location_id FROM product_sessions WHERE organization_id=l.organization_id AND product_id IN (${products.query}) AND starts_at>=${from.query} AND starts_at<${to.query})
         OR l.id IS ?)`,
     params: [...org.params!, ...products.params!, ...products.params!, ...from.params ?? [], ...to.params ?? [], typeof read.locationId === 'string' ? read.locationId : null],
-  }, {
+  }, rules: {
     query: `SELECT id, organization_id, product_id, location_id, timezone, weekday, start_time, capacity FROM product_availability_rules
       WHERE organization_id=${org.query} AND product_id IN (${products.query}) ORDER BY weekday, start_time, id`,
     params: [...org.params!, ...products.params!],
-  }, {
-    query: `SELECT ms.member_id, ms.timezone, ms.weekly_json, ms.time_off_json, ms.updated_at, ms.calendar_account_id, ms.calendar_ids_json,
+  }, providers: {
+    query: `SELECT ms.member_id, ms.timezone, ms.weekly_json, ms.time_off_json, ms.updated_at,
         ${PUBLISHED_PROFILE_SQL} AS profile_published,
-        EXISTS (SELECT 1 FROM account a WHERE a.id=ms.calendar_account_id AND a.userId=m.userId AND a.providerId='google') AS calendar_linked
-      FROM member_scheduling ms JOIN member m ON m.id=ms.member_id AND m.organizationId=ms.organization_id
+        (SELECT json_group_array(json_object('start', t.starts_at, 'end', t.ends_at)) FROM member_busy_times t
+          WHERE t.member_id=ms.member_id AND t.ends_at>${reachFrom} AND t.starts_at<${reachTo}) AS busy_json
+      FROM member_scheduling ms
       WHERE ms.organization_id=${org.query} AND ms.timezone IS NOT NULL AND ms.member_id IN (${members.query})`,
-    params: [...org.params!, ...members.params!],
-  }, {
-    query: `SELECT s.*, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
+    params: [...from.params ?? [], ...to.params ?? [], ...org.params!, ...members.params!],
+  }, sessions: {
+    query: `WITH bounds AS MATERIALIZED (SELECT ${from.query} AS from_instant, ${to.query} AS to_instant),
+      session_products(id) AS MATERIALIZED (${products.query}),
+      source_prefixes AS (${sourcePrefixes})
+      SELECT ${tableColumnsSql(schema.product_sessions, 's')}, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
         ${historySql('s')} AS has_history
-      FROM product_sessions s WHERE s.organization_id=${org.query} AND s.product_id IN (${products.query})
-        AND ((s.starts_at>=${from.query} AND s.starts_at<${to.query}) OR (s.source_occurrence_key IS NOT NULL AND ${keyDate}>=substr(${reachFrom},1,10) AND ${keyDate}<=substr(${reachTo},1,10)))
+      FROM product_sessions s WHERE s.organization_id=${org.query} AND s.id IN (
+        SELECT current.id FROM bounds CROSS JOIN product_sessions current INDEXED BY product_sessions_product_start_idx
+        WHERE current.product_id IN (SELECT id FROM session_products) AND current.starts_at>=bounds.from_instant AND current.starts_at<bounds.to_instant
+        UNION
+        SELECT original.id FROM source_prefixes CROSS JOIN bounds
+        CROSS JOIN product_sessions original INDEXED BY product_sessions_occurrence_unique
+        WHERE original.product_id=source_prefixes.product_id AND original.source_occurrence_key IS NOT NULL
+          AND original.source_occurrence_key>=source_prefixes.prefix || date(bounds.from_instant, '-1 day')
+          AND original.source_occurrence_key<source_prefixes.prefix || date(bounds.to_instant, '+2 days')
+      )
       ORDER BY s.starts_at, s.id`,
-    params: [...org.params!, ...products.params!, ...from.params ?? [], ...to.params ?? [], ...from.params ?? [], ...to.params ?? []],
-  }, {
+    params: [...from.params ?? [], ...to.params ?? [], ...products.params!, ...org.params!, ...org.params!, ...org.params!,
+      ...(publicationLocation === null ? [] : [publicationLocation]),
+      ...(prepared && proposedPrefixes?.length ? [prepared.productId, d1JsonValue(proposedPrefixes)] : []),
+      ...org.params!],
+  }, commitments: {
     query: `SELECT config.assigned_member_id AS member_id, occupied.id AS session_id, occupied.starts_at, occupied.ends_at FROM bookings b
         JOIN product_sessions occupied ON occupied.id=b.product_session_id AND occupied.organization_id=b.organization_id
         JOIN product_booking_configs config ON config.product_id=b.product_id AND config.organization_id=b.organization_id AND config.scheduling_mode='provider'
       WHERE b.organization_id=${org.query} AND config.assigned_member_id IN (${members.query}) AND b.status IN ('pending','confirmed')
         AND occupied.starts_at<${reachTo} AND occupied.ends_at>${reachFrom}`,
     params: [...org.params!, ...members.params!, ...to.params ?? [], ...from.params ?? []],
-  }]
+  } }
+  return SLOT_STATEMENTS.map(name => statements[name])
 }
 
 /** One offering's slots in the window, as every calendar reads them. */
@@ -1076,8 +1184,8 @@ export interface SlotCalendar {
   onSale: Set<string | null>
   /** The saved sessions in the window, whatever the schedule now offers. */
   stored: Array<ProductSession & SessionClaims>
-  /** Places left, with the provider's busy calendars asked at most once per member per read. */
-  places: () => Promise<SlotPlaces>
+  /** Places left, against the provider's hours, commitments and stored busy times. */
+  places: () => SlotPlaces
 }
 
 export interface SlotPlaces {
@@ -1087,28 +1195,19 @@ export interface SlotPlaces {
   recorded: BookableSession[]
   /** Any session's places left, for a time setup proposes before saving it. */
   place: (session: SessionFacts) => BookableSession
-  /** The provider's hours and busy times, as the JSON a write's provider guard binds. */
+  /** The provider's hours, as the JSON a write's provider guard binds. */
   availability: string
 }
 
-/** Read the batch's rows into each offering's calendar. Google is asked only when `places()` is. */
-export function slotCalendars(env: CloudflareEnv | null, read: SlotWindow, results: Array<{ results: unknown[] }>, include: (productId: string, kind: string) => boolean = () => true): Map<string, SlotCalendar> {
-  const [configs, placements, locationRows, rules, providers, sessions, commitments] = results.map(result => result.results) as [
-    StoredConfig[], Placement[], SessionLocation[], ProductAvailabilityRule[], SlotProvider[], Array<ProductSession & SessionClaims>, ProviderCommitment[],
-  ]
-  if (commitments === undefined) throw new Error('The slot read returned fewer statements than it sent')
+/** Read the batch's rows into each offering's calendar. */
+export function slotCalendars(read: SlotWindow, results: Array<{ results: unknown[] }>, include: (productId: string, kind: string) => boolean = () => true): Map<string, SlotCalendar> {
+  if (results.length !== SLOT_STATEMENTS.length) throw new Error('The slot read returned a different number of statements than it sent')
+  const rows = <T>(name: SlotStatement) => results[SLOT_STATEMENTS.indexOf(name)]!.results as T[]
+  const configs = rows<StoredConfig>('configs'), placements = rows<Placement>('placements'), locationRows = rows<SessionLocation>('locations')
+  const rules = rows<ProductAvailabilityRule>('rules'), providers = rows<SlotProvider>('providers'), sessions = rows<ProductSession & SessionClaims>('sessions')
+  const commitments = rows<ProviderCommitment>('commitments')
   const allLocations = new Map(locationRows.map(location => [location.id, location]))
   const providerById = new Map(providers.map(provider => [provider.member_id, provider]))
-  const busy = new Map<string, Promise<SchedulingInterval[]>>()
-  const busyOf = (provider: SlotProvider, organizationId: string) => {
-    let found = busy.get(provider.member_id)
-    if (found === undefined) {
-      if (!env) throw new Error('Places left on a busy-calendar provider\'s times need the organization environment')
-      found = memberBusy(env, { ...provider, organization_id: organizationId }, { from: read.fromInstant, until: new Date(Date.parse(read.toInstant) + 86_400_000).toISOString() })
-      busy.set(provider.member_id, found)
-    }
-    return found!
-  }
   const stored = configs.filter(row => include(row.product_id, row.product_kind)).map(row => {
     const { product_kind: kind, product_on_sale: onSale, ...config } = row
     return { kind, onSale: onSale === 1, config: bookingConfigRecord(config) }
@@ -1142,26 +1241,30 @@ export function slotCalendars(env: CloudflareEnv | null, read: SlotWindow, resul
     const range: SlotRange = { organizationId: config.organization_id, productId, locationId: read.locationId, fromInstant: read.fromInstant, toInstant: read.toInstant }
     const own = sessions.filter(row => row.product_id === productId)
     const scoped = own.filter(row => read.locationId === undefined || row.location_id === read.locationId)
-    const openings = mergeOpenings(range, schedule, projectOpenings(schedule, range, read.now), scoped)
-    let placed: Promise<SlotPlaces> | undefined
+    const provider = schedule.provider
+    let windows: ReadWorkingWindows | undefined
+    const readWindows: ReadWorkingWindows = span => provider
+      ? (windows ??= workingWindowReader(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[]))(span)
+      : []
+    const openings = mergeOpenings(range, schedule, projectOpenings(schedule, range, read.now, readWindows), scoped)
+    let placed: SlotPlaces | undefined
     const sale = new Set<string | null>(onSale ? placements.filter(row => row.product_id === productId && row.active === 1 && row.published === 1 && allLocations.get(row.location_id)?.status === 'active').map(row => row.location_id) : [])
     if (onSale && config.held_online && schedule.provider) sale.add(null)
     calendars.set(productId, {
       schedule, openings, onSale: sale, stored: own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant),
-      places: () => placed ??= slotPlaces(schedule, openings, own, read, allLocations, commitments, busyOf),
+      places: () => placed ??= slotPlaces(schedule, openings, own, read, allLocations, commitments, readWindows),
     })
   }
   return calendars
 }
 
-async function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: Array<ProductSession & SessionClaims>, read: SlotWindow,
-  locations: Map<string, SessionLocation>, commitments: ProviderCommitment[], busyOf: (provider: SlotProvider, organizationId: string) => Promise<SchedulingInterval[]>): Promise<SlotPlaces> {
+function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: Array<ProductSession & SessionClaims>, read: SlotWindow,
+  locations: Map<string, SessionLocation>, commitments: ProviderCommitment[], readWindows: ReadWorkingWindows): SlotPlaces {
   const { config, kind, provider } = schedule
   const member = config.scheduling_mode === 'provider' ? config.assigned_member_id : null
-  const calendarSelected = provider !== null && provider.calendar_account_id !== null && (JSON.parse(provider.calendar_ids_json) as string[]).length > 0
-  const busy = calendarSelected && provider.calendar_linked ? await busyOf(provider, config.organization_id) : []
+  const busy = provider ? JSON.parse(provider.busy_json) as SchedulingInterval[] : []
   const span = { from: new Date(Date.parse(read.fromInstant) - 86_400_000), until: new Date(Date.parse(read.toInstant) + 86_400_000) }
-  const windows = provider ? workingWindows(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[], span) : []
+  const windows = readWindows(span)
   const timeOff = provider ? JSON.parse(provider.time_off_json) as SchedulingInterval[] : []
   const overlaps = (interval: { start: string; end: string }, session: SessionFacts) => interval.start < session.ends_at && interval.end > session.starts_at
   // The provider rule `providerUnavailableSql` guards a write with, applied to the rows this read holds.
@@ -1172,35 +1275,36 @@ async function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], 
     if (!provider) return true
     if (!windows.some(window => window.start <= session.starts_at && window.end >= session.ends_at)) return true
     if (timeOff.some(away => overlaps(away, session))) return true
-    if (calendarSelected && (!provider.calendar_linked || busy.some(interval => overlaps(interval, session)))) return true
+    if (busy.some(interval => overlaps(interval, session))) return true
     return commitments.some(taken => taken.member_id === member && taken.session_id !== session.id && taken.starts_at < session.ends_at && taken.ends_at > session.starts_at)
   }
   const claims = new Map(own.map(row => [row.id, row]))
+  const opensFor = locationHours()
   const place = (session: SessionFacts): BookableSession => {
     const row = claims.get(session.id)
     const claimed = row ? Number(row.booked) : 0
     const location = session.location_id === null ? null : locations.get(session.location_id)
-    const closed = providerBlocks(session) || (session.location_id !== null && (!location || !locationAllowsBooking(session, location)))
+    const closed = providerBlocks(session) || (session.location_id !== null && (!location || !opensFor(location)(session)))
     const remaining = closed ? 0 : session.capacity === null ? null : session.capacity - claimed
     // Full is too few places for the smallest party the offering takes, as the booking page and the host Calendar both read it.
     return { ...session, claimed, remaining, is_full: remaining !== null && remaining < (config.party_size_min ?? 1) }
   }
   return {
     sessions: openings.map(({ session }) => place(session)),
-    recorded: own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant).map(row => place(savedSession(row))),
+    get recorded() { return own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant).map(row => place(savedSession(row))) },
     place,
-    availability: JSON.stringify(provider ? { [provider.member_id]: { windows, busy } } : {}),
+    get availability() { return JSON.stringify(provider ? { [provider.member_id]: { windows } } : {}) },
   }
 }
 
 /** Read slot calendars in one batch. */
-export async function readSlots(db: DbClient, env: CloudflareEnv | null, read: SlotRead): Promise<Map<string, SlotCalendar>> {
-  return slotCalendars(env, read, await executeBatch(db, slotReadQueries(read), { operation: 'Read slots' }))
+export async function readSlots(db: DbClient, read: SlotRead): Promise<Map<string, SlotCalendar>> {
+  return slotCalendars(read, await executeBatch(db, slotReadQueries(read), { operation: 'Read slots' }))
 }
 
 /** One offering's slot calendar; an offering that takes no bookings is not found. */
-async function readSlotCalendar(db: DbClient, env: CloudflareEnv | null, input: SlotRange & { scope: SlotReadScope; prepared?: SlotRead['prepared'] }): Promise<SlotCalendar> {
-  const calendar = (await readSlots(db, env, {
+async function readSlotCalendar(db: DbClient, input: SlotRange & { scope: SlotReadScope; prepared?: SlotRead['prepared'] }): Promise<SlotCalendar> {
+  const calendar = (await readSlots(db, {
     organization: { query: '?', params: [input.organizationId] }, products: { query: 'SELECT ?', params: [input.productId] },
     locationId: input.locationId, fromInstant: input.fromInstant, toInstant: input.toInstant, scope: input.scope,
     now: input.now ?? new Date().toISOString(), prepared: input.prepared,
@@ -1227,8 +1331,13 @@ export async function listBookableSessions(db: DbClient, input: SlotRange & { en
   const from = Date.parse(input.fromInstant), to = Date.parse(input.toInstant)
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) badRequest('Choose valid instants with to after from')
   const now = input.now ?? new Date().toISOString()
-  const calendar = await readSlotCalendar(db, input.env, { ...input, now, scope })
+  const calendar = await readSlotCalendar(db, { ...input, now, scope })
   return bookableSessions(calendar.schedule, (await calendar.places()).sessions, now)
+}
+
+/** A scheduled time guests cannot book for a reason other than its own bookings: the provider is busy or away, the place is shut, or it is past notice or beyond the horizon. */
+export function sessionBlocked(session: Pick<BookableSession, 'status' | 'remaining' | 'claimed' | 'capacity'>): boolean {
+  return session.status === 'scheduled' && session.remaining === 0 && (session.capacity === null || session.claimed < session.capacity)
 }
 
 /** The operator's view: the bookable times and the saved sessions in the range; a saved future time no longer offered reads full. */
@@ -1247,23 +1356,60 @@ export function scheduleSessions(calendar: SlotCalendar, places: SlotPlaces, inp
 /** Include recorded edits and history in the operator's view of a schedule. */
 export async function listScheduleSessions(db: DbClient, input: SlotRange & { env: CloudflareEnv; statuses?: ProductSessionStatus[] }): Promise<BookableSession[]> {
   const now = input.now ?? new Date().toISOString()
-  const calendar = await readSlotCalendar(db, input.env, { ...input, now, scope: 'editor' })
+  const calendar = await readSlotCalendar(db, { ...input, now, scope: 'editor' })
   return scheduleSessions(calendar, await calendar.places(), { ...input, now })
 }
 
 /** One session: a saved one with its places left, or a time the schedule offers. */
 export async function getScheduleSession(db: DbClient, env: CloudflareEnv, input: SessionSelector): Promise<SessionAvailability> {
+  const plan = prepareScheduleSession({ query: '?', params: [input.organizationId] }, input)
+  return (await plan.read(env, await executeBatch(db, plan.queries, { operation: 'Read the scheduled session' }))).session
+}
+
+/** An offering's schedule as the slot reader reads it for every calendar: its kind, booking settings and the places it is bound to. */
+export function prepareOfferingSchedule(organization: BatchQuery, productId: string, include?: (productId: string, kind: string) => boolean, now = new Date().toISOString()) {
+  const window: SlotWindow = { now, scope: 'editor', fromInstant: now, toInstant: now }
+  return { queries: slotReadQueries({ organization, products: { query: 'SELECT ?', params: [productId] }, ...window }),
+    read: (rows: D1Result[]) => slotCalendars(window, rows, include).get(productId)?.schedule }
+}
+
+/**
+ * A saved or offered session's statements for a request's batch: its saved start, then the slot reader at that instant,
+ * which takes the start as SQL. `read` answers the session as the editor shows it, and its offering's schedule.
+ */
+export function prepareScheduleSession(organization: BatchQuery, input: Omit<SessionSelector, 'organizationId'>) {
   const now = input.now ?? new Date().toISOString()
-  const calendar = await calendarAtOpening(db, env, input, await readSavedBookingOpening(db, input), now, 'editor')
-  if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-  const opening = openingInCalendar(calendar, input.sessionId, now)
-  if (!opening && !calendar.stored.some(row => row.id === input.sessionId)) {
-    throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-  }
-  const places = await calendar.places()
-  const session = places.recorded.find(row => row.id === input.sessionId) ?? (opening && places.place(opening.session))
-  if (!session) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-  return session as SessionAvailability
+  const product = { query: '?', params: [input.productId] }
+  const saved = savedBookingOpeningQuery(organization, product, input.sessionId)
+  const starts: BatchQuery = { query: `COALESCE((SELECT starts_at FROM (${saved.query})), ?)`, params: [...saved.params ?? [], projectedIdPattern.exec(input.sessionId)?.[1] ?? null] }
+  const queries = [saved, ...slotReadQueries({
+    organization, products: { query: 'SELECT ?', params: [input.productId] }, locationId: input.locationId ?? null, scope: 'editor', now,
+    fromInstant: starts, toInstant: { query: `strftime('%Y-%m-%dT%H:%M:%fZ', ${starts.query}, '+0.001 seconds')`, params: starts.params },
+  })]
+  // `operator` reads the session as the operator's schedule shows it: a saved future time guests can no longer book reads full there.
+  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[], { operator = false, include }: { operator?: boolean; include?: (productId: string, kind: string) => boolean } = {}): Promise<{ session: SessionAvailability; schedule: SlotSchedule; place: SessionLocation | null }> {
+    const stored = savedRows!.results[0] as SavedBookingOpening | undefined
+    const from = bookingOpeningInstant(input.sessionId, stored)
+    if (!from) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
+    const calendar = slotCalendars({
+      now, scope: 'editor', locationId: input.locationId === undefined ? stored?.location_id : input.locationId,
+      fromInstant: from, toInstant: new Date(Date.parse(from) + 1).toISOString(),
+    }, slots, include).get(input.productId)
+    if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
+    const opening = openingInCalendar(calendar, input.sessionId, now)
+    if (!opening && !calendar.stored.some(row => row.id === input.sessionId)) {
+      throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
+    }
+    const places = await calendar.places()
+    const session = places.recorded.find(row => row.id === input.sessionId) ?? (opening && places.place(opening.session))
+    if (!session) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
+    const shown = operator ? scheduleSessions(calendar, places, { now }).find(row => row.id === session.id) ?? session : session
+    // A saved time keeps its place after the place leaves the offering; the place's row goes only with the place itself.
+    const place = session.location_id === null ? null
+      : (slots[SLOT_STATEMENTS.indexOf('locations')]!.results as SessionLocation[]).find(row => row.id === session.location_id)
+    if (place === undefined) throw new Error('A saved session\'s location was not read with it')
+    return { session: shown as SessionAvailability, schedule: calendar.schedule, place }
+  } }
 }
 
 /** The first time in the booking horizon with room for the smallest party, a page at a time; `extra` are times setup saves in the same batch. */
@@ -1274,7 +1420,7 @@ export async function firstBookableOpening(db: DbClient, env: CloudflareEnv, inp
   const page = AVAILABILITY_PAGE_DAYS * 86_400_000
   for (let start = Date.parse(input.now); start < until; start += page) {
     const fromInstant = new Date(start).toISOString(), toInstant = new Date(Math.min(until, start + page)).toISOString()
-    const calendar = await readSlotCalendar(db, env, { ...input, prepared: options.prepared, fromInstant, toInstant })
+    const calendar = await readSlotCalendar(db, { ...input, prepared: options.prepared, fromInstant, toInstant })
     const partySize = calendar.schedule.config.party_size_min ?? 1
     // One candidate per place and time: a time setup is about to save replaces the offered one it matches.
     const key = (session: Pick<SessionFacts, 'location_id' | 'starts_at'>) => JSON.stringify([session.location_id, session.starts_at])
@@ -1314,7 +1460,7 @@ function slotScheduleGuard(schedule: SlotSchedule, opening: ScheduledOpening): B
     config.default_capacity, config.scheduling_mode, config.assigned_member_id, Number(config.held_online),
   ]
   if (session.location_id !== null) {
-    if (!location || !locationAllowsBooking(session, location)) return { query: '0', params: [] }
+    if (!location || !bookingHours(location)(session)) return { query: '0', params: [] }
     clauses.push(`EXISTS (SELECT 1 FROM business_locations l
       WHERE l.id=? AND l.organization_id=? AND l.status='active'
         AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`)
@@ -1430,7 +1576,7 @@ export function bookingOpeningInstant(sessionId: string, saved?: SavedBookingOpe
 async function calendarAtOpening(db: DbClient, env: CloudflareEnv | null, input: SessionSelector, saved: SavedBookingOpening | null | undefined, now: string, scope: SlotReadScope) {
   const starts = bookingOpeningInstant(input.sessionId, saved)
   if (!starts) return null
-  return readSlotCalendar(db, env, {
+  return readSlotCalendar(db, {
     ...input, now, scope, locationId: input.locationId === undefined ? saved?.location_id : input.locationId,
     fromInstant: starts, toInstant: new Date(Date.parse(starts) + 1).toISOString(),
   })
@@ -1564,12 +1710,12 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
     if (!session) return { query: '0', params: [] }
     location = { query: 's.location_id IS ? AND s.starts_at=? AND s.ends_at=?', params: [session.location_id, session.starts_at, session.ends_at] }
     if (session.location_id !== null) {
-      if (session.status === null || !locationAllowsBooking(session, { ...session, status: session.status })) return { query: '0', params: [] }
+      if (session.status === null || !bookingHours({ ...session, status: session.status })(session)) return { query: '0', params: [] }
       location.query += ` AND EXISTS (SELECT 1 FROM business_locations l WHERE l.id=s.location_id AND l.organization_id=s.organization_id
         AND l.status='active' AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`
       location.params!.push(session.timezone, session.opening_hours, session.special_hours)
     }
-    availability = session.provider_id ? await memberAvailabilityJson(db, input.env, input.organizationId,
+    availability = session.provider_id ? await memberAvailabilityJson(db, input.organizationId,
       { from: session.starts_at, until: session.ends_at }, [session.provider_id]) : '{}'
   }
   const virtual = input.preview ? resolved?.session : undefined
@@ -1790,7 +1936,7 @@ export async function createSession(db: DbClient, input: {
   if (instants.starts_at <= now) badRequest('A new session must start in the future')
   const capacity = input.capacity === undefined ? config.default_capacity : input.capacity
   if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity < 0)) badRequest('capacity must be a non-negative integer or null')
-  if (!locationAllowsBooking(instants, location)) badRequest('This session is outside opening hours or during a closure')
+  if (!bookingHours(location)(instants)) badRequest('This session is outside opening hours or during a closure')
   if (config.scheduling_mode === 'provider' && !await readScheduleProvider(db, config)) badRequest('Set working hours for the assigned member before adding bookable times')
   const sessions = [{ id: crypto.randomUUID() }]
   try {
@@ -1841,7 +1987,7 @@ export async function updateSession(db: DbClient, input: {
   // Reducing capacity below the seats already claimed would make the session
   // silently oversold. Refuse, and let the merchant cancel bookings first.
   if (input.capacity !== undefined && input.capacity !== null) {
-    const row = (await readSlotCalendar(db, input.env, { organizationId: input.organizationId, productId: session.product_id, scope: 'editor', fromInstant: session.starts_at, toInstant: new Date(Date.parse(session.starts_at) + 1).toISOString() })).stored.find(saved => saved.id === session.id)
+    const row = (await readSlotCalendar(db, { organizationId: input.organizationId, productId: session.product_id, scope: 'editor', fromInstant: session.starts_at, toInstant: new Date(Date.parse(session.starts_at) + 1).toISOString() })).stored.find(saved => saved.id === session.id)
     const claimed = row?.booked ?? 0
     if (claimed > input.capacity) throw new HTTPError({ statusCode: 409, statusMessage: `This session already has ${claimed} seats claimed; cancel bookings before reducing capacity to ${input.capacity}` })
   }
@@ -1849,8 +1995,8 @@ export async function updateSession(db: DbClient, input: {
   const location = session.location_id ? await queryFirst<SessionLocation>(db, 'SELECT id,title,timezone,status,opening_hours,special_hours FROM business_locations WHERE organization_id=? AND id=?', [input.organizationId, session.location_id]) : null
   const moved = startsAt !== session.starts_at || endsAt !== session.ends_at
   // Only a move needs the provider's availability at the new time; a capacity or status change asks no calendar.
-  const availability = moved ? await memberAvailabilityJson(db, input.env, input.organizationId, { from: startsAt, until: endsAt }, await sessionProviderIds(db, input.organizationId, input.sessionId)) : null
-  if (moved && session.location_id && (!location || !locationAllowsBooking({ starts_at: startsAt, ends_at: endsAt }, location))) badRequest('This session is outside opening hours or during a closure')
+  const availability = moved ? await memberAvailabilityJson(db, input.organizationId, { from: startsAt, until: endsAt }, await sessionProviderIds(db, input.organizationId, input.sessionId)) : null
+  if (moved && session.location_id && (!location || !bookingHours(location)({ starts_at: startsAt, ends_at: endsAt }))) badRequest('This session is outside opening hours or during a closure')
   const locationGuard: BatchQuery = moved && location
     ? { query: `AND EXISTS (SELECT 1 FROM business_locations l WHERE l.id=product_sessions.location_id AND l.organization_id=product_sessions.organization_id AND l.status='active' AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`, params: [location.timezone, location.opening_hours, location.special_hours] }
     : { query: '', params: [] }

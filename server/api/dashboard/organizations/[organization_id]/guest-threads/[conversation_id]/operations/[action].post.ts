@@ -1,6 +1,7 @@
 import { defineHandler } from 'nitro'
 import { getRouterParam, readBody } from 'nitro/h3'
 import { queryFirst } from '~/server/db'
+import { applicationLocale } from '~/server/utils/localization'
 import { conversationIdParam } from '~/server/utils/conversation-request'
 
 // Conversation operations here; booking status changes use the versioned booking API.
@@ -9,7 +10,7 @@ import { memberConversation } from '~/server/utils/dashboard-guest-threads'
 import { moderateGuestThread, operationDedupeKey, sendGuestThreadReply } from '~/server/domain/guest-threads/operations'
 import { assertConversationOperation } from '~/server/domain/send-conversation-message'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { MEMBER_REPLY_EVENT } from '~/server/domain/conversations'
+import { MEMBER_REPLY_EVENT, messageChangesToday } from '~/server/domain/conversations'
 
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
@@ -50,15 +51,15 @@ export default defineHandler(async (event) => {
     })
     const message = outcome.ok ? { id: outcome.message.id, sequence: outcome.message.sequence } : undefined
     if (outcome.ok || outcome.reason === 'delivery_failed') {
-      await publishConversationEvent(env, db, { conversationId: threadId, message, type: 'MESSAGE_UPDATE' })
+      await publishConversationEvent(env, db, { conversationId: threadId, message, type: 'MESSAGE_UPDATE', chat: !messageChangesToday(conversation, 'member') || undefined })
     }
-    assertConversationOperation(outcome)
+    assertConversationOperation(outcome, applicationLocale(event))
     return jsonResponse({ message })
   }
 
   // The change is not done until the open inboxes have been told about it.
   const outcome = await moderateGuestThread(db, { conversation, action, actorUserId: principal.userId, idempotencyKey, reason: field('reason'), env })
-  assertConversationOperation(outcome)
+  assertConversationOperation(outcome, applicationLocale(event))
   await publishConversationEvent(env, db, { conversationId: threadId, type: 'MESSAGE_UPDATE' })
   return jsonResponse({})
 })

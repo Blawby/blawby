@@ -1,6 +1,7 @@
-import englishManifest from '../i18n/locales/en'
-import { PLATFORM_CATALOG_LOCALES, readPlatformCatalog } from '#platform-catalogs'
-import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
+import { PLATFORM_CATALOG_LOCALES, loadPlatformCatalog, readPlatformCatalog } from '#platform-catalogs'
+import { readPlatformEnglishCatalog } from '#platform-english-catalog'
+import { validateLocaleCatalog } from './platform-locale-catalog'
+import { NOTIFICATION_CATEGORIES, type NotificationCategory } from './notification-categories'
 import { effectScope } from 'vue'
 import { createI18n } from 'vue-i18n'
 
@@ -17,9 +18,8 @@ function nativeLabel(locale: string): string {
   return label
 }
 
-// Validating a catalog walks every key and naming a language builds an
-// Intl.DisplayNames, so both happen the first time that language is read rather than for all eleven at Worker startup,
-// which Cloudflare caps in CPU time.
+// Reading a catalog parses it and naming a language builds an Intl.DisplayNames, so both happen the first time that
+// language is read rather than for all eleven at Worker startup, which Cloudflare caps in CPU time.
 function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>): PlatformLocale {
   let messages: Readonly<Record<string, string>> | undefined
   let label: string | undefined
@@ -30,18 +30,29 @@ function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>
   })
 }
 
+// A language is supported when it is English, the source every catalog is checked against, or has a complete catalog in
+// shared/platform-catalogs.ts. The label is the language's own name for itself.
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
-  lazyLocale('en', () => Object.freeze(flattenLocaleManifest(englishManifest))),
+  lazyLocale('en', () => Object.freeze(readPlatformEnglishCatalog())),
   ...PLATFORM_CATALOG_LOCALES.map(locale => lazyLocale(locale, () => {
-    const validation = validateLocaleCatalog(platformLocale('en')!.messages, readPlatformCatalog(locale), { complete: true })
-    if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
-    return Object.freeze(validation.messages)
+    const catalog = readPlatformCatalog(locale)
+    if (catalog === undefined) throw new Error(`The ${locale} platform locale catalog is not loaded`)
+    return Object.freeze(catalog as Record<string, string>)
   })),
 ])
 
-/** The build validates every catalog before request-time loading. */
+/** Makes a language's messages readable. The browser carries English only and loads another language's catalog when it is shown. */
+export async function loadPlatformLocale(locale: string): Promise<void> {
+  if (!platformLocale(locale)) throw new Error(`No platform locale catalog for locale "${locale}"`)
+  if (locale !== 'en') await loadPlatformCatalog(locale)
+}
+
+/** The build checks every catalog against English, so a request reads one as it is. */
 export function validateBundledPlatformLocales() {
-  for (const locale of PLATFORM_LOCALES) void locale.messages
+  for (const { locale, messages } of PLATFORM_LOCALES) {
+    const validation = validateLocaleCatalog(platformLocale('en')!.messages, messages, { complete: true })
+    if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
+  }
 }
 
 export function platformLocale(locale: string): PlatformLocale | null {
@@ -76,7 +87,8 @@ export function createPlatformI18n(locale: string) {
   return createI18n({
     legacy: false,
     globalInjection: true,
-    flatJson: true,
+    // Catalogs are flat: a key is read as it is rather than unflattening every message into a tree first.
+    messageResolver: (messages, key) => Object.hasOwn(messages as object, key) ? (messages as Record<string, string>)[key]! : null,
     locale,
     fallbackLocale: false,
     messages: { [locale]: { ...catalog.messages } },
@@ -100,4 +112,32 @@ export function platformText(locale: string, key: string, values: Record<string,
     translators.set(locale, translate)
   }
   return translate(key, values)
+}
+
+/** A phone field's country picker, in the reader's language, starting on `country` where the number names none. */
+export function phoneFieldWords(locale: string, country?: string | null) {
+  return { country_label: platformText(locale, 'booking.phone_country'), search_label: platformText(locale, 'booking.search_phone_countries'), code_label: platformText(locale, 'booking.phone_country_code'),
+    ...(country && /^[A-Z]{2}$/.test(country) ? { country } : {}) }
+}
+
+/**
+ * What each business calls the requests in their notification settings. A law practice takes consultation requests from
+ * clients; it never has guests or bookings.
+ */
+const VERTICAL_CATEGORY_WORDS = ['restaurant', 'experience', 'lodging', 'service'] as const
+
+/**
+ * Category names in the words of the businesses this person belongs to, so a
+ * lawyer reads "Consultation requests" and someone with a restaurant and a
+ * practice reads "Reservations and consultation requests". Message settings cover every conversation, independently of the business vertical.
+ */
+export function notificationCategoryLabels(verticals: readonly string[], locale = 'en'): Record<NotificationCategory, string> {
+  const labels = Object.fromEntries(NOTIFICATION_CATEGORIES.map(category => [category, platformText(locale, `cms_metadata.notifications.${category}`)])) as Record<NotificationCategory, string>
+  const words = VERTICAL_CATEGORY_WORDS.filter(vertical => verticals.includes(vertical))
+    .map(vertical => platformText(locale, `cms_metadata.notifications.requests_${vertical}`))
+  if (!words.length) return labels
+  return {
+    ...labels,
+    reservations_bookings: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(words),
+  }
 }

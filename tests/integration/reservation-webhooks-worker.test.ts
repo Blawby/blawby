@@ -15,10 +15,11 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
   const directory = '.tmp/reservation-webhook-worker'
   const files = await readdir(directory)
   const modules = Object.fromEntries(await Promise.all(files
-    .filter(path => /\.(js|json|wasm)$/.test(path))
+    .filter(path => /\.(js|json|wasm|txt)$/.test(path))
     .map(async path => {
       const filename = join(directory, path)
       if (path.endsWith('.js')) return [path, { type: 'esm' as const, contents: await readFile(filename, 'utf8') }]
+      if (path.endsWith('.txt')) return [path, { type: 'text' as const, contents: await readFile(filename, 'utf8') }]
       return [path, { type: path.endsWith('.wasm') ? 'wasm' as const : 'data' as const, contents: new Uint8Array(await readFile(filename)) }]
     })))
   const runtime = new Miniflare({ workers: [{
@@ -29,6 +30,10 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
       compatibilityFlags: ['nodejs_compat_v2', 'nodejs_compat_populate_process_env', 'global_fetch_strictly_public', 'web_socket_auto_reply_to_close'],
       env: {
         BETTER_AUTH_SECRET: { type: 'text', value: env.BETTER_AUTH_SECRET },
+        NUXT_PUBLIC_PLATFORM_DOMAIN: { type: 'text', value: 'http://localhost:3000' },
+        NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: { type: 'text', value: 'http://localhost:3000' },
+        NUXT_PUBLIC_SITE_URL: { type: 'text', value: 'http://localhost:3000' },
+        NUXT_PUBLIC_APP_NAME: { type: 'text', value: 'Blawby' },
         DB: { type: 'd1' },
         RESERVATION_WEBHOOKS: { type: 'queue', name: 'webhooks-e2e' },
       },

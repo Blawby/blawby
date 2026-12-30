@@ -8,11 +8,12 @@ import { ownerPaymentMessage, guestPaymentMessage, subscriptionPlanMessage, type
 import { notifyFinancialNotification, notifyOwner } from '~/server/utils/notifications'
 import { appendMessage } from '~/server/domain/conversations'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
+import { dashboardOrigin, platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { readOrganizationSubscriptions } from '~/server/utils/billing-access'
 import type { StripePlanLoader } from '~/server/utils/better-auth-stripe'
-import { approvedStayBooking, type Payment } from './index'
+import { approvedStayBooking, paymentTimezoneSql, type Payment } from './index'
 import { buyerPaymentActivityPath } from './buyer'
+import { paymentTransactionPath } from '~/shared/payment-display'
 
 export interface PaymentFinancialEvent {
   kind: GuestPaymentNotificationKind | 'dispute_needs_response' | 'dispute_won' | 'dispute_lost' | 'dispute_closed'
@@ -22,6 +23,7 @@ export interface PaymentFinancialEvent {
   /** The buyer's email as Stripe has it; read from the charge when the caller has not. */
   email?: string | null
   responseDueBy?: string | null
+  hostedInvoiceId?: string
 }
 
 /** How a receipt names the charge's payment method: "Visa - 4242", or the method's type. */
@@ -56,10 +58,31 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   // A deleted merchant and an unclaimed contact have no application audience.
   // The verified return can still claim the purchase and then notify its buyer.
   if (!organization && (!payment.buyer_user_id || !guestKind)) return
+  const failedInvoice = input.hostedInvoiceId
+    ? await stripe.invoices.retrieve(input.hostedInvoiceId, {}, { stripeAccount: payment.stripe_account_id })
+    : null
+  if (failedInvoice && (failedInvoice.metadata?.blawby_payment_id !== payment.id ||
+      failedInvoice.metadata.blawby_booking_id !== payment.subject_id || failedInvoice.livemode !== Boolean(payment.livemode))) {
+    throw new Error('Stripe installment invoice does not match its payment notice')
+  }
+  if (failedInvoice && failedInvoice.status !== 'open') return
+  const recovery = failedInvoice?.hosted_invoice_url ? new URL(failedInvoice.hosted_invoice_url) : null
+  if (failedInvoice && (!recovery || !['https://invoice.stripe.com', 'https://pay.stripe.com'].includes(recovery.origin))) {
+    throw new Error('Stripe did not return a hosted payment link for the open installment')
+  }
   const snapshot = JSON.parse(payment.price_snapshot_json) as Record<string, unknown> & { title?: unknown; stay?: { guest?: { email?: unknown } }; order?: { guest?: { email?: unknown } } }
   if (typeof snapshot.title !== 'string' || !snapshot.title.trim() || !isCurrencyCode(payment.currency)) throw new Error('Payments notification requires its immutable item and currency')
+  const booking = payment.subject_type === 'booking' && payment.subject_id && organization
+    ? await queryFirst<{ conversation_id: string | null; guest_email: string | null }>(db, `SELECT c.id AS conversation_id,
+      json_extract(c.payload_json, '$.guest.email') AS guest_email FROM bookings b
+      LEFT JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
+      WHERE b.organization_id=? AND b.id=?`, [payment.organization_id, payment.subject_id]) : null
+  const installment = payment.subject_type === 'booking' && Boolean(snapshot.installment || failedInvoice)
+  if (installment && organization && !booking?.conversation_id) throw new Error('Rent payment notification has no guest conversation')
   let email: string | null = null
-  if (guestKind && checkout) {
+  if (guestKind && installment) {
+    email = booking?.guest_email ?? input.email ?? null
+  } else if (guestKind && checkout) {
     // The address the guest booked with, which their confirmation went to.
     const booked = snapshot.order ? snapshot.order.guest?.email : snapshot.stay
       ? snapshot.stay.guest?.email
@@ -70,39 +93,37 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
     if (input.email !== undefined) email = input.email
   }
   let charge: Stripe.Charge | null = null
-  if (payment.stripe_charge_id && (guestKind || !email)) {
+  if (!failedInvoice && payment.stripe_charge_id && (guestKind || !email)) {
     charge = await stripe.charges.retrieve(payment.stripe_charge_id, {}, { stripeAccount: payment.stripe_account_id })
     if (charge.livemode !== Boolean(payment.livemode) || charge.currency.toUpperCase() !== payment.currency || (payment.stripe_payment_intent_id && charge.payment_intent !== payment.stripe_payment_intent_id)) throw new Error('Stripe charge does not match the payment')
     if (!email && charge.billing_details.email) email = charge.billing_details.email
   }
   let receiptNumber: string | null = null
-  let invoiceNumber: string | null = null
+  let invoiceNumber: string | null = failedInvoice?.number ?? null
   let paymentMethod: string | null = null
+  // A deleted business's payment can have no booking or place left to read its day in: the message then names no day.
+  const paid = await queryFirst<{ timezone: string | null }>(db, `SELECT ${paymentTimezoneSql('p')} AS timezone FROM payments p WHERE p.id=?`, [payment.id])
+  const paidOn = (at: number | string) => paid?.timezone ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: paid.timezone }).format(new Date(at)) : null
   let paidAt: string | null = null
   if (charge) {
     receiptNumber = charge.receipt_number ?? null
     const rawCharge = charge as unknown as Record<string, unknown>
     if (typeof rawCharge.invoice === 'string') invoiceNumber = rawCharge.invoice
     paymentMethod = chargePaymentMethod(charge)
-    if (charge.created) {
-      paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(charge.created * 1000))
-    }
+    if (charge.created) paidAt = paidOn(charge.created * 1000)
   }
-  if (!paidAt && payment.created_at) {
-    paidAt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(payment.created_at))
-  }
+  if (!failedInvoice && !paidAt && payment.created_at) paidAt = paidOn(payment.created_at)
   const eventKey = `payments:${payment.stripe_account_id}:${payment.livemode}:${input.nativeId}:${input.status}:${input.kind}`
   // Session and approved stay checkouts already have a guest conversation.
   const nights = Boolean(snapshot.stay)
-  const waitingInConversation = payment.subject_type === 'booking' && (!nights || approvedStayBooking(snapshot) !== null)
+  const waitingInConversation = payment.subject_type === 'booking' && !installment && (!nights || approvedStayBooking(snapshot) !== null)
   const hold = waitingInConversation && organization ? await queryFirst<{ conversation_id: string | null }>(db, 'SELECT conversation_id FROM payment_checkout_holds WHERE payment_id=? AND organization_id=?', [payment.id, payment.organization_id]) : null
   if (waitingInConversation && organization && !hold?.conversation_id) throw new Error('Booking payment notification has no guest conversation')
-  const booking = payment.subject_type === 'booking' && payment.subject_id && organization ? await queryFirst<{ conversation_id: string | null }>(db, "SELECT (SELECT c.id FROM conversations c WHERE c.booking_id = b.id AND c.kind = 'booking') AS conversation_id FROM bookings b WHERE b.organization_id=? AND b.id=?", [payment.organization_id, payment.subject_id]) : null
   // An order's conversation is opened when it is paid.
   const order = payment.subject_type === 'order' && organization ? await queryFirst<{ conversation_id: string | null }>(db, 'SELECT conversation_id FROM orders WHERE organization_id=? AND id=?', [payment.organization_id, payment.subject_id]) : null
   const threadId = hold?.conversation_id ?? booking?.conversation_id ?? order?.conversation_id ?? null
   if (booking && booking.conversation_id !== threadId) throw new Error('Booking payment notification conversation does not match its booking')
-  const deepLink = organization ? `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}${booking && payment.subject_id ? `/bookings/${encodeURIComponent(payment.subject_id)}` : `/earnings/transactions/${encodeURIComponent(payment.id)}`}` : null
+  const deepLink = organization ? `${platformOrigin(env)}${paymentTransactionPath(organization.slug, payment.id, booking ? payment.subject_id : null)}` : null
   // A purchase refunded because its capacity had gone is refunded without being asked, so the buyer is told why.
   const refundedForCapacity = (input.kind === 'refund_pending' || input.kind === 'refund_succeeded') && await queryFirst(db, "SELECT 1 FROM payment_refunds WHERE payment_id=? AND stripe_refund_id=? AND idempotency_key LIKE 'unfulfillable:%'", [payment.id, input.nativeId])
   const refundReason = !refundedForCapacity ? null : `What you paid for was taken before your payment completed, so your ${payment.subject_type === 'order' ? 'order' : 'booking'} could not be made and your payment ${input.kind === 'refund_pending' ? 'will be' : 'has been'} refunded in full.`
@@ -111,7 +132,7 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
     organizationName: organization?.name ?? null, amount: input.amount, currency: payment.currency, productTitle: snapshot.title, action: deepLink ? { url: deepLink, label: actionLabel } : null,
     refundReason,
     customerEmail: email,
-    paymentId: payment.stripe_payment_intent_id ?? input.nativeId,
+    paymentId: failedInvoice?.id ?? payment.stripe_payment_intent_id ?? input.nativeId,
     receiptNumber,
     invoiceNumber,
     paymentMethod,
@@ -137,7 +158,8 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   const buyer = guestKind ? payment.buyer_user_id : null
   const account = buyer ? await queryFirst<{ isAnonymous: number }>(db, 'SELECT isAnonymous FROM user WHERE id=?', [buyer]) : null
   const receiptUrl = payment.receipt_url ?? charge?.receipt_url ?? null
-  const guestAction = buyer && account && !account.isAnonymous
+  const guestAction = recovery ? { url: recovery.href, label: 'Pay invoice' }
+    : buyer && account && !account.isAnonymous
     ? {url:new URL(await buyerPaymentActivityPath(db,buyer,payment.id),env.NUXT_PUBLIC_PLATFORM_DOMAIN).toString(),label:'View details'}
     : receiptUrl?{url:receiptUrl,label:'View receipt'}:null
   await notifyFinancialNotification(env, db, {
@@ -174,7 +196,7 @@ export async function notifyPayoutState(db: DbClient, env: CloudflareEnv, scope:
   }
   const currency = payout.currency.toUpperCase()
   if (!isCurrencyCode(currency)) throw new Error('Payout currency is unsupported')
-  const deepLink = `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}/earnings/payouts`
+  const deepLink = `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}/payments/payout-method`
   let destinationBank: string | null = null
   let destinationLast4: string | null = null
   if (payout.destination && typeof payout.destination === 'object') {
@@ -286,14 +308,14 @@ async function notifySubscriptionPlan(env: CloudflareEnv, db: DbClient, input: {
   /** When a new plan's free trial ends, or when a plan that will not renew ends. */
   date?: Date | null
 }) {
-  const organization = await queryFirst<{ name: string; slug: string }>(db, 'SELECT name,slug FROM organization WHERE id=?', [input.organizationId])
+  const organization = await queryFirst<{ name: string; slug: string; timezone: string }>(db, 'SELECT name,slug,timezone FROM organization WHERE id=?', [input.organizationId])
   if (!organization) throw new Error(`Subscription notification has no organization ${input.organizationId}`)
   const name = (plan: string) => plan.charAt(0).toUpperCase() + plan.slice(1)
   const action = { url: `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}/billing`, label: 'Open Plan and billing' }
   const message = subscriptionPlanMessage({
     kind: input.kind, organizationName: organization.name, plan: name(input.plan), action,
     ...(input.previousPlan ? { previousPlan: name(input.previousPlan) } : {}),
-    date: input.date ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' }).format(input.date) : null,
+    date: input.date ? new Intl.DateTimeFormat('en-US', { timeZone: organization.timezone, dateStyle: 'medium' }).format(input.date) : null,
   })
   const eventKey = `subscription:${input.eventId}:${input.kind}`
   await notifyOwner(env, db, {

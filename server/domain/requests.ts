@@ -11,9 +11,10 @@ import { paymentsStripe } from '~/server/utils/stripe-connect'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { recordBookingCancelled } from '~/server/domain/booking-analytics'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { isBookingComplete, type BookingStatus } from '~/shared/bookings'
-import { isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { executeBatch, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import * as schema from '~/server/db/schema'
+import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
+import { addLocalDays, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { noticeDuration, outsideNotice } from '~/shared/availability-settings'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { formAnswerSnapshotsSchema } from '~/shared/form-questions'
@@ -69,7 +70,7 @@ export const guestRequestSchema = z.discriminatedUnion('kind', [
     suggested_summary: z.string().nullable().optional(), agent_metadata: z.unknown().optional(),
     career_application: z.object({ job_id: z.string(), slug: z.string(), title: z.string() }).strict().optional(),
     // Answers to the organization's inquiry questions; a message may be empty when they say it all.
-    answers: formAnswerSnapshotsSchema.default([]),
+    answers: z._default(formAnswerSnapshotsSchema, []),
     // A keyed submission's replay record: the same key and details return this thread.
     submission: z.object({ idempotency_key: z.string(), fingerprint: z.string(), actor_user_id: z.string().nullable(), source: z.string(), followups_completed: z.boolean() }).optional(),
   }) }),
@@ -132,7 +133,13 @@ export const stayRequestRespondBySql = (booking: string) => `json_extract(${book
 export const stayRequestPayBySql = (conversation: string) => `(SELECT json_extract(approval.payload_json, '$.pay_by') FROM messages approval
   WHERE approval.conversation_id = ${conversation} AND approval.event_name = 'booking.confirm'
     AND json_type(approval.payload_json, '$.pay_by') = 'text' ORDER BY approval.sequence DESC LIMIT 1)`
-export const stayRequestConfirmationKey = (bookingId: string) => `stay:${bookingId}:request-paid`
+const STAY_REQUEST_CONFIRMATION_PREFIX = 'stay:'
+const STAY_REQUEST_CONFIRMATION_SUFFIX = ':request-paid'
+export const stayRequestConfirmationKey = (bookingId: string) => STAY_REQUEST_CONFIRMATION_PREFIX + bookingId + STAY_REQUEST_CONFIRMATION_SUFFIX
+export const bookingConfirmedAtSql = (booking: string) => `CASE WHEN ${stayRequestRespondBySql(booking)} IS NULL THEN ${booking}.received_at ELSE (
+  SELECT occurred_at FROM activity_entries WHERE organization_id = ${booking}.organization_id
+    AND dedupe_key = '${STAY_REQUEST_CONFIRMATION_PREFIX}' || ${booking}.id || '${STAY_REQUEST_CONFIRMATION_SUFFIX}'
+) END`
 /** Only a payment confirmation already sent to Stripe protects an expired request. */
 export const noStayRequestPaymentInFlightSql = (conversation: string) => `NOT EXISTS (
   SELECT 1 FROM payment_checkout_holds h JOIN payments p ON p.id=h.payment_id AND p.organization_id=h.organization_id
@@ -153,9 +160,17 @@ export function isBookingDay(value: string): boolean {
   return value.length === 10
 }
 
+/** Whether anyone reads a `user` row's Blawby inbox: a named account, or an anonymous guest's browser while it is signed in. */
+export const GUEST_ACCOUNT_READABLE_SQL = `(COALESCE("isAnonymous", 0) = 0 OR EXISTS (SELECT 1 FROM session WHERE session."userId" = user.id))`
+
 /** The local day a stored booking end falls on, in the booking's timezone. */
 export function bookingDay(value: string, timezone: string): string {
   return isBookingDay(value) ? value : localDateAt(new Date(value), timezone)
+}
+
+/** Include every local day in the range, whether stored as a bare date or an instant. */
+export function bookingReadWindow(from: string, to: string) {
+  return { wideFrom: addLocalDays(from, -1), wideTo: `${addLocalDays(to, 1)}T23:59:59.999Z` }
 }
 
 /**
@@ -191,7 +206,7 @@ export function participantLabel(request: GuestRequest): string {
 export function guestRequestQuery(id: string | { sql: string }, organizationId?: string | { sql: string }, kind?: GuestRequestKind): BatchQuery {
   const idSql = typeof id === 'string' ? '?' : id.sql
   const orgSql = typeof organizationId === 'string' ? '?' : organizationId?.sql
-  return { query: `SELECT r.* FROM conversations r WHERE r.id = ${idSql} AND r.kind IN ('contact', 'booking')${orgSql ? ` AND r.organization_id = ${orgSql}` : ''}${kind ? ' AND r.kind = ?' : ''}`, params: [...(typeof id === 'string' ? [id] : []), ...(typeof organizationId === 'string' ? [organizationId] : []), ...(kind ? [kind] : [])] }
+  return { query: `SELECT ${tableColumnsSql(schema.conversations, 'r')} FROM conversations r WHERE r.id = ${idSql} AND r.kind IN ('contact', 'booking')${orgSql ? ` AND r.organization_id = ${orgSql}` : ''}${kind ? ' AND r.kind = ?' : ''}`, params: [...(typeof id === 'string' ? [id] : []), ...(typeof organizationId === 'string' ? [organizationId] : []), ...(kind ? [kind] : [])] }
 }
 
 export async function getGuestRequest(db: DbClient, id: string, organizationId?: string, kind?: GuestRequestKind): Promise<GuestRequest | null> {
@@ -200,6 +215,7 @@ export async function getGuestRequest(db: DbClient, id: string, organizationId?:
   return row ? validateGuestRequest(db, row) : null
 }
 
+/** A channel conversation belongs to the listing the channel booked: a guest the host moved sleeps elsewhere, and the thread stays on that listing. */
 export function guestRequestMappingQuery(id: string | { sql: string }, organizationId: string | { sql: string }): BatchQuery {
   const idSql = typeof id === 'string' ? '?' : id.sql
   const orgSql = typeof organizationId === 'string' ? '?' : organizationId.sql
@@ -209,8 +225,9 @@ export function guestRequestMappingQuery(id: string | { sql: string }, organizat
       LEFT JOIN product_stay_configs c ON c.organization_id = ct.organization_id AND c.product_id = ct.product_id
       WHERE r.id = ${idSql} AND r.organization_id = ${orgSql} AND (
         (ct.conversation_id IS NULL AND b.owner = 'channel')
+        OR (ct.provider IN ('instagram', 'facebook') AND r.booking_id IS NULL)
         OR (c.product_id IS NOT NULL AND (CASE WHEN b.id IS NULL THEN c.location_id = r.location_id
-          ELSE ct.product_id = b.product_id END))
+          ELSE ct.product_id = COALESCE(b.booked_product_id, b.product_id) END))
       )`, params: [...(typeof id === 'string' ? [id] : []), ...(typeof organizationId === 'string' ? [organizationId] : [])] }
 }
 
@@ -234,12 +251,12 @@ export async function validateGuestRequest(db: DbClient, row: Record<string, unk
 export const BOOKING_RECORDS_SQL = `(
     SELECT b.id, (SELECT conv.id FROM conversations conv WHERE conv.booking_id = b.id AND conv.kind = 'booking') AS conversation_id,
            (SELECT sconv.id FROM conversations sconv WHERE sconv.organization_id = b.organization_id AND sconv.kind = 'session' AND sconv.product_session_id = b.product_session_id) AS session_conversation_id,
-           b.organization_id, b.status, b.party_size, b.party_size_is_minimum, b.starts_at, b.ends_at, b.timezone,
+           b.organization_id, b.status, b.channel, b.actual_check_out_date, b.party_size, b.party_size_is_minimum, b.starts_at, b.ends_at, b.timezone,
            b.location_id, b.product_id, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit,
            p.kind AS product_kind, b.product_id AS offering_id, p.name AS product_name, sc.internal_name AS product_internal_name, c.assigned_member_id, b.user_id,
-           b.created_at, b.received_at, b.updated_at, b.version, ${stayRequestRespondBySql('b')} AS respond_by,
+           b.created_at, b.received_at, ${bookingConfirmedAtSql('b')} AS confirmed_at, b.updated_at, b.version, ${stayRequestRespondBySql('b')} AS respond_by,
            json_extract(b.policy_json, '$.advance_notice_minutes') AS advance_notice_minutes,
-           json_array(b.version, b.status, b.product_id, b.product_session_id, b.starts_at, b.ends_at, b.timezone, b.updated_at) AS fingerprint
+           json_array(b.version, b.status, b.product_id, b.product_session_id, b.starts_at, b.ends_at, b.timezone, b.channel, b.actual_check_out_date, b.updated_at) AS fingerprint
       FROM bookings b
       JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
       LEFT JOIN product_booking_configs c ON c.product_id = b.product_id AND c.organization_id = b.organization_id
@@ -252,27 +269,39 @@ export interface BookedRecord extends Omit<ThreadOperationalRecord, 'review_id' 
   /** The conversation of the class or experience date it is booked into. */
   session_conversation_id: string | null
   offering_id: string
+  channel: StayChannel
+  actual_check_out_date: string | null
   created_at: string
   received_at: string | null
+  confirmed_at: string | null
   updated_at: string
   version: number
   fingerprint: string
 }
 
+type BookedWindow = { start: { date: string; instant: string | null }; end: { date: string; instant: string | null } }
+/** Why a booking's window cannot be read, as the error bookedRecordWindow raises. */
+export type BookedWindowFailure = { statusCode: number; code: 'INVALID_HOME_TIMEZONE' | 'INVALID_BOOKING_TIME'; message: string; field: string }
+
 /**
  * When a booking starts and ends, as its own clock reads it: each end's local
  * day, and its instant when one is stored (a nights booking at a home with no
- * check-in or checkout time has the day alone).
+ * check-in or checkout time has the day alone); or why it cannot be read.
  */
-export function bookedRecordWindow(record: Pick<BookedRecord, 'id' | 'timezone' | 'starts_at' | 'ends_at'>):
-  { start: { date: string; instant: string | null }; end: { date: string; instant: string | null } } {
-  if (!isValidTimezone(record.timezone) || /^[+-]/.test(record.timezone)) throw new HTTPError({ statusCode: 500, message: `The booking ${record.id} has no IANA timezone`, data: { code: 'INVALID_HOME_TIMEZONE', field: 'timezone' } })
-  const at = (value: string) => {
-    if (isBookingDay(value)) return { date: value, instant: null }
-    if (!isValidInstant(value)) throw new HTTPError({ statusCode: 500, message: `The booking ${record.id} has an invalid start or end time`, data: { code: 'INVALID_BOOKING_TIME', field: 'startsAt' } })
-    return { date: localDateAt(new Date(value), record.timezone), instant: value }
-  }
-  return { start: at(record.starts_at), end: at(record.ends_at) }
+export function readBookedRecordWindow(record: Pick<BookedRecord, 'id' | 'timezone' | 'starts_at' | 'ends_at'>): { window: BookedWindow } | { failure: BookedWindowFailure } {
+  if (!isValidTimezone(record.timezone) || /^[+-]/.test(record.timezone)) return { failure: { statusCode: 500, code: 'INVALID_HOME_TIMEZONE', message: `The booking ${record.id} has no IANA timezone`, field: 'timezone' } }
+  const at = (value: string) => isBookingDay(value) ? { date: value, instant: null }
+    : isValidInstant(value) ? { date: localDateAt(new Date(value), record.timezone), instant: value } : null
+  const start = at(record.starts_at)
+  const end = at(record.ends_at)
+  if (!start || !end) return { failure: { statusCode: 500, code: 'INVALID_BOOKING_TIME', message: `The booking ${record.id} has an invalid start or end time`, field: 'startsAt' } }
+  return { window: { start, end } }
+}
+
+export function bookedRecordWindow(record: Pick<BookedRecord, 'id' | 'timezone' | 'starts_at' | 'ends_at'>): BookedWindow {
+  const result = readBookedRecordWindow(record)
+  if ('failure' in result) throw new HTTPError({ statusCode: result.failure.statusCode, message: result.failure.message, data: { code: result.failure.code, field: result.failure.field } })
+  return result.window
 }
 
 export async function readBookedRecord(db: DbClient, organizationId: string, id: string): Promise<BookedRecord | null> {
@@ -286,11 +315,10 @@ export function bookedRecordGuard(record: Pick<BookedRecord, 'organization_id' |
 
 type ThreadOperationalRow = Omit<ThreadOperationalRecord, 'party_size_is_minimum' | 'payment_processing'> & { party_size_is_minimum: number; payment_processing: number }
 
-export function threadOperationalRecordQuery(requestId: string | { sql: string }, authorized?: Pick<ConversationRow, 'kind' | 'booking_id' | 'organization_id'>): BatchQuery {
+export function threadOperationalRecordQuery(requestId: string | { sql: string }, authorized?: Pick<ConversationRow, 'kind' | 'booking_id' | 'organization_id'>, now = new Date().toISOString()): BatchQuery {
   const requestSql = typeof requestId === 'string' ? '?' : requestId.sql
   const conversationRef = authorized ? requestSql : 'owner.id'
   const requestParams = typeof requestId === 'string' ? [requestId] : []
-  const now = new Date().toISOString()
   return { query: `
     SELECT br.unit, br.id, br.status, br.party_size, br.party_size_is_minimum, br.starts_at, br.ends_at, br.timezone, br.location_id, br.product_id, br.product_kind, br.product_name, br.product_internal_name,
            br.assigned_member_id, br.organization_id, br.user_id, br.version, br.respond_by, ${stayRequestPayBySql(conversationRef)} AS pay_by,

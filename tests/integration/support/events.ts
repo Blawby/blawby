@@ -13,6 +13,9 @@ export function captureEvents<Message extends DomainEvent | AirbnbSyncMessage = 
     async send(body: Message, options?: { delaySeconds: number }) {
       pending.push({ id: crypto.randomUUID(), body, delaySeconds: options?.delaySeconds ?? 0 })
     },
+    async sendBatch(messages: Iterable<{ body: Message }>) {
+      for (const { body } of messages) await binding.send(body)
+    },
   }
   const take = (type?: Message['type'], delaySeconds = 0) => {
     const index = pending.findIndex(item => (!type || item.body.type === type) && item.delaySeconds === delaySeconds)

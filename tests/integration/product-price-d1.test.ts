@@ -12,6 +12,7 @@ import {
   listLocationProducts,
   listOrganizationProducts,
   productBookingReadiness,
+  prepareCatalogOfferings,
   preparePublicExperiences,
   reorderCollections,
   resolveVariantPrice,
@@ -28,6 +29,7 @@ import { groupProductsByCollection } from '../../utils/product-presentation.ts'
 import { CapacityUnavailableError, claimSessionCapacity, getScheduleSession, sessionMoveQuery, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { loadPublicSiteProductDetail, loadPublicProductDetail, loadPublicProductSessions } from '../../server/utils/public-products.ts'
 import { readPublicProductAvailability } from '../../server/utils/public-session-booking.ts'
+import { listSocialCardOwners } from '../../server/utils/social-card.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -84,6 +86,17 @@ test('public experiences require a configured booking flow and retain full or te
     }
     assert.deepEqual(await productBookingReadiness(db, ORG, await getProduct(db, ORG, legacy.id), { env }), { ready: false, missing: ['booking.schedule'] })
     assert.deepEqual(await visible(), [])
+    // The dashboard's cards and the assistants' list read the one status.
+    const statuses = async () => {
+      const cards = prepareCatalogOfferings({ organizationId: ORG })
+      const { listing } = cards.read(await executeBatch(db, cards.queries))
+      const read = await listing(db, env, ORG)
+      assert.deepEqual((await listOrganizationProducts(db, { organizationId: ORG, withCounts: true, env })).listing, read)
+      return Object.fromEntries([...read].map(([id, status]) => [id, [status.status, status.tone]]))
+    }
+    await updateProduct(db, { organizationId: ORG, productId: legacy.id, actor: ACTOR, env, patch: { description: 'Twelve courses' } })
+    assert.equal((await getProduct(db, ORG, legacy.id)).description, 'Twelve courses', 'an edit saves while the experience cannot be booked')
+    assert.deepEqual(await statuses(), { [legacy.id]: ['unlisted', 'error'] }, 'published but not bookable is unlisted')
     assert.deepEqual(await listOrganizationProducts(db, { organizationId: ORG, publishedOnly: true, kind: 'experience', window: { limit: 1, offset: 0 }, env }), [])
     // Publishing is where readiness is checked; the availability read does not repeat it, so a schedule-less offering offers no time.
     assert.deepEqual(await listPublicBookingSessions(db, ORG, legacy.slug, env), { unit: 'slot', product: { id: legacy.id, name: legacy.name, slug: legacy.slug }, timezone: 'Asia/Bangkok', sessions: [] })
@@ -100,6 +113,10 @@ test('public experiences require a configured booking flow and retain full or te
       .bind(ORG, legacy.id, start, end, ACTOR.actorId, ACTOR.actorId).run()
     const ids = [external.id, legacy.id].sort()
     assert.deepEqual((await visible()).sort(), ids)
+    assert.deepEqual(await statuses(), { [legacy.id]: ['listed', 'success'], [external.id]: ['listed', 'success'] })
+    await db.prepare("UPDATE organization SET status = 'inactive' WHERE id = ?").bind(ORG).run()
+    assert.deepEqual(await statuses(), { [legacy.id]: ['unlisted', 'error'], [external.id]: ['unlisted', 'error'] }, 'nothing is listed while the website is not live')
+    await db.prepare("UPDATE organization SET status = 'active' WHERE id = ?").bind(ORG).run()
     await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env, organizationId: ORG, productId: legacy.id, sessionId: 'omakase-session', productVariantId: legacy.variants[0]!.id, partySize: 8 })
     const full = await getScheduleSession(db, env, { organizationId: ORG, productId: legacy.id, sessionId: 'omakase-session' })
     assert.deepEqual({ remaining: full.remaining, full: full.is_full }, { remaining: 0, full: true })
@@ -135,6 +152,7 @@ test('public experiences require a configured booking flow and retain full or te
       await assert.rejects(listPublicBookingSessions(db, ORG, product.slug, env), (error: { statusCode?: number }) => error.statusCode === 404)
       assert.deepEqual((await visible()).sort(), ids, 'Accept bookings controls sale availability rather than deleting the published information')
     }
+    assert.deepEqual(await statuses(), { [legacy.id]: ['unlisted', 'error'], [external.id]: ['unlisted', 'error'] }, 'an offering not accepting bookings is unlisted')
     await setProductPublication(db, { env, organizationId: ORG, productId: external.id, published: false, actor: ACTOR })
     await assert.rejects(setProductPublication(db, { env, organizationId: ORG, productId: external.id, published: true, actor: ACTOR }),
       (error: { statusCode?: number; data?: { missing?: string[] } }) => error.statusCode === 409 && error.data?.missing?.includes('active') === true)
@@ -235,7 +253,11 @@ test('merchant activation, organization publication, and location publication ar
   const { runtime, db } = await boot()
   try {
     const product = await createProduct(db, { organizationId: ORG, actor: ACTOR, product: { kind: 'dish', name: 'Pad Thai' } })
+    assert.deepEqual((await listSocialCardOwners(db, { organizationId: ORG })).filter(owner => owner.owner_type === 'product').map(owner => owner.owner_id),
+      [], 'an active unpublished product without a card is skipped')
     await setProductPublication(db, { organizationId: ORG, productId: product.id, published: true, actor: ACTOR })
+    assert.deepEqual((await listSocialCardOwners(db, { organizationId: ORG })).filter(owner => owner.owner_type === 'product').map(owner => owner.owner_id),
+      [product.id], 'an active published product is selected')
     await setProductLocation(db, { organizationId: ORG, productId: product.id, locationId: 'loc-a', published: true, active: true, actor: ACTOR })
 
     await updateProduct(db, { organizationId: ORG, productId: product.id, patch: { active: false }, actor: ACTOR })
@@ -379,7 +401,7 @@ test('collections carry grouping and order without copying the product', { timeo
 })
 
 test('deletion respects the canonical page', { timeout: 120_000 }, async () => {
-  const { runtime, db } = await boot()
+  const { runtime, db, env } = await boot()
   try {
     const { id } = await createProduct(db, { organizationId: ORG, actor: ACTOR, product: { kind: 'dish', name: 'Imported Pad Thai' } })
     await createProduct(db, { organizationId: ORG, actor: ACTOR, product: { kind: 'dish', name: 'Imported Tom Yum' } })
@@ -391,7 +413,9 @@ test('deletion respects the canonical page', { timeout: 120_000 }, async () => {
       VALUES ('doc-1', ?, 'page', 'root', 'en', ?, 'One', '/one', 0, '{"page_type":"custom"}', ?, ?)`).bind(ORG, id, NOW, NOW).run()
     await db.prepare("INSERT INTO media_assets (id, organization_id, kind, provider, source) VALUES ('src-1-photo', ?, 'image', 'cloudflare_r2', 'uploaded')").bind(ORG).run()
     await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id) VALUES ('src-1-card', ?, 'product', ?, 'social_card', 'src-1-photo')").bind(ORG, id).run()
-    await deleteProduct(db, { organizationId: ORG, productId: id })
+    assert.equal((await listSocialCardOwners(db, { organizationId: ORG })).some(owner => owner.owner_type === 'product' && owner.owner_id === id),
+      true, 'an unpublished product with a card is selected so the card can be cleared')
+    await deleteProduct(db, { organizationId: ORG, productId: id, env, actorId: ACTOR.actorId })
     assert.equal(await db.prepare("SELECT count(*) n FROM content_documents WHERE id='doc-1'").first<number>('n'),0)
     assert.equal(await db.prepare("SELECT count(*) n FROM media_placements WHERE owner_type='product' AND owner_id=?").bind(id).first<number>('n'), 0, 'its pictures went with it')
     assert.equal(await db.prepare("SELECT count(*) n FROM media_assets WHERE id='src-1-photo'").first<number>('n'), 1, 'the asset stays in the library')

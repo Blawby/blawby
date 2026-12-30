@@ -3,13 +3,17 @@ import test, { type TestContext } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { requestInsertQueries } from '../../server/domain/requests.ts'
 import { appendMessage } from '../../server/domain/conversations.ts'
+import { setConversationSeat } from '../../server/domain/guest-threads/repository.ts'
 import { sendEmail } from '../../server/utils/email-delivery.ts'
 import { applyResendEmailEvent, compareDeliveryStatus, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from '../../server/domain/guest-threads/deliveries.ts'
 import { renderNotificationEmail } from '../../server/emails/render.ts'
+import { domainUpdateMessage } from '../../server/notifications/events.ts'
+import { buildDashboardUrl } from '../../server/utils/dashboard-links.ts'
 import { guestContactReceivedMessage, guestThreadReplyMessage } from '../../server/notifications/guest-events.ts'
 import { receiveGuestEmail, receiveMemberEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { buildReplyToken, InboundEmailRejection, parseReplyToAddress } from '../../server/utils/reply-address.ts'
-import { notifyGuestThreadReply } from '../../server/utils/notifications.ts'
+import { notifyGuestThreadReply, notifyOrganizationInvitationAccepted, notifyOwner } from '../../server/utils/notifications.ts'
+import { registerDevice } from '../../server/domain/devices.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { reconcileProductNewsContacts, reconcileProductNewsFromProvider, syncProductNewsContact } from '../../server/domain/product-news-contacts.ts'
 import { setCategoryEmail, getNotificationPreferences, setNotificationPreference } from '../../server/domain/notification-preferences.ts'
@@ -291,6 +295,74 @@ test('email purpose controls Resend unsubscribe headers and invalid required sta
   assert.match((unanswered as { error: string }).error, /^RESEND_REJECTED: no response /)
 })
 
+test('demo email receipts are logged without calling Resend in provider mode', async (t) => {
+  const resend = fakeResend(t)
+  const { runtime, db } = await runtimeWithSchema()
+  try {
+    const email = { to: 'guest@provider-proof.com', subject: 'Demo acknowledgement', text: 'Demo', html: '<p>Demo</p>', emailPurpose: 'transactional' as const }
+    for (const subdomain of ['demo', 'saltleaf-stays-demo', 'cedar-legal', 'live-business']) {
+      await db.prepare('INSERT INTO organization (id,name,slug,subdomain,default_currency,timezone) VALUES (?,?,?,?,?,?)')
+        .bind(subdomain, subdomain, subdomain, subdomain, 'USD', 'UTC').run()
+      const conversationId = `contact-${subdomain}`
+      await db.batch(requestInsertQueries({ id: conversationId, kind: 'contact', organization_id: subdomain, location_id: null, booking_id: null, user_id: null,
+        payload: { guest: { name: 'Guest', email: email.to, phone: null }, subject: 'Question', consent_at: null, ip_hash: null },
+        created_at: new Date().toISOString() }).map(write => db.prepare(write.query).bind(...write.params)))
+      const message = await appendMessage(db, { conversationId, authorKind: 'guest', authorUserId: null, channel: 'web', body: 'Question' })
+      const receipt = await createDeliveryReceipt(db, { subject: { messageId: message.id }, channel: 'email', provider: 'resend', purpose: 'guest_acknowledgement', idempotencyKey: `message-${subdomain}` })
+      const input = { env: PROVIDER_ENV, delivery: receipt, threadId: conversationId, email }
+      const sent = await deliverReceiptEmail(db, input)
+      assert.equal(sent.status, 'sent')
+      const stored = await getDeliveryById(db, receipt.id)
+      assert.equal(stored?.provider, subdomain === 'live-business' ? 'resend' : 'log_only')
+      assert.match(stored?.provider_message_id ?? '', subdomain === 'live-business' ? /^email-/ : /^log-only:email:/)
+      assert.equal(await deliverReceiptEmail(db, input).then(row => row.provider_message_id), stored?.provider_message_id)
+    }
+    assert.deepEqual(resend.calls.map(call => [call.method, call.path]), [['POST', '/emails']])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('demo delivery records a selected email and a skipped push independently', async t => {
+  const resend = fakeResend(t)
+  const { runtime, db } = await runtimeWithSchema()
+  try {
+    await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('demo-org', 'Demo', 'demo-org', 'demo', 'USD', 'UTC')").run()
+    await db.prepare("INSERT INTO user (id, name, email) VALUES ('demo-owner', 'Owner', 'owner@provider-proof.com')").run()
+    await db.prepare("INSERT INTO member (id, organizationId, userId, role) VALUES ('demo-member', 'demo-org', 'demo-owner', 'owner')").run()
+    await db.prepare("INSERT INTO session (id, expiresAt, token, userId) VALUES ('demo-session', unixepoch() + 3600, 'demo-token', 'demo-owner')").run()
+    await registerDevice(db, { kind: 'web', userId: 'demo-owner', sessionId: 'demo-session',
+      endpoint: 'https://fcm.googleapis.com/push/demo', p256dh: 'proof-key', auth: 'proof-auth' })
+    await setNotificationPreference(db, PROVIDER_ENV, 'demo-owner', 'organization_and_billing', { email: true, whatsapp: false, push: true })
+
+    const invitation = { organizationId: 'demo-org', organizationName: 'Demo', organizationSlug: 'demo-org', inviterUserId: 'demo-owner',
+      invitationId: 'demo-invitation', inviteeEmail: 'invitee@provider-proof.com' }
+    await notifyOrganizationInvitationAccepted(PROVIDER_ENV, db, invitation)
+    await notifyOrganizationInvitationAccepted(PROVIDER_ENV, db, invitation)
+    const outcomes = await db.prepare("SELECT provider, status, provider_message_id FROM guest_thread_deliveries WHERE channel = 'push'").all()
+    assert.deepEqual(outcomes.results, [{ provider: 'web_push', status: 'skipped', provider_message_id: null }])
+
+    const dashboardUrl = buildDashboardUrl({ env: PROVIDER_ENV, organizationId: invitation.organizationId, organizationSlug: invitation.organizationSlug }, 'organization.domains')
+    const message = domainUpdateMessage({ domain: 'demo.proof.example', hostnames: ['demo.proof.example'], status: 'active',
+      error: null, records: [], apexNote: null, dashboardUrl })
+    assert.equal(message.primaryAction?.url, 'https://proof.example/dashboard/demo-org/website/preferences/domains')
+    const env = { ...PROVIDER_ENV, DB: db, BETTER_AUTH_SECRET: 'demo-alert-proof-secret-long-enough-for-auth',
+      BETTER_AUTH_URL: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_demo_alert_no_stripe_requests' } as unknown as CloudflareEnv
+    await notifyOwner(env, db, {
+      organizationId: 'demo-org', template: 'domain_update', title: message.title, payload: {}, message,
+      idempotencyKey: 'demo-domain-active', entity: { type: 'domain', id: 'demo-domain' },
+    })
+    const alerts = await db.prepare("SELECT channel, provider, status FROM guest_thread_deliveries WHERE purpose = 'owner_alert' ORDER BY channel").all()
+    assert.deepEqual(alerts.results, [
+      { channel: 'email', provider: 'log_only', status: 'sent' },
+      { channel: 'push', provider: 'web_push', status: 'skipped' },
+    ])
+    assert.deepEqual(resend.calls, [])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
 test('conversation email uses provider-assigned ancestry and freezes each delivery across replies, brand edits and retry', async (t) => {
   const resend = fakeResend(t)
   const { runtime, db, hubs } = await runtimeWithSchema()
@@ -538,6 +610,22 @@ test('message alerts thread per recipient and replying to one answers the guest 
     await assert.rejects(receiveMemberEmail(env, { entryId: address.messageId, token: await buildReplyToken('another-secret', address.messageId, { kind: 'member', userId: 'owner' }), from: 'owner@provider-proof.com',
       body: 'Hello', files: [], messageId: '<owner-2@provider-proof.com>' }, unexpectedReport), InboundEmailRejection)
     assert.equal([...resend.emails.values()].filter(email => (email.to as string[])[0] === 'guest@provider-proof.com').length, 1)
+
+    // Muted, the owner hears nothing about the guest's next message: no email and no alert delivery. Unmuted, the next one alerts again.
+    const ownerAlerts = () => [...resend.emails.values()].filter(email => (email.to as string[])[0] === 'owner@provider-proof.com').length
+    const seat = { organizationId: 'inn', conversationId: asked, userId: 'owner' }
+    assert.notEqual((await setConversationSeat(db, { ...seat, muted_at: true })).muted_at, null)
+    const before = ownerAlerts()
+    const quiet = await appendMessage(db, { conversationId: asked, authorKind: 'guest', authorUserId: null, channel: 'email', body: 'While muted', dedupeKey: 'guest:muted' })
+    await notifyGuestThreadReply(env, db, { organizationId: 'inn', threadId: asked, messageId: quiet.id, submissionType: 'contact', submissionId: asked,
+      participantLabel: 'Jamie Rivera', guestEmail: 'guest@provider-proof.com', inboundChannel: 'email' })
+    assert.equal(ownerAlerts(), before)
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert'").bind(quiet.id).first<{ n: number }>())?.n, 0)
+    assert.equal((await setConversationSeat(db, { ...seat, muted_at: false })).muted_at, null)
+    const heard = await appendMessage(db, { conversationId: asked, authorKind: 'guest', authorUserId: null, channel: 'email', body: 'After unmuting', dedupeKey: 'guest:unmuted' })
+    await notifyGuestThreadReply(env, db, { organizationId: 'inn', threadId: asked, messageId: heard.id, submissionType: 'contact', submissionId: asked,
+      participantLabel: 'Jamie Rivera', guestEmail: 'guest@provider-proof.com', inboundChannel: 'email' })
+    assert.equal(ownerAlerts(), before + 1)
   } finally {
     await runtime.dispose()
   }

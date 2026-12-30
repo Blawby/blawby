@@ -68,15 +68,17 @@
 
     <TermsNotice />
     <TenantButton as="button" type="submit" :loading="submitting" :disabled="submitting || disabled" class="w-full">{{ submitting ? t('forms.sending') : submitLabel || t('forms.send') }}</TenantButton>
-    <p v-if="booking" class="text-center text-sm text-muted">
+    <p v-if="booking && siteHref(booking.url)" class="text-center text-sm text-muted">
       {{ t('forms.book_instead') }}
-      <NuxtLink :to="booking.url" class="font-medium text-highlighted underline underline-offset-4" data-testid="inquiry-form-booking-link">{{ booking.label || t('forms.book_time') }}</NuxtLink>
+      <NuxtLink :to="siteHref(booking.url)" class="font-medium text-highlighted underline underline-offset-4" data-testid="inquiry-form-booking-link">{{ booking.label || t('forms.book_time') }}</NuxtLink>
     </p>
   </form>
 </template>
 
 <script setup lang="ts">
+import { siteHref } from '~/shared/site-link'
 import PhoneInput from '~/components/PhoneInput.vue'
+import { isEmailAddress } from '~/shared/email-address'
 import FormQuestionFields from '~/components/forms/FormQuestionFields.vue'
 import { FORM_INPUT_CLASS } from '~/utils/form-constants'
 import { changedFormQuestions, formAnswerErrors, formAnswersInput, reconcileFormAnswerDraft, unansweredRequired, type FormAnswerDraft } from '~/utils/form-answers'
@@ -156,7 +158,7 @@ function validate(): boolean {
   // The phone is checked by the server alone; its refusal stands only until the next attempt.
   fieldErrors.phone = undefined
   fieldErrors.name = contact.name ? undefined : t('site.contact_page.enter_name')
-  fieldErrors.email = !contact.email ? t('site.contact_page.enter_email') : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email) ? undefined : t('site.contact_page.invalid_email')
+  fieldErrors.email = !contact.email ? t('site.contact_page.enter_email') : isEmailAddress(contact.email) ? undefined : t('site.contact_page.invalid_email')
   const written = props.initialMessage && contact.message.startsWith(props.initialMessage) ? contact.message.slice(props.initialMessage.length) : contact.message
   // Without questions the message is the inquiry, and the server needs a sentence of it.
   fieldErrors.message = questions.value.length ? undefined : !written.trim() ? t('site.contact_page.enter_message') : written.trim().length < 10 ? t('forms.message_too_short') : undefined

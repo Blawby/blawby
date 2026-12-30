@@ -10,7 +10,7 @@ import type { OrganizationVertical } from '~/utils/vertical-copy'
 
 // Provisions an organization the caller already belongs to: gives it its
 // address, its template and its seeded structure. The organization is explicit:
-// the dashboard sends the route's `org` query param (dashboardFetch), API
+// the dashboard sends the route's `org` query param, API
 // callers send `organization_id` in the body. Nothing is inferred from memberships.
 export default defineHandler(async (event) => {
   const body = await readBody<{ name?: string; subdomain?: string; vertical?: string; organization_id?: string; source_locale?: string }>(event)

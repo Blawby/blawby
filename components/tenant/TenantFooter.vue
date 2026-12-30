@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import { siteHref } from '~/shared/site-link'
 import { formatPhone } from '~/utils/phone'
 import type { PublicPageLink, PublicCompliance } from '~/types/public-site'
 import { publicLocationPath } from '~/utils/product-presentation'
@@ -97,7 +98,7 @@ const darkChrome = useTenantOrganization().organization.recipe?.chrome_tone === 
 
 const brandName = computed(() => (props.organization?.name as string)?.trim() || props.compliance?.entity_name || '')
 const description = computed(() => props.compliance?.footer_disclaimer || (props.organization?.brand_description as string) || (props.organization?.tagline as string) || '')
-const documents = computed(() => props.compliance?.media.filter(item => item.slot === 'document' && item.public_url) ?? [])
+const documents = computed(() => props.compliance?.media.filter(item => item.slot === 'document' && siteHref(item.public_url ?? '')) ?? [])
 
 const legalPractice = computed(() => isLegalPractice(props.organization?.vertical as string | undefined))
 const isLodging = computed(() => props.organization?.vertical === 'lodging')

@@ -2,14 +2,16 @@ import { DurableObject } from 'cloudflare:workers'
 import { HTTPError } from 'nitro'
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../shared/dashboard-invalidations'
 import { queryAll, queryFirst } from '~/server/db'
-import { assignedMemberSql, memberAccessPrincipal, resolveMembership, roleAllows, type ResolvedMembership } from '~/server/utils/member-access'
-import { assertConversationAccess, conversationGuestUsersQuery, guestVisibleSql } from '~/server/domain/conversations'
-import { loadConversationPage } from '~/server/domain/conversation-history'
+import type { ResolvedMembership } from '~/server/utils/member-access'
 import type { ConversationEntriesPage } from '~/shared/messages-contract'
-import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
+import type { CloudflareEnv } from '~/server/utils/auth'
 import { BUSINESS_WAKE_KINDS, BusinessWakeFailure, guestInboxTarget, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
-import { sendDueOutbox } from '~/server/domain/scheduled-guest-messages'
 import { isRecord } from '~/server/utils/type-guards'
+
+// Every isolate evaluates this module at startup because the Worker exports its class (exports.cloudflare.ts). The hub's domain modules load when it
+// first serves a socket, a broadcast or a wake, so they are not part of the startup Cloudflare caps.
+const memberAccess = () => import('~/server/utils/member-access')
+const conversations = () => import('~/server/domain/conversations')
 
 /** The business whose outbox this hub wakes for, using the existing alarm's storage key. */
 const OUTBOX_ORGANIZATION = 'jobs:organization'
@@ -46,6 +48,7 @@ async function socketSession(env: GuestInboxHubEnv, attachment: InboxSocketAttac
   const headers = new Headers({ authorization: `Bearer ${attachment.sessionToken}` })
   // The open socket must not extend a revoked or expired session through the
   // browser's cookie cache. Better Auth remains the session authority.
+  const { createAuth } = await import('~/server/utils/auth')
   const session = await createAuth(env).api.getSession({ headers, query: { disableCookieCache: true, disableRefresh: true } })
   if (!session || session.user.id !== attachment.userId || session.session.id !== attachment.sessionId) return null
   return session
@@ -57,6 +60,7 @@ async function canReceive(env: GuestInboxHubEnv, membership: ResolvedMembership,
   if (event.type === 'access.changed' || event.type === 'business.changed') return true
   // A read position or archive moved: the reader's own apps alone.
   if (event.type === 'MESSAGE_ACK') return true
+  const { assignedMemberSql, memberAccessPrincipal, roleAllows } = await memberAccess()
   if (event.type === 'CONVERSATION_LEAVE') {
     // An old keyed retry must not evict someone who has since been added again.
     return !await queryFirst(env.DB, 'SELECT 1 FROM conversation_participants WHERE organization_id = ? AND conversation_id = ? AND user_id = ?',
@@ -65,6 +69,7 @@ async function canReceive(env: GuestInboxHubEnv, membership: ResolvedMembership,
   if (event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') {
     // Only current conversation participants can receive its message events.
     try {
+      const { assertConversationAccess } = await conversations()
       await assertConversationAccess(env.DB, memberAccessPrincipal(membership, { env }), event.conversation_id)
       return true
     } catch (error) {
@@ -90,6 +95,7 @@ async function writtenMessageTail(env: GuestInboxHubEnv, event: DashboardInvalid
   if (event.type !== 'MESSAGE_CREATE' || !event.message) return undefined
   const written = event.message
   try {
+    const { loadConversationPage } = await import('~/server/domain/conversation-history')
     const tail = await loadConversationPage(env.DB, env, { conversationId: event.conversation_id, ...viewer }, { before: written.sequence + 1, limit: 3 })
     return tail.entries.some(entry => entry.type !== 'day' && entry.id === written.id) ? tail : undefined
   } catch (error) {
@@ -101,6 +107,7 @@ async function writtenMessageTail(env: GuestInboxHubEnv, event: DashboardInvalid
 /** The conversation's guests (`conversationGuestUsersQuery`) and the same visibility rule as its history. */
 async function guestAudience(env: GuestInboxHubEnv, event: DashboardInvalidation): Promise<string[]> {
   if (!('conversation_id' in event)) return []
+  const { conversationGuestUsersQuery, guestVisibleSql } = await conversations()
   const guests = conversationGuestUsersQuery(event.organization_id, event.conversation_id)
   if (event.type === 'CONVERSATION_LEAVE') {
     // The committed removal names a former recipient. A retry must not remove
@@ -127,12 +134,7 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
 
   override async fetch(request: Request): Promise<Response> {
     if (!this.env.DB || !this.env.BETTER_AUTH_SECRET) return failure(503, 'REALTIME_CONFIGURATION_REQUIRED', 'Dashboard realtime configuration is incomplete', 'realtime')
-    try {
-      return await this.handleRequest(request)
-    } catch (error) {
-      console.error('dashboard_realtime_failed', { name: error instanceof Error ? error.name : 'UnknownError' })
-      return failure(503, 'REALTIME_UNAVAILABLE', 'Dashboard realtime could not complete the request', 'realtime')
-    }
+    return await this.handleRequest(request)
   }
 
   private async handleRequest(request: Request): Promise<Response> {
@@ -198,6 +200,7 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
 
   private async runWake(organizationId: string, kind: BusinessWakeKind, now: number): Promise<number | null> {
     if (kind === 'outbox') {
+      const { sendDueOutbox } = await import('~/server/domain/scheduled-guest-messages')
       const { next } = await sendDueOutbox(this.env.DB, this.env, organizationId)
       return next === null ? null : Date.parse(next)
     }
@@ -209,6 +212,10 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       const { publishEvent } = await import('~/server/events')
       await publishEvent(this.env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
       return null
+    }
+    if (kind === 'busy_calendars') {
+      const { syncBusyCalendars } = await import('~/server/domain/member-scheduling')
+      return syncBusyCalendars(this.env, organizationId, now)
     }
     if (kind === 'channex_ari') {
       const { deliverPendingChannelNights } = await import('~/server/domain/stays')
@@ -327,8 +334,16 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       return failure(400, 'INVALID_DASHBOARD_INVALIDATION', 'Invalid scheduled message audience', SCHEDULED_AUTHOR_HEADER)
     }
     // A stay, booking or message write is announced this way; what it stored to send later is picked up at once.
-    if (event.type === 'stay.changed' || event.type === 'business.changed' || event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') await this.scheduleWake(organizationId, 'outbox', Date.now())
+    // The wake is armed after delivery: its alarm runs the outbox in this object, and dashboards must not wait for it.
+    const wakesOutbox = event.type === 'stay.changed' || event.type === 'business.changed' || event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE'
+    try {
+      return await this.deliver(event, organizationId, scheduleOnly, scheduledAuthor)
+    } finally {
+      if (wakesOutbox) await this.scheduleWake(organizationId, 'outbox', Date.now())
+    }
+  }
 
+  private async deliver(event: DashboardInvalidation, organizationId: string, scheduleOnly: boolean, scheduledAuthor: string | null): Promise<Response> {
     const accounts = !scheduleOnly && !('team' in event && event.team) ? await guestAudience(this.env, event) : []
     const namespace = this.env.GUEST_INBOX_HUBS
     if (accounts.length && !namespace) return failure(503, 'REALTIME_CONFIGURATION_REQUIRED', 'Guest inbox binding is not configured', 'realtime')
@@ -368,6 +383,7 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     const sessions = new Map<string, Awaited<ReturnType<typeof socketSession>>>()
     const memberships = new Map<string, ResolvedMembership | null>()
     const deliveries = new Map<string, string | null>()
+    const { resolveMembership, roleAllows } = await memberAccess()
     for (const socket of this.ctx.getWebSockets()) {
       if (socket.readyState !== WebSocket.OPEN) continue
       const attachment: unknown = socket.deserializeAttachment()

@@ -1,12 +1,12 @@
 import { HTTPError } from 'nitro'
-import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, STAY_STANDARD_FEE_TYPES, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { stayWeekendAdjustment, MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, STAY_STANDARD_FEE_TYPES, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import tzLookup from '@photostructure/tz-lookup'
 import { isValidTimezone, addLocalDays } from '~/utils/timezone'
 import { DETAIL_FIELDS, type DetailField } from '~/shared/airbnb-import'
 import { AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from '~/shared/stay-listing'
 import { channexAccount, channexRequest, type ChannexEnv } from './client'
-import { ChannexDataError, integer, object, received, string, type JsonRecord } from './data'
+import { ChannexDataError, integer, nullableString, object, received, string, type JsonRecord } from './data'
 
 /**
  * What an Airbnb listing says about itself, read through Channex: its details,
@@ -54,8 +54,6 @@ export interface ListingDetails {
   check_in_time: string | null
   check_in_end_time: string | null
   check_out_time: string | null
-  /** Airbnb's `has_availability`: false for a listing unlisted on Airbnb, which guests cannot find or book there. */
-  listed: boolean
   /**
    * Airbnb's policies (`booking_settings.cancellation_policy_settings`) as ours,
    * for stays under 28 nights and for longer ones; null where Airbnb sent none.
@@ -157,15 +155,15 @@ async function listingRecord(env: ChannexEnv, channelId: string, listingId: stri
 }
 
 /**
- * The listing's booking settings Blawby has none of its own for, which
+ * The listing's current booking settings, including fields which
  * Channex refuses a booking-settings update without (422s seen on staging
  * 2026-10-30): who may book instantly, and the guest controls beside the pets,
  * smoking and events rules (children, infants, pet capacity). Every update
- * restates the listing's. Airbnb also clears the guest expectations it shows
+ * keeps the existing instant-book category. Airbnb also clears the guest expectations it shows
  * (water nearby, stairs...) from any update that leaves them out, so they are
  * restated as the listing has them.
  */
-export async function keptBookingSettings(env: ChannexEnv, channelId: string, listingId: string): Promise<{ current: JsonRecord; instantBooking: string; guestControls: JsonRecord; expectations: unknown[]; listed: boolean }> {
+export async function keptBookingSettings(env: ChannexEnv, channelId: string, listingId: string): Promise<{ current: JsonRecord; instantBooking: string; guestControls: JsonRecord; expectations: unknown[] }> {
   const listing = await readListingRecord(env, channelId, listingId)
   const booking = object(listing.booking_settings, 'Booking settings')
   const expectations = booking.listing_expectations_for_guests ?? []
@@ -175,13 +173,21 @@ export async function keptBookingSettings(env: ChannexEnv, channelId: string, li
     instantBooking: string(booking.instant_booking_allowed_category, 'Instant booking allowed category'),
     guestControls: object(booking.guest_controls, 'Guest controls'),
     expectations,
-    listed: isListed(listing),
   }
 }
 
-function isListed(listing: JsonRecord): boolean {
+/** Airbnb's `has_availability`: false for a listing unlisted on Airbnb, which guests cannot find or book there. */
+function hasAvailability(listing: JsonRecord): boolean {
   if (typeof listing.has_availability !== 'boolean') throw new ChannexDataError(`Airbnb listing has_availability must be a boolean, got ${received(listing.has_availability)}`)
   return listing.has_availability
+}
+
+export async function airbnbListingObservation(env: ChannexEnv, channelId: string, listingId: string) {
+  const listing = await readListingRecord(env, channelId, listingId)
+  return {
+    has_availability: hasAvailability(listing),
+    synchronization_category: nullableString(listing.synchronization_category, 'Airbnb synchronization category'),
+  }
 }
 
 function minimum_nights(listing: JsonRecord): number {
@@ -199,15 +205,36 @@ export function minorUnits(decimal: string, currency: string): number {
   return minor
 }
 
-/** How a home's fee is charged on Airbnb: one flat amount per booking for the whole group, collected online. */
+/** A home's fee is a flat amount of the listing's currency charged once for the booking. */
 export const AIRBNB_FEE_BASIS = { amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false } as const
+/** Airbnb charges the fee on exactly the home's basis: the import keeps only such a fee, and a push leaves one alone, so reading a fee never sends it back. */
+export function isAirbnbFeeBasis(fee: JsonRecord): boolean {
+  return Object.entries(AIRBNB_FEE_BASIS).every(([key, basis]) => fee[key] === basis)
+}
+
+/** Airbnb's fees the home keeps: each charged once per stay, a whole amount of the listing's currency. */
+function standard_fees(pricing: JsonRecord): Record<string, number> {
+  const listed = pricing.standard_fees ?? []
+  if (!Array.isArray(listed)) throw new ChannexDataError(`Listing standard fees must be a list, got ${received(listed)}`)
+  return Object.fromEntries(listed.map(entry => object(entry, 'Listing standard fee')).flatMap((fee) => {
+    if (typeof fee.fee_type !== 'string' || !Object.hasOwn(STAY_STANDARD_FEE_TYPES, fee.fee_type) || fee.amount === null || fee.amount === undefined) return []
+    // A fee Airbnb charges another way, as per night or per pet, is not one the home's per-stay amount can stand for.
+    if (!isAirbnbFeeBasis(fee)) return []
+    if (typeof fee.amount !== 'number' || !Number.isInteger(fee.amount) || fee.amount < 0) throw new ChannexDataError(`Airbnb ${fee.fee_type} must be a whole amount of the listing currency, got ${received(fee.amount)}`)
+    return [[fee.fee_type, fee.amount] as const]
+  // In one order whatever order Airbnb lists them in, so the fees read the same on every import.
+  }).sort(([a], [b]) => a.localeCompare(b)))
+}
 
 function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRules | null {
   const availability = object(listing.availability_rules, 'Listing availability rules')
   const pricing = object(listing.pricing_settings, 'Listing pricing settings')
   const rules: Record<string, unknown> = {}
   if (availability.day_of_week_min_nights !== undefined) rules.day_of_week_min_nights = availability.day_of_week_min_nights
-  if (pricing.weekend_price !== undefined && pricing.weekend_price !== null) rules.weekend_price_minor = minorUnits(amount(pricing.weekend_price, 'Weekend price'), currency)
+  if (pricing.weekend_price !== undefined && pricing.weekend_price !== null && pricing.weekend_price !== 0) {
+    rules.weekend_adjustment_percent = stayWeekendAdjustment(minorUnits(amount(pricing.default_daily_price, 'Base price'), currency),
+      minorUnits(amount(pricing.weekend_price, 'Weekend price'), currency))
+  }
   // Airbnb's discount rules are the home's pricing rules. listing_details gives a discount as a negative percent; a rule
   // that raises the price or changes it by an amount is not one. A home's discount is a whole percent, so Airbnb's is rounded.
   const pricingRules = pricing.default_pricing_rules ?? []
@@ -217,16 +244,10 @@ function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRule
     return percent >= 1 && percent <= 99 ? [{ rule_type: rule.rule_type, threshold_one: rule.threshold_one, price_change: percent }] : []
   })
   if (discounts.length) rules.pricing_rules = discounts
-  for (const field of ['booking_lead_time', 'max_days_notice', 'turnover_days'] as const) if (availability[field] !== undefined && availability[field] !== null) rules[field] = availability[field]
+  for (const field of ['booking_lead_time', 'max_days_notice', 'turnover_days', 'allow_rtb_below_booking_lead_time', 'allow_rtb_above_max_nights', 'allow_rtb_beyond_max_days_notice'] as const) if (availability[field] !== undefined && availability[field] !== null) rules[field] = availability[field]
   for (const field of ['guests_included', 'price_per_extra_person'] as const) if (pricing[field] !== undefined && pricing[field] !== null) rules[field] = pricing[field]
-  // A cleaning or pet fee is the home's when Airbnb charges it as the home does: a flat amount per booking. One charged another way
-  // (a percent, per night or per guest) is not a home's fee; the push leaves it on Airbnb as it is.
-  const fees = pricing.standard_fees ?? []
-  if (!Array.isArray(fees)) throw new ChannexDataError(`Listing standard fees must be a list, got ${received(fees)}`)
-  const homeFees = fees.map(entry => object(entry, 'Listing standard fee')).filter(fee => typeof fee.fee_type === 'string' && Object.hasOwn(STAY_STANDARD_FEE_TYPES, fee.fee_type)
-    && fee.amount !== undefined && fee.amount !== null && Object.entries(AIRBNB_FEE_BASIS).every(([key, basis]) => fee[key] === basis))
-  // In one order whatever order Airbnb lists them in, so the fees read the same on every import.
-  if (homeFees.length) rules.standard_fees = Object.fromEntries(homeFees.map(fee => [fee.fee_type as string, fee.amount]).sort(([a], [b]) => String(a).localeCompare(String(b))))
+  const fees = standard_fees(pricing)
+  if (Object.keys(fees).length) rules.standard_fees = fees
   try { return parseStayCalendarRules(Object.keys(rules).length ? rules : null) } catch (error) {
     throw new ChannexDataError(`Airbnb calendar rules are invalid: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -264,7 +285,6 @@ export async function listingDetails(env: ChannexEnv, channelId: string, listing
       check_in_time: hourTime(booking.check_in_time_start, 'booking_settings.check_in_time_start'),
       check_in_end_time: hourTime(booking.check_in_time_end, 'booking_settings.check_in_time_end'),
       check_out_time: hourTime(booking.check_out_time, 'booking_settings.check_out_time'),
-      listed: isListed(listing),
       cancellation_policy: airbnbPolicy<StayCancellationPolicy>(AIRBNB_CANCELLATION_CATEGORIES, cancellation.cancellation_policy_category),
       long_term_cancellation_policy: airbnbPolicy<StayLongTermCancellationPolicy>(AIRBNB_LONG_TERM_CANCELLATION_IDS, cancellation.lts_cancellation_policy_id),
     }
@@ -324,6 +344,12 @@ export interface ListingContent {
   wifiNetwork: string | null
   wifiPassword: string | null
   checkInOption: { category: string; instruction: string | null } | null
+  /**
+   * `booking_settings.cancellation_policy_settings.non_refundable_price_factor`
+   * (https://docs.channex.io/api-v.1-documentation/airbnb-api.md, Airbnb.CancellationPolicySettings):
+   * the factor the price is multiplied by for the non-refundable rate, between 0 and 1; null when the listing offers none.
+   */
+  nonRefundablePriceFactor: number | null | undefined
 }
 
 /** A text Airbnb may leave out or leave blank: null for both; anything else must be a string. */
@@ -432,8 +458,17 @@ export async function listingContent(env: ChannexEnv, channelId: string, listing
       bedrooms: count(listing, 'bedrooms', 'bedrooms', 1), beds: count(listing, 'beds', 'beds', 1), bathrooms: count(listing, 'bathrooms', 'bathrooms', 0.5),
       houseManual: text(listing, 'house_manual', 'house_manual'), directions: text(listing, 'directions', 'directions'),
       wifiNetwork: text(listing, 'wifi_network', 'wifi_network'), wifiPassword: text(listing, 'wifi_password', 'wifi_password'),
+      nonRefundablePriceFactor: priceFactor(booking.cancellation_policy_settings),
     }
   })
+}
+
+function priceFactor(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return undefined
+  const factor = object(value, 'Cancellation policy settings').non_refundable_price_factor
+  if (factor === undefined || factor === null) return factor
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor < 0 || factor > 1) throw new ChannexDataError(`cancellation_policy_settings.non_refundable_price_factor must be between 0 and 1 or null (got ${received(factor)})`)
+  return factor
 }
 
 function localToday(timezone: string): string {

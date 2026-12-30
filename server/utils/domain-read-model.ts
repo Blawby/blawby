@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { GROWTH_PLAN_ID } from '~/shared/billing-model'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -204,6 +205,7 @@ export async function organizationDomainsDashboardPayload(
   organization: Pick<import('~/server/utils/dashboard-context').DashboardOrganizationRow, 'id' | 'slug' | 'subdomain' | 'status' | 'role'>,
   env: import('~/server/utils/auth').CloudflareEnv,
   plan: string,
+  locale: string,
 ) {
   const canConnect = getPlanEntitlements(plan).custom_domains === true
   const canUpdateBilling = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { billing: ['update'] } })
@@ -228,6 +230,7 @@ export async function organizationDomainsDashboardPayload(
 
   return {
     success: true, ...payload, organization_id: organization.id, included_address, action,
-    empty_title: canConnect ? 'No custom domains' : 'Custom domains are included with Growth',
+    empty_title: canConnect ? platformText(locale, 'cms.no_custom_domains')
+      : platformText(locale, 'cms_metadata.integrations.included_with_plan', { name: platformText(locale, 'cms.custom_domain'), plan: platformText(locale, 'cms.growth_plan_name') }),
   }
 }

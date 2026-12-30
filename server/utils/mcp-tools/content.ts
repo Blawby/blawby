@@ -1,9 +1,9 @@
-import { CONTENT_BLOCK_TYPES, PAGE_CONTENT_BLOCK_TYPES, contentBlockDataSchema } from '~/shared/content-registries'
+import { contentBlockTypes, pageContentBlockTypes, contentBlockDataSchema } from '~/shared/content-registries'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { listPublicLocaleRepresentations, resolvePublicDocumentSourcePath } from '~/server/utils/public-locale-representations'
-import { loadExactPublicLocalizations, resolveLocalizedRouteResourceId } from '~/server/utils/public-localization'
+import { loadExactPublicLocalizations } from '~/server/utils/public-localization'
 import { publicLocationSql } from '~/server/utils/public-locations'
-import { pageEditorPath } from '~/server/utils/dashboard-links'
+import { pageEditorPath, pageTranslationPath } from '~/server/utils/dashboard-links'
 import type { McpToolDefinition } from './shared'
 import { contentBlockMediaInputRef, contentBlockObject, contentBlockTypeBranches, contentBlockUpdatedAtInput, coverObject, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
 import { HTTPError } from 'nitro';
@@ -62,9 +62,9 @@ function blockArraySchema(types: readonly ContentBlockType[]) {
   }
 }
 
-export const TENANT_PAGE_BLOCKS_SCHEMA = blockArraySchema(PAGE_CONTENT_BLOCK_TYPES)
+export const TENANT_PAGE_BLOCKS_SCHEMA = blockArraySchema(pageContentBlockTypes())
 /** Any content document's blocks: a translation may be of an article or a page. */
-export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(CONTENT_BLOCK_TYPES)
+export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(contentBlockTypes())
 
 const TENANT_PAGE_LIFECYCLE_OUTPUT = {
   type: 'object',
@@ -157,7 +157,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
         variant_id: { type: ['string', 'null'], description: 'A new ID.' },
         locale: { type: ['string', 'null'], description: 'null: the site’s source language.' },
         ...TENANT_PAGE_METADATA_SCHEMA,
-        path: { ...TENANT_PAGE_METADATA_SCHEMA.path, description: 'Unused path in this language.' },
+        path: { ...TENANT_PAGE_METADATA_SCHEMA.path, description: 'Unused path; a language version uses its source page’s.' },
         summary: { ...TENANT_PAGE_METADATA_SCHEMA.summary },
         page_type: { ...TENANT_PAGE_METADATA_SCHEMA.page_type, description: 'Omit for a language version.' },
         recipe: { ...TENANT_PAGE_METADATA_SCHEMA.recipe, description: 'Template section it fills, or null. Omit for a language version.' },
@@ -294,9 +294,10 @@ function withoutPosition<T extends { position?: number }>(block: T): Omit<T, 'po
   return rest
 }
 
-/** The dashboard editor for a page: a page a Product owns opens as that Product's Page content. */
-function pageEditUrl(organizationSlug: string | undefined, page: { id: string; product_id?: string | null }): string | null {
-  return organizationSlug ? pageEditorPath(organizationSlug, { id: page.id }) : null
+/** A translated page opens its language on the source page's editor. */
+function pageEditUrl(organizationSlug: string | undefined, page: Pick<TenantPageDto, 'id' | 'page_id' | 'locale'>): string | null {
+  if (!organizationSlug) return null
+  return page.id === page.page_id ? pageEditorPath(organizationSlug, page) : pageTranslationPath(organizationSlug, page)
 }
 
 async function tenantPageLifecycleResponse(action: 'Read' | 'Created' | 'Updated', page: TenantPageDto, organization: McpExecutorContext['organization']) {
@@ -314,14 +315,12 @@ async function tenantPageLifecycleResponse(action: 'Read' | 'Created' | 'Updated
   const locationSlug = /^\/locations\/([^/]+)$/u.exec(page.path)?.[1]
   if (routePath && locationSlug) {
     const isSource = page.id === page.page_id
-    const locationId = isSource ? null : resolveLocalizedRouteResourceId(
-      await loadExactPublicLocalizations(env, db, organizationId, page.locale), 'business_location', routePath,
-    )
-    const location = isSource || locationId ? await queryFirst(db, `
-      SELECT bl.id FROM business_locations bl WHERE bl.organization_id = ?
-        AND bl.${isSource ? 'slug' : 'id'} = ? AND ${publicLocationSql('bl')} LIMIT 1
-    `, [organizationId, locationId ?? locationSlug]) : null
-    if (!location) routePath = null
+    const location = await queryFirst<{ id: string }>(db, `
+      SELECT bl.id FROM business_locations bl WHERE bl.organization_id = ? AND bl.slug = ? AND ${publicLocationSql('bl')} LIMIT 1
+    `, [organizationId, locationSlug])
+    const translated = isSource || (location && (await loadExactPublicLocalizations(env, db, organizationId, page.locale))
+      .some(item => item.resourceType === 'business_location' && item.resourceId === location.id))
+    if (!location || !translated) routePath = null
   }
   const public_url = publicUrl && routePath ? new URL(routePath, publicUrl).href : null
   const admin_edit_url = pageEditUrl(organizationSlug, page)

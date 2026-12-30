@@ -9,7 +9,7 @@ const nullableString = { type: ['string', 'null'] }
 const scheduling = { type: 'object', properties: {
   member_id: { type: 'string' }, timezone: nullableString, updated_at: { type: 'string' },
   weekly: { type: ['array', 'null'], items: { type: 'object', properties: { weekday: { type: 'integer', minimum: 0, maximum: 6 }, start: { type: 'string' }, end: { type: 'string' } }, required: ['weekday', 'start', 'end'] } }, time_off: { type: ['array', 'null'], items: interval },
-  calendar_account_id: nullableString, calendar_ids: { type: 'array', items: { type: 'string' } }, calendar_status: { type: 'string', enum: ['internal', 'disconnected', 'ready'] },
+  calendar_account_id: nullableString, calendar_ids: { type: 'array', items: { type: 'string' } }, calendar_status: { type: 'string', enum: ['internal', 'ready'] },
   calendar_conflict_count: { type: 'integer' }, calendar_conflicts: { type: 'array', items: { type: 'object', properties: { session_id: { type: 'string' }, starts_at: { type: 'string' }, ends_at: { type: 'string' }, booking_count: { type: 'integer', minimum: 1 } }, required: ['session_id', 'starts_at', 'ends_at', 'booking_count'] } },
 }, required: ['member_id', 'timezone', 'updated_at', 'weekly', 'time_off', 'calendar_account_id', 'calendar_ids', 'calendar_status', 'calendar_conflict_count', 'calendar_conflicts'], additionalProperties: false }
 const schedulingMutation = { type: 'object', properties: Object.fromEntries(Object.entries(scheduling.properties).filter(([key]) => ['member_id', 'updated_at', 'timezone', 'weekly', 'time_off'].includes(key))), required: ['member_id', 'updated_at', 'timezone', 'weekly', 'time_off'], additionalProperties: false }
@@ -39,7 +39,7 @@ export async function handleProvidersTools(ctx:McpExecutorContext):Promise<unkno
  if(toolName==='get_member_scheduling' && args.member_id===undefined)return {members:(await memberSchedulingList(actor)).members.map(member=>({...member,scheduling:schedulingRead(member.scheduling)}))}
  const memberId=requiredString(args,'member_id')
  await requireSchedulingAccess(actor,memberId)
- if(toolName==='get_member_scheduling')return {scheduling:schedulingRead(await readMemberScheduling(organization.db,actor.env,actor.organizationId,memberId))}
+ if(toolName==='get_member_scheduling')return {scheduling:schedulingRead(await readMemberScheduling(organization.db,actor.organizationId,memberId))}
  if(toolName==='get_member_public_profile')return {profile:profileRead(await readMemberSchedulingSettings(organization.db,actor.organizationId,memberId))}
  if(toolName==='set_member_scheduling' || toolName==='update_member_public_profile') {
   const input={...args};delete input.member_id

@@ -5,8 +5,8 @@
  * stock and opens its fulfilment task, before Stripe captures the charge.
  */
 import { HTTPError } from 'nitro'
-import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent } from '~/server/events'
 import { selectPrice, AmbiguousPriceError, type Price } from '~/shared/prices'
@@ -17,6 +17,7 @@ import type { readCheckoutSeller } from '~/server/utils/billing-access'
 import type { ConnectedBuyer } from '~/server/utils/billing-customer'
 import { conversionOriginSnapshotQuery } from '~/server/utils/organization-conversions'
 import { quotePaymentsBillingFx } from '~/server/domain/payments/fx'
+import { paymentFeeMode } from '~/server/domain/payments/fee-treatment'
 import { tokenHash } from '~/server/domain/payments/buyer'
 import { openPaymentIntent, readCheckoutAttempt, type PaymentHandoff } from '~/server/domain/payments/checkout'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
@@ -26,6 +27,7 @@ import { MEMBER_REPLY_EVENT, messageQueries } from '~/server/domain/conversation
 import { isRecord } from '~/server/utils/type-guards'
 import type { Payment } from '~/server/domain/payments'
 import { roleAllows, type ResolvedMembership } from '~/server/utils/member-access'
+import { isEmailAddress } from '~/shared/email-address'
 
 function fail(statusCode: number, code: string, message: string, field?: string, detail: Record<string, unknown> = {}): never {
   throw new HTTPError({ statusCode, statusMessage: message, data: { code, ...(field ? { field } : {}), ...detail } })
@@ -43,25 +45,29 @@ export async function readInventoryLevels(db: DbClient, organizationId: string, 
     WHERE l.organization_id = ? AND v.product_id = ? ORDER BY v.sort_order, l.location_id`, [organizationId, productId])
 }
 
-/** Sets stock counts (Shopify's "set" adjustment) for variants of one product at locations offering it. */
-export async function setInventoryLevels(db: DbClient, input: { organizationId: string; productId: string; actorId: string
-  levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): Promise<InventoryLevel[]> {
+/** The writes that set stock counts (Shopify's "set" adjustment) for variants of one product at locations offering it; a product save can carry them in its own batch. */
+export function inventoryLevelQueries(input: { organizationId: string; productId: string; actorId: string; now: string
+  levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): BatchQuery[] {
   if (!Array.isArray(input.levels) || input.levels.length === 0 || input.levels.length > 300) fail(400, 'VALIDATION_ERROR', 'levels must list 1–300 stock counts', 'levels')
-  const now = new Date().toISOString()
   const queries: BatchQuery[] = []
   for (const [index, level] of input.levels.entries()) {
-    if (typeof level?.product_variant_id !== 'string' || typeof level.location_id !== 'string' || !Number.isSafeInteger(level.available) || level.available < -100_000 || level.available > 1_000_000) {
-      fail(400, 'VALIDATION_ERROR', `levels[${index}] needs a variant, a location and a whole-number count`, `levels[${index}]`)
+    if (typeof level?.product_variant_id !== 'string' || typeof level.location_id !== 'string' || !Number.isSafeInteger(level.available) || level.available < 0 || level.available > 1_000_000) {
+      fail(400, 'VALIDATION_ERROR', `levels[${index}] needs a variant, a location and a whole-number count from 0 to 1,000,000`, `levels[${index}]`)
     }
     queries.push(assertBookingBatchWrite({ query: `EXISTS (SELECT 1 FROM product_variants v JOIN products p ON p.organization_id = v.organization_id AND p.id = v.product_id
         JOIN product_locations pl ON pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?
         WHERE v.organization_id = ? AND v.id = ? AND p.id = ? AND p.kind = 'item')`, params: [level.location_id, input.organizationId, level.product_variant_id, input.productId] }))
     queries.push({ query: `INSERT INTO inventory_levels (organization_id, product_variant_id, location_id, available, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT (product_variant_id, location_id) DO UPDATE SET available = excluded.available, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-      params: [input.organizationId, level.product_variant_id, level.location_id, level.available, now, input.actorId] })
+      params: [input.organizationId, level.product_variant_id, level.location_id, level.available, input.now, input.actorId] })
   }
-  queries.push(publicResourceCacheInvalidationQuery(input.organizationId, 'inventory'))
-  try { await executeBatch(db, queries, { operation: 'Set stock' }) }
+  return queries
+}
+
+/** Sets stock counts for variants of one product at locations offering it. */
+export async function setInventoryLevels(db: DbClient, input: { organizationId: string; productId: string; actorId: string
+  levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): Promise<InventoryLevel[]> {
+  try { await executeBatch(db, [...inventoryLevelQueries({ ...input, now: new Date().toISOString() }), publicResourceCacheInvalidationQuery(input.organizationId, 'inventory')], { operation: 'Set stock' }) }
   catch (error) {
     if (error instanceof Error && /BOOKING_WRITE_REFUSED/.test(error.message)) fail(409, 'INVENTORY_TARGET_INVALID', 'Stock is counted for a physical item\'s variants at locations that offer it')
     throw error
@@ -87,13 +93,17 @@ export interface ShippingRate { id: string; name: string; currency: string; amou
 /** `updated_at` is the zone's revision: a replacement names the one it was edited from. */
 export interface ShippingZone { id: string; location_id: string; name: string; countries: string[]; updated_at: string; rates: ShippingRate[] }
 
-/** Where the business ships from and to, and where buyers can collect: one batch. */
-export async function readShippingSettings(db: DbClient, organizationId: string) {
-  const [zoneRows, rateRows, locationRows] = await executeBatch(db, [
-    { query: 'SELECT id, location_id, name, countries, updated_at FROM shipping_zones WHERE organization_id = ? ORDER BY location_id, created_at, id', params: [organizationId] },
-    { query: 'SELECT * FROM shipping_rates WHERE organization_id = ? ORDER BY sort_order, id', params: [organizationId] },
-    { query: "SELECT id, title, pickup_enabled FROM business_locations WHERE organization_id = ? AND status = 'active' ORDER BY created_at, id", params: [organizationId] },
-  ], { operation: 'Read shipping settings' })
+/** The zones, their rates and the active locations, as statements a screen's batch carries. */
+export function shippingSettingsQueries(organizationId: string | { sql: string }): BatchQuery[] {
+  const [org, params] = typeof organizationId === 'string' ? ['?', [organizationId]] : [organizationId.sql, []]
+  return [
+    { query: `SELECT id, location_id, name, countries, updated_at FROM shipping_zones WHERE organization_id = ${org} ORDER BY location_id, created_at, id`, params },
+    { query: `SELECT * FROM shipping_rates WHERE organization_id = ${org} ORDER BY sort_order, id`, params },
+    { query: `SELECT id, title, pickup_enabled FROM business_locations WHERE organization_id = ${org} AND status = 'active' ORDER BY created_at, id`, params },
+  ]
+}
+
+export function shippingSettingsFrom([zoneRows, rateRows, locationRows]: D1Result[]) {
   const zones = (zoneRows?.results ?? []) as Array<{ id: string; location_id: string; name: string; countries: string; updated_at: string }>
   const rates = (rateRows?.results ?? []) as Array<ShippingRate & { shipping_zone_id: string }>
   const locations = (locationRows?.results ?? []) as Array<{ id: string; title: string; pickup_enabled: number }>
@@ -104,7 +114,7 @@ export async function readShippingSettings(db: DbClient, organizationId: string)
 }
 
 export async function listShippingZones(db: DbClient, organizationId: string): Promise<ShippingZone[]> {
-  return (await readShippingSettings(db, organizationId)).zones
+  return shippingSettingsFrom(await executeBatch(db, shippingSettingsQueries(organizationId), { operation: 'Read shipping settings' })).zones
 }
 
 export interface ShippingZoneInput {
@@ -331,14 +341,14 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
       if (!price) return { failure: { status: 409, code: 'ITEM_UNPRICED', message: `${variant.product_name} has no price here`, product_variant_id: variant.id } }
       const available = stock.find(row => row.product_variant_id === variant.id && row.location_id === location.id)?.available ?? 0
       const madeToOrder = madeToOrderQuantity({ inventory_tracked: variant.inventory_tracked === 1, inventory_policy: variant.inventory_policy, available }, line.quantity)
-      if (madeToOrder > 0 && variant.inventory_policy === 'deny') return { failure: { status: 409, code: 'OUT_OF_STOCK', message: `Only ${Math.max(available, 0)} of ${variant.product_name} left`, product_variant_id: variant.id } }
+      if (madeToOrder > 0 && variant.inventory_policy === 'deny') return { failure: { status: 409, code: 'OUT_OF_STOCK', message: `Only ${available} of ${variant.product_name} left`, product_variant_id: variant.id } }
       const optionValues = JSON.parse(variant.option_values) as string[]
       quoted.push({
         product_id: variant.product_id, product_variant_id: variant.id, title: variant.product_name,
         variant_title: variant.kind === 'dish' && variant.name !== variant.product_name ? variant.name : optionValues.length ? variantTitle(optionValues) : null, sku: variant.sku,
         quantity: line.quantity, price_id: price.id, unit_amount: price.unit_amount, amount: price.unit_amount * line.quantity,
         tax_code: variant.tax_code, tax_behavior: price.tax_behavior, made_to_order_quantity: madeToOrder, image_asset_id: variant.media_asset_id, image_url: variant.image_url,
-        available: variant.inventory_tracked === 1 ? Math.max(available, 0) : null,
+        available: variant.inventory_tracked === 1 ? available : null,
       })
     }
     return { lines: quoted, subtotal: quoted.reduce((sum, line) => sum + line.amount, 0) }
@@ -462,7 +472,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     email: trimmedText(input.guest.email, 'guest_email', 254, true)!.toLowerCase(),
     phone: trimmedText(input.guest.phone, 'guest_phone', 40, false),
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
+  if (!isEmailAddress(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
   const note = trimmedText(input.note, 'note', 2000, false)
   if (!isRecord(input.delivery) || (input.delivery.method !== 'shipping' && input.delivery.method !== 'pickup')) fail(400, 'VALIDATION_ERROR', 'Choose shipping or pickup', 'delivery')
   const shipped = input.delivery.method === 'shipping'
@@ -480,7 +490,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     const handoff: PaymentHandoff = { payment_id: previous.id, pay_path: `/pay/${encodeURIComponent(previous.id)}`, purchase_claim: previous.return_token!, expires_at: previous.checkout_expires_at! }
     if (previous.stripe_payment_intent_id) return handoff
     // The saved purchase is reopened at the amount and currency it was saved with.
-    const connected = { stripe_account_id: previous.stripe_account_id, livemode: previous.livemode === 1 }
+    const connected = { stripe_account_id: previous.stripe_account_id, livemode: previous.livemode === 1, fee_mode: paymentFeeMode(frozen) }
     const savedCards = await openPaymentIntent(db, paymentsStripe(env, connected.livemode), {
       paymentId: previous.id, organizationId: input.organizationId, idempotencyKey: `checkout:${input.organizationId}:${key}`, retry: true, amount: previous.amount, currency: previous.currency,
       connected, methodConfigurationId: frozen.method_configuration_id, surcharge: validatedSurchargeBasisPoints(previous.surcharge_basis_points), description: frozen.title,
@@ -528,7 +538,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   const purchase = {
     title, tax_code: null, quantity: 1, price: { unit_amount: total, currency: quote.currency, tax_behavior: behaviors.length === 1 ? behaviors[0] : 'unspecified' },
     automatic_tax: acceptance.automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: fingerprint,
-    billing_fx: await quotePaymentsBillingFx(stripe, quote.currency), product_id: quote.lines[0]!.product_id, order,
+    fee_mode: connected.fee_mode, fee_terms_version: connected.fee_terms_version, billing_fx: connected.fee_mode === 'separate' ? await quotePaymentsBillingFx(stripe, quote.currency) : undefined, product_id: quote.lines[0]!.product_id, order,
   }
   const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
   const number = `(SELECT COALESCE(MAX(number), 1000) + 1 FROM orders WHERE organization_id = ?)`
@@ -595,18 +605,20 @@ export async function saveCheckoutOrder(db: DbClient, payment: Payment, snapshot
     const variant = `(SELECT inventory_tracked FROM product_variants WHERE organization_id = ? AND id = ?)`
     const available = `COALESCE((SELECT available FROM inventory_levels WHERE product_variant_id = ? AND location_id = ?), 0)`
     stockQueries.push(
+      // Stock counts units on hand: the line takes what there is and the rest is made to order, never a negative count.
       // What is taken is recorded on the line, so a cancellation gives back exactly that even if tracking changes later.
-      { query: `UPDATE order_lines SET made_to_order_quantity = CASE WHEN ${variant} = 1 THEN MAX(quantity - MAX(${available}, 0), 0) ELSE 0 END,
-            stock_taken = CASE WHEN ${variant} = 1 THEN quantity ELSE 0 END
+      { query: `UPDATE order_lines SET made_to_order_quantity = CASE WHEN ${variant} = 1 THEN MAX(quantity - ${available}, 0) ELSE 0 END,
+            stock_taken = CASE WHEN ${variant} = 1 THEN MIN(quantity, ${available}) ELSE 0 END
           WHERE organization_id = ? AND order_id = ? AND product_variant_id = ?`,
-        params: [payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, line.product_variant_id, payment.organization_id, order.id, line.product_variant_id] },
+        params: [payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, order.id, line.product_variant_id] },
       assertBookingBatchWrite({ query: `NOT EXISTS (SELECT 1 FROM order_lines l JOIN product_variants v ON v.organization_id = l.organization_id AND v.id = l.product_variant_id
           WHERE l.organization_id = ? AND l.order_id = ? AND l.product_variant_id = ? AND l.made_to_order_quantity > 0 AND v.inventory_policy = 'deny')`,
         params: [payment.organization_id, order.id, line.product_variant_id] }),
-      { query: `INSERT INTO inventory_levels (organization_id, product_variant_id, location_id, available, updated_at, updated_by)
-          SELECT ?, ?, ?, -?, ?, ? WHERE ${variant} = 1
-          ON CONFLICT (product_variant_id, location_id) DO UPDATE SET available = available - ?, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-        params: [payment.organization_id, line.product_variant_id, order.location_id, line.quantity, paidAt, `order:${order.id}`, payment.organization_id, line.product_variant_id, line.quantity] },
+      { query: `UPDATE inventory_levels SET available = available - (SELECT SUM(l.stock_taken) FROM order_lines l WHERE l.organization_id = inventory_levels.organization_id AND l.order_id = ? AND l.product_variant_id = inventory_levels.product_variant_id),
+            updated_at = ?, updated_by = ?
+          WHERE organization_id = ? AND product_variant_id = ? AND location_id = ?
+            AND (SELECT SUM(l.stock_taken) FROM order_lines l WHERE l.organization_id = inventory_levels.organization_id AND l.order_id = ? AND l.product_variant_id = inventory_levels.product_variant_id) > 0`,
+        params: [order.id, paidAt, `order:${order.id}`, payment.organization_id, line.product_variant_id, order.location_id, order.id] },
     )
   }
   const queries: BatchQuery[] = [
@@ -713,6 +725,8 @@ export function releaseOrderQuery(payment: Pick<Payment, 'organization_id' | 'su
 export interface OrderLineRow { id: string; product_id: string; product_variant_id: string; title: string; variant_title: string | null; sku: string | null; quantity: number; unit_amount: number; made_to_order_quantity: number; stock_taken: number }
 export interface OrderRecord {
   id: string; organization_id: string; organization_name: string | null; number: number; status: string; conversation_id: string | null; location_id: string; location_title: string
+  /** The location's own clock. */
+  timezone: string
   /** Where a pickup is collected, as the buyer reads it: the location's stored postal address. */
   location_address: string | null
   delivery_method: DeliveryMethod; shipping_details: ShippingDetails | null; shipping_rate_name: string | null; shipping_amount: number
@@ -735,8 +749,11 @@ export async function orderReceiptAccess(member: Pick<ResolvedMembership, 'organ
   }
 }
 
-export function orderRecordQuery(organizationId: string, where: { orderId: string } | { conversationId: string } | { open: boolean }): BatchQuery {
-  return { query: `SELECT o.*, l.title AS location_title, l.address AS location_address, (SELECT name FROM organization WHERE id = o.organization_id) AS organization_name,
+export function orderRecordQuery(organizationId: string | { sql: string }, where: { orderId: string } | { conversationId: string | { sql: string } } | { open: boolean }): BatchQuery {
+  const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { sql: organizationId.sql, params: [] }
+  const named = 'open' in where ? null : 'orderId' in where ? where.orderId : where.conversationId
+  const selected = named === null ? null : typeof named === 'string' ? { sql: '?', params: [named] } : { sql: named.sql, params: [] }
+  return { query: `SELECT o.*, l.title AS location_title, l.timezone, l.address AS location_address, (SELECT name FROM organization WHERE id = o.organization_id) AS organization_name,
       (SELECT json_object('id', p.id, 'amount', p.amount, 'captured_amount', p.captured_amount, 'refunded_amount', p.refunded_amount, 'tax_amount', p.tax_amount,
         'surcharge_amount', p.surcharge_amount, 'receipt_url', p.receipt_url) FROM payments p WHERE p.organization_id = o.organization_id AND p.subject_type = 'order' AND p.subject_id = o.id) AS payment,
       (SELECT json_extract(c.payload_json, '$.guest') FROM conversations c WHERE c.organization_id = o.organization_id AND c.id = o.conversation_id) AS guest,
@@ -744,10 +761,10 @@ export function orderRecordQuery(organizationId: string, where: { orderId: strin
         'sku', x.sku, 'quantity', x.quantity, 'unit_amount', x.unit_amount, 'made_to_order_quantity', x.made_to_order_quantity, 'stock_taken', x.stock_taken))
         FROM (SELECT * FROM order_lines WHERE organization_id = o.organization_id AND order_id = o.id ORDER BY sort_order) x) AS lines
     FROM orders o JOIN business_locations l ON l.organization_id = o.organization_id AND l.id = o.location_id
-    WHERE o.organization_id = ? AND ${'open' in where
+    WHERE o.organization_id = ${organization.sql} AND ${'open' in where
       ? `o.status IN ('paid', 'cancelled')${where.open ? " AND o.status = 'paid' AND o.fulfilled_at IS NULL" : ''} ORDER BY o.created_at DESC LIMIT 200`
-      : `${'orderId' in where ? 'o.id' : 'o.conversation_id'} = ?`}`,
-  params: [organizationId, ...('open' in where ? [] : ['orderId' in where ? where.orderId : where.conversationId])] }
+      : `${'orderId' in where ? 'o.id' : 'o.conversation_id'} = ${selected!.sql}`}`,
+  params: [...organization.params, ...selected?.params ?? []] }
 }
 
 export function orderRecordFromRow(row: unknown): OrderRecord | null {

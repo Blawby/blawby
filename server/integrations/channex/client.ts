@@ -1,3 +1,4 @@
+import type { StayChannel } from '~/shared/stay-channels'
 import { inflateRawSync } from 'node:zlib'
 import { Buffer } from 'node:buffer'
 import { z } from 'zod'
@@ -36,6 +37,9 @@ const productionRoute = transferRoute.extend({
   ) as unknown).pipe(z.array(transferRoute).min(1)).optional(),
 })
 
+/** The production Channex account that CHANNEX_PRODUCTION_ROUTE's transferred properties live in. */
+export const TRANSFER_CHANNEX_BASE_URL = 'https://app.channex.io/api/v1'
+
 export function productionAccount(env: ChannexEnv) {
   if (env.CHANNEX_PRODUCTION_ROUTE === undefined) return null
   let route: z.infer<typeof productionRoute>
@@ -68,7 +72,7 @@ export function productionAccount(env: ChannexEnv) {
     ? transfers.find(transfer => transfer.channel_id === resourceId
       || transfer.source_channel_id === resourceId || transfer.property_ids.includes(resourceId)) ?? null
     : null
-  return { group_id, primary_group_id, webhook_secret, transfers, transferFor, env: { CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: api_key } }
+  return { group_id, primary_group_id, webhook_secret, transfers, transferFor, env: { CHANNEX_BASE_URL: TRANSFER_CHANNEX_BASE_URL, CHANNEX_API_KEY: api_key } }
 }
 
 export function productionTransfer(env: ChannexEnv, resourceId: string | null | undefined) {
@@ -187,7 +191,10 @@ export async function channexList(env: ChannexEnv, path: string, type: string, f
   }
 }
 
-export const VRBO_CHANNEL = 'VRB'
+export const VRBO_CHANNEL = 'VRBO'
+/** The Channex channel adapters Blawby takes bookings from, by the booking channel each is (shared/stay-channels). */
+export const CHANNEX_ADAPTERS = { AirBNB: 'airbnb', VRBO: 'vrbo', BookingCom: 'booking_com' } as const satisfies Record<string, StayChannel>
+export const VRBO_IFRAME_CHANNEL = 'VRB'
 
 export async function propertyChannels(env: ChannexEnv, propertyId: string, channelCode?: string) {
   const channels = await channexList(channexAccount(env, propertyId), '/channels', 'channel', {

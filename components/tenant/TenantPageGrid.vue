@@ -35,6 +35,7 @@
 </template>
 
 <script setup lang="ts">
+import { siteHref } from '~/shared/site-link'
 import { NuxtLink } from '#components'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 
@@ -60,4 +61,5 @@ const { t } = useI18n()
 function imageUrl(item: PageGridItem): string | null {
   return mediaStillUrl(item.media?.find(media => media.slot === props.imageSlot))
 }
+const items = computed(() => props.items.map(item => ({ ...item, url: siteHref(item.url ?? '') || undefined })))
 </script>

@@ -1,16 +1,37 @@
-import React from 'react'
-import { Platform } from 'react-native'
+import React, { Suspense } from 'react'
+import { ActivityIndicator, useColorScheme } from 'react-native'
+import { InkScheme } from './catalog/ink'
 import type { DashboardProps } from './host'
-import { Screen } from './Screen'
-import { AllHomesScreen } from './calendar'
-import { InsightsScreen } from './insights/InsightsScreen'
+import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
 
+// Calendar filters, report periods and the Catalog's filters keep the current screen's interactions while its document changes.
+function catalogKey(documentPath: string) {
+  if (documentPath.startsWith('/api/dashboard/bookings/calendar?')) return '/api/dashboard/bookings/calendar'
+  const [path, search] = documentPath.split('?')
+  if (path !== '/api/dashboard/catalog') return documentPath
+  const query = new URLSearchParams(search)
+  const leaf = query.get('leaf')
+  if (query.get('pagination') === 'grid') return `${path}:${query.get('org')}:grid`
+  if (query.get('view') === 'earnings' && (leaf === 'performance' || leaf === 'booking-value')) {
+    return `${path}:${query.get('org')}:${leaf}`
+  }
+  return documentPath
+}
+
+/** A screen by its kind, with its loading indicator while its code arrives. */
 export function Dashboard(props: DashboardProps) {
+  const system = useColorScheme()
+  return <InkScheme.Provider value={(props.colorScheme ?? system) === 'dark' ? 'dark' : 'light'}><Suspense fallback={<ActivityIndicator />}><ScreenOf {...props} /></Suspense></InkScheme.Provider>
+}
+
+function ScreenOf(props: DashboardProps) {
   if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
+  if (props.screen === 'business_calendar') return <BusinessCalendarScreen {...props} />
   if (props.screen === 'insights') return <InsightsScreen {...props} />
-  const today = props.screen === 'today'
-  // The web workspace page owns the screen key, including the scope of live search.
-  const webWorkspaceToday = today && Platform.OS === 'web'
-    && new URL(props.documentPath, props.host.apiBaseUrl).pathname === '/api/dashboard/today'
-  return <Screen key={today && !webWorkspaceToday ? props.documentPath : undefined} {...props} />
+  if (props.screen === 'search') return <SearchScreen key={props.documentPath} {...props} />
+  if (props.screen === 'preview') return <PreviewScreen {...props} />
+  if (props.screen === 'agreement_prepare') return <AgreementPrepareScreen key={props.documentPath} {...props} />
+  if (props.screen === 'agreement_sign') return <AgreementSignScreen key={props.documentPath} {...props} />
+  if (props.screen === 'catalog') return <CatalogScreen key={catalogKey(props.documentPath)} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} initialDocument={props.initialDocument} served={props.served} revalidate={props.revalidate} unreadable={props.unreadable} />
+  return <Screen {...props} />
 }

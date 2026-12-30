@@ -106,7 +106,7 @@ class FakeChannex {
       return removed()
     }
     if (method === 'GET' && path === `/channels/${this.channel.id}` && this.channelExists) {
-      return json({ data: { id: this.channel.id, type: 'channel', attributes: { channel: 'AirBNB', title: this.channel.title, is_active: this.channel.active, properties: this.channel.properties, rate_plans: this.channel.ratePlans }, relationships: { group: { data: { id: this.channel.group } } } } })
+      return json({ data: { id: this.channel.id, type: 'channel', attributes: { channel: 'AirBNB', title: this.channel.title, is_active: this.channel.active, settings: { token_invalid: false }, properties: this.channel.properties, rate_plans: this.channel.ratePlans }, relationships: { group: { data: { id: this.channel.group } } } } })
     }
     return new Response('not found', { status: 404 })
   }
@@ -175,8 +175,9 @@ test('an Airbnb sign-in completes only for its own person and state', async () =
     await assert.rejects(owner.complete(channex.token!, 'chan-1'), code('CHANNEL_NOT_OWNED'))
     channex.channel.group = 'grp-1'
     assert.deepEqual(await owner.complete(channex.token!, 'chan-1'), { connected: true })
-    const stored = await db.prepare('SELECT status, channel_id, state_hash, authorization_url FROM channex_connections WHERE organization_id = ?').bind(ORG).first()
-    assert.deepEqual(stored, { status: 'connected', channel_id: 'chan-1', state_hash: null, authorization_url: null })
+    // The connection carries the channel as Channex answered the sign-in: inactive, its token valid, nothing mapped yet.
+    const stored = await db.prepare('SELECT status, channel_id, state_hash, authorization_url, is_active, token_invalid, rate_plans, checked_at = connected_at AS answered FROM channex_connections WHERE organization_id = ?').bind(ORG).first()
+    assert.deepEqual(stored, { status: 'connected', channel_id: 'chan-1', state_hash: null, authorization_url: null, is_active: 0, token_invalid: 0, rate_plans: '[]', answered: 1 })
     const status = await owner.status()
     assert.deepEqual(status.connections, [{ status: 'connected', connected_at: (await db.prepare('SELECT connected_at FROM channex_connections').first<{ connected_at: string }>())!.connected_at, listing_count: 0, channel_active: false, disconnect_error: null, channel_id: 'chan-1' }])
   } finally {

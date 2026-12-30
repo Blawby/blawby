@@ -1,13 +1,11 @@
 import { getTableColumns, type Table } from 'drizzle-orm'
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1'
-import * as schema from './schema'
 import { MAX_D1_BATCH_STATEMENTS } from './d1-limits'
 import { publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
 
 export * from './d1-limits'
 
-export type AppSchema = typeof schema
-export type AppDb = DrizzleD1Database<AppSchema> & { $client: D1Database }
+export type AppDb = DrizzleD1Database & { $client: D1Database }
 export type DbClient = AppDb | D1Database
 export type QueryResultRow = Record<string, unknown>
 
@@ -16,14 +14,15 @@ const databaseEvents = new WeakMap<D1Database, EventsEnv>()
 
 /** A request or Worker event owns this database binding's post-commit publications. */
 export function bindDatabaseEvents(db: D1Database | undefined, env: EventsEnv): void {
-  if (db) databaseEvents.set(db, { DB: db, EVENTS: env.EVENTS })
+  if (db) databaseEvents.set(db, { DB: db, EVENTS: env.EVENTS, waitUntil: env.waitUntil })
 }
 
+/** Every request has a client of its own, so it names no schema: Drizzle walks every table named here, for relational queries only Better Auth makes (`createAuth`). */
 export function createDb(client: D1Database): AppDb {
   const cached = dbCache.get(client)
   if (cached) return cached
 
-  const db = drizzle(client, { schema })
+  const db = drizzle(client)
   dbCache.set(client, db)
   return db
 }
@@ -98,6 +97,11 @@ export function prepareStatement(db: DbClient, query: string) {
 
 export type BatchQuery = { query: string; params?: unknown[]; event?: DomainEvent }
 
+/** A value a statement binds, or the SQL that reads it in the statement's batch, as SQL with its parameters. */
+export function bound(value: string | BatchQuery): { query: string; params: unknown[] } {
+  return typeof value === 'string' ? { query: '?', params: [value] } : { query: value.query, params: value.params ?? [] }
+}
+
 /**
  * Runs multiple writes as a single atomic D1 batch (all-or-nothing), unlike
  * sequential execute() calls, which have no transactional guarantee.
@@ -127,7 +131,7 @@ export async function executeBatch(
   return results
 }
 
-export { rawClient, schema }
+export { rawClient }
 
 /** Every column of a table under an alias, named so a merged statement can read them back. */
 export function tableColumnsSql(table: Table, alias: string): string {
@@ -135,33 +139,25 @@ export function tableColumnsSql(table: Table, alias: string): string {
 }
 
 /** The names a SELECT returns, read from its outermost select list. */
-function selectedColumnNames(query: string): string[] {
+export function selectedColumnNames(query: string): string[] {
   const items: string[] = []
   let depth = 0
-  let start = -1
   let item = -1
-  const word = (at: number, name: string) => query.slice(at, at + name.length).toUpperCase() === name
-    && !/\w/.test(query[at - 1] ?? ' ') && !/\w/.test(query[at + name.length] ?? ' ')
-  for (let at = 0; at < query.length; at++) {
-    const char = query[at]!
-    if (char === "'" || char === '"') {
-      at = query.indexOf(char, at + 1)
-      if (at < 0) throw new Error('Merged statement has an unterminated string')
-    } else if (char === '-' && query[at + 1] === '-') {
-      at = query.indexOf('\n', at)
-      if (at < 0) break
-    } else if (char === '(') depth++
-    else if (char === ')') depth--
-    else if (depth === 0 && start < 0 && word(at, 'SELECT')) {
-      start = at + 6
-      const first = start + query.slice(start).search(/\S/)
-      item = word(first, 'DISTINCT') ? first + 8 : start
-    } else if (depth === 0 && start >= 0 && (char === ',' || word(at, 'FROM'))) {
+  for (const { 0: token, index: at } of query.matchAll(/'[^']*'?|"[^"]*"?|--[^\n]*|[(),]|\bSELECT\b(?:\s+DISTINCT\b)?|\bFROM\b/gi)) {
+    if (token[0] === "'" || token[0] === '"') {
+      if (token.length === 1 || token.at(-1) !== token[0]) throw new Error('Merged statement has an unterminated string')
+    } else if (token === '(') depth++
+    else if (token === ')') depth--
+    else if (depth || token[0] === '-') continue
+    else if (/^S/i.test(token)) { if (item < 0) item = at + token.length }
+    else if (item >= 0) {
       items.push(query.slice(item, at).trim())
       item = at + 1
-      if (char !== ',') break
+      if (token !== ',') { item = -1; break }
     }
   }
+  // A select list with no FROM ends with the statement.
+  if (item >= 0) items.push(query.slice(item).trim())
   return items.map(expression => {
     const name = /\bAS\s+(\w+)$/i.exec(expression)?.[1] ?? /^(?:\w+\.)?(\w+)$/.exec(expression)?.[1]
     if (!name) throw new Error(`Merged statement column needs a name: ${expression}`)
@@ -169,30 +165,55 @@ function selectedColumnNames(query: string): string[] {
   })
 }
 
+/**
+ * A statement that reads `source` as the CTE `name`, merged into the statement's own leading WITH. A materialized CTE is read once; D1 otherwise
+ * plans its definition into every reference.
+ */
+export function withCte(name: string, source: BatchQuery, statement: BatchQuery, materialized = false): BatchQuery {
+  const query = statement.query.trimStart()
+  const cte = `${name} AS ${materialized ? 'MATERIALIZED ' : ''}(${source.query})`
+  return {
+    query: /^WITH\s/i.test(query) ? `WITH ${cte}, ${query.slice(5)}` : `WITH ${cte} ${query}`,
+    params: [...source.params ?? [], ...statement.params ?? []],
+  }
+}
+
 /** The set a merged statement selected once, as a table of `id`s its parts read. */
 export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
 
+/** A statement's rows as one JSON array, `rows`, in the statement's `order` where it names one: an aggregate has no order of its own. */
+export function rowsJson(statement: BatchQuery & { order?: string }): string {
+  return `SELECT json_group_array(json_object(${selectedColumnNames(statement.query).map(name => `'${name}', "${name}"`).join(', ')})${
+    statement.order ? ` ORDER BY ${statement.order}` : ''}) AS rows FROM (${statement.query})`
+}
+
 /**
- * Combine statements that share a selection. Each part returns a JSON array
- * that reads back as its result. Parts can read the IDs from the outer row
- * through MERGED_SET, or share row sets defined by top-level CTEs.
+ * Statements that read one set of rows, as one statement that selects the set
+ * once. D1 plans a CTE's definition again at every reference, so the set is
+ * read once into a JSON array and each part, a column of the one row, reads
+ * MERGED_SET. Each part's rows come back as a JSON array and read back as that
+ * part's result. `derived` are further CTEs after merged_set (`name AS ...`), for sets made from the first; those named in `beside` are
+ * one row each, read once beside merged_set, and a part reads a column of one (`name.ids`) as it reads merged_set's. Statements that share
+ * whole row sets rather than ids pass no `set`: each set is a `derived` CTE of rowsJson, named in `beside`.
  */
-export function mergeStatements(set: BatchQuery | { ctes: BatchQuery }, parts: BatchQuery[]) {
-  const ctes = 'ctes' in set ? set.ctes : {
-    query: `merged_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM (${set.query}))`,
-    params: set.params,
-  }
-  const from = 'ctes' in set ? '' : ' FROM merged_set'
-  const columns = parts.map((part, index) => `(SELECT json_group_array(json_object(${selectedColumnNames(part.query)
-    .map(name => `'${name}', "${name}"`).join(', ')})) FROM (${part.query})) AS part_${index}`)
+export function mergeStatements(set: BatchQuery & { context?: string; order?: string } | null, parts: Array<BatchQuery & { order?: string }>, derived: BatchQuery[] = [], beside: string[] = []) {
+  // Each row is a JSON array of its values, read back by the part's column names: an object per row repeats every name and costs D1 the time to build it.
+  const names = parts.map(part => selectedColumnNames(part.query))
+  const columns = parts.map((part, index) => `(SELECT json_group_array(json_array(${names[index]!.map(name => `"${name}"`).join(', ')})${
+    part.order ? ` ORDER BY ${part.order}` : ''}) AS rows FROM (${part.query})) AS part_${index}`)
+  // A correlated set carries the existing outer context into the parts without another CTE reference.
+  const rows = set && `SELECT json_group_array(id${set.order ? ` ORDER BY ${set.order}` : ''}) AS ids FROM (${set.query})`
+  const source = set?.context ? `SELECT ${set.context}.*, (${rows}) AS ids FROM ${set.context}` : rows
+  const ctes = [...(source ? [`merged_set AS MATERIALIZED (${source})`] : []), ...derived.map(cte => cte.query)]
   return {
     query: {
-      query: `WITH ${ctes.query} SELECT ${columns.join(', ')}${from}`,
-      params: [...ctes.params ?? [], ...parts.flatMap(part => part.params ?? [])],
+      query: `WITH ${ctes.join(', ')} SELECT ${columns.join(', ')} FROM ${[...(set ? ['merged_set'] : []), ...beside].join(', ')}`.replace(/^WITH {2}| FROM $/g, ''),
+      params: [...set?.params ?? [], ...derived.flatMap(cte => cte.params ?? []), ...parts.flatMap(part => part.params ?? [])],
     },
     read(result: D1Result): D1Result[] {
       const row = result.results[0] as Record<string, string>
-      return parts.map((_, index) => ({ ...result, results: JSON.parse(row[`part_${index}`]!) as unknown[] }))
+      return names.map((columns, index) => ({ ...result, results: (JSON.parse(row[`part_${index}`]!) as unknown[][])
+        .map(values => Object.fromEntries(columns.map((name, at) => [name, values[at]]))) }))
     },
   }
 }
@@ -210,3 +231,6 @@ export async function queryAllPages<T>(db: DbClient, sql: string, params: unknow
     if (page.length < pageSize) return rows
   }
 }
+
+/** A product that is still the business's: a removed home is kept only for the stays and conversations that name it, and reads everywhere else as an unknown id. */
+export const presentProductSql = (alias: string) => `${alias}.removed_at IS NULL`

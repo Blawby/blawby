@@ -1,4 +1,4 @@
-import { isValidTimezone, localDateAt, localPartsAt, assertCalendarDate, addLocalDays, localNow, formatTime, MINUTE_TIME_PATTERN, calendarDateSchema as dateSchema, minuteTimeSchema as timeSchema } from '../utils/timezone.ts'
+import { calendarDateOf, isValidTimezone, localPartsAt, assertCalendarDate, addLocalDays, localNow, formatTime, MINUTE_TIME_PATTERN, calendarDateSchema as dateSchema, minuteTimeSchema as timeSchema } from '../utils/timezone.ts'
 export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 export type WeekPoint = { day: number; hour: number; minute: number }
 export type WeeklyPeriod = { open: WeekPoint; close: WeekPoint } | { open: { day: 0; hour: 0; minute: 0 }; close?: never }
@@ -41,7 +41,7 @@ const weekMinute = (p: WeekPoint) => p.day * DAY + p.hour * 60 + p.minute
 export const toMinutes = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
 export const toTimeString = (minute: number): string => `${String(Math.floor(((minute % DAY) + DAY) % DAY / 60)).padStart(2, '0')}:${String(((minute % 60) + 60) % 60).padStart(2, '0')}`
 function rejectOverlap(intervals: HoursInterval[]): void {
-  const sorted = intervals.toSorted((a, b) => a.start - b.start)
+  const sorted = [...intervals].sort((a, b) => a.start - b.start)
   if (sorted.some((p, i) => i > 0 && p.start < sorted[i - 1]!.end)) throw new Error('Hours periods must not overlap')
 }
 export function parseOpeningHours(value: unknown): OpeningHours {
@@ -213,7 +213,7 @@ export function getDateIntervals(hours: OpeningHours, special: SpecialHours, dat
     if (!hours && !previous) return null
   }
   const merged: HoursInterval[] = []
-  for (const period of periods.toSorted((a, b) => a.start - b.start)) {
+  for (const period of [...periods].sort((a, b) => a.start - b.start)) {
     const end = nextReplacesSpill ? Math.min(DAY, period.end) : period.end
     const previous = merged.at(-1)
     if (previous && previous.end >= period.start) previous.end = Math.max(previous.end, end)
@@ -284,16 +284,35 @@ export function normalizeGoogleOpeningHours(periods: unknown): OpeningHours {
   }) })
 }
 
-export function locationAllowsBooking(session: { starts_at: string; ends_at: string }, location: { timezone: string | null; status: string; opening_hours: string | null; special_hours: string | null }): boolean {
-  if (location.status !== 'active' || !location.timezone || !isValidTimezone(location.timezone)) return false
-  const starts = new Date(session.starts_at), ends = new Date(session.ends_at)
-  const date = localDateAt(starts, location.timezone)
-  const endDate = localDateAt(ends, location.timezone)
-  const intervals = getDateIntervals(parseOpeningHours(location.opening_hours ? JSON.parse(location.opening_hours) : null), parseSpecialHours(location.special_hours ? JSON.parse(location.special_hours) : null), date)
-  // Unknown opening hours do not override an explicitly scheduled session.
-  if (intervals === null) return true
-  const start = localPartsAt(starts, location.timezone), end = localPartsAt(ends, location.timezone)
-  const firstMinute = start.hour * 60 + start.minute
-  const lastMinute = end.hour * 60 + end.minute + (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 60000
-  return intervals.some(interval => firstMinute >= interval.start && lastMinute <= interval.end)
+/**
+ * Whether a location takes a booking over a session's times: the check reads the location's hours once, and is asked of every session a
+ * read holds there. A location that is closed or has no valid timezone takes none.
+ */
+export function bookingHours(location: { timezone: string | null; status: string; opening_hours: string | null; special_hours: string | null }): (session: { starts_at: string; ends_at: string }) => boolean {
+  const timezone = location.timezone
+  if (location.status !== 'active' || !timezone || !isValidTimezone(timezone)) return () => false
+  const hours = parseOpeningHours(location.opening_hours ? JSON.parse(location.opening_hours) : null)
+  const special = parseSpecialHours(location.special_hours ? JSON.parse(location.special_hours) : null)
+  const times = new Map<string, { date: string; minute: number }>()
+  const dates = new Map<string, HoursInterval[] | null>()
+  const local = (instant: string) => {
+    const saved = times.get(instant)
+    if (saved) return saved
+    const parts = localPartsAt(new Date(instant), timezone)
+    const time = { date: calendarDateOf(parts), minute: parts.hour * 60 + parts.minute }
+    times.set(instant, time)
+    return time
+  }
+  return (session) => {
+    const start = local(session.starts_at), end = local(session.ends_at)
+    let intervals = dates.get(start.date)
+    if (intervals === undefined) {
+      intervals = getDateIntervals(hours, special, start.date)
+      dates.set(start.date, intervals)
+    }
+    // Unknown opening hours do not override an explicitly scheduled session.
+    if (intervals === null) return true
+    const lastMinute = end.minute + (Date.parse(`${end.date}T00:00:00Z`) - Date.parse(`${start.date}T00:00:00Z`)) / 60000
+    return intervals.some(interval => start.minute >= interval.start && lastMinute <= interval.end)
+  }
 }

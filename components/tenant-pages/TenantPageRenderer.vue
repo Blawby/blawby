@@ -158,7 +158,7 @@ function bandOf(block: TenantPageBlock) {
   if (block.type === 'callout') return undefined
   return block.data.tone === 'light' ? 'tenant-band-light' : block.data.tone === 'dark' ? 'tenant-band-dark' : undefined
 }
-import { isInternalRoute } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
@@ -176,7 +176,7 @@ function presentationOf(block: TenantPageBlock): Component | null {
   return tenantPageBlockPresentation(site.value, block.type)
 }
 const { t, localePath } = useI18n()
-function route(url: string) { return isInternalRoute(url) ? localePath(url) : url }
+function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 /**
  * The page's blocks in runs: a hero section — the first hero through the next
  * divider, with no other hero between — and the single blocks around it.

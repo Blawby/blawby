@@ -1,8 +1,9 @@
 import type { NotificationFact, NotificationMessage } from './messages'
 import type { ProductKind } from '~/shared/product-details'
-import { platformLocale } from '~/shared/platform-locales'
+import { platformLocale, platformText } from '~/shared/platform-locales'
 import { formatPhone } from '~/utils/phone'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
+import { bookedPolicyTerms, type StayBookedPolicy } from '~/shared/stay-cancellation'
 import { subjectExcerpt } from './events'
 
 /**
@@ -52,6 +53,22 @@ export function verifyEmailMessage(input: { verificationUrl: string }): Notifica
   }
 }
 
+export function signInCodeMessage(input: { otp: string; locale: string; recovery: boolean }): NotificationMessage {
+  const text = (key: string) => platformText(input.locale, `cms.${key}`)
+  const reason = text(input.recovery ? 'notification_code_reason' : 'invitation_code_reason')
+  return {
+    subject: text('invitation_code_subject'),
+    title: text('verification_code'),
+    preheader: reason,
+    hero: null,
+    intro: input.otp,
+    facts: [],
+    emailPurpose: 'transactional',
+    emailReason: reason,
+    category: 'account_security',
+  }
+}
+
 export function resetPasswordMessage(input: { resetUrl: string }): NotificationMessage {
   return {
     subject: 'Reset your Blawby password',
@@ -77,20 +94,20 @@ export function resetPasswordMessage(input: { resetUrl: string }): NotificationM
 export function organizationInviteMessage(input: {
   organizationName: string
   inviterName: string
-  role: string
+  roleLabel: string
   inviteUrl: string
   /** When the invitation stops working, as the invitee reads it. */
   expires: string
 }): NotificationMessage {
   return {
-    subject: `${input.inviterName} invited you to join ${input.organizationName} on Blawby as ${input.role} · accept by ${input.expires}`,
+    subject: `${input.inviterName} invited you to join ${input.organizationName} on Blawby as ${input.roleLabel} · accept by ${input.expires}`,
     title: `You're invited to ${input.organizationName}`,
     preheader: `${input.inviterName} invited you to join ${input.organizationName} on Blawby. The invitation expires ${input.expires}.`,
     hero: null,
     facts: facts(
       fact('invitedBy', 'Invited by', input.inviterName),
       fact('organization', 'Organization', input.organizationName),
-      fact('role', 'Role', input.role),
+      fact('role', 'Role', input.roleLabel),
       fact('expires', 'Expires', input.expires),
     ),
     primaryAction: { url: input.inviteUrl, label: 'Accept invitation' },
@@ -163,7 +180,7 @@ function contactSection(input: GuestBookingInput) {
 /**
  * The guest's own word for what they booked, in their language: a table is a
  * reservation, anything else a booking. The caller reads it from the booking's
- * presentation (utils/booking-presentation), never from the vertical alone.
+ * presentation (server/utils/booking-presentation), never from the vertical alone.
  */
 export type GuestBookingWording = 'booking' | 'reservation' | 'stay'
 
@@ -204,6 +221,7 @@ export interface GuestStayInput {
   nights: string
   guests: string
   total: string
+  cancellation_policy?: StayBookedPolicy | null
   checkInInstructions: string | null
   contactPhone: string | null
   contactEmail: string | null
@@ -231,6 +249,7 @@ export function guestStayConfirmedMessage(input: GuestStayInput): NotificationMe
       fact('nights', labels['stay.nights']!, input.nights),
       fact('partySize', labels['stay.guests']!, input.guests),
       fact('total', labels['payment.paid']!, input.total),
+      fact('rate', labels['stay.cancellation_policy']!, input.cancellation_policy === 'non_refundable' ? bookedPolicyTerms(input.cancellation_policy, 'guest', locale.locale).label : null),
     ),
     primaryAction: input.receiptUrl ? { url: input.receiptUrl, label: labels['stay.arrival_guide']! } : manageAction(input),
     secondaryAction: input.receiptUrl ? manageAction(input) : undefined,

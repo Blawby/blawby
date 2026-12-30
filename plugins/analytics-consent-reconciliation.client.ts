@@ -1,4 +1,4 @@
-import { reconcileAnalyticsConsent } from '~/composables/useAnalyticsConsentReconciliation'
+import { reconcileAnalyticsConsent } from '~/shared/zaraz-consent-mode'
 
 export default defineNuxtPlugin((nuxtApp) => {
   document.addEventListener('zarazConsentChoicesUpdated', () => {

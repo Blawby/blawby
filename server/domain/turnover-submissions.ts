@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { d1JsonStringSet, queryAll, type DbClient } from '~/server/db'
 import { conversationMemberSql } from '~/server/domain/conversations'
 import { scopeSql, type TaskViewer } from '~/server/domain/tasks'
-import { submissionView, submittedReferencePhotos } from '~/server/domain/turnover-checklists'
+import { referenceAssetsSql, submissionView, submittedReferencePhotos } from '~/server/domain/turnover-checklists'
 import { messagePhotoRowsSql, groupMessagePhotos, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
 import { addLocalDays, localDateAt } from '~/utils/timezone'
 import type { ChecklistPhoto, ChecklistSubmissionView } from '~/shared/turnover-checklist'
@@ -35,7 +35,7 @@ function fail(statusCode: number, code: string, message: string, field?: string)
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const MAX_DAYS = 93
 
-type Row = { task_id: string; product_id: string; timezone: string; closed_at: string; closed_by: string | null; message_id: string; conversation_id: string; payload_json: string; home: string; photo_rows: string }
+type Row = { task_id: string; product_id: string; timezone: string; closed_at: string; closed_by: string | null; message_id: string; conversation_id: string; payload_json: string; home: string; photo_rows: string; reference_assets: string | null }
 
 async function readSubmissions(db: DbClient, viewer: TaskViewer, where: { sql: string; params: unknown[] }): Promise<Array<TurnoverSubmission & { timezone: string }>> {
   const scope = scopeSql(viewer)
@@ -43,7 +43,8 @@ async function readSubmissions(db: DbClient, viewer: TaskViewer, where: { sql: s
   const rows = await queryAll<Row>(db, `SELECT t.id AS task_id, t.product_id, t.timezone, t.closed_at, u.name AS closed_by,
       m.id AS message_id, m.conversation_id, m.payload_json, COALESCE(sc.internal_name, p.name) AS home,
       (SELECT json_group_array(json_object('owner_id', ph.owner_id, 'id', ph.id, 'kind', ph.kind, 'provider', ph.provider, 'cloudflare_image_id', ph.cloudflare_image_id,
-        'public_url', ph.public_url, 'thumbnail_url', ph.thumbnail_url, 'alt_text', ph.alt_text, 'width', ph.width, 'height', ph.height)) FROM (${photos}) ph) AS photo_rows
+        'public_url', ph.public_url, 'thumbnail_url', ph.thumbnail_url, 'alt_text', ph.alt_text, 'width', ph.width, 'height', ph.height)) FROM (${photos}) ph) AS photo_rows,
+      ${referenceAssetsSql('m')} AS reference_assets
     FROM tasks t
     JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
     JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id AND c.kind = 'team'
@@ -56,7 +57,7 @@ async function readSubmissions(db: DbClient, viewer: TaskViewer, where: { sql: s
     ORDER BY t.closed_at, t.id`, [viewer.principal.organizationId, viewer.principal.userId, ...where.params, ...scope.params])
   const env = viewer.principal.env
   const payloads = rows.map(row => JSON.parse(row.payload_json) as Record<string, unknown>)
-  const references = await submittedReferencePhotos(db, env, viewer.principal.organizationId, payloads.map(payload => payload.checklist))
+  const references = await submittedReferencePhotos(env, rows.map(row => row.reference_assets))
   return await Promise.all(rows.map(async (row, index) => {
     const payload = payloads[index]!
     const photos = (await groupMessagePhotos(env, JSON.parse(row.photo_rows) as MessagePhotoRow[])).get(row.message_id) ?? []

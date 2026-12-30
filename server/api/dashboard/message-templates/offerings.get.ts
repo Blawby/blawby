@@ -1,36 +1,28 @@
 import { defineHandler } from 'nitro'
 import { jsonResponse } from '~/server/utils/api-response'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { memberAccessPrincipal } from '~/server/utils/member-access'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
-import { scheduleVocabulary } from '~/utils/message-schedule-presentation'
-import { SCHEDULE_LIMITS, type GuestMessageSchedule } from '~/server/domain/guest-message-schedule'
-import { listMessageOfferings } from '~/server/domain/guest-messaging'
+import { messageOfferingsQuery, readMessageOfferings, storedMessageDaysQuery, type MessageOfferingRow } from '~/server/domain/guest-messaging'
+import { SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
+import { scheduleChoices } from '~/server/utils/message-schedule-presentation'
+import { applicationLocale } from '~/server/utils/localization'
 
-// The homes and bookable products (tables included) an automatic message can name.
+type Offset = { value: number; label: string }
+
+/** What an automatic message can name and when it can be sent, for the native apps' own editor. */
 export default defineHandler(async (event) => {
-  const { db, env, organization } = await getDashboardMemberContext(event, {})
+  const { env, organization, rows: [offered, held] } = await readDashboardMemberResources(event, undefined, [messageOfferingsQuery({ sql: BATCH_VIEWER.organization }), storedMessageDaysQuery(BATCH_VIEWER.organization)])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const words = scheduleVocabulary(organization.vertical)
-  const triggers: Array<{ id: GuestMessageSchedule['trigger']; label: string }> = [
-    { id: 'booking_received', label: `5 minutes after ${words.received}` },
-    { id: 'check_in', label: words.start_label },
-    { id: 'check_out', label: words.end_label },
-  ]
-  const offsets = (unit: 'day' | 'hour', maximum: number, zero: string) =>
-    Array.from({ length: 2 * maximum + 1 }, (_, index) => {
-      const value = index - maximum
-      const amount = Math.abs(value)
-      return { value, label: value === 0 ? zero : `${amount} ${unit}${amount === 1 ? '' : 's'} ${value < 0 ? 'before' : 'after'}` }
-    })
+  const choices = scheduleChoices(organization.vertical, applicationLocale(event))
+  const [days, hours] = [choices.days, choices.hours].map(offsets => offsets.map(({ value, label }) => ({ value, label }))) as [Offset[], Offset[]]
+  // The editor counts a day at the booking's own time in hours, so a stored one past the hours on offer is named as days.
+  const stored = (held!.results as Array<{ days: number }>).map(row => row.days)
+  const whole = days.filter(day => stored.includes(day.value)).map(day => ({ ...day, value: day.value * 24 }))
   return jsonResponse({
-    ...await listMessageOfferings(db, access),
-    triggers,
-    // What a message's "applies to" list holds here: Homes, Tables and experiences, Consultations.
-    scope_label: words.scope,
-    can_manage: access.manage,
-    offset_days: offsets('day', SCHEDULE_LIMITS.days, 'On the day'),
-    offset_hours: offsets('hour', SCHEDULE_LIMITS.hours, 'At the event'),
-    max_offerings: SCHEDULE_LIMITS.offerings,
+    ...readMessageOfferings(offered!.results as MessageOfferingRow[]),
+    // The editor names each moment once; a new message follows a booking by five minutes.
+    triggers: (['booking_received', 'check_in', 'check_out'] as const).map(id => ({ id, label: choices.triggers.find(trigger => trigger.value === id)!.label })),
+    scope_label: choices.scope, can_manage: access.manage, offset_days: days, offset_hours: [...whole, ...hours].sort((a, b) => a.value - b.value), max_offerings: SCHEDULE_LIMITS.offerings,
   })
 })

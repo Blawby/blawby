@@ -1,5 +1,5 @@
-import { useMemoize } from '@vueuse/core'
-import { platformText } from '~/shared/platform-locales'
+import { memoize } from './memoize'
+import { platformText } from './platform-locales.ts'
 /**
  * The fixed vocabularies a place to stay is described in: what kind of place
  * it is, what it offers, how it cancels, how guests get in and what they do
@@ -19,21 +19,21 @@ export function parseStayMapSharing(value: unknown): StayMapSharing {
 }
 
 /** The privacy of the accommodation offered, independently of its building type. */
-export const stayListingTypes = useMemoize((locale: string = 'en') => ({
+export const stayListingTypes = memoize((locale: string = 'en') => ({
   entire_place: { label: platformText(locale, 'cms_metadata.registry.entire_place_d19187'), description: platformText(locale, 'cms_metadata.registry.guests_have_the_whole_property_to_themselves_4d479e'), schemaType: 'EntirePlace' },
   private_room: { label: platformText(locale, 'cms_metadata.registry.room_911ea8'), description: platformText(locale, 'cms_metadata.registry.guests_have_a_private_room_and_may_share_other_areas_be215d'), schemaType: 'PrivateRoom' },
   shared_room: { label: platformText(locale, 'cms_metadata.registry.shared_room_cf4e87'), description: platformText(locale, 'cms_metadata.registry.guests_share_the_sleeping_area_with_other_people_6ce5ec'), schemaType: 'SharedRoom' },
 } as const), { getKey: (locale: string = 'en') => locale })
 export type StayListingType = keyof ReturnType<typeof stayListingTypes>
 
-export const stayPropertySizeUnits = useMemoize((locale: string = 'en') => ({
+export const stayPropertySizeUnits = memoize((locale: string = 'en') => ({
   square_meters: { label: platformText(locale, 'cms_metadata.registry.square_meters_b13197'), symbol: 'm²' },
   square_feet: { label: platformText(locale, 'cms_metadata.registry.square_feet_b07a07'), symbol: 'sq ft' },
 } as const), { getKey: (locale: string = 'en') => locale })
 export type StayPropertySizeUnit = keyof ReturnType<typeof stayPropertySizeUnits>
 
 /** Airbnb's property types ("Which is most like your place?"), with Airbnb's description of each. */
-export const stayPropertyTypes = useMemoize((locale: string = 'en') => ({
+export const stayPropertyTypes = memoize((locale: string = 'en') => ({
   apartment: { icon: 'i-lucide-building-2', label: platformText(locale, 'cms_metadata.registry.rental_unit_2e5a36'), description: platformText(locale, 'cms_metadata.registry.a_rented_place_within_a_multi_unit_residential_building_or_complex_71195f') },
   condominium: { icon: 'i-lucide-building', label: platformText(locale, 'cms_metadata.registry.condo_edb9d1'), description: platformText(locale, 'cms_metadata.registry.a_place_within_a_multi_unit_building_or_complex_owned_by_the_0818dd') },
   serviced_apartment: { icon: 'i-lucide-concierge-bell', label: platformText(locale, 'cms_metadata.registry.serviced_apartment_664efd'), description: platformText(locale, 'cms_metadata.registry.an_apartment_with_hotel_like_amenities_serviced_by_a_professional_management_company_8b0cf7') },
@@ -89,7 +89,7 @@ export const stayPropertyTypes = useMemoize((locale: string = 'en') => ({
 export type StayPropertyType = keyof ReturnType<typeof stayPropertyTypes>
 
 /** Airbnb's property groups and the types each offers; a type can sit in several groups. */
-export const stayPropertyTypeGroups = useMemoize((locale: string = 'en') => ({
+export const stayPropertyTypeGroups = memoize((locale: string = 'en') => ({
   apartments: { icon: 'i-lucide-building-2', label: platformText(locale, 'cms_metadata.registry.apartment_3fc028'), types: ['apartment', 'condominium', 'serviced_apartment', 'loft'] },
   houses: { icon: 'i-lucide-house', label: platformText(locale, 'cms_metadata.registry.house_2526c6'), types: ['house', 'townhouse', 'bungalow', 'cabin', 'chalet', 'earthhouse', 'hut', 'lighthouse', 'villa', 'dome', 'cottage', 'farmstay', 'houseboat', 'tiny_house'] },
   secondary_units: { icon: 'i-lucide-house-plus', label: platformText(locale, 'cms_metadata.registry.secondary_unit_2def50'), types: ['guesthouse', 'private_suite', 'farmstay'] },
@@ -112,40 +112,46 @@ export function isStayPropertyType(group: unknown, type: unknown): group is Stay
 /**
  * Airbnb's cancellation policies for stays shorter than 28 nights, in Airbnb's
  * words: the summary, the two terms and the partial-refund detail its listing
- * editor shows. Strict is Airbnb's invitation-only policy, worded as its Help
- * Center states it.
+ * editor shows the host, and the summary and detail a guest reads addressed to
+ * them. Strict is Airbnb's invitation-only policy, worded as its Help Center
+ * states it.
  */
-export const stayCancellationPolicies = useMemoize((locale: string = 'en') => ({
+export const stayCancellationPolicies = memoize((locale: string = 'en') => ({
   flexible: {
     label: platformText(locale, 'cms.flexible'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_full_refund_if_they_cancel_up_to_a_day_9689f3'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_at_least_1_day_before_check_in'), platformText(locale, 'cms_metadata.stay.partial_refund_within_1_day_of_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_within_1_day_of_check_in_will_be_charged_for_1_night_if_guests_cancel_during_their'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_full_refund_if_you_cancel_up_to_a_day_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_within_1_day_of_check_in_you_are_charged_for_1_night') },
   },
   moderate: {
     label: platformText(locale, 'cms_metadata.registry.moderate_5c42af'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_full_refund_if_they_cancel_up_to_5_days_bd621f'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_at_least_5_days_before_check_in'), platformText(locale, 'cms_metadata.stay.partial_refund_within_5_days_of_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_within_5_days_of_check_in_or_during_their_trip_will_be_charged_1_extra_night_and_r'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_full_refund_if_you_cancel_up_to_5_days_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_within_5_days_of_check_in_or_during_your_trip') },
   },
   limited: {
     label: platformText(locale, 'cms_metadata.registry.limited_e5125d'), summary: platformText(locale, 'cms_metadata.registry.full_refund_at_least_14_days_before_check_in_3618c8'),
     terms: [platformText(locale, 'cms_metadata.registry.full_refund_at_least_14_days_before_check_in_3618c8'), platformText(locale, 'cms_metadata.stay.partial_refund_7_14_days_before_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_7_14_days_before_check_in_get_50_back_after_that_their_trip_is_non_refundable'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.full_refund_at_least_14_days_before_check_in_3618c8'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_7_14_days_before_check_in_you_get_50_back') },
   },
   firm: {
     label: platformText(locale, 'cms_metadata.registry.firm_cf2643'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_full_refund_if_they_cancel_up_to_30_days_2e743d'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_at_least_30_days_before_check_in'), platformText(locale, 'cms_metadata.stay.partial_refund_7_30_days_before_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_7_30_days_before_check_in_get_50_back_after_that_their_trip_is_non_refundable'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_full_refund_if_you_cancel_up_to_30_days_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_7_30_days_before_check_in_you_get_50_back') },
   },
   strict: {
     label: platformText(locale, 'cms_metadata.registry.strict_2e1a4c'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_50_refund_if_they_cancel_at_least_7_days_378f33'),
     terms: [platformText(locale, 'cms_metadata.stay.50_refund_at_least_7_days_before_check_in'), platformText(locale, 'cms_metadata.stay.no_refund_within_7_days_of_check_in')],
     detail: platformText(locale, 'cms_metadata.stay.guests_who_cancel_at_least_7_days_before_check_in_get_50_back_after_that_their_trip_is_non_refundabl'),
+    guest: { summary: platformText(locale, 'cms_metadata.registry.get_a_50_refund_if_you_cancel_at_least_7_days_before_check_in'), detail: platformText(locale, 'cms_metadata.stay.if_you_cancel_at_least_7_days_before_check_in_you_get_50_back') },
   },
-} as const satisfies Record<string, { label: string; summary: string; terms: readonly string[]; detail: string }>), { getKey: (locale: string = 'en') => locale })
+} as const satisfies Record<string, { label: string; summary: string; terms: readonly string[]; detail: string; guest: { summary: string; detail: string } }>), { getKey: (locale: string = 'en') => locale })
 export type StayCancellationPolicy = keyof ReturnType<typeof stayCancellationPolicies>
 
 /** Airbnb's cancellation policies for stays of 28 nights or more, in Airbnb's words. */
-export const stayLongTermCancellationPolicies = useMemoize((locale: string = 'en') => ({
+export const stayLongTermCancellationPolicies = memoize((locale: string = 'en') => ({
   firm: {
     label: platformText(locale, 'cms_metadata.registry.firm_long_term_337a45'), summary: platformText(locale, 'cms_metadata.registry.full_refund_up_to_30_days_before_check_in_after_that_the_0cd490'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_up_to_30_days_before_check_in'), platformText(locale, 'cms_metadata.stay.after_that_the_first_30_days_of_the_stay_are_non_refundable')],
@@ -156,6 +162,19 @@ export const stayLongTermCancellationPolicies = useMemoize((locale: string = 'en
   },
 } as const satisfies Record<string, { label: string; summary: string; terms: readonly string[] }>), { getKey: (locale: string = 'en') => locale })
 export type StayLongTermCancellationPolicy = keyof ReturnType<typeof stayLongTermCancellationPolicies>
+
+/** The additional rate a host can offer for stays under 28 nights. */
+export const stayAdditionalCancellationOptions = memoize((locale: string = 'en') => ({
+  none: { label: platformText(locale, 'cms.none'), description: platformText(locale, 'cms.don_t_offer_an_additional_policy_option') },
+  non_refundable: { label: platformText(locale, 'cms.non_refundable'), description: [platformText(locale, 'cms.non_refundable_rate_discount'), platformText(locale, 'cms.non_refundable_rate_terms')].join(' ') },
+} as const), { getKey: (locale: string = 'en') => locale })
+
+/** The terms a guest books under when they choose the non-refundable rate. */
+export const stayNonRefundableTerms = memoize((locale: string = 'en') => ({
+  label: platformText(locale, 'cms.non_refundable'), summary: platformText(locale, 'cms.non_refundable_rate_terms'),
+  terms: [platformText(locale, 'cms.non_refundable_rate_terms')],
+  guest: { summary: platformText(locale, 'cms.non_refundable_rate_terms_for_you') },
+}), { getKey: (locale: string = 'en') => locale })
 
 /**
  * What Airbnb gives a new listing until the host chooses: Flexible and Firm
@@ -180,7 +199,7 @@ export const AIRBNB_LONG_TERM_CANCELLATION_IDS = {
 } as const satisfies Record<StayLongTermCancellationPolicy, string>
 
 /** How guests get in (Airbnb's check-in method cards), with the SF Symbol the app shows. */
-export const stayCheckInMethods = useMemoize((locale: string = 'en') => ({
+export const stayCheckInMethods = memoize((locale: string = 'en') => ({
   smart_lock: { label: platformText(locale, 'cms_metadata.registry.smart_lock_34b32e'), description: platformText(locale, 'cms_metadata.registry.guests_unlock_the_door_with_an_app_or_a_code_822164'), icon: 'i-lucide-smartphone', symbol: 'lock.iphone' },
   keypad: { label: platformText(locale, 'cms_metadata.registry.keypad_d8bd27'), description: platformText(locale, 'cms_metadata.registry.guests_enter_a_code_on_a_keypad_645fc5'), icon: 'i-lucide-grid-3x3', symbol: 'circle.grid.3x3' },
   lockbox: { label: platformText(locale, 'cms_metadata.registry.lockbox_d4e3a6'), description: platformText(locale, 'cms_metadata.registry.guests_collect_a_key_from_a_lockbox_6c4c4d'), icon: 'i-lucide-vault', symbol: 'lock.square' },
@@ -191,7 +210,7 @@ export const stayCheckInMethods = useMemoize((locale: string = 'en') => ({
 export type StayCheckInMethod = keyof ReturnType<typeof stayCheckInMethods>
 
 /** What guests are asked to do before they leave (Airbnb's checkout instructions), with the SF Symbol the app shows. */
-export const stayCheckoutTasks = useMemoize((locale: string = 'en') => ({
+export const stayCheckoutTasks = memoize((locale: string = 'en') => ({
   gather_towels: { label: platformText(locale, 'cms_metadata.registry.gather_used_towels_251e17'), icon: 'i-blawby-towels', symbol: 'basket' },
   throw_trash: { label: platformText(locale, 'cms_metadata.registry.throw_trash_away_75cfad'), icon: 'i-lucide-trash-2', symbol: 'trash' },
   turn_off: { label: platformText(locale, 'cms_metadata.registry.turn_things_off_939a2a'), icon: 'i-lucide-power', symbol: 'power' },
@@ -202,7 +221,7 @@ export const stayCheckoutTasks = useMemoize((locale: string = 'en') => ({
 export type StayCheckoutTask = keyof ReturnType<typeof stayCheckoutTasks>
 
 /** Every amenity Airbnb's editor offers, by Airbnb's code, with web and native glyphs for the same meaning. */
-export const stayAmenities = useMemoize((locale: string = 'en') => ({
+export const stayAmenities = memoize((locale: string = 'en') => ({
   ac: { icon: 'i-lucide-snowflake', label: platformText(locale, 'cms_metadata.registry.air_conditioning_312860'), description: platformText(locale, 'cms_metadata.registry.a_system_for_cooling_the_indoor_space_783807'), symbol: 'snowflake' },
   dryer: { icon: 'i-blawby-dryer', label: platformText(locale, 'cms_metadata.registry.dryer_0a5e40'), description: platformText(locale, 'cms_metadata.registry.a_machine_for_drying_laundry_c05fc6'), symbol: 'dryer' },
   essentials: { icon: 'i-lucide-towel-rack', label: platformText(locale, 'cms_metadata.registry.essentials_98d94f'), description: platformText(locale, 'cms_metadata.registry.basic_supplies_such_as_towels_bed_linens_soap_and_toilet_paper_ae577f'), symbol: 'shippingbox' },
@@ -279,7 +298,7 @@ export const stayAmenities = useMemoize((locale: string = 'en') => ({
   baking_sheet: { icon: 'i-lucide-rectangle-horizontal', label: platformText(locale, 'cms_metadata.registry.baking_sheet_77f772'), description: platformText(locale, 'cms_metadata.registry.a_tray_for_baking_food_in_the_oven_fa1765'), symbol: 'square.grid.3x3' },
   barbeque_utensils: { icon: 'i-lucide-utensils', label: platformText(locale, 'cms_metadata.registry.barbecue_utensils_402d49'), description: platformText(locale, 'cms_metadata.registry.tools_for_cooking_on_a_barbecue_878927'), symbol: 'fork.knife' },
   bread_maker: { icon: 'i-lucide-croissant', label: platformText(locale, 'cms_metadata.registry.bread_maker_dd2f90'), description: platformText(locale, 'cms_metadata.registry.an_appliance_for_making_bread_34c206'), symbol: 'birthday.cake' },
-  blender: { icon: 'i-lucide-blender', label: platformText(locale, 'cms_metadata.registry.blender_f333db'), description: platformText(locale, 'cms_metadata.registry.an_appliance_for_blending_food_and_drinks_c4aa21'), symbol: 'cup.and.heat.waves' },
+  blender: { icon: 'i-lucide-cup-soda', label: platformText(locale, 'cms_metadata.registry.blender_f333db'), description: platformText(locale, 'cms_metadata.registry.an_appliance_for_blending_food_and_drinks_c4aa21'), symbol: 'cup.and.heat.waves' },
   coffee: { icon: 'i-lucide-coffee', label: platformText(locale, 'cms_metadata.registry.coffee_b0e1f0'), description: platformText(locale, 'cms_metadata.registry.coffee_for_guests_to_prepare_2819b1'), symbol: 'cup.and.saucer.fill' },
   coffee_maker: { icon: 'i-lucide-coffee', label: platformText(locale, 'cms_metadata.registry.coffee_maker_3e2b8d'), description: platformText(locale, 'cms_metadata.registry.equipment_for_brewing_coffee_95526b'), symbol: 'cup.and.saucer' },
   cooking_basics: { icon: 'i-lucide-cooking-pot', label: platformText(locale, 'cms_metadata.registry.cooking_basics_b7b41a'), description: platformText(locale, 'cms_metadata.registry.basic_equipment_and_supplies_for_cooking_4ae336'), symbol: 'frying.pan' },
@@ -298,7 +317,7 @@ export const stayAmenities = useMemoize((locale: string = 'en') => ({
   toaster: { icon: 'i-blawby-toaster', label: platformText(locale, 'cms_metadata.registry.toaster_8a56e5'), description: platformText(locale, 'cms_metadata.registry.an_appliance_for_toasting_bread_6b79c9'), symbol: 'rectangle.split.2x1' },
   trash_compacter: { icon: 'i-lucide-trash-2', label: platformText(locale, 'cms_metadata.registry.trash_compactor_6d320d'), description: platformText(locale, 'cms_metadata.registry.an_appliance_for_compressing_household_waste_f26dac'), symbol: 'trash' },
   wine_glasses: { icon: 'i-lucide-wine', label: platformText(locale, 'cms_metadata.registry.wine_glasses_fb9b5e'), description: platformText(locale, 'cms_metadata.registry.glasses_intended_for_serving_wine_7adfcf'), symbol: 'wineglass' },
-  beach_access: { icon: 'i-lucide-parasol', label: platformText(locale, 'cms_metadata.registry.beach_access_33b2f5'), description: platformText(locale, 'cms_metadata.registry.access_to_a_beach_from_the_property_7b5e15'), symbol: 'beach.umbrella' },
+  beach_access: { icon: 'i-lucide-tree-palm', label: platformText(locale, 'cms_metadata.registry.beach_access_33b2f5'), description: platformText(locale, 'cms_metadata.registry.access_to_a_beach_from_the_property_7b5e15'), symbol: 'beach.umbrella' },
   lake_access: { icon: 'i-lucide-waves', label: platformText(locale, 'cms_metadata.registry.lake_access_ca0a2c'), description: platformText(locale, 'cms_metadata.registry.access_to_a_lake_from_the_property_e2c47a'), symbol: 'water.waves' },
   laundromat_nearby: { icon: 'i-lucide-washing-machine', label: platformText(locale, 'cms_metadata.registry.laundromat_nearby_bafd20'), description: platformText(locale, 'cms_metadata.registry.a_laundromat_near_the_property_0296e9'), symbol: 'washer.fill' },
   private_entrance: { icon: 'i-lucide-door-open', label: platformText(locale, 'cms_metadata.registry.private_entrance_f976bd'), description: platformText(locale, 'cms_metadata.registry.an_entrance_for_the_space_that_guests_are_booking_8452df'), symbol: 'door.left.hand.open' },
@@ -307,7 +326,7 @@ export const stayAmenities = useMemoize((locale: string = 'en') => ({
   waterfront: { icon: 'i-lucide-waves', label: platformText(locale, 'cms_metadata.registry.waterfront_e0a09f'), description: platformText(locale, 'cms_metadata.registry.a_property_located_alongside_a_body_of_water_e29e99'), symbol: 'water.waves.and.arrow.trianglehead.up' },
   garden_or_backyard: { icon: 'i-lucide-trees', label: platformText(locale, 'stay.photo_room_types.backyard'), description: platformText(locale, 'cms_metadata.registry.an_outdoor_garden_or_backyard_fb2c3f'), symbol: 'tree' },
   bbq_area: { icon: 'i-blawby-barbecue', label: platformText(locale, 'cms_metadata.registry.bbq_grill_2c7825'), description: platformText(locale, 'cms_metadata.registry.a_grill_for_cooking_outdoors_e70644'), symbol: 'flame.fill' },
-  beach_essentials: { icon: 'i-lucide-parasol', label: platformText(locale, 'cms_metadata.registry.beach_essentials_ba1775'), description: platformText(locale, 'cms_metadata.registry.supplies_for_a_visit_to_the_beach_7a5d78'), symbol: 'sun.max' },
+  beach_essentials: { icon: 'i-lucide-umbrella', label: platformText(locale, 'cms_metadata.registry.beach_essentials_ba1775'), description: platformText(locale, 'cms_metadata.registry.supplies_for_a_visit_to_the_beach_7a5d78'), symbol: 'sun.max' },
   bicycle: { icon: 'i-lucide-bike', label: platformText(locale, 'cms_metadata.registry.bikes_43a363'), description: platformText(locale, 'cms_metadata.registry.bicycles_for_guests_to_use_11ad3a'), symbol: 'bicycle' },
   boat_slip: { icon: 'i-lucide-anchor', label: platformText(locale, 'cms_metadata.registry.boat_slip_88af11'), description: platformText(locale, 'cms_metadata.registry.a_place_for_mooring_a_boat_448e62'), symbol: 'ferry' },
   fire_pit: { icon: 'i-lucide-flame-kindling', label: platformText(locale, 'cms_metadata.registry.fire_pit_e6a926'), description: platformText(locale, 'cms_metadata.registry.an_outdoor_area_for_a_contained_fire_0b2bfa'), symbol: 'fireplace.fill' },
@@ -319,7 +338,7 @@ export const stayAmenities = useMemoize((locale: string = 'en') => ({
   patio_or_belcony: { icon: 'i-lucide-fence', label: platformText(locale, 'cms_metadata.registry.patio_or_balcony_db6c2e'), description: platformText(locale, 'cms_metadata.registry.a_patio_or_balcony_at_the_property_03cd62'), symbol: 'sun.max.fill' },
   sun_loungers: { icon: 'i-lucide-armchair', label: platformText(locale, 'cms_metadata.registry.sun_loungers_42634a'), description: platformText(locale, 'cms_metadata.registry.reclining_seats_for_relaxing_outdoors_3f85d6'), symbol: 'chair.lounge.fill' },
   free_parking: { icon: 'i-lucide-square-parking', label: platformText(locale, 'cms_metadata.registry.free_parking_on_premises_b0bf4f'), description: platformText(locale, 'cms_metadata.registry.parking_on_the_property_at_no_additional_charge_02877c'), symbol: 'parkingsign' },
-  street_parking: { icon: 'i-lucide-road', label: platformText(locale, 'cms_metadata.registry.free_street_parking_516f0f'), description: platformText(locale, 'cms_metadata.registry.street_parking_at_no_additional_charge_35f6dd'), symbol: 'parkingsign.square' },
+  street_parking: { icon: 'i-lucide-car-front', label: platformText(locale, 'cms_metadata.registry.free_street_parking_516f0f'), description: platformText(locale, 'cms_metadata.registry.street_parking_at_no_additional_charge_35f6dd'), symbol: 'parkingsign.square' },
   paid_parking_on_premises: { icon: 'i-lucide-circle-parking', label: platformText(locale, 'cms_metadata.registry.paid_parking_on_premises_b6e635'), description: platformText(locale, 'cms_metadata.registry.parking_on_the_property_for_an_additional_charge_645f0f'), symbol: 'parkingsign.circle' },
   paid_parking: { icon: 'i-lucide-circle-parking', label: platformText(locale, 'cms_metadata.registry.paid_parking_off_premises_7b2610'), description: platformText(locale, 'cms_metadata.registry.parking_away_from_the_property_for_an_additional_charge_7b6bee'), symbol: 'parkingsign.circle.fill' },
   free_parking_off_premises: { icon: 'i-lucide-car', label: platformText(locale, 'cms_metadata.registry.free_parking_off_premises_9d64ce'), description: platformText(locale, 'cms_metadata.registry.parking_away_from_the_property_at_no_additional_charge_468177'), symbol: 'car' },
@@ -369,7 +388,7 @@ export type StayAmenity = keyof ReturnType<typeof stayAmenities>
 
 export const STAY_ALARM_AMENITIES = ['carbon_monoxide_detector', 'smoke_detector'] as const satisfies readonly StayAmenity[]
 export const STAY_ALARM_DETAIL_KEYS = { carbon_monoxide_detector: 'carbon_monoxide_detector_details', smoke_detector: 'smoke_detector_details' } as const
-export const stayAlarmDetails = useMemoize((locale: string = 'en') => ({
+export const stayAlarmDetails = memoize((locale: string = 'en') => ({
   carbon_monoxide_detector: { detailsKey: STAY_ALARM_DETAIL_KEYS.carbon_monoxide_detector, name: stayAmenities(locale).carbon_monoxide_detector.label, description: platformText(locale, 'cms_metadata.registry.share_where_each_carbon_monoxide_alarm_is_located_958747') },
   smoke_detector: { detailsKey: STAY_ALARM_DETAIL_KEYS.smoke_detector, name: stayAmenities(locale).smoke_detector.label, description: platformText(locale, 'cms_metadata.registry.share_where_each_smoke_alarm_is_located_2c2e7e') },
 } as const), { getKey: (locale: string = 'en') => locale })
@@ -429,7 +448,7 @@ export function planStayAmenityAnswers(current: readonly StayAmenityAnswer[], pa
 }
 
 /** Airbnb's amenity groups in the editor's order; an amenity can sit in several groups. */
-export const stayAmenityGroups = useMemoize((locale: string = 'en') => ({
+export const stayAmenityGroups = memoize((locale: string = 'en') => ({
   basic: { icon: 'i-lucide-house', label: platformText(locale, 'cms_metadata.registry.basics_8fdd2e'), amenities: ['ac', 'dryer', 'essentials', 'heating', 'hot_water', 'kitchen', 'tv', 'washer', 'wireless_internet'] },
   bathroom: { icon: 'i-lucide-bath', label: platformText(locale, 'cms_metadata.registry.bathroom_5834e3'), amenities: ['bathtub', 'bidet', 'body_soap', 'cleaning_products', 'conditioner', 'hair_dryer', 'hot_water', 'alfresco_shower', 'shampoo', 'shower_gel'] },
   bedroom_laundry: { icon: 'i-lucide-bed-double', label: platformText(locale, 'cms_metadata.registry.bedroom_and_laundry_78cac2'), amenities: ['essentials', 'bed_linens', 'wardrobe_or_closet', 'dryer', 'clothes_drying_rack', 'extra_pillows_and_blankets', 'hangers', 'iron', 'mosquito_net', 'room_darkening_shades', 'safe', 'washer'] },

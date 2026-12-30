@@ -1,19 +1,19 @@
-import { expoDashboard } from './build/expo-dashboard'
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { getIcons } from '@iconify/utils'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { DOCS_CATEGORY_ART } from './utils/docs-category-art'
 import { PLATFORM_THEME_STORAGE_KEY, readPlatformThemePreference } from './shared/platform-theme'
+import { dashboardFrameIcons } from './shared/dashboard-web-nav'
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from './shared/zaraz-consent-mode'
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
-import { mountBookingRoutes, nodeAt } from './build/booking-routes'
-import { mountFormQuestionRoutes } from './build/form-question-routes'
-import { isDashboardPath } from './utils/dashboard-path'
+import { platformLocale } from './shared/platform-locales'
 // One source for the entry -> public path map; patch.cjs rewrites the built
 // manifest from the same file, so a surface cannot be registered in one place
 // and missed in the other.
@@ -29,6 +29,8 @@ import {
 // Filled by pages:extend and read by nitro:init after server routes are scanned.
 let claimedPageRoutes: ClaimedRoute[] = []
 const claimedRoutesModulePath = resolve(import.meta.dirname, '.nuxt-generated/claimed-public-routes.mjs')
+const mcpReferencePath = resolve(import.meta.dirname, '.nuxt-generated/mcp-tool-reference.txt')
+const englishCatalogData = resolve(import.meta.dirname, '.nuxt-generated/i18n/catalogs/en.json')
 
 // nuxt/icon's serverBundle bundles a named collection in full — no usage-based
 // tree-shaking. Lucide supplies general UI glyphs; the small local collections
@@ -36,18 +38,19 @@ const claimedRoutesModulePath = resolve(import.meta.dirname, '.nuxt-generated/cl
 // includes their data at build time, with no icon API or Worker collection.
 const requireFromConfig = createRequire(import.meta.url)
 const customIconData = requireFromConfig('./build/icon-data/custom-icons.json')
-function pickIcons(collection: string, names: string[]) {
-  const data = customIconData[collection]
+function pickIcons(collection: string, names: readonly string[], data = customIconData[collection]) {
   if (!data) throw new Error(`No local icon data for collection: ${collection}`)
-  const subset = getIcons(data, names, true)
-  if (!subset) throw new Error(`Missing icon(s) in local ${collection} data: ${names.join(', ')}`)
+  const subset = getIcons(data, [...names], true)
+  if (!subset) throw new Error(`Missing icon(s) in ${collection} data: ${names.join(', ')}`)
 
   if (subset.not_found && subset.not_found.length > 0) {
-    throw new Error(`Missing icon(s) in local ${collection} data: ${subset.not_found.join(', ')}`)
+    throw new Error(`Missing icon(s) in ${collection} data: ${subset.not_found.join(', ')}`)
   }
 
   return subset
 }
+// The server-drawn dashboard frame draws a few Lucide icons; importing the package put all of Lucide in the Worker.
+const dashboardFrameIconData = pickIcons('lucide', dashboardFrameIcons, requireFromConfig('@iconify-json/lucide/icons.json'))
 // Optional build analysis for bundle inspection; it has no runtime effect.
 const analyzeBundle = process.env.PERF_BUNDLE_ANALYZE === 'true'
 const workerWasmExternal = /(?:index_bg|yoga|webp_dec|squoosh_png_bg)\.wasm$/
@@ -176,8 +179,6 @@ export default defineNuxtConfig({
       },
       icons: [
         'lucide:menu',
-        'lucide:panel-left-close',
-        'lucide:panel-left-open',
         'lucide:house',
         'lucide:users',
         'lucide:credit-card',
@@ -200,7 +201,6 @@ export default defineNuxtConfig({
       siteUrl: process.env.NUXT_PUBLIC_SITE_URL || '',
       helpUrl: process.env.NUXT_PUBLIC_HELP_URL || 'https://blawby.com/help',
       stripePublishableKey: process.env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '',
-      vapidPublicKey: process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || '',
 
       whatsappNumber: process.env.NUXT_PUBLIC_WHATSAPP_NUMBER || process.env.WHATSAPP_NUMBER || '16197200000',
     },
@@ -208,8 +208,6 @@ export default defineNuxtConfig({
   },
 
   vite: {
-    plugins: [expoDashboard()],
-    optimizeDeps: { exclude: ['@blawby/dashboard/web', '@blawby/dashboard/ssr'] },
     // Preserve Vue's concrete server/client mismatch details in production builds.
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
     build: {
@@ -220,6 +218,17 @@ export default defineNuxtConfig({
         external: [workerWasmExternal],
         output: {
           assetFileNames: publicSurfaceCssAssetFileName,
+        },
+      },
+    },
+    // Nitro bundles server modules and the locale provider for the server render.
+    $server: {
+      build: {
+        rollupOptions: {
+          external: [
+            new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'server'))}/`),
+            new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'shared/platform-locales.ts'))}$`),
+          ],
         },
       },
     },
@@ -235,20 +244,26 @@ export default defineNuxtConfig({
     ready(nuxt) {
       const clientComposables = nuxt.options.optimization.treeShake.composables.client
       if (clientComposables.vue) clientComposables.vue = clientComposables.vue.filter(name => name !== 'onServerPrefetch')
-    },
-    'build:manifest'(manifest) {
-      // usePublicSiteBrand imports assets/css/japanese-fonts.css by URL, so Vite
-      // lists the stylesheet's ~990 Noto JP slices as assets of the entry chunk.
-      // The stylesheet loads them and fonts are never hinted, but every chunk that
-      // imports the entry would copy them into the precomputed dependency map
-      // Workers parse per isolate.
-      let removed = 0
-      for (const chunk of Object.values(manifest)) {
-        const assets = chunk.assets?.filter(asset => !/(^|\/)noto-(?:sans|serif)-jp-/.test(asset))
-        removed += (chunk.assets?.length ?? 0) - (assets?.length ?? 0)
-        chunk.assets = assets
-      }
-      if (!removed) throw new Error('Japanese font slices are no longer chunk assets; remove this build:manifest hook')
+      // The development manifest lists only the entry; a build's lists every font file Vite emitted.
+      if (nuxt.options.dev) return
+      nuxt.hook('build:manifest', (manifest) => {
+        // Stylesheets load the @fontsource faces and a rendered page hints no font,
+        // so the ~1,600 font files Vite lists would only be copied into the
+        // precomputed dependency map compiled into every Worker isolate.
+        const isFont = (file: string) => /\.(?:woff2?|ttf|otf|eot)$/.test(file)
+        let removed = 0
+        for (const [key, chunk] of Object.entries(manifest)) {
+          if (isFont(key)) {
+            Reflect.deleteProperty(manifest, key)
+            removed += 1
+          }
+          else if (chunk.assets?.some(isFont)) {
+            chunk.assets = chunk.assets.filter(asset => !isFont(asset))
+            removed += 1
+          }
+        }
+        if (!removed) throw new Error('The Vite manifest lists no font files; remove this build:manifest hook')
+      })
     },
     'app:templates'(app) {
       app.templates.push({
@@ -274,34 +289,9 @@ export default defineNuxtConfig({
           return `export default ${JSON.stringify(script.code.replace(/<\/script/gi, '<\\/script'))}\n`
         },
       })
-      const routes = app.templates.find(template => template.filename === 'routes.mjs')
-      if (!routes?.getContents) throw new Error('Nuxt route template is unavailable')
-      const render = routes.getContents
-      const forSurface = (dashboard: boolean): typeof render => context => render({
-        ...context,
-        app: { ...context.app, pages: context.app.pages?.filter(page => isDashboardPath(page.path) === dashboard) },
-      })
-      app.templates.push({ ...routes, filename: 'dashboard-routes.mjs', dst: undefined, write: true, getContents: forSurface(true) })
-      app.templates[app.templates.indexOf(routes)] = { ...routes, getContents: forSurface(false) }
     },
     'pages:extend'(pages) {
       pages.push(...localizedPublicRouteAliases(pages))
-      const workspaceMessages = nodeAt(pages, '/dashboard/:org_slug()/messages')
-      const conversation = workspaceMessages?.children?.find(page => page.path === ':conversation_id()')
-      if (!workspaceMessages || !conversation) throw new Error('The Messages pages could not be mounted')
-      pages.push({
-        name: 'dashboard-account-messages',
-        path: '/dashboard/account/messages',
-        file: workspaceMessages.file,
-        children: [{ name: 'dashboard-account-messages-conversation_id', path: conversation.path, file: conversation.file }],
-      })
-      mountBookingRoutes(pages)
-      mountFormQuestionRoutes(pages)
-      pages.push({
-        name: 'dashboard-org_slug-task-detail',
-        path: '/dashboard/:org_slug()/tasks/:task_id()',
-        file: resolve(import.meta.dirname, 'pages/dashboard/[org_slug]/index.vue'),
-      })
       // Captured here because this is where the resolved route tree exists. The
       // Worker needs it to answer "does anything already claim this path?" — see
       // build/claimed-public-routes.ts.
@@ -311,9 +301,11 @@ export default defineNuxtConfig({
       if (typeof nitroConfig.errorHandler !== 'string') throw new Error('Nuxt must provide one native error handler')
       nitroConfig.alias = { ...nitroConfig.alias, '#nuxt-native-error-handler': nitroConfig.errorHandler }
       nitroConfig.errorHandler = resolve(import.meta.dirname, 'server/error-handler.ts')
+      // A route's handler loads with its first request, as the app's own do: the modules' (robots.txt, the sitemaps) were evaluated at every
+      // isolate's startup, so a dashboard request paid for public-site setup on a cold isolate. Middleware runs on every request and stays.
       nitroConfig.handlers = nitroConfig.handlers?.filter(
         handler => handler.route !== '/api/_nuxt_icon/:collection',
-      )
+      ).map(handler => handler.middleware ? handler : { ...handler, lazy: true })
     },
     'nitro:init'(nitro) {
       // Nitro always mounts the project's assets/ folder as server storage. Here that
@@ -331,12 +323,27 @@ export default defineNuxtConfig({
       )
       mkdirSync(dirname(claimedRoutesModulePath), { recursive: true })
       writeFileSync(claimedRoutesModulePath, `export const CLAIMED_PUBLIC_ROUTES = ${JSON.stringify(claimed)}\n`)
+      // The build has already flattened and validated the source catalog when registering localized routes.
+      mkdirSync(dirname(englishCatalogData), { recursive: true })
+      writeFileSync(englishCatalogData, JSON.stringify(platformLocale('en')!.messages))
     },
-    'nitro:build:before'(nitro) {
-      if (!nitro.options.dev && nitro.options.preset === 'cloudflare-module' && nitro.options.builder === 'rolldown') {
+    async 'nitro:build:before'(nitro) {
+      if (nitro.options.dev) return
+      if (nitro.options.preset === 'cloudflare-module' && nitro.options.builder === 'rolldown') {
         // Match only the bare import. Workers have no terminal to initialize.
         nitro.options.alias['consola$'] = fileURLToPath(import.meta.resolve('consola/basic'))
       }
+      // Run with the catalog check's Node resolver, isolated from Nuxt's build process.
+      const { stdout } = await promisify(execFile)(process.execPath, [
+        '--import', './tests/unit/support/register-aliases.mjs',
+        '--input-type=module', '--eval',
+        `import { loadMcpToolReference } from './build/mcp-tool-reference.ts'
+         process.stdout.write(await loadMcpToolReference())`,
+      ], { cwd: nitro.options.rootDir, maxBuffer: Infinity })
+      // Wrangler loads .txt as a Text module. Keep the full reference out of the script compiled for each new Worker.
+      writeFileSync(mcpReferencePath, stdout)
+      nitro.options.virtual[resolve(nitro.options.rootDir, 'build/mcp-tool-reference.ts')] =
+        `import reference from '../.nuxt-generated/mcp-tool-reference.txt'\nexport const loadMcpToolReference = async () => reference\n`
     },
     'vite:extendConfig'(viteConfig, { isClient }) {
       if (analyzeBundle && isClient) {
@@ -394,7 +401,7 @@ export default defineNuxtConfig({
   },
 
   // The shared pages tree is not an SEO inventory. All automatic application
-  // sources are disabled; server/plugins/sitemap.ts owns the complete URL set
+  // sources are disabled; server/utils/sitemap.ts owns the complete URL set
   // on the original host-aware request event. Shared runtime caching is disabled
   // so a sitemap generated for one hostname can never be reused for another.
   sitemap: {
@@ -440,34 +447,6 @@ export default defineNuxtConfig({
       path: '~/components/blog',
       pathPrefix: false,
     },
-    {
-      path: '~/lib/components/workspace/dashboard',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/blog',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/messages',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/media',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/location',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/onboarding',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/settings',
-      pathPrefix: false,
-    },
   ],
 
   // Global watcher exclusions
@@ -498,6 +477,8 @@ export default defineNuxtConfig({
     // Versioned static assets — immutable forever
     '/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/_nuxt/**':  { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+    // The dashboard's web build (scripts/build-expo-web.mjs): every script and stylesheet is named by its content hash.
+    '/_expo/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/_nuxt/surfaces/**': { headers: { 'cache-control': 'no-cache, max-age=0, must-revalidate' } },
 
     // OAuth consent + login pages — anti-framing required by OpenAI MCP CSP spec.
@@ -513,9 +494,8 @@ export default defineNuxtConfig({
 
     // Auth/API/dashboard — never cache
     '/api/**':       { headers: { 'cache-control': 'no-store' } },
-    // Native client-only components own the CMS rendering boundary; Nuxt still
-    // renders the app shell and transports the host's public identity normally.
-    '/dashboard/**': { headers: { 'cache-control': 'no-store' }, appMiddleware: 'dashboard-context' },
+    // The dashboard is the Expo app's page, answered by server/routes/dashboard with what the server read for the URL.
+    '/dashboard/**': { headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } },
     '/auth/**':      { headers: { 'cache-control': 'no-store' } },
     '/signup':       { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
     '/login':        { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
@@ -535,10 +515,20 @@ export default defineNuxtConfig({
     // Leave the resolved WASM import for Wrangler, which uploads .wasm as a precompiled
     // module. Nitro's Rollup pass cannot parse the binary, and Workers cannot compile raw
     // R2 bytes at runtime.
+    // The Worker's catalogs (shared/platform-catalogs.workerd.ts) stay outside its script too: Wrangler uploads each as a Data module
+    // (wrangler.toml rules). Node's copy imports them as JSON and is bundled with them.
     rollupConfig: {
-      // Wrangler uploads non-English catalogs as Data modules, outside the startup script.
-      external: (id: string, importer: string | undefined) => workerWasmExternal.test(id)
+      external: (id: string, importer: string | undefined) => id === mcpReferencePath || workerWasmExternal.test(id)
         || /\/i18n\/catalogs\/[^/]+\.json$/.test(id) && Boolean(importer?.endsWith('/shared/platform-catalogs.workerd.ts')),
-    }
+    },
+    // The dashboard's web app (scripts/build-expo-web.mjs): its scripts and images are static files, and its page is the dashboard route's.
+    publicAssets: [{ dir: resolve(import.meta.dirname, '.expo-web/public'), baseURL: '/', maxAge: 31536000 }],
+    serverAssets: [{ baseName: 'expo-web', dir: resolve(import.meta.dirname, '.expo-web/server') }],
+    // Workers Assets answers a request for any file in the public directory before the Worker runs
+    // (wrangler.toml has no run_worker_first), so Nitro's list of those files could only ever answer "no".
+    virtual: {
+      '#nitro/virtual/public-assets-data': 'export default {}',
+      '#dashboard-frame-icons': `export default ${JSON.stringify(dashboardFrameIconData)}`,
+    },
   }
 })

@@ -1,6 +1,6 @@
 import type { WhatsAppTemplate } from '~/server/utils/whatsapp'
-import { reviewEditorPath } from '~/server/utils/dashboard-links'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { DASHBOARD_DESTINATIONS, reviewEditorPath } from '~/server/utils/dashboard-links'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import type { NotificationMessage } from './messages'
 import { guestPaymentMessage, ownerPaymentMessage, subscriptionPlanMessage } from './payment-events'
 import type { GuestPaymentNotificationEvent, PaymentNotificationEvent } from './payment-events'
@@ -38,6 +38,7 @@ import {
   guestThreadStatusMessage,
   organizationInviteMessage,
   resetPasswordMessage,
+  signInCodeMessage,
   reviewRequestMessage,
   verifyEmailMessage,
 } from './guest-events'
@@ -64,6 +65,7 @@ export interface CatalogEntry {
 const restaurant = 'Ember & Slice'
 const studio = 'Pottery House Krabi'
 const inbox = 'https://blawby.com/dashboard/ember-slice/messages/preview-1'
+const domainSettingsUrl = `https://blawby.com/dashboard/ember-slice/${DASHBOARD_DESTINATIONS['organization.domains']}`
 
 // A restaurant's table booking: the booking messages in the reservation's words.
 const reservation = {
@@ -420,7 +422,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
     whatsappTemplate: 'domain_update',
     message: domainUpdateMessage({
       domain: 'emberslice.com', hostnames: ['emberslice.com', 'www.emberslice.com'], status: 'active', error: null, records: [], apexNote: null,
-      dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',
+      dashboardUrl: domainSettingsUrl,
     }),
   },
   {
@@ -434,7 +436,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
         { type: 'TXT', name: '_cf-custom-hostname.www.emberslice.com', value: '6f1c2a9e-preview-ownership', purpose: 'ownership' },
         { type: 'CNAME', name: 'www', value: 'customers.blawby.com', purpose: 'traffic' },
       ],
-      dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',
+      dashboardUrl: domainSettingsUrl,
     }),
   },
   {
@@ -446,7 +448,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
       domain: 'www.emberslice.com', hostnames: ['www.emberslice.com'], status: 'failed', apexNote: null,
       error: 'The CNAME record for www.emberslice.com points to another provider.',
       records: [{ type: 'CNAME', name: 'www', value: 'customers.blawby.com', purpose: 'traffic' }],
-      dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',
+      dashboardUrl: domainSettingsUrl,
     }),
   },
 
@@ -516,7 +518,8 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
   // Guest and account mail — email only.
   { id: 'auth-verify', audience: 'guest', title: 'Sign-up — verify your email', message: verifyEmailMessage({ verificationUrl: 'https://blawby.com/api/auth/verify-email?token=preview' }) },
   { id: 'auth-reset', audience: 'guest', title: 'Sign-in — reset your password', message: resetPasswordMessage({ resetUrl: 'https://blawby.com/reset-password?token=preview' }) },
-  { id: 'organization-invite', audience: 'guest', title: 'Invitee — organization invitation', message: organizationInviteMessage({ organizationName: studio, inviterName: 'Priya Shah', role: 'Admin', inviteUrl: 'https://blawby.com/accept-invitation/preview', expires: 'Nov 8, 2026, 2:00 PM UTC' }) },
+  { id: 'auth-invitation-code', audience: 'guest', title: 'Sign-in code for a workspace invitation', message: signInCodeMessage({ otp: '123456', locale: 'en', recovery: false }) },
+  { id: 'organization-invite', audience: 'guest', title: 'Invitee — organization invitation', message: organizationInviteMessage({ organizationName: studio, inviterName: 'Priya Shah', roleLabel: 'Admin', inviteUrl: 'https://blawby.com/accept-invitation/preview', expires: 'Nov 8, 2026, 2:00 PM UTC' }) },
   { id: 'guest-reservation-received', audience: 'guest', title: 'Guest — table reservation confirmed', message: guestBookingReceivedMessage({ ...guestVisit, productTitle: 'Main Dining Room table', status: 'confirmed', wording: 'reservation' }) },
   { id: 'guest-reservation-cancelled', audience: 'guest', title: 'Guest — table reservation cancelled', message: guestBookingCancelledMessage({ ...guestVisit, productTitle: 'Main Dining Room table', wasConfirmed: true, wording: 'reservation' }) },
   { id: 'guest-booking-received', audience: 'guest', title: 'Guest — booking request sent', message: guestBookingReceivedMessage({ ...guestVisit, guestName: 'Mina Park', organizationName: studio, productTitle: 'Pottery Wheel Class', date: 'Mon, Jul 20, 2026', time: '10:00 AM', status: 'pending', wording: 'booking' }) },

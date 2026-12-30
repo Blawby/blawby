@@ -39,16 +39,14 @@ const route = useRoute()
 const { locale, t } = useI18n()
 const app = useNuxtApp()
 const publicLocale = useState<string>('public-locale')
-const platform_messages = useState<Record<string, string> | null>('platform-locale-messages')
-function setGuestLocale(value: string) {
+async function setGuestLocale(value: string) {
   const catalog = platformLocale(value)
   if (!catalog) throw createError({ statusCode: 500, statusMessage: 'Guest language is unavailable' })
   publicLocale.value = catalog.locale
-  platform_messages.value = { ...catalog.messages }
-  app.$setAppLocale(catalog.locale, { ...catalog.messages })
+  await app.$setAppLocale(catalog.locale)
 }
 // This private link also runs on the platform domain, without a tenant locale.
-if (typeof route.params.locale === 'string') setGuestLocale(route.params.locale)
+if (typeof route.params.locale === 'string') await setGuestLocale(route.params.locale)
 useSocialMetadata(() => ({
   path: route.path,
   title: t('booking.change_review'),

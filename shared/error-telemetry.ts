@@ -6,8 +6,18 @@ export interface ErrorTelemetryEntry {
   stack?: string
   request_id?: string
   ray_id?: string
+  /** The API path a failed request was for, without its query, so the report names what failed. */
+  request_path?: string
 }
 
+export function responseStatus(cause: unknown): number | undefined {
+  if (!cause || typeof cause !== 'object') return undefined
+  const { statusCode, status } = cause as { statusCode?: unknown; status?: unknown }
+  if (typeof statusCode === 'number') return statusCode
+  return typeof status === 'number' ? status : undefined
+}
+
+export const REQUEST_PATH = /^\/api\/[^?#\s]{0,300}$/
 export const ERROR_TELEMETRY_LIMITS = { depth: 4, name: 100, message: 1000, code: 100, stack: 4000 } as const
 export const BROWSER_ERROR_PATH = '/api/browser-errors'
 export const BROWSER_ERROR_LIMITS = { bodyBytes: 24 * 1024, pagePath: 2048, context: 200 } as const
@@ -19,6 +29,44 @@ export interface BrowserErrorReport {
   page_path: string
   context?: string
   error_chain: ErrorTelemetryEntry[]
+}
+
+export const EXPO_ERROR_PLATFORMS = ['web', 'ios', 'android'] as const
+export const EXPO_ERROR_PATHS = ['/', '/dashboard', '/sign-in', '/invitation'] as const
+export const EXPO_ERROR_CONTEXTS = [
+  'Expo Router error boundary', 'Dashboard screen', 'Rich text editor', 'Saved form completion',
+  'Dashboard write', 'Dashboard background refresh', 'Dashboard connection', 'PDF viewer', 'CSV file picker',
+  'Browser notification offer', 'Check browser notifications', 'Enable browser notifications', 'Disable browser notifications',
+] as const
+export const EXPO_ERROR_NAMES = [
+  'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'ZodError', '$ZodError',
+  'InvalidPDFException', 'PasswordException', 'UnknownErrorException', 'ResponseException', 'FormatError',
+] as const
+const expoFrameLimit = 24
+const expoFramePosition = String.raw`(?:main\.jsbundle|index\.android\.bundle|[a-f0-9]{32}\.js):\d{1,9}:\d{1,9}`
+const expoFrame = new RegExp(String.raw`(?:^|[\s/()])(${expoFramePosition})`, 'g')
+export const EXPO_ERROR_STACK = new RegExp(String.raw`^(?:${expoFramePosition}(?:\n|$)){1,${expoFrameLimit}}$`)
+const expoWebFrame = /\/_expo\/static\/js\/web\/[\w.+-]+-([a-f0-9]{32}\.js:\d{1,9}:\d{1,9})/g
+export interface ExpoErrorReport extends BrowserErrorReport {
+  source: 'app_error'
+  platform: typeof EXPO_ERROR_PLATFORMS[number]
+  /** The web dashboard's own version. The apps leave it out: the collector reads their X-Blawby-App-Version. */
+  app_version?: string
+  page_path: typeof EXPO_ERROR_PATHS[number]
+  context: typeof EXPO_ERROR_CONTEXTS[number]
+}
+
+/** One Expo error as the collector takes it: the screen family it happened under, the app's platform, and its redacted chain. */
+export function expoErrorReport(error: unknown, context: ExpoErrorReport['context'], at: { event_id: string; platform: string; path: string }): ExpoErrorReport {
+  if (at.platform !== 'web' && at.platform !== 'ios' && at.platform !== 'android') throw new Error('Expo error reporting requires the application platform')
+  const root = '/' + (at.path.split('/')[1] ?? '')
+  return { event_id: at.event_id, source: 'app_error', page_path: EXPO_ERROR_PATHS.find(path => path === root) ?? '/', context, platform: at.platform,
+    error_chain: errorChainForTelemetry(error, 'expo') }
+}
+
+/** The collector's answer to a report: it recorded that event, or the report did not arrive. */
+export function confirmErrorReport(result: unknown, eventId: string): void {
+  if (!result || typeof result !== 'object' || Reflect.get(result, 'recorded') !== true || Reflect.get(result, 'event_id') !== eventId) throw new Error('Expo error collection did not confirm the report')
 }
 
 const truncationMarker = '…[truncated]'
@@ -71,7 +119,7 @@ export function serializeBrowserErrorReport(report: BrowserErrorReport): string 
   return body
 }
 
-export function errorChainForTelemetry(error: unknown): ErrorTelemetryEntry[] {
+export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTelemetryEntry[] {
   const chain: ErrorTelemetryEntry[] = []
   const seen = new Set<unknown>()
   let current: unknown = error
@@ -84,9 +132,10 @@ export function errorChainForTelemetry(error: unknown): ErrorTelemetryEntry[] {
     const name = record ? Reflect.get(record, 'name') : undefined
     const data = record ? Reflect.get(record, 'data') : undefined
     const code = record ? Reflect.get(record, 'code') ?? (data && typeof data === 'object' ? Reflect.get(data, 'code') : undefined) : undefined
-    const status = record ? Reflect.get(record, 'status') ?? Reflect.get(record, 'statusCode') : undefined
+    const status = responseStatus(record)
     const stack = record ? Reflect.get(record, 'stack') : undefined
     const requestId = record ? Reflect.get(record, 'requestId') ?? Reflect.get(record, 'request_id') : undefined
+    const requestPath = record ? Reflect.get(record, 'requestPath') ?? Reflect.get(record, 'request_path') : undefined
     const response = record ? Reflect.get(record, 'response') : undefined
     const rayId = record ? Reflect.get(record, 'ray_id') ?? response?.headers?.get?.('cf-ray') : undefined
     const message = typeof statusMessage === 'string' && statusMessage.length > 0
@@ -96,26 +145,44 @@ export function errorChainForTelemetry(error: unknown): ErrorTelemetryEntry[] {
         : record
           ? ''
           : String(current)
-    const entry: ErrorTelemetryEntry = {
+    const entry: ErrorTelemetryEntry = format === 'expo' ? {
+      name: EXPO_ERROR_NAMES.find(known => known === name) ?? 'Error',
+      message: '',
+    } : {
       name: redactErrorText(typeof name === 'string' ? name : typeof current, ERROR_TELEMETRY_LIMITS.name),
       message: redactErrorText(message, ERROR_TELEMETRY_LIMITS.message),
     }
-    if (typeof code === 'string' || typeof code === 'number') {
+    if (format !== 'expo' && (typeof code === 'string' || typeof code === 'number')) {
       entry.code = redactErrorText(String(code), ERROR_TELEMETRY_LIMITS.code)
     }
     if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
       entry.status = status
     }
-    if (typeof stack === 'string') {
+    if (format === 'expo' && typeof stack === 'string' && EXPO_ERROR_STACK.test(stack)) {
+      entry.stack = stack
+    } else if (format === 'expo' && typeof stack === 'string') {
+      // The first line is often the error message. Only bundle coordinates from subsequent frames leave the app.
+      const firstFrame = stack.indexOf('\n')
+      const positions = firstFrame < 0 ? '' : stack.slice(firstFrame + 1).replace(expoWebFrame, ' $1')
+      const frames = Array.from(positions.matchAll(expoFrame), match => match[1])
+      if (frames.length) entry.stack = frames.slice(0, expoFrameLimit).join('\n')
+    } else if (typeof stack === 'string') {
       entry.stack = redactErrorText(stack, ERROR_TELEMETRY_LIMITS.stack)
     }
     if (typeof requestId === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(requestId)) entry.request_id = requestId
+    if (typeof requestPath === 'string' && REQUEST_PATH.test(requestPath)) entry.request_path = requestPath
     if (typeof rayId === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(rayId)) entry.ray_id = rayId
     chain.push(entry)
     current = record ? Reflect.get(record, 'cause') : undefined
   }
 
   return chain
+}
+
+export function errorFromTelemetry(chain: readonly ErrorTelemetryEntry[]): Error {
+  return chain.reduceRight<Error | undefined>((cause, entry) =>
+    Object.assign(new Error(entry.message, cause ? { cause } : undefined), entry, { stack: entry.stack }), undefined)
+    ?? new Error('Error telemetry contains no cause')
 }
 
 export function describeErrorForTelemetry(error: unknown, maxLength = 1000): string {

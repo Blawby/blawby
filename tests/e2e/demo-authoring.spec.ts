@@ -25,9 +25,8 @@ test('demo website and language writes return readable coded refusals without ch
     expect(settingsWrite.status(), await settingsWrite.text()).toBe(403)
     expect(await settingsWrite.json()).toEqual({ error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY' })
 
-    for (const action of ['add', 'publish', 'disable', 'delete']) {
-      const path = `${languagesPath}/${source.locale}${action === 'delete' ? '' : `/${action}`}`
-      const response = action === 'delete' ? await request.delete(path) : await request.post(path)
+    for (const action of ['add', 'publish', 'disable']) {
+      const response = await request.post(`${languagesPath}/${source.locale}/${action}`)
       expect(response.status(), await response.text()).toBe(403)
       expect(await response.json()).toMatchObject({
         error: true, status: 403, message: 'Demo organization is read-only',
@@ -40,15 +39,13 @@ test('demo website and language writes return readable coded refusals without ch
     const productRead = await request.get(productPath)
     expect(productRead.status(), await productRead.text()).toBe(200)
     const product = await productRead.json()
-    const translationPath = `/api/editor/organizations/${tenant.organizationId}/localization/product/${productId}/${source.locale}`
-    for (const method of ['PUT', 'DELETE']) {
-      const response = await request.fetch(translationPath, { method, data: { values: {}, updated_at: null } })
-      expect(response.status(), await response.text()).toBe(403)
-      expect(await response.json()).toMatchObject({
-        error: true, status: 403, message: 'Demo organization is read-only',
-        data: { code: 'DEMO_ORGANIZATION_READ_ONLY' },
-      })
-    }
+    // The editor's translation fields save through the dashboard localization endpoint.
+    const translationWrite = await request.put(`/api/dashboard/localization?org=${tenant.slug}`, { data: { resource_type: 'product', resource_id: productId, locale: source.locale, values: {} } })
+    expect(translationWrite.status(), await translationWrite.text()).toBe(403)
+    expect(await translationWrite.json()).toMatchObject({
+      error: true, status: 403, message: 'Demo organization is read-only',
+      data: { code: 'DEMO_ORGANIZATION_READ_ONLY' },
+    })
     const savedProduct = await request.get(productPath)
     expect(savedProduct.status(), await savedProduct.text()).toBe(200)
     expect(await savedProduct.json()).toEqual(product)

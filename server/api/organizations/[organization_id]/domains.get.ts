@@ -3,6 +3,7 @@ import { getRouterParam } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { applicationLocale } from '~/server/utils/localization'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
 
@@ -13,5 +14,5 @@ export default defineHandler(async event => {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const { db, env, organization, rows } = await readDashboardMemberResources(event, organizationId, [...domains.queries, plan.query])
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-  return jsonResponse(await organizationDomainsDashboardPayload(domains.read(rows), organization, env, plan.read(rows.at(-1)!, organization.id)))
+  return jsonResponse(await organizationDomainsDashboardPayload(domains.read(rows), organization, env, plan.read(rows.at(-1)!, organization.id), applicationLocale(event)))
 })

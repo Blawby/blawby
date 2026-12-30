@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 /**
  * Canonical billing-plan policy shared by server loaders and client billing
@@ -30,9 +30,11 @@ export type BillingPlanId = StarterPlanId | KnownRecurringPlanId
 
 /** The choices both account clients show; Better Auth still owns and authorizes each change. */
 export function billingPlanActions(status: {
-  plan: string; stripeSubscriptionId?: string; status?: string; cancelAtPeriodEnd?: boolean
-}, scheduledPlan: { plan: string; at: string } | null) {
-  if (status.cancelAtPeriodEnd || scheduledPlan) return { label: null, changes: [], restore: true } as const
+  plan: string; stripeSubscriptionId?: string; status?: string; cancelAtPeriodEnd?: boolean; cancelAt?: string; stripeScheduleId?: string
+}) {
+  if (status.cancelAtPeriodEnd || status.cancelAt || status.stripeScheduleId) return {
+    label: null, changes: [], restore: Boolean(status.stripeSubscriptionId && (status.status === 'active' || status.status === 'trialing')),
+  } as const
   if (status.status === 'past_due') return { label: null, changes: [], restore: false } as const
   if (status.plan === STARTER_PLAN_ID && !status.stripeSubscriptionId) return {
     label: 'Choose a plan', changes: NEW_SALE_PAID_PLAN_IDS.map(plan => ({ plan, timing: 'immediate' as const })), restore: false,
@@ -62,6 +64,19 @@ export const HOME_PRICE = 400
 
 /** Business's Payments fee: a share of the payment volume it captures. */
 export const PAYMENTS_FEE_RATE = 0.014
+
+export const PAYMENTS_FEE_MODES = ['standard', 'separate'] as const
+export type PaymentsFeeMode = typeof PAYMENTS_FEE_MODES[number]
+export const PAYMENTS_FEE_REFUND_TERMS_VERSION = '2026-12-21.2'
+export const PAYMENTS_FEE_TERMS_VERSION = PAYMENTS_FEE_REFUND_TERMS_VERSION
+export const PAYMENTS_FEE_TERMS_PATH = '/policies/terms'
+export const PAYMENTS_FEE_TERMS_ANCHOR = 'blawby-payments-terms'
+export const PAYMENTS_PRICING_ANCHOR = 'blawby-payments'
+export const PAYMENTS_FEE_TERMS_HEADING = 'Blawby Payments terms'
+
+export function isPaymentsFeeMode(value: unknown): value is PaymentsFeeMode {
+  return value === 'standard' || value === 'separate'
+}
 
 /** Managed ads' share of the connected Google Ads account's spend. */
 export const AD_SPEND_RATE = 0.1
@@ -111,11 +126,18 @@ export function pricingNotice(betaSpotsLeft: number): string {
 }
 
 /** The fee as the pricing page and the plan screen state it. */
-export const PAYMENTS_FEE = `${ratePercent(PAYMENTS_FEE_RATE)}% of payment volume, plus Stripe fees`
+export const PAYMENTS_FEE = `${ratePercent(PAYMENTS_FEE_RATE)}% per payment, plus Stripe processing fees`
+
+export const PAYMENTS_FEE_COLLECTION_LINES = [
+  'Standard deducts both fees from each payment.',
+  `Separate fee billing: ${ratePercent(PAYMENTS_FEE_RATE)}% of captured volume, billed monthly.`,
+  'Stripe costs for your account are billed on the same Business subscription.',
+] as const
+export const PAYMENTS_FEE_COLLECTION = PAYMENTS_FEE_COLLECTION_LINES.join(' ')
 
 /** What Business adds to Growth, each with its one line: what an upgrade gains and a change to Growth ends. */
 export const BUSINESS_ADDITIONS = Object.freeze([
-  { id: 'payments', label: 'Online payments and direct stay booking', summary: PAYMENTS_FEE },
+  { id: 'payments', label: 'Blawby Payments and direct stay booking', summary: `${PAYMENTS_FEE}. ${PAYMENTS_FEE_COLLECTION}` },
   { id: 'google-ads', label: 'Google Ads campaigns', summary: 'List and inspect campaigns; create Search campaigns and update status or budgets' },
   { id: 'calendar-sync', label: 'Google Calendar sync', summary: 'Busy on your calendar? Booked out on your website. New bookings show up on your calendar' },
   { id: 'airbnb-sync', label: 'Airbnb sync', summary: 'Reservations, nightly rates and open dates stay in step with Airbnb' },
@@ -188,7 +210,7 @@ export function planMeters(planId: string): BillingMeterKey[] {
  * Markdown, the plan screen, Insights and Today — each turned on and off only
  * in Plan and billing.
  */
-export const services = useMemoize((locale: string = 'en') => (Object.freeze({
+export const services = memoize((locale: string = 'en') => (Object.freeze({
   managed_ads: Object.freeze({
     name: platformText(locale, 'cms_metadata.registry.managed_ads_2e972e'),
     description: platformText(locale, 'cms_metadata.registry.chris_hand_manages_the_campaigns_in_your_connected_google_ads_account_budgets_9a1165'),
@@ -248,9 +270,8 @@ export const SURCHARGE_POLICY = Object.freeze({
 /** Ordered service requirements and the permitted next step, shared by web and native. */
 export function billingServiceScreen(service: 'managed_ads' | 'strategy', requirements: Record<string, boolean>, input: { on: boolean; can_update: boolean; org_slug: string; subscription_status?: string }) {
   const definitions = service === 'managed_ads' ? [
-    { id: 'google_ads_usd', label: 'Google Ads connected and billed in USD' },
-    { id: 'business_plan', label: 'Business subscription with managed-ads billing' },
-    { id: 'default_payment_method', label: 'Default billing payment method' },
+    { id: 'google_ads', label: 'Google Ads connected' },
+    { id: 'business_plan', label: 'Business subscription' },
   ] : [{ id: 'paid_plan', label: 'Active paid subscription' }]
   const rows = definitions.map(row => {
     const met = requirements[row.id]
@@ -260,7 +281,7 @@ export function billingServiceScreen(service: 'managed_ads' | 'strategy', requir
   const base = `/dashboard/${encodeURIComponent(input.org_slug)}`
   let next_action: { id: 'connect_google_ads' | 'review_plan' | 'payment_method'; label: string; detail: string; to: string | null } | null = null
   if (input.can_update && !input.on) {
-    if (service === 'managed_ads' && !requirements.google_ads_usd) next_action = {
+    if (service === 'managed_ads' && !requirements.google_ads) next_action = {
       id: 'connect_google_ads', label: 'Connect Google Ads', detail: 'Choose the Google Ads account you want Chris to manage. Managed ads uses accounts billed in USD.', to: `${base}/integrations/google-ads?service=managed-ads`,
     }
     else if (input.subscription_status === 'past_due') next_action = {
@@ -270,9 +291,6 @@ export function billingServiceScreen(service: 'managed_ads' | 'strategy', requir
       id: 'review_plan', label: service === 'managed_ads' ? 'Review Business plan' : 'Choose a plan',
       detail: service === 'managed_ads' ? 'Business includes the billing support for managed ads.' : 'Choose a paid plan to add this service to your subscription.',
       to: `${base}/billing/upgrade?service=${service === 'managed_ads' ? 'managed-ads' : 'strategy'}`,
-    }
-    else if (service === 'managed_ads' && !requirements.default_payment_method) next_action = {
-      id: 'payment_method', label: 'Add payment method', detail: 'Save a default payment method for your plan in Stripe.', to: null,
     }
   }
   return { requirements: rows, next_action, can_agree: input.can_update && !input.on && rows.every(row => row.met), can_end: input.can_update && input.on }

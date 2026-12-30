@@ -1,10 +1,10 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { assignedOperationsRoles, roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
+import { assignedOperationsRoles, cleaningCalendarRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { publishEvent } from '~/server/events'
 import { bookingReviewDueAt } from '~/server/utils/review-requests'
 import { publishConversationEvent, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { planSourceMessages } from '~/server/domain/scheduled-guest-messages'
-import { bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
+import { assertBookingBatchWrite, bookingBatchWriteRefused, bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
 import { cloudflareEnv, cleanString } from '~/server/utils/api-response'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { notifyBookingCreated, raiseSettledFailures } from '~/server/utils/notifications'
@@ -17,7 +17,9 @@ import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/bookin
 import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
-import { stayMoneyColumns } from '~/server/domain/unpaid'
+import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
+import { onlineLedgerPaymentsSql, stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
+import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import type { Price } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -26,11 +28,11 @@ import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { buildOwnerThreadInboxUrl } from '~/server/utils/dashboard-notification-links'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { ensureInteractionUser, getAuthSession, type CloudflareEnv } from '~/server/utils/auth'
-import { bookingDay, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
+import { bookingDay, bookingReadWindow, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, stayRequestPayBySql, stayRequestRespondBySql, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads/opening'
 import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { HTTPError, type H3Event } from 'nitro'
 import { guestFirstNameSql, searchFieldsMatchSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { checkoutAttemptQuery, createPaymentCheckout, type CheckoutAttempt } from '~/server/domain/payments/checkout'
@@ -38,8 +40,7 @@ import { paidOnline } from '~/server/domain/payments'
 import { checkoutSellerFromRows, checkoutSellerQuery, prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { isRecord } from '~/server/utils/type-guards'
-import { createStay, createStayRequest, overbookedStaySql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayCheckoutPolicy, stayCreationHomeQuery, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
-import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
+import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayBookingConfigGuard, stayCheckoutPolicy, stayCreationHomeQuery, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
 import { requireStripeCheckoutAcceptance } from '~/server/utils/stripe-connect'
 import { accountActivityPath } from '~/shared/account-activity'
 import { localizeStoredFormQuestions, validateFormAnswers } from '~/server/domain/form-questions'
@@ -140,7 +141,7 @@ function timedBookingFrom([opening, variants, prices]: Awaited<ReturnType<typeof
 function timedCalendarFrom(env: CloudflareEnv, productId: string, sessionId: string, opening: SavedBookingOpening | undefined, now: string, rows: D1Result[]) {
   const starts = bookingOpeningInstant(sessionId, opening)
   if (!starts) throw new HTTPError({ statusCode: 404, message: 'That session is not open for booking' })
-  const calendar = slotCalendars(env, { fromInstant: starts, toInstant: new Date(Date.parse(starts) + 1).toISOString(),
+  const calendar = slotCalendars({ fromInstant: starts, toInstant: new Date(Date.parse(starts) + 1).toISOString(),
     locationId: opening?.location_id, scope: 'bookable', now }, rows).get(productId)
   if (!calendar) throw new HTTPError({ statusCode: 404, message: 'This product does not take bookings' })
   return calendar
@@ -283,7 +284,7 @@ export async function notifyProductBookingCreated(env: CloudflareEnv, db: DbClie
 }
 
 type BookingOrganization = { id: string; slug: string; default_currency: string; vertical: string | null; source_locale: string | null;
-  locale_status: string | null; policy_type: string | null; confirmation_mode: unknown }
+  locale_status: string | null }
 
 type BookingReplay = { id: string; status: string; fingerprint: string | null; completed: number | null; creation_status: string | null; product_session_id: string; product_variant_id: string; party_size: number }
 
@@ -306,8 +307,7 @@ export function prepareBookingCreation(organization: BatchQuery, input: {
 }, membership: BatchQuery | null, includeStayHome: boolean) {
   const offeringQuery = bookingOfferingQuery(organization, input)
   const organizationQuery: BatchQuery = { query: `
-    SELECT o.id, o.slug, o.default_currency, o.vertical, source.locale AS source_locale, source.status AS locale_status,
-      ${LODGING_BOOKING_POLICY_COLUMNS}
+    SELECT o.id, o.slug, o.default_currency, o.vertical, source.locale AS source_locale, source.status AS locale_status
     FROM organization o LEFT JOIN organization_locales source ON source.organization_id=o.id AND source.is_source=1
     WHERE o.id=${organization.query} AND o.status='active'`, params: organization.params }
   const selection = readTimedSelection(input.body)
@@ -424,7 +424,7 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     if (operator || context.financialWritesAllowed === false) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'Book these nights through the business’s payment workflow', data: { code: 'financial_action_required' } })
     }
-    return createNightBooking(event, env, db, context, offering.id, { name: guestName, email: guestEmail, phone: normalizedGuestPhone, notes, locale, idempotencyKey }, organization, sourceLocale)
+    return createNightBooking(event, env, db, context, offering.id, { name: guestName, email: guestEmail, phone: normalizedGuestPhone, notes, locale, idempotencyKey }, sourceLocale)
   }
 
   const selection = readTimedSelection(body)
@@ -655,8 +655,7 @@ function stayBookingError(statusCode: number, code: string, message: string, fie
 }
 
 /** Price an instant stay checkout or submit a request for the host to approve. */
-async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClient, context: BookingCreationContext, productId: string, contact: BookingContact,
-  organization: Parameters<typeof lodgingBookingPolicy>[1], sourceLocale: string) {
+async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClient, context: BookingCreationContext, productId: string, contact: BookingContact, sourceLocale: string) {
   const { organizationId, slug, body } = context
   const { name, email, phone, notes, locale, idempotencyKey } = contact
 
@@ -669,14 +668,12 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     params: [organizationId, idempotencyKey],
   }
   const dates = { check_in_date: body.check_in_date, check_out_date: body.check_out_date }
-  const currentPolicy = lodgingBookingPolicy(organizationId, organization)
-  const quoteOptions = { checkInventory: currentPolicy.confirmation_mode === 'review' }
   const [homes, prices, saved, attempts, ...nights] = await executeBatch(db, [
     ...publicStayHomeQueries(organizationId, productId), savedRequestQuery, checkoutAttemptQuery(organizationId, idempotencyKey),
-    ...stayQuoteNightQueries(organizationId, productId, dates, quoteOptions),
+    ...stayQuoteNightQueries(organizationId, productId, dates),
   ], { operation: 'Read stay checkout terms and saved purchase' })
   const home = publicStayHomeFrom(homes!, prices!)
-  const request = { product_id: home.product_id, ...dates, adults: body.adults, children: body.children ?? 0, infants: body.infants ?? 0 }
+  const request = { product_id: home.product_id, ...dates, adults: body.adults, children: body.children ?? 0, infants: body.infants ?? 0, ...(body.rate === undefined ? {} : { rate: body.rate }) }
   const fingerprint = await hashIdentifier(JSON.stringify({ slug, ...request, guest: { name, email, phone, notes }, answers: formAnswersFingerprint(body.answers) }))
 
   const requestResult = async (bookingId: string, conversationId: string, followupsCompleted: boolean, replayed: boolean) => {
@@ -709,8 +706,14 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const existing = await replayRequest(saved!.results[0] as SavedRequest | undefined)
   if (existing) return existing
   const retrying = attempts!.results[0] as CheckoutAttempt | undefined
-  const policy = retrying ? null : currentPolicy
-  if (policy && (body.confirmation_mode !== undefined || policy.confirmation_mode === 'review') && body.confirmation_mode !== policy.confirmation_mode) {
+  // The quote's refusals name the rule a guest's choice breaks; they come before rate limits and payment setup.
+  // A stay the host approves is held to the nights still open; a checkout's own hold checks them when it is written.
+  const quoted = (checkInventory: boolean) => quoteStayAvailability(home, request, nights, { checkInventory })
+  const instant = retrying ? null : quoted(home.confirmation_mode === 'review')
+  const quote = instant?.confirmation_mode === 'review' && home.confirmation_mode === 'instant' ? quoted(true) : instant
+  // A request is a request because of this home or this stay; the guest is shown which before sending it.
+  const policy = quote?.confirmation_mode ?? null
+  if (policy && (body.confirmation_mode !== undefined || policy === 'review') && body.confirmation_mode !== policy) {
     stayBookingError(409, 'STAY_BOOKING_MODE_CHANGED', 'Refresh this listing to see the host’s current booking settings.', 'confirmation_mode')
   }
   // A new checkout checks and freezes the answers with the purchase; a retry is
@@ -720,17 +723,14 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const questions = retrying ? null : await localizeStoredFormQuestions(db, { kind: 'booking', organizationId, productId }, translatedLocale, home)
   const answers = questions ? validateFormAnswers(questions, { answers: body.answers, questionsRevision: body.questions_revision, revisionRequired: false }) : []
   const guest = { name, email, phone, notes, answers }
-  // The quote's refusals name the rule a guest's choice breaks; they come before rate limits and payment setup.
-  let quote: ReturnType<typeof quoteStayAvailability> | null = null
   let buyer: Awaited<ReturnType<typeof ensureInteractionUser>> | undefined
   try {
-    if (!retrying) quote = quoteStayAvailability(home, request, nights, quoteOptions)
     if (!await publicPurchaseNetworkAllowed(db, event)) stayBookingError(429, 'RATE_LIMITED', PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, 'guest_email')
     buyer = await ensureInteractionUser(event, env)
     if (!retrying && !await publicPurchaseBuyerAllowed(db, organizationId, 'stay', buyer.id)) {
       stayBookingError(429, 'RATE_LIMITED', PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, 'guest_email')
     }
-    if (policy?.confirmation_mode === 'review') {
+    if (policy === 'review') {
       if (!quote) throw new Error('A new stay request needs its quote')
       await requireStripeCheckoutAcceptance(db, env, organizationId)
       const stay = await createStayRequest(db, env, {
@@ -741,7 +741,7 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
       return requestResult(stay.id, stay.conversation_id, false, false)
     }
   } catch (error) {
-    if (policy?.confirmation_mode === 'review' && error instanceof HTTPError && isRecord(error.data) && error.data.code === 'STAY_NIGHTS_UNAVAILABLE') {
+    if (policy === 'review' && error instanceof HTTPError && isRecord(error.data) && error.data.code === 'STAY_NIGHTS_UNAVAILABLE') {
       const raced = await replayRequest(await queryFirst<SavedRequest>(db, savedRequestQuery.query, savedRequestQuery.params), buyer?.id)
       if (raced) return raced
     }
@@ -750,16 +750,24 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const stay = quote ?? { product_id: home.product_id, check_in_date: String(request.check_in_date), check_out_date: String(request.check_out_date), adults: Number(request.adults), children: Number(request.children), infants: Number(request.infants) }
   const checkout = await createPaymentCheckout(db, env, {
     unit: 'nights', organizationId, buyerUserId: buyer.id, buyer, requestId: null, requestFingerprint: fingerprint,
-    quantity: stay.adults + stay.children, idempotencyKey, previous: retrying, following: () => [],
+    quantity: stay.adults + stay.children, idempotencyKey, previous: retrying, following: () => [assertBookingBatchWrite(stayBookingConfigGuard(organizationId, home))],
     origin: { request: event.req, pageEventId: readPageEventId(body.page_event_id) },
     stay, guest, ...(quote ? { terms: { quote, policy: stayCheckoutPolicy(home.guestTerms, quote), taxCode: home.tax_code } } : {}),
+  }).catch(error => {
+    if (bookingBatchWriteRefused(error)) stayBookingError(409, 'STAY_BOOKING_MODE_CHANGED', 'Refresh this listing to see the host’s current booking settings.', 'confirmation_mode')
+    throw error
   })
   return { body: { success: true, status: 'checkout', replayed: Boolean(retrying), ...checkout }, status: retrying ? 200 : 201 }
 }
 
-/** One booked record as `bookedRecordsInRange` reads it, with what was paid and whether the viewer has a seat in its guest conversation. */
+/** A full booked record from `bookedRecordsInRange`, with what was paid and whether the viewer has a seat in its guest conversation. */
 export interface BookedRecordInRange {
   id: string
+  /** A stay moved partway through: its runs of nights per home (staySegmentsSql); null for every other booking. */
+  segments_json?: string | null
+  turnover_before?: string | null
+  turnover_after?: string | null
+  version: number
   organization_id: string
   organization_name: string
   vertical: string
@@ -775,6 +783,7 @@ export interface BookedRecordInRange {
   starts_at: string
   ends_at: string
   actual_check_out_date: string | null
+  request_status?: ReturnType<typeof stayRequestProgress>['request_status']
   timezone: string
   party_size: number
   /** A stay's adults and children; a visit's are null. */
@@ -788,19 +797,21 @@ export interface BookedRecordInRange {
   owner: 'app' | 'channel'
   channel: 'airbnb' | 'vrbo' | 'booking_com' | 'direct'
   /** A stay on nights a stay created before it holds (overbookedStaySql). */
-  overbooked: number
+  overbooked?: number
   total_minor: number | null
   monthly_rate_minor: number | null
   currency: string | null
   /** Recorded payments and captured online payments, net of refunds, in the booking's currency. */
   paid_minor: number
-  /** Read with `includePayments` by someone who manages the business: what `bookingDues` needs. Null otherwise. */
+  /** Additional inputs for the calendar's `bookingDues` calculation. */
   created_at?: string
   deposit_minor?: number | null
   deposit_received_minor?: number
   offline_payments_json?: string | null
   online_payments_json?: string | null
   installments_json?: string | null
+  rent_due_day?: number | null
+  rent_schedule_json?: string | null
   /** The offering's responsible member, and how the team names them. */
   assigned_member_id: string | null
   assigned_member_name: string | null
@@ -821,19 +832,38 @@ export interface BookedRecordInRange {
  * waiting for a decision that has not ended; `cancelled` keeps cancelled ones.
  * A `guest` read is the viewer's own visits and stays across businesses, as
  * their account shows them. Today, the Agenda, the host Calendar and the
- * bookings list read it.
+ * bookings list read it. JOINED_VIEWER terms read records by date range: a search's matches and a homes page are derived tables beside the
+ * joined row, which cannot read it.
  */
-export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string; to: string; search?: undefined } | { search: BookingSearch; from?: undefined; to?: undefined }) & {
+export function bookedRecordsInRange(viewer: ViewerTerms, range: (
+  { from: string; to: string; search?: undefined; includeStayTurnover?: 'before' | 'both' }
+  | { search: BookingSearch; from?: undefined; to?: undefined; includeStayTurnover?: never }
+) & {
   pending?: boolean; cancelled?: boolean; guest?: boolean;
-  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includePayments?: boolean;
+  includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includeOverbooking?: boolean;
+  /** Include amounts paid and the ledger. Workspace summaries omit agenda and calendar metadata. The timed summary reads money only for non-pending timed bookings. Only the full read includes deposit dues inputs. */
+  includePayments?: boolean | 'summary' | 'timed-summary';
+  includeStaySegments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
-  calendarHomes?: BatchQuery & { includeTimed?: boolean };
+  calendarHomes?: BatchQuery & { includeTimed?: boolean; paged?: boolean };
+  /** Whether each record names its session's conversation the viewer answers; the agenda does not draw it. */
+  sessionConversations?: boolean;
+  /**
+   * Read the days the timed records start on instead of the records: one row per start (`kind` slot, `at` its UTC minute, with the `timezone`
+   * that names its day). Only records with a guest conversation count, as the agenda's. `search` keeps the records whose guest or offering
+   * matches, by the one search rule.
+   */
+  days?: { slots: boolean; locationId?: string; search?: string };
 }): BatchQuery {
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
+  // A homes calendar draws a moved stay at each home it was at, so there a cleaner of a home the guest slept at reads the stay too.
+  const drawsMoves = Boolean(range.calendarHomes && range.includeCalendarGrants)
+  const cleans = (product: string) => listingGrantSql('b.organization_id', product, viewer.member, 'cleaning_calendar', viewer.role!)
   const cleaning = (range.includeCleaningCalendar || (range.includeCalendarGrants && !range.search)) && viewer.role
-    ? `(b.product_session_id IS NULL AND ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'cleaning_calendar', viewer.role)})`
+    ? `(b.product_session_id IS NULL AND ${drawsMoves ? `(${cleans('b.product_id')} OR (${roleMatchesSql(viewer.role, cleaningCalendarRoles)}
+        AND EXISTS (SELECT 1 FROM stay_nights slept WHERE slept.booking_id = b.id AND slept.product_id <> b.product_id AND ${cleans('slept.product_id')})))` : cleans('b.product_id')})`
     : '0'
   const calendar = range.includeCalendarGrants && viewer.role && !range.search
     ? listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'calendar', viewer.role) : '0'
@@ -841,54 +871,159 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const cleaningMatch = range.search && range.includeCleaningCalendar
     ? searchFieldsMatchSql(range.search.q, [guestFirstNameSql(guestName), 'COALESCE(sc.internal_name, p.name)'])
     : null
-  const calendarGuestName = range.guest ? guestName : `CASE WHEN ${known} OR ${cleaning} THEN ${guestName} END`
-  const privateColumn = (expression: string) => range.guest ? expression : `CASE WHEN ${known} THEN ${expression} END`
-  // Net receipts are displayed as paid. The ledger below determines what is still owed.
-  // A deposit, held or kept for damage, does not pay the booking.
-  const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, workspaceManagementRoles) : null
-  const paid = management ? `CASE WHEN ${management} THEN
+  const calendarGuestName = range.guest ? guestName : `CASE WHEN k.viewer_known OR ${cleaning} THEN ${guestName} END`
+  // What was paid toward the booking's total, and what it owes, only for the people who manage the business.
+  // A deposit, held or kept for damage, is not payment for the booking.
+  const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, rolesAllowing({ payments: ['read'] })) : null
+  const homes = range.calendarHomes
+  if (homes?.paged && range.from && range.to) {
+    // Drive from the page's homes. The product/window index can seek both ends of the start range.
+    // A stay can depart on the first morning, and its stored dates are instants in its own timezone.
+    const earliest = `${addLocalDays(range.from, -MAX_STAY_NIGHTS - 2)}T00:00:00.000Z`
+    const { wideFrom, wideTo } = bookingReadWindow(range.from, range.to)
+    const tracksMoney = 'b.total_minor IS NOT NULL'
+    // The page's stays, each once: the bookings on its homes, and those moved off one partway through. Their columns, and whether the
+    // viewer reads each one's details, are worked out once below; a column list copied into each arm was planned once per arm.
+    const live = `b.organization_id = ${viewer.organization} AND b.product_session_id IS NULL AND b.status <> 'cancelled'`
+    return {
+      query: `WITH grid_ids AS MATERIALIZED (
+        SELECT b.rowid AS booking_rowid FROM (${homes.query}) page_home
+        CROSS JOIN bookings b INDEXED BY bookings_product_window_idx ON b.product_id = page_home.product_id
+          AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
+        WHERE ${live}
+        UNION
+        -- A guest moved off a page home partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
+        SELECT b.rowid FROM (SELECT DISTINCT moved_night.organization_id, moved_night.product_id, moved_night.booking_id FROM (${homes.query}) page_home
+          JOIN stay_nights moved_night ON moved_night.product_id = page_home.product_id AND moved_night.date >= ? AND moved_night.date < ?) moved_night
+        JOIN bookings b ON b.organization_id = moved_night.organization_id AND b.id = moved_night.booking_id AND b.product_id <> moved_night.product_id
+        WHERE ${live}
+      ), grid_bookings AS MATERIALIZED (
+        SELECT b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
+          b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency, b.version,
+          json_extract(b.rent_settings_json, '$.rent_due_day') AS rent_due_day,
+          json_extract(b.rent_settings_json, '$.rent_schedule') AS rent_schedule_json,
+          CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
+            CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
+          END AS request_status,
+          CASE WHEN k.viewer_known OR k.viewer_cleaning THEN json_extract(r.payload_json, '$.guest.name') END AS guest_name, r.id AS conversation_id,
+          ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, k.viewer_known AS viewer_can_read_details
+        FROM (-- LIMIT keeps SQLite from flattening this into the query around it, which would copy viewer_known into every place it is read.
+          SELECT b.rowid AS booking_rowid, ${known} AS viewer_known, ${calendar} AS viewer_calendar, ${cleaning} AS viewer_cleaning FROM grid_ids page
+          CROSS JOIN bookings b ON b.rowid = page.booking_rowid
+          LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+          LIMIT -1) k
+        CROSS JOIN bookings b ON b.rowid = k.booking_rowid
+        JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+        WHERE k.viewer_known OR k.viewer_calendar OR k.viewer_cleaning
+      ), grid_receipts AS (
+        SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
+          CASE WHEN json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL THEN 'true' ELSE 'false' END AS requested,
+          CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
+            THEN json_extract(price_snapshot_json, '$.installments') END AS installments
+        -- The page's bookings pick their own rows in the join below; naming grid_bookings here materialized it a second time.
+        FROM payments WHERE organization_id = CASE WHEN ${management} THEN ${viewer.organization} END AND subject_type = 'booking'
+      ), grid_payments AS (
+        SELECT subject_id, MAX(installments) AS installments_json, ${onlineLedgerPaymentsSql} AS online_payments_json
+        FROM (
+          SELECT subject_id, period_start, requested, SUM(captured_amount) AS captured_amount, SUM(refunded_amount) AS refunded_amount,
+            MAX(installments) AS installments FROM grid_receipts GROUP BY subject_id, period_start, requested
+        ) GROUP BY subject_id
+      ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
+        b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
+        b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.currency, b.request_status,
+        ${overbookedStaySql('b')} AS overbooked, ${staySegmentsSql('b')} AS segments_json, b.version,
+        ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
+        ${management} AS viewer_manages_money
+      FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
+      params: [...homes.params ?? [], earliest, wideTo, wideFrom, ...homes.params ?? [], wideFrom, range.to],
+    }
+  }
+  const workspaceSummary = range.includePayments === 'summary' || range.includePayments === 'timed-summary'
+  const readsMoney = management && range.includePayments === 'timed-summary'
+    ? `${management} AND b.product_session_id IS NOT NULL AND b.status <> 'pending'` : management
+  const paid = readsMoney ? `CASE WHEN ${readsMoney} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
       + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
     ELSE 0 END` : '0'
-  const owed = management ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
-    CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor, ${stayMoneyColumns('b', management)}` : ''
-  const when = range.search ? bookingSearchSql(range.search.q, { sql: viewer.organization }) : (() => {
-    const wideFrom = `${addLocalDays(range.from, -1)}T00:00:00.000Z`, wideTo = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
-    return { sql: `((b.starts_at <= ? AND b.ends_at >= ?)${range.pending ? " OR (b.status = 'pending' AND b.ends_at >= ?)" : ''})`, params: [wideTo, wideFrom, ...(range.pending ? [wideFrom] : [])] }
+  const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
+    CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''
+  const ledger = readsMoney ? `, ${stayMoneyColumns('b', readsMoney)}` : ''
+  const { turnover, ...when } = range.search ? { ...bookingSearchSql(range.search.q, { sql: viewer.organization }), turnover: null } : (() => {
+    const { wideFrom, wideTo } = bookingReadWindow(range.from, range.to)
+    const confirmedStay = "b.product_session_id IS NULL AND b.status = 'confirmed'"
+    const after = range.includeStayTurnover === 'both'
+    return {
+      sql: `((b.starts_at <= ? AND b.ends_at >= ?)${range.pending ? " OR (b.status = 'pending' AND b.ends_at >= ?)" : ''})`,
+      params: [wideTo, wideFrom, ...(range.pending ? [wideFrom] : [])],
+      // The booking window already limits confirmed stays. Only look up turnovers near the relevant end of the stay.
+      turnover: range.includeStayTurnover ? {
+        sql: `, CASE WHEN ${confirmedStay} AND b.starts_at >= ? THEN ${stayTurnoverSql('b', 'before')} END AS turnover_before${after ? `,
+        CASE WHEN ${confirmedStay} AND COALESCE(b.actual_check_out_date, b.ends_at) <= ? THEN ${stayTurnoverSql('b', 'after')} END AS turnover_after` : ''}`,
+        params: after ? [wideFrom, wideTo] : [wideFrom],
+      } : null,
+    }
   })()
+  // Whether the viewer reads a record's details is decided once per record, below, and read by name: each copy of it was planned again.
   const whose = range.guest
     ? `r.user_id = ${viewer.user} AND ${CURRENT_GUEST_SQL('r')} AND (b.product_session_id IS NOT NULL OR (b.owner = 'app' AND b.user_id = r.user_id))`
-    : `b.organization_id = ${viewer.organization} AND (${known} OR ${calendar} OR ${cleaning})`
-  const homes = range.calendarHomes
+    : `b.organization_id = ${viewer.organization}`
+  const readable = (expression: string) => range.guest ? expression : `CASE WHEN k.viewer_known THEN ${expression} END`
+  const records = `FROM ${viewer.join ?? ''}(-- LIMIT keeps SQLite from flattening these records into the query around them, which would copy viewer_known into every place it is read.
+        SELECT b.rowid AS booking_rowid, ${range.guest ? '1' : known} AS viewer_known
+          FROM ${viewer.join ?? ''}${range.search ? `(${when.sql}) found CROSS JOIN ` : ''}bookings b
+          LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+          ${range.guest ? "JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'" : ''}
+         WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
+           AND ${range.search ? 'b.rowid = found.id' : when.sql}
+           ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND (b.product_id IN (${homes.query})
+             -- A guest moved off one of these homes partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
+             OR b.id IN (SELECT moved_night.booking_id FROM stay_nights moved_night WHERE moved_night.product_id IN (${homes.query}) AND moved_night.date >= ? AND moved_night.date <= ?))))` : ''}
+           ${range.organizationId ? 'AND b.organization_id = ?' : ''}
+           ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
+           ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
+         LIMIT -1) k
+      CROSS JOIN bookings b ON b.rowid = k.booking_rowid`
+  const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ? addLocalDays(range.from, -1) : '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
+  const days = range.days
+  if (days) {
+    if (!range.from || !range.to || range.guest) throw new Error('Booked days are read for a host over a date range')
+    const match = days.search ? searchFieldsMatchSql(days.search, [calendarGuestName, 'p.name']) : null
+    return {
+      query: `SELECT DISTINCT 'slot' AS kind, substr(b.starts_at, 1, 16) AS at, b.timezone AS timezone
+        ${records}
+        JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+        JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
+       WHERE (k.viewer_known OR ${calendar}) AND ${days.slots ? 'b.product_session_id IS NOT NULL' : '0'}
+         ${days.locationId ? 'AND b.location_id = ?' : ''}
+         ${match ? `AND ${match.sql}` : ''}`,
+      params: [...recordParams, ...days.locationId ? [days.locationId] : [], ...match?.params ?? []],
+    }
+  }
   return {
-    query: `SELECT b.id, b.organization_id, org.name AS organization_name, org.vertical, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
+    query: `SELECT b.id, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
-        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, b.adults, b.children, b.party_size_is_minimum, ${calendarGuestName} AS guest_name,
-        ${privateColumn('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel, ${overbookedStaySql('b')} AS overbooked, b.total_minor, b.monthly_rate_minor,
+        b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, ${calendarGuestName} AS guest_name,
+        ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
+        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}${range.includeStaySegments === false ? '' : `CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, `}b.total_minor, b.monthly_rate_minor,
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
-        ${paid} AS paid_minor${owed},
+        ${paid} AS paid_minor${dues}${ledger},
+        ${workspaceSummary ? '' : `b.organization_id, org.name AS organization_name, org.vertical, b.adults, b.children, b.party_size_is_minimum, b.version,
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
-          WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, r.id AS conversation_id,
-        ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${range.guest ? '1' : known} AS viewer_can_read_details,
+          WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
+        ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
         ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
-          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id
-      FROM ${range.search ? `(${when.sql}) found CROSS JOIN ` : ''}bookings b
+          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}${turnover?.sql ?? ''}
+      ${records}
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
-      LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+      ${workspaceSummary ? '' : 'LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id'}
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-     WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
-       AND ${range.search ? 'b.rowid = found.id' : when.sql}
-       ${cleaningMatch ? `AND CASE WHEN ${known} THEN 1 ELSE ${cleaningMatch.sql} END` : ''}
-       ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND b.product_id IN (${homes.query})))` : ''}
-       ${range.organizationId ? 'AND b.organization_id = ?' : ''}
-       ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
-       ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
+     ${range.guest ? '' : `WHERE (k.viewer_known OR ${calendar} OR ${cleaning})
+       ${cleaningMatch ? `AND CASE WHEN k.viewer_known THEN 1 ELSE ${cleaningMatch.sql} END` : ''}`}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...when.params, ...cleaningMatch?.params ?? [], ...homes?.params ?? [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
-      ...(range.search ? [range.search.limit, range.search.offset] : [])],
+    params: [...turnover?.params ?? [], ...recordParams, ...cleaningMatch?.params ?? [], ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
 }
 

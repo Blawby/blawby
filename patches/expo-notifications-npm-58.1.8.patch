@@ -1,0 +1,104 @@
+diff --git a/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift b/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
+index f6848888677fcc..42d4176331914d 100644
+--- a/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
++++ b/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
+@@ -29,7 +29,7 @@ public class ExpoNotificationsPermissionsRequester: NSObject, EXPermissionsReque
+     return result
+   }
+
+-  private func getPermissionsAsync() async -> [AnyHashable: Any] {
++  func getPermissionsAsync() async -> [AnyHashable: Any] {
+     let settings = await UNUserNotificationCenter.current().notificationSettings()
+     return makePermissionsResult(from: settings)
+   }
+diff --git a/ios/ExpoNotifications/Permissions/PermissionsModule.swift b/ios/ExpoNotifications/Permissions/PermissionsModule.swift
+index c98a6259359153..5e19ff1aa0af28 100644
+--- a/ios/ExpoNotifications/Permissions/PermissionsModule.swift
++++ b/ios/ExpoNotifications/Permissions/PermissionsModule.swift
+@@ -16,14 +16,8 @@ public class PermissionsModule: Module {
+       ])
+     }
+
+-    AsyncFunction("getPermissionsAsync") { (promise: Promise) in
+-      appContext?
+-        .permissions?
+-        .getPermissionUsingRequesterClass(
+-          ExpoNotificationsPermissionsRequester.self,
+-          resolve: promise.legacyResolver,
+-          reject: promise.legacyRejecter
+-        )
++    AsyncFunction("getPermissionsAsync") { () async -> [AnyHashable: Any] in
++      EXPermissionsService.parsePermission(fromRequester: await requester.getPermissionsAsync())
+     }
+
+     AsyncFunction("requestPermissionsAsync") { (requestedPermissions: NotificationPermissionRecord, promise: Promise) in
+diff --git a/build/NotificationsHandler.js b/build/NotificationsHandler.js
+--- a/build/NotificationsHandler.js
++++ b/build/NotificationsHandler.js
+@@ -93,11 +93,9 @@ function subscribe(activeHandler) {
+     });
+     handleTimeoutSubscription = NotificationsHandlerModule.addListener(handleNotificationTimeoutEventName, ({ id, notification })=>activeHandler.handleError?.(id, new NotificationTimeoutError(id, mapNotification(notification))));
+ }
+-// side-effect: Notifications that arrive while the app is in the foreground show by default. An app that wants
+-// another behavior replaces this handler with `setNotificationHandler`.
+-// Web has no foreground notification handling.
+-if (Platform.OS !== 'web') {
++// iOS foreground presentation starts when the app installs its workspace handler.
++if (Platform.OS === 'android') {
+     subscribe(defaultNotificationHandler);
+ }
+
+ //# sourceMappingURL=NotificationsHandler.js.map
+diff --git a/ios/ExpoNotifications/Notifications/Handler/SingleNotificationHandlerTask.swift b/ios/ExpoNotifications/Notifications/Handler/SingleNotificationHandlerTask.swift
+--- a/ios/ExpoNotifications/Notifications/Handler/SingleNotificationHandlerTask.swift
++++ b/ios/ExpoNotifications/Notifications/Handler/SingleNotificationHandlerTask.swift
+@@ -3,12 +3,6 @@
+ import ExpoModulesCore
+ import UIKit
+
+-/**
+- Presentation options for a notification whose handler didn't answer in time. This matches the behavior that
+- the built-in JS notification handler asks for, so a slow handler doesn't drop the notification.
+- */
+-let defaultPresentationOptions: UNNotificationPresentationOptions = [.banner, .list, .sound, .badge]
+-
+ public protocol SingleNotificationHandlerTaskDelegate: AnyObject {
+   func taskDidFinish(_ task: SingleNotificationHandlerTask)
+   func handleNotification(_ notification: UNNotification)
+@@ -43,7 +37,7 @@ public class SingleNotificationHandlerTask {
+   @objc
+   public func timeout() {
+     delegate.handleNotificationTimeout(notification)
+-    _ = processNotificationWithOptions(defaultPresentationOptions)
++    _ = processNotificationWithOptions([])
+   }
+
+   public func processNotificationWithOptions(_ options: UNNotificationPresentationOptions) -> Bool {
+diff --git a/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt b/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt
+--- a/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt
++++ b/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt
+@@ -3,7 +3,8 @@
+ import com.google.firebase.messaging.FirebaseMessaging
++import com.google.firebase.installations.FirebaseInstallations
+ import expo.modules.kotlin.Promise
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
+ import expo.modules.notifications.service.delegates.FirebaseMessagingDelegate.Companion.addTokenListener
+ import expo.modules.notifications.service.delegates.FirebaseMessagingDelegate.Companion.removeTokenListener
+ import expo.modules.notifications.tokens.interfaces.FirebaseTokenListener
+@@ -82,4 +83,15 @@ class PushTokenModule : Module(), FirebaseTokenListener {
+           promise.resolve(null)
+         }
+     }
++
++    AsyncFunction("getFirebaseInstallationIdAsync") { promise: Promise ->
++      FirebaseInstallations.getInstance().id.addOnCompleteListener { task ->
++        if (task.isSuccessful) {
++          promise.resolve(task.result)
++        } else {
++          val exception = task.exception
++          promise.reject("E_FIREBASE_INSTALLATION_ID", exception?.message, exception)
++        }
++      }
++    }
+   }

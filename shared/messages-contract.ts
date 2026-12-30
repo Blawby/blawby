@@ -1,6 +1,22 @@
+import { conversationPath } from './inbox-screen'
 import type { DashboardLayoutNode } from './dashboard-layout'
-import type { ChecklistSubmissionView } from '~/shared/turnover-checklist'
-import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind } from '~/server/domain/guest-threads/types'
+import type { ChecklistSubmissionView } from './turnover-checklist-types'
+
+export type GuestThreadDeliveryChannel = 'email' | 'whatsapp' | 'airbnb' | 'instagram' | 'facebook' | 'push'
+export type GuestThreadDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'skipped'
+export type InboxThreadKind = 'guest' | 'support' | 'team'
+/** What Blawby's help page names itself as when it sends a support case. */
+export const HELP_FORM_SOURCE = 'help_agent'
+/** A `support` conversation with Airbnb's agents, whom nobody can be named behind; any other is a person who wrote from the help page. */
+export const isAirbnbSupport = (conversation: Pick<ConversationHeader, 'kind' | 'composer'>) => conversation.kind === 'support' && conversation.composer.channel === 'airbnb'
+export interface InboxPhoto {
+  id: string
+  url: string
+  thumbnail_url: string
+  preview_url?: string
+  width: number | null
+  height: number | null
+}
 
 /** A document a message carries: a job applicant's résumé or cover letter. `url` is a private link that expires. */
 export interface InboxFile {
@@ -21,21 +37,42 @@ export function isPlatformMessageAuthor(value: string): value is typeof PLATFORM
 export type ConversationViewerRole = 'guest' | 'member'
 
 export function guestConversationPath(orgSlug: string, conversationId: string): string {
-  return `/dashboard/${encodeURIComponent(orgSlug)}/messages/${encodeURIComponent(conversationId)}`
+  return conversationPath(orgSlug, conversationId)
 }
 
 export function accountReservationPath(conversationId: string): string {
-  return `${guestConversationPath('account', conversationId)}/reservation`
+  return conversationReservationPath(guestConversationPath('account', conversationId), null)
+}
+
+export function conversationReservationPath(thread: string, bookingId: string | null): string {
+  return `${thread}/reservation${bookingId === null ? '' : '/' + encodeURIComponent(bookingId)}`
+}
+
+/** A conversation entry can show its reservation beside the thread where there is room. */
+export function conversationDestination(thread: string, reservation: string | undefined): string {
+  if (!reservation) return thread
+  const query = new URL(thread, 'https://dashboard.local').searchParams
+  query.set('pane', 'beside')
+  return `${reservation}?${query}`
 }
 
 export function bookingEditorPath(orgSlug: string, bookingId: string): string {
   return `/dashboard/${encodeURIComponent(orgSlug)}/bookings/${encodeURIComponent(bookingId)}`
 }
 
+/** A reservation opened from the Calendar is a screen under it: the Calendar stays the lit tab, and Back and Close return to it. */
+export function calendarReservationPath(orgSlug: string, bookingId: string): string {
+  return `/dashboard/${encodeURIComponent(orgSlug)}/calendar/reservation/${encodeURIComponent(bookingId)}`
+}
+
 /** A scheduling role can read a reservation without having a seat in its conversation. */
 export function bookingConversationOrRecordPath(orgSlug: string, bookingId: string, readableConversationId: string | null): string {
-  return readableConversationId === null ? bookingEditorPath(orgSlug, bookingId) : guestConversationPath(orgSlug, readableConversationId)
+  if (readableConversationId === null) return bookingEditorPath(orgSlug, bookingId)
+  const thread = guestConversationPath(orgSlug, readableConversationId)
+  return conversationDestination(thread, conversationReservationPath(thread, bookingId))
 }
+
+export interface MessageLink { label: string; url: string }
 
 export interface ConversationDelivery {
   id: string
@@ -50,7 +87,11 @@ export function conversationDeliveryFailed(deliveries: readonly Pick<Conversatio
   return deliveries.length > 0 && deliveries.every(delivery => delivery.status === 'failed' || delivery.status === 'skipped')
 }
 
-export interface ConversationMessage {
+/** A message. `checklist` is a turnover checklist submitted with Done, each item as required and answered, flagged first, its photo one of
+ * `photos`; such a message always says its own time, the time its photos were taken. */
+export type ConversationMessage = ConversationMessageFields & ({ checklist?: undefined; time: string | null } | { checklist: ChecklistSubmissionView; time: string })
+
+interface ConversationMessageFields {
   type: 'message'
   id: string
   sequence: number
@@ -65,11 +106,13 @@ export interface ConversationMessage {
   job_status?: 'open' | 'done' | 'skipped' | 'cancelled' | null
   /** An open clean: whether its cleaner has accepted it (#2091). */
   job_confirmation?: 'confirmed' | 'not_confirmed' | null
-  /** A turnover checklist submitted with Done: each item as required and answered, flagged first, its photo one of `photos`. */
-  checklist?: ChecklistSubmissionView
+  /** For the business: the cleaner who submitted it, when they are in the conversation to be messaged. */
   assigned_user_id?: string
+  /** An Instagram or Facebook comment: what it is, and the post it is under. */
+  comment?: { label: string; permalink: string | null }
+  /** Blawby's own links in `body`, each written there as `label:` and the address under it: a thread that draws links shows the label alone. */
+  links?: MessageLink[]
   sent_at: string
-  time: string | null
   body: string | null
   photos: InboxPhoto[]
   files: InboxFile[]
@@ -103,21 +146,27 @@ export interface ConversationHeader {
   organization_id: string
   kind: InboxThreadKind
   title: string
+  customer_name?: string
   name: string | null
   is_group: boolean
   created_by_user_id: string | null
   booking_id: string | null
   /** The order this buyer's conversation is about, for the business's members. */
   order_id: string | null
+  /** The business's slug and vertical: the routes the thread links to and the word it uses for the other party. */
+  organization_slug: string
+  vertical: string | null
   activity_path: string | null
   /** The booking's existing confirmation or creation, placed in the transcript's order. */
   reservation?: {
     at: string
+    summary: string
     day: Extract<ConversationEntry, { type: 'day' }>
     confirmation: { message_id: string | null; text: string } | null
+    trip?: { heading: string; location: string | null; status: string; dates: string; name: string; image: string | null }
   }
   participants: ConversationParticipant[]
-  composer: { channel: 'airbnb' | 'email' | 'team' }
+  composer: { channel: 'airbnb' | 'instagram' | 'facebook' | 'email' | 'team' }
   /** The class or experience date a session's conversation is for; it opens that session. */
   session: { id: string; product_id: string; date: string; when: string } | null
 }
@@ -143,16 +192,27 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   }
   /** What the viewer does here: Done for the job this conversation is about, or Review a request or change waiting on them. */
   work: { type: 'done'; task_id: string; version: number } | { type: 'review' } | null
+  /** For a member: the work they owe in this conversation, the card only they see at its foot, as Airbnb's suggestion. A booking's opens the reservation; a missing email opens the guest's details. */
+  owed?: { kind: 'booking_review' | 'booking_change' | 'message_delivery' | 'order_fulfillment'; text: string; to?: string }
   /** The open task each actionable job message represents, keyed by message ID. */
   job_actions?: Record<string, string>
+  /** The job messages whose Done opens the home's turnover checklist. */
   job_checklists?: string[]
   /** The cleans the viewer can accept or hand back, by job message ID: their task and its version. */
   job_responses?: Record<string, { task_id: string; version: number }>
   /** For whoever creates tasks in a guest conversation: where a guest's report is, to make a maintenance job of it. */
   maintenance?: { product_id: string | null; location_id: string | null; guest: string }
+  /** For a member: the newest scheduled messages to this conversation that failed before any of it reached the thread, in place at the time they were to go. Each can be sent again. */
+  failed_sends?: Array<{ id: string; title: string; reason: string; sent_at: string
+    /** The message as its guest would have received it; absent when its booking cannot fill it. */
+    body?: string }>
+  /** When more failed than failed_sends shows: the line that opens the outbox, which lists them all. */
+  failed_sends_outbox?: { label: string; to: string }
 }
 
 export interface ConversationDetails {
   photos: Array<InboxPhoto & { sent_at: string }>
-  actions: { archive: boolean; unarchive: boolean; report: boolean; block: boolean; unblock: boolean }
+  /** The viewer's own Mute: no message alerts. */
+  muted_at: string | null
+  actions: { mark_unread: boolean; mute: boolean; archive: boolean; unarchive: boolean; report: boolean; block: boolean; unblock: boolean }
 }

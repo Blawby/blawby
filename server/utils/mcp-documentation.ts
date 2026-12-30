@@ -33,8 +33,11 @@ export function mcpDocumentationToolContract(tool: McpToolDefinition) {
 
 /** Includes permissions and entitlements as well as the public JSON Schemas. */
 export function mcpDocumentationFingerprint(tools: McpToolDefinition[]) {
-  const contracts = [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
-    .map(mcpDocumentationToolContract)
+  return documentationFingerprint(tools.map(mcpDocumentationToolContract))
+}
+
+function documentationFingerprint(contracts: ReturnType<typeof mcpDocumentationToolContract>[]) {
+  contracts.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
   return `sha256:${createHash('sha256').update(JSON.stringify(contracts)).digest('hex')}`
 }
 
@@ -144,13 +147,14 @@ function schemaShapeDetails(schema: Record<string, unknown>, root: Record<string
 
 export function renderMcpToolReference(tools: McpToolDefinition[]) {
   if (!tools.length) throw new Error('The public MCP tool catalog is empty')
-  const sorted = [...tools].sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name))
-  const domains = [...new Set(sorted.map(tool => tool.domain))]
+  const entries = tools.map(tool => ({ tool, contract: mcpDocumentationToolContract(tool) }))
+  const sorted = entries.sort((a, b) => a.tool.domain.localeCompare(b.tool.domain) || a.tool.name.localeCompare(b.tool.name))
+  const domains = Map.groupBy(sorted, ({ tool }) => tool.domain)
   const shapes = sharedSchemaShapes()
   const lines = [
     'This reference is generated from the tool definitions running on this server. It updates when those definitions are deployed.',
     '',
-    `Reference fingerprint: \`${mcpDocumentationFingerprint(tools)}\``,
+    `Reference fingerprint: \`${documentationFingerprint(entries.map(entry => entry.contract))}\``,
     '',
     `Tools: ${tools.length}.`,
     '',
@@ -164,13 +168,12 @@ export function renderMcpToolReference(tools: McpToolDefinition[]) {
     '',
     '## Tool groups',
     '',
-    ...domains.map(domain => `- **${domain.replace(/_/g, ' ')}**: ${sorted.filter(tool => tool.domain === domain).map(tool => `[\`${tool.name}\`](#${tool.name})`).join(', ')}`),
+    ...[...domains].map(([domain, group]) => `- **${domain.replace(/_/g, ' ')}**: ${group.map(({ tool }) => `[\`${tool.name}\`](#${tool.name})`).join(', ')}`),
   ]
-  for (const domain of domains) {
+  for (const [domain, group] of domains) {
     lines.push('', `## ${domain.charAt(0).toUpperCase() + domain.slice(1).replace(/_/g, ' ')}`)
-    for (const tool of sorted.filter(item => item.domain === domain)) {
+    for (const { tool, contract } of group) {
       if (!/^[a-z][a-z0-9_]*$/.test(tool.name)) throw new Error(`Tool name cannot form a documentation anchor: ${tool.name}`)
-      const contract = mcpDocumentationToolContract(tool)
       const access = tool.requiredPermissions
         ? `Required permissions are ${Object.entries(tool.requiredPermissions).flatMap(([resource, actions]) =>
           actions.map(action => `\`${resource}.${action}\``)).join(', ')}.`
@@ -217,8 +220,6 @@ export function expandMcpDocumentationBlocks<T extends DocumentationBlock>(block
     : block)
 }
 
-let deployedReference: Promise<string> | undefined
-
 export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock>(db: DbClient, documentId: string, blocks: T[]): Promise<T[]> {
   if (!hasMcpToolReference(blocks)) return blocks
   const scope = await queryFirst<{ organization_id: string; kind: string; collection: string | null }>(db, `
@@ -229,8 +230,12 @@ export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock
      WHERE document.id = ?`, [documentId])
   if (!scope) throw new Error('The MCP documentation content owner is missing')
   const platformOrganizationId = (await getPlatformOrganization(db)).id
-  // Import only when the public directive is used: tool executors themselves import content writers.
-  deployedReference ??= import('./mcp-tools/index').then(({ MCP_PUBLIC_TOOLS }) => renderMcpToolReference(MCP_PUBLIC_TOOLS))
-  return expandMcpDocumentationBlocks(blocks, { organizationId: scope.organization_id, platformOrganizationId,
-    kind: scope.kind, collection: scope.collection }, await deployedReference)
+  return expandDeployedMcpDocumentationBlocks(blocks, { organizationId: scope.organization_id, platformOrganizationId,
+    kind: scope.kind, collection: scope.collection })
+}
+
+export async function expandDeployedMcpDocumentationBlocks<T extends DocumentationBlock>(blocks: T[], scope: McpDocumentationScope): Promise<T[]> {
+  if (!hasMcpToolReference(blocks)) return blocks
+  const { loadMcpToolReference } = await import('~/build/mcp-tool-reference')
+  return expandMcpDocumentationBlocks(blocks, scope, await loadMcpToolReference())
 }

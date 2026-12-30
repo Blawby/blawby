@@ -5,7 +5,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import type { D1Database } from '@cloudflare/workers-types'
 import { normalizeGoogleReview, type GoogleReview } from '~/shared/google-review'
 import { executeBatch, queryFirst, type BatchQuery } from '~/server/db'
-import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { parsePostalAddress, POSTAL_REGION_CODE_PATTERN, type PostalAddress } from '~/utils/postal-address'
 import { toE164 } from '~/utils/phone'
 
 const PLACES_BASE = 'https://places.googleapis.com/v1/places'
@@ -14,6 +14,7 @@ const DETAIL_FIELD_MASK = [
   'id',
   'displayName',
   'postalAddress',
+  'addressComponents',
   'location',
   'googleMapsUri',
   'internationalPhoneNumber',
@@ -31,6 +32,7 @@ export interface PlaceDetails {
   placeId: string
   name: string
   address: PostalAddress | null
+  addressArea: Partial<Omit<PostalAddress, 'addressLines'>> | null
   lat: number | null
   lng: number | null
   mapsUrl: string | null
@@ -54,15 +56,33 @@ interface RawPlace {
   userRatingCount?: number
   regularOpeningHours?: { periods?: unknown[] }
   timeZone?: { id?: string }
-  postalAddress?: unknown
+  postalAddress?: Partial<PostalAddress>
+  addressComponents?: { types?: string[]; longText?: string; shortText?: string }[]
   reviews?: unknown[]
 }
 
+/** Area components let the reader complete a street address by hand. */
+function normalizeAddressArea({ postalAddress, addressComponents }: RawPlace): PlaceDetails['addressArea'] {
+  const component = (type: string) => addressComponents?.find(part => part.types?.includes(type))
+  const country = postalAddress?.regionCode ?? component('country')?.shortText
+  const area = {
+    regionCode: country && new RegExp(POSTAL_REGION_CODE_PATTERN).test(country) ? country : undefined,
+    languageCode: postalAddress?.languageCode,
+    locality: postalAddress?.locality ?? component('locality')?.longText ?? component('postal_town')?.longText,
+    sublocality: postalAddress?.sublocality ?? component('sublocality_level_1')?.longText ?? component('sublocality')?.longText,
+    administrativeArea: postalAddress?.administrativeArea ?? component('administrative_area_level_1')?.longText,
+    postalCode: postalAddress?.postalCode ?? component('postal_code')?.longText,
+  }
+  return Object.values(area).some(Boolean) ? area : null
+}
+
 function normalizeDetail(place: RawPlace): PlaceDetails {
+  const address = place.postalAddress?.addressLines?.length ? parsePostalAddress(place.postalAddress) : null
   return {
     placeId: place.id ?? '',
     name: place.displayName?.text ?? '',
-    address: parsePostalAddress(place.postalAddress),
+    address,
+    addressArea: address ? null : normalizeAddressArea(place),
     lat: place.location?.latitude ?? null,
     lng: place.location?.longitude ?? null,
     mapsUrl: place.googleMapsUri ?? null,
@@ -205,6 +225,7 @@ const AUTOCOMPLETE_FIELD_MASK = [
   'suggestions.placePrediction.structuredFormat.mainText.text',
   'suggestions.placePrediction.structuredFormat.secondaryText.text',
   'suggestions.placePrediction.text.text',
+  'suggestions.placePrediction.types',
 ].join(',')
 
 /** One place prediction, as the business picker shows it. */
@@ -213,10 +234,13 @@ export interface GooglePlaceSuggestion {
   name: string
   address_label: string
   full_text: string
+  /** A business, which has a phone, hours and reviews to import, and not only an address. */
+  business: boolean
 }
 
 interface RawPlacePrediction {
   placeId?: unknown
+  types?: string[]
   text?: { text?: unknown }
   structuredFormat?: { mainText?: { text?: unknown }; secondaryText?: { text?: unknown } }
 }
@@ -261,8 +285,24 @@ export async function autocompletePlaces(
     const secondary = prediction?.structuredFormat?.secondaryText?.text
     if (typeof placeId !== 'string' || !placeId || typeof name !== 'string' || !name || typeof fullText !== 'string') return []
     if (secondary !== undefined && typeof secondary !== 'string') return []
-    return [{ google_place_id: placeId, name, address_label: secondary ?? '', full_text: fullText }]
+    return [{ google_place_id: placeId, name, address_label: secondary ?? '', full_text: fullText, business: Boolean(prediction?.types?.includes('establishment')) }]
   })
+}
+
+/**
+ * The street address nearest a point, as Google's reverse geocoding (Geocoding API v4) ranks them, by its place id; without one, the road or area the
+ * point is in, past the plus code Google leads with there.
+ * https://developers.google.com/maps/documentation/geocoding/reverse-geocoding
+ */
+export async function findPlaceAt(apiKey: string, point: { latitude: number; longitude: number }): Promise<string> {
+  const response = await fetch(`https://geocode.googleapis.com/v4/geocode/location/${point.latitude},${point.longitude}?languageCode=en`, {
+    headers: { 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': 'results.placeId,results.types,results.postalAddress' },
+  })
+  if (!response.ok) throw new Error(`Reverse geocoding failed: ${response.status} ${(await response.text()).slice(0, 200)}`)
+  const { results = [] } = await response.json() as { results?: { placeId: string; types?: string[]; postalAddress?: { addressLines?: string[] } }[] }
+  const place = results.find(result => result.postalAddress?.addressLines?.length) ?? results.find(result => !result.types?.includes('plus_code'))
+  if (!place) throw new Error('Google Maps has no place at this position')
+  return place.placeId
 }
 
 export async function getPlaceDetails(
@@ -275,7 +315,7 @@ export async function getPlaceDetails(
   const response = await fetch(`${PLACES_BASE}/${encodeURIComponent(placeId)}?${query}`, {
     headers: {
       'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': options.purpose === 'address' ? 'id,postalAddress,timeZone' : DETAIL_FIELD_MASK,
+      'X-Goog-FieldMask': options.purpose === 'address' ? 'id,postalAddress,addressComponents,timeZone,location' : DETAIL_FIELD_MASK,
     },
   })
 

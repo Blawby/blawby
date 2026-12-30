@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
+import postLogin from '../../server/api/post-login.get.ts'
+import resolveTenant from '../../server/middleware/tenant-resolution.ts'
 import domainWebhook from '../../server/api/integrations/cloudflare/custom-hostnames/webhook.post.ts'
-import { createSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain, validateCustomDomain } from '../../server/utils/domains.ts'
+import { createSystemSubdomain, freeSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain, validateCustomDomain } from '../../server/utils/domains.ts'
 import { checkDashboardDomainGroup, connectDashboardDomain } from '../../server/utils/domain-dashboard-actions.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DomainRecord } from '../../server/utils/domains.ts'
@@ -22,6 +24,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('audit-owner','audit','operator','owner')").run()
     await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('operator','organization_and_billing',1,0,0)").run()
     const env = { NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'example.test', CF_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_API_TOKEN: 'test', CF_SAAS_CNAME_TARGET: 'target.example.test' }
+    assert.equal(await freeSystemSubdomain({ NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://blawby.com' }, db, 'yoga-staging'), 'yoga-staging-2')
     await createSystemSubdomain(env, db, 'org', 'first')
     await createSystemSubdomain(env, db, 'org', 'second')
     assert.equal(await isSystemSubdomainSpent(env, db, 'first'), true)
@@ -79,7 +82,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     providerMode = 'live-cutover'
     const events = captureEvents()
     const dashboardEnv = { ...env, PLATFORM_OWNER_EMAILS: 'platform-operator@example.test', DB: db, EVENTS: events.binding, CLOUDFLARE_API_TOKEN: 'test', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://provider.example.test', EMAIL_DELIVERY_MODE: 'log_only',
-      MEDIA_BUCKET: {}, ORGANIZATION_CACHE: {}, AI: {},
+      MEDIA_BUCKET: {}, PRIVATE_MEDIA_BUCKET: {}, ORGANIZATION_CACHE: {}, AI: {},
       CF_ACCOUNT_ID: 'account', CF_CUSTOM_HOSTNAMES_WEBHOOK_SECRET: 'domain-certificate-fixture',
       BETTER_AUTH_URL: 'https://provider.example.test', BETTER_AUTH_SECRET: 'fixture-domain-auth-secret-long-enough', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests',
     } as CloudflareEnv
@@ -115,6 +118,15 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal(await auditCount('owner.alerted'), 0)
 
     const app = new H3()
+    app.use('/api/post-login', resolveTenant)
+    app.get('/api/post-login', postLogin)
+    const retiredLogin = await app.request(Object.assign(
+      new Request('https://first.example.test/api/post-login?redirect=%2Fdashboard%2Faccount', { headers: { host: 'first.example.test' } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env: dashboardEnv } } },
+    ))
+    assert.equal(retiredLogin.status, 301)
+    assert.equal(retiredLogin.headers.get('location'), 'https://second.example.test/api/post-login?redirect=%2Fdashboard%2Faccount')
+
     const webhookPath = '/api/integrations/cloudflare/custom-hostnames/webhook'
     app.post(webhookPath, domainWebhook)
     const notification = (providerId = 'provider-id', zoneId = 'zone') => ({

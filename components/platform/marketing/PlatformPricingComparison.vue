@@ -9,9 +9,9 @@
           <thead><tr><th scope="col">{{ $t('cms.feature') }}</th><th v-for="plan in plans" :key="plan.id" scope="col">{{ plan.name }}</th></tr></thead>
           <tbody v-for="group in PRICING_COMPARISON" :key="group.title">
             <tr class="kc-pricing-comparison__group"><th :colspan="plans.length + 1" scope="colgroup">{{ group.title }}</th></tr>
-            <tr v-for="row in group.rows" :key="row.label" :data-feature-id="row.id">
+            <tr v-for="row in group.rows" :key="row.label" :data-feature-id="row.id" :id="row.id === 'payments.acceptance' ? PAYMENTS_PRICING_ANCHOR : undefined">
               <th scope="row">
-                <details class="kc-pricing-comparison__detail">
+                <details class="kc-pricing-comparison__detail" :open="row.id === 'payments.acceptance'">
                   <summary>{{ row.label }}<PlatformIcon name="question-circle" class="size-4" aria-hidden="true" /></summary>
                   <p>{{ row.detail }}</p>
                 </details>
@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText } from '~/utils/tenant-page-block-data'
+import { PAYMENTS_PRICING_ANCHOR } from '~/shared/billing-model'
 import { PRICING_COMPARISON, comparisonValue } from '~/shared/pricing-comparison'
 defineProps<{ block?: TenantPageBlock }>()
 const { plans } = await usePlans()
@@ -48,6 +49,7 @@ table { border-collapse: collapse; width: 100%; min-width: 38rem; text-align: le
 thead th { font-size: 1.2rem; padding: 1.4rem 1rem; }
 th, td { border-bottom: 1px solid #d6d8de; padding: 1.4rem 1rem; vertical-align: top; }
 tbody th { width: 40%; font-weight: 600; }
+tr[id] { scroll-margin-top: 6rem; }
 td { font-size: .9rem; }
 .kc-pricing-comparison__detail p { display: block; font-weight: 400; color: #646878; line-height: 1.5; margin: .75rem 0 0; font-size: .85rem; }
 .kc-pricing-comparison__detail summary { cursor: pointer; display: flex; gap: .5rem; align-items: center; list-style: none; }

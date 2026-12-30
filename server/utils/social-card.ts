@@ -3,7 +3,7 @@ import { buildMediaPlacementReplacementQueries, deleteMediaAsset, mediaPlacement
 import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { renderOgImagePng } from '~/server/utils/og-image/render'
+import { publishEvent, type EventsEnv } from '~/server/events'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import {
@@ -18,17 +18,22 @@ import { mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-con
 import { platformHomeSocialCardCopy } from '~/server/utils/platform-home-social-card'
 import { publicLocationProtectedSql } from '~/server/utils/public-location-privacy'
 import { publicLocationIsProtected } from '~/shared/location-sharing'
-import type { OrganizationSocialCardRefresh } from '~/utils/social-card-refresh'
+import type { OrganizationSocialCardRefresh } from '~/server/utils/social-card-refresh'
 
 export function hashSocialCardGenerationInput(value: string): string {
   return bytesToHex(sha256(new TextEncoder().encode(value)))
 }
 
+const publishedProductSql = (alias: string) => `EXISTS (SELECT 1 FROM product_publications pub
+  WHERE pub.product_id = ${alias}.id AND pub.organization_id = ${alias}.organization_id AND pub.published = 1)`
+
 const SOCIAL_CARD_OWNERS = {
   organization: { table: 'organization', tenant: 'o.id', filter: "o.status = 'active'" },
   business_location: { table: 'business_locations', tenant: 'o.organization_id', filter: "o.status = 'active'" },
-  product: { table: 'products', tenant: 'o.organization_id', filter: 'o.active = 1' },
-  content_document: { table: 'content_documents', tenant: 'o.organization_id', filter: "o.kind IN ('page','article','social_post') AND EXISTS (SELECT 1 FROM content_documents root WHERE root.id = COALESCE(o.root_id, o.id) AND (root.kind = 'page' OR root.status = 'published')) AND (o.kind != 'page' OR o.path != '/')" },
+  product: { table: 'products', tenant: 'o.organization_id', filter: `CASE WHEN ${publishedProductSql('o')} THEN o.active = 1
+    ELSE EXISTS (SELECT 1 FROM media_placements mp WHERE mp.owner_type = 'product' AND mp.owner_id = o.id
+      AND mp.organization_id = o.organization_id AND mp.slot = 'social_card') END` },
+  content_document: { table: 'content_documents', tenant: 'o.organization_id', filter: "o.kind IN ('page','article','social_post') AND EXISTS (SELECT 1 FROM content_documents root WHERE root.id = COALESCE(o.root_id, o.id) AND (root.kind = 'page' OR root.status = 'published') AND (root.kind != 'page' OR root.path != '/'))" },
   review: { table: 'reviews', tenant: 'o.organization_id', filter: "o.status = 'approved' AND o.organization_id IS NOT NULL" },
 } satisfies Record<string, { table: string; tenant: string; filter: string }>
 
@@ -123,16 +128,18 @@ function recordDisplacedSocialCard(claim: SocialCardRefreshClaim | undefined, as
   }]
 }
 
-// Store the unfinished cursor in the existing site-change record. The first
-// statement follows the name UPDATE in the same D1 batch. A newer rename
+// Store the unfinished cursor in the existing site-change record, which the
+// queue drains. The first statement follows the UPDATE that names the site in
+// the same D1 batch. A newer rename
 // replaces the old cursor, so it always visits every owner for the new name.
 export function queueOrganizationSocialCardRefresh(organizationId: string): { id: string; queries: BatchQuery[] } {
-  const refresh = publicResourceCacheInvalidationQuery(organizationId, socialCardRefreshReason(null), { query: 'changes() = 1', params: [] })
-  const id = String(refresh.params![0])
+  const change = publicResourceCacheInvalidationQuery(organizationId, socialCardRefreshReason(null), { query: 'changes() = 1', params: [] })
+  const id = String(change.params![0])
+  const refresh: BatchQuery = { ...change, event: { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: id } }
   const prefix = `${SOCIAL_CARD_REFRESH_PREFIX}%`
   return { id, queries: [refresh, {
     query: `UPDATE public_resource_cache_invalidations
-      SET reason = ? || json_set(substr(reason, ?), '$.displaced', (
+      SET status = 'pending', processed_at = NULL, reason = ? || json_set(substr(reason, ?), '$.displaced', (
         SELECT json_extract(substr(old.reason, ?), '$.displaced')
         FROM public_resource_cache_invalidations old
         WHERE old.organization_id = ? AND old.reason LIKE ? AND old.rowid < public_resource_cache_invalidations.rowid
@@ -212,6 +219,7 @@ export async function advanceOrganizationSocialCardRefresh(input: {
     next_cursor = batch.next_cursor
     const result = results[0]
     if (result?.kind === 'failed') error = `${result.owner.owner_type}/${result.owner.owner_id}: ${result.error}`
+    // The card still needs drawing, so the refresh stays unfinished and its retry stays on the owner's screen.
     if (result?.kind === 'skipped' && result.reason === 'images_unavailable') error = `${result.owner.owner_type}/${result.owner.owner_id}: image storage is unavailable`
   } catch (cause) {
     error = errorMessage(cause)
@@ -228,6 +236,20 @@ export async function advanceOrganizationSocialCardRefresh(input: {
   const current = await loadOrganizationSocialCardRefresh(db, organizationId)
   if (finished?.meta.changes !== 1) return { refresh: current, results: [], next_cursor: null }
   return { refresh: current, results, next_cursor }
+}
+
+/** Run the next step of a site's unfinished social-card refresh, the one `site.cache_changed` names when it names one. */
+export async function drainOrganizationSocialCardRefresh(db: DbClient, env: SocialCardEnv & EventsEnv, organizationId: string, invalidationId: string | null) {
+  const pending = await loadOrganizationSocialCardRefresh(db, organizationId)
+  if (pending?.status !== 'pending' || (invalidationId && pending.id !== invalidationId)) return
+  const { refresh, results, next_cursor } = await advanceOrganizationSocialCardRefresh({ db, env, organizationId, id: pending.id })
+  if (refresh?.id !== pending.id) return
+  // Where images cannot be stored, delivering this again changes nothing; the row says why.
+  if (refresh.status === 'failed' && refresh.error && results[0]?.kind !== 'skipped') throw new Error(refresh.error)
+  if (refresh.status === 'pending' && next_cursor === null) {
+    // A redelivery can find a render still claimed. Recheck after its lease can expire.
+    await publishEvent(env, { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: pending.id }, { delaySeconds: SOCIAL_CARD_REFRESH_LEASE_SECONDS + 1 })
+  }
 }
 
 export async function socialCardRefreshOwnersForPlacement(db: DbClient, placement: {
@@ -250,8 +272,9 @@ export async function socialCardRefreshOwnersForPlacement(db: DbClient, placemen
         SELECT d.id
           FROM content_blocks cb
           JOIN content_documents d ON d.id = cb.document_id
+          JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id)
          WHERE cb.id = ? AND cb.parent_block_id IS NULL
-           AND d.kind IN ('page','article') AND (d.kind != 'page' OR d.path != '/')
+           AND d.kind IN ('page','article') AND (d.kind != 'page' OR root.path != '/')
          LIMIT 1
       `, [placement.owner_id])
       return document ? [{ owner_type: 'content_document', owner_id: document.id }] : []
@@ -300,9 +323,7 @@ function socialCardOwnerQuery(owner: SocialCardOwner): string {
         NULLIF(trim(p.description), '') AS description,
         'Product' AS label, NULL AS location
         FROM products p
-        JOIN product_publications pub ON pub.product_id = p.id
-          AND pub.organization_id = p.organization_id AND pub.published = 1
-        WHERE p.id = ? LIMIT 1`
+        WHERE p.id = ? AND ${publishedProductSql('p')} LIMIT 1`
     case 'content_document':
       return `SELECT d.organization_id,
         COALESCE(NULLIF(trim(d.title), ''), NULLIF(trim(substr(d.summary, 1, 80)), '')) AS title,
@@ -316,7 +337,7 @@ function socialCardOwnerQuery(owner: SocialCardOwner): string {
       return `SELECT organization_id,
         COALESCE(NULLIF(trim(title), ''), 'Review by ' || COALESCE(NULLIF(trim(author_name), ''), 'a customer')) AS title,
         NULLIF(trim(content), '') AS description, 'Review' AS label, NULL AS location
-        FROM reviews WHERE id = ? AND organization_id IS NOT NULL LIMIT 1`
+        FROM reviews WHERE id = ? AND organization_id IS NOT NULL AND status = 'approved' LIMIT 1`
   }
 }
 
@@ -339,11 +360,11 @@ async function readSocialCardSources(db: DbClient, owner: SocialCardOwner) {
     organizationId,
     ownerType: 'content_block',
     owners: {
-      sql: `SELECT cb.id FROM content_blocks cb
+      sql: `SELECT cb.id FROM content_blocks cb LEFT JOIN content_blocks source ON source.id = cb.source_block_id
         JOIN media_placements mp ON mp.owner_type = 'content_block' AND mp.owner_id = cb.id
           AND mp.organization_id = ${organizationId.sql} AND mp.slot IN ('media', 'gallery') AND mp.status = 'active'
         JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
-        WHERE cb.document_id = ? AND cb.parent_block_id IS NULL ORDER BY cb.position LIMIT 1`,
+        WHERE cb.document_id = ? AND cb.parent_block_id IS NULL ORDER BY COALESCE(source.position, cb.position) LIMIT 1`,
       params: [owner.owner_id],
     },
   }), mediaPlacementsQuery({
@@ -467,11 +488,12 @@ export async function refreshSocialCard(input: {
     ? (await fetch(current.public_url, { method: 'HEAD' })).ok
     : false
   if (currentServed && current?.public_url) {
-    const reused = await execute(db, `UPDATE media_placements SET status = 'active'
+    const [reused] = await executeBatch(db, [{ query: `UPDATE media_placements SET status = 'active'
       WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = 'social_card' AND asset_id = ?
         AND EXISTS (SELECT 1 FROM organization WHERE id = ? AND name IS ?) AND (${claimGuard.query})`,
-    [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!])
-    if (reused.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
+    params: [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!] },
+    publicResourceCacheInvalidationQuery(organization.id, 'social-card-reused', { query: 'changes() = 1', params: [] })])
+    if (reused!.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
     return { kind: 'reused', owner, asset_id: current.asset_id, public_url: current.public_url, generation_key: generationKey }
   }
   // Only production can store a card. Elsewhere the rows are production's copy,
@@ -479,6 +501,7 @@ export async function refreshSocialCard(input: {
   if (!cloudflareImagesConfigured(env)) return { kind: 'skipped', owner, reason: 'images_unavailable' }
   if (!env.IMAGES) throw new Error('Cloudflare Images binding is required to render social cards')
   if (!env.NUXT_PUBLIC_PLATFORM_DOMAIN) throw new Error('NUXT_PUBLIC_PLATFORM_DOMAIN is required to render social cards')
+  const { renderOgImagePng } = await import('~/server/utils/og-image/render')
   const png = await renderOgImagePng(payload, { images: env.IMAGES, publicOrigin: env.NUXT_PUBLIC_PLATFORM_DOMAIN })
   const uploaded = await uploadResolvedMediaToAssetStore({
     db,

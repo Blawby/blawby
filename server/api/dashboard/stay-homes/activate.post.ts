@@ -3,12 +3,13 @@ import { z } from 'zod'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
-import { prepareStayHomesDocument, requireManager, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayHomesDocument, requireManager, stayAccessFor, stayHomeNeeds } from '~/server/domain/stays'
 import { prepareAirbnbSyncChange } from '~/server/integrations/channex/airbnb-sync'
 import { MAX_D1_BATCH_STATEMENTS, type BatchQuery } from '~/server/db'
 import { prepareProductPublication, productPublicationWriteError } from '~/server/utils/product-management'
 import { publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { activationTermsSchema } from '~/shared/catalog-screen'
+import { applicationLocale } from '~/server/utils/localization'
 import { MAX_HOMES_QUOTE, executeWithinCapacity, homeActivationTerms, homesQuote, prepareHomesQuote } from '~/server/utils/billing'
 
 /** Publish the named drafts using the same listing publication and Airbnb operations as their individual editors. */
@@ -38,9 +39,16 @@ export default defineHandler(async event => {
   const listingIds = drafts.flatMap(home => home.airbnb_listings.map(listing => listing.listing_id))
   const publications = drafts.filter(home => !home.airbnb_listings.length)
   const writes: BatchQuery[] = []
+  const locale = applicationLocale(event)
+  // Every home that is not ready is named at once, each with all it needs.
+  const unready = publications.flatMap(home => {
+    const needs = stayHomeNeeds(home, locale)
+    return needs.length ? [`${home.internal_name}: ${needs.map(need => need.label).join(' · ')}`] : []
+  })
+  if (unready.length) throw new HTTPError({ statusCode: 409, message: unready.join('\n') })
   for (const home of publications) {
     const publication = await prepareProductPublication(db, { organizationId: organization.id, productId: home.product_id,
-      published: true, actor: { actorId: userId }, env })
+      published: true, actor: { actorId: userId }, env, locale })
     if (!publication.writes.length) throw new HTTPError({ statusCode: 409, statusMessage: 'The listing changed. Refresh the catalog.' })
     writes.push(...publication.writes)
   }

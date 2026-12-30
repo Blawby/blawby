@@ -1,16 +1,15 @@
 import { markdownRequiresSourceMode } from '~/shared/markdown-editor-mode'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectLocalizedMediaAlt, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { resolveMcpDocumentationBlocks } from '~/server/utils/mcp-documentation'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { HTTPError } from 'nitro';
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '../../db/index.ts'
 import { d1JsonStringSet } from '../../db/d1-limits.ts'
-import { transcriptMarkdown, validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
+import { InvalidSiteLinkError, transcriptMarkdown, validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
 import type { content_documents } from '../../db/schema.ts'
 import {
-  CONTENT_BLOCK_TYPES,
+  contentBlockTypes,
   type ContentBlockType,
   type ContentDocumentKind,
 } from '~/shared/content-registries'
@@ -27,7 +26,7 @@ export function documentOfRootSql(document: string, root: string): string {
 }
 
 export {
-  CONTENT_BLOCK_TYPES,
+  contentBlockTypes,
   CONTENT_DOCUMENT_KINDS,
   type ContentBlockType,
   type ContentDocumentKind,
@@ -42,8 +41,6 @@ interface ContentDocumentInputFields {
   organizationId: string
   kind: ContentDocumentKind
   title?: string | null
-  slug?: string | null
-  path?: string | null
   summary?: string | null
   seoKeywords?: string | null
   robots?: string | null
@@ -53,8 +50,9 @@ interface ContentDocumentInputFields {
 }
 
 export type ContentDocumentInput = ContentDocumentInputFields & (
+  // A translation is addressed by its root's slug and path in its locale; it stores neither.
   | { rowRole: 'representation'; rootId: string; locale: string }
-  | { rowRole: 'root'; locale: string; locationId?: string | null; productId?: string | null; scopePath?: string | null;
+  | { rowRole: 'root'; locale: string; slug?: string | null; path?: string | null; locationId?: string | null; productId?: string | null; scopePath?: string | null;
       status?: string | null; visibility?: string | null; sortOrder?: number; source?: string | null;
       site_author_id?: string | null; publishedAt?: string | null; firstPublishedAt?: string | null }
 )
@@ -123,8 +121,8 @@ interface ContentDocumentWriteOptions {
 }
 
 function assertBlockType(type: string): ContentBlockType {
-  if (!(CONTENT_BLOCK_TYPES as readonly string[]).includes(type)) {
-    badRequest(`content block type must be one of: ${CONTENT_BLOCK_TYPES.join(', ')}`)
+  if (!(contentBlockTypes() as readonly string[]).includes(type)) {
+    badRequest(`content block type must be one of: ${contentBlockTypes().join(', ')}`)
   }
   return type as ContentBlockType
 }
@@ -134,12 +132,14 @@ function asObject(value: unknown, field: string) {
   return value as Record<string, unknown>
 }
 
-function mediaFreeBlockData(type: ContentBlockType, value: unknown, field: string) {
+/** `index` is the block's place in the document being written, which the refusal names so an editor can point at it. */
+function mediaFreeBlockData(type: ContentBlockType, value: unknown, field: string, index?: number) {
   let data = asObject(value, field)
   try {
     data = validateContentBlockData(type, data)
   } catch (error) {
-    badRequest(error instanceof Error ? error.message : `${field} contains invalid block data`)
+    throw new HTTPError({ statusCode: 400, statusMessage: error instanceof Error ? error.message : `${field} contains invalid block data`,
+      data: { code: error instanceof InvalidSiteLinkError ? 'CONTENT_BLOCK_LINK_INVALID' : 'CONTENT_BLOCK_INVALID', ...index === undefined ? {} : { block_index: index } } })
   }
   // The markdown contract lives here, on the one batch builder every content
   // document write passes through, because `content_blocks` is one table and a
@@ -290,11 +290,19 @@ function assertDocumentSnapshotQuery(documentId: string, now: string, expectedUp
   }
 }
 
+/** A page's or an article's translation is read in its source's order, so each of its blocks names the one it translates. */
+function assertTranslationBlocksLinked(document: ContentDocumentRow, blocks: readonly { source_block_id?: string | null }[]) {
+  if (document.row_role === 'representation' && (document.kind === 'page' || document.kind === 'article') && blocks.some(block => !block.source_block_id)) {
+    badRequest('Each block of a translation needs source_block_id, the id of the source block it translates')
+  }
+}
+
 function buildDocumentWriteBatch(
   document: ContentDocumentRow,
   blocks: ContentBlockWriteInput[] | undefined,
   opts: ContentDocumentWriteOptions = {},
 ) {
+  assertTranslationBlocksLinked(document, blocks ?? [])
   const now = new Date(Math.max(Date.now(), Date.parse(document.updated_at) + 1)).toISOString()
   const snapshots: Array<ContentBlockSnapshot & { updated_at: string }> = (blocks ?? []).map((block, index) => ({
     id: block.id ?? crypto.randomUUID(),
@@ -306,7 +314,7 @@ function buildDocumentWriteBatch(
     // to hold fifteen blocks at position 0.
     position: index,
     level: block.level ?? null,
-    data: mediaFreeBlockData(block.type, block.data, `content block ${index} data`),
+    data: mediaFreeBlockData(block.type, block.data, `content block ${index} data`, index),
     updated_at: block.updated_at ?? now,
   }))
   const byId = new Map(snapshots.map(block => [block.id, block]))
@@ -400,6 +408,9 @@ function buildDocumentWriteBatch(
       params: [document.id, block.data.location_id as string, document.organization_id],
     }))
 
+  if (document.row_role === 'representation' && (opts.changes?.slug !== undefined || opts.changes?.path !== undefined)) {
+    throw new HTTPError({ statusCode: 400, statusMessage: 'A translation uses its source document\'s slug and path; change them on the source document' })
+  }
   const assignments = ['updated_at = ?']
   const values: unknown[] = [now]
   const changedColumns = ['title', 'slug', 'path', 'summary', 'seo_keywords', 'status', 'visibility', 'site_author_id', 'sort_order', 'location_id', 'source', 'scope_path',
@@ -454,7 +465,7 @@ async function writeDocumentBlocks(
   } catch (error) {
     const current = await getContentDocumentById(db, document.id)
     if (!current || current.updated_at !== document.updated_at) {
-      throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', cause: error })
+      throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: `${document.kind.toUpperCase()}_CHANGED` }, cause: error })
     }
     throw error
   }
@@ -491,7 +502,7 @@ export function prepareContentDocumentWithBlocks(
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     params: [document.id, input.organizationId, input.kind, input.rowRole, document.root_id,
       input.rowRole === 'representation' ? 'root' : null, input.locale,
-      input.title ?? null, input.slug ?? null, input.path ?? null, input.summary ?? null,
+      input.title ?? null, root?.slug ?? null, root?.path ?? null, input.summary ?? null,
       input.seoKeywords ?? null, JSON.stringify(input.metadata ?? {}),
       input.createdBy ?? null, input.updatedBy ?? null,
       root?.locationId ?? null, root?.productId ?? null, root?.scopePath ?? null, root?.status ?? null, root?.visibility ?? null,
@@ -532,7 +543,7 @@ export function formatBlockOutline(block: ContentBlockRow) {
   }
 }
 
-export function contentBlockMediaQuery(document: string | { sql: string }): BatchQuery {
+export function contentBlockMediaQuery(document: string | { sql: string; params?: unknown[] }): BatchQuery {
   return {
     query: `SELECT mp.owner_id, mp.asset_id, mp.slot, mp.sort_order, ma.alt_text,
         ma.public_url, ma.thumbnail_url, ma.kind, ma.width, ma.height
@@ -541,12 +552,12 @@ export function contentBlockMediaQuery(document: string | { sql: string }): Batc
         AND mp.owner_type = 'content_block' AND mp.status = 'active'
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
       WHERE cb.document_id = ${typeof document === 'string' ? '?' : document.sql}
-      ORDER BY cb.position, mp.slot, mp.sort_order`,
-    params: typeof document === 'string' ? [document] : [],
+      ORDER BY mp.slot, mp.sort_order`,
+    params: typeof document === 'string' ? [document] : document.params ?? [],
   }
 }
 
-type ContentBlockPlacementRow = ContentBlockMedia & { owner_id: string }
+export type ContentBlockPlacementRow = ContentBlockMedia & { owner_id: string }
 export function contentBlocksWithMedia(blocks: ReturnType<typeof formatBlockOutline>[], media: ContentBlockPlacementRow[]) {
   const byBlock = new Map<string, ContentBlockMedia[]>()
   for (const item of media) {
@@ -568,31 +579,19 @@ export async function getContentOutline(db: DbClient, documentId: string) {
   return await attachContentBlockMedia(db, documentId, blocks.map(formatBlockOutline))
 }
 
-export function contentBlocksQuery(document: string | { sql: string }): BatchQuery {
+/** A document's blocks in order. A translation's stand where the blocks they translate stand, so moving a section moves it in every language. */
+export function contentBlocksQuery(document: string | { sql: string; params?: unknown[] }): BatchQuery {
   return {
-    query: `SELECT id, document_id, source_block_id, parent_block_id, type, position, level, data_json, created_at, updated_at
-      FROM content_blocks WHERE document_id = ${typeof document === 'string' ? '?' : document.sql} ORDER BY position ASC, created_at ASC`,
-    params: typeof document === 'string' ? [document] : [],
+    query: `SELECT b.id, b.document_id, b.source_block_id, b.parent_block_id, b.type, COALESCE(source.position, b.position) AS position, b.level, b.data_json, b.created_at, b.updated_at
+      FROM content_blocks b LEFT JOIN content_blocks source ON source.id = b.source_block_id
+      WHERE b.document_id = ${typeof document === 'string' ? '?' : document.sql} ORDER BY COALESCE(source.position, b.position), b.created_at`,
+    params: typeof document === 'string' ? [document] : document.params ?? [],
   }
 }
 
 export async function listBlocksForDocument(db: DbClient, documentId: string) {
   const { query, params } = contentBlocksQuery(documentId)
   return await queryAll<ContentBlockRow>(db, query, params)
-}
-
-export async function getContentEditorSnapshotForDocument(db: DbClient, document: ContentDocumentRow) {
-  const translated = document.row_role === 'representation'
-  const [blockRows, mediaRows, localizationRows] = await executeBatch(db, [
-    contentBlocksQuery(document.id), contentBlockMediaQuery(document.id),
-    ...(translated ? [publicLocalizationsQuery(document.organization_id, document.locale)] : []),
-  ], { operation: 'Read content editor blocks and media' })
-  const blocks = contentBlocksWithMedia((blockRows!.results as ContentBlockRow[]).map(formatBlockOutline), mediaRows!.results as ContentBlockPlacementRow[])
-  if (translated) {
-    const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
-    for (const block of blocks) block.media = projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations)
-  }
-  return { document, blocks }
 }
 
 export async function getContentBlocksForDocument(db: DbClient, documentId: string) {

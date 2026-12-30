@@ -1,4 +1,4 @@
-import { contentBlockDataSchema, contentBlockSchemaDefinitions, CONTENT_BLOCK_TYPES, type ContentBlockType } from '~/shared/content-registries'
+import { contentBlockDataSchema, contentBlockSchemaDefinitions, contentBlockTypes, type ContentBlockType } from '~/shared/content-registries'
 import { timezoneSchema } from '~/utils/timezone'
 import { POSTAL_REGION_CODE_PATTERN } from '~/utils/postal-address'
 import { openingHoursSchema, specialHoursSchema } from '~/shared/reservation-hours'
@@ -47,8 +47,8 @@ export const MCP_TOOL_SECURITY_SCHEMES: McpToolSecurityScheme[] = [
 ]
 
 export const paginationInputSchema = {
-  limit: { type: 'number', minimum: 1, maximum: 100, description: 'Page size. Defaults to 50; maximum 100.' },
-  cursor: { type: 'string', description: 'Opaque next_cursor from the previous page.' },
+  limit: { type: 'number', minimum: 1, maximum: 100, description: 'Default 50.' },
+  cursor: { type: 'string', description: 'From next_cursor.' },
 }
 
 export const pageInfoObject = {
@@ -169,7 +169,7 @@ export function contentBlockTypeBranches(schema: {
   properties: Record<string, unknown>
   required: readonly string[]
   additionalProperties?: boolean
-}, types: readonly ContentBlockType[] = CONTENT_BLOCK_TYPES) {
+}, types: readonly ContentBlockType[] = contentBlockTypes()) {
   return types.map(type => ({
     type: 'object',
     ...schema,
@@ -245,7 +245,7 @@ export const coverObject = {
 const contentBlockProperties = {
   id: { type: 'string' },
   parent_block_id: { type: ['string', 'null'] },
-  type: { type: 'string', enum: [...CONTENT_BLOCK_TYPES] },
+  type: { type: 'string', enum: [...contentBlockTypes()] },
   source_block_id: { type: ['string', 'null'] },
   position: { type: 'integer' },
   level: { type: ['number', 'null'] },
@@ -625,7 +625,7 @@ export const organizationListItemObject = {
 // ---
 
 export const organizationIdSchema = {
-  organization_id: { type: 'string', minLength: 1, pattern: '^[\\s\\S]*\\S[\\s\\S]*$', description: 'Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.' },
+  organization_id: { type: 'string', minLength: 1, pattern: '^[\\s\\S]*\\S[\\s\\S]*$', description: 'ID from list_organizations, not a name or URL. Omit to use the selected business.' },
 }
 
 export const MCP_TOOL_RESULT_DESCRIPTION = 'Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.'
@@ -747,6 +747,10 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_stay_calendar: R,
   // Overwrites the stay's paid amount and payment status.
   record_stay_payment: { ...D, idempotentHint: true },
+  // Messages the guest a page to pay on, closing an unpaid request before it.
+  request_money: { ...D, openWorldHint: true, idempotentHint: true },
+  // Pushes availability for both homes to their channels.
+  move_stay: { ...D, openWorldHint: true },
   delete_stay_payment: D,
   // A percent price change compounds when repeated, so the tool is not idempotent.
   list_airbnb_listings: R,
@@ -764,6 +768,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_guest_messaging_context: R,
   list_scheduled_guest_messages: R,
   cancel_scheduled_guest_message: D,
+  resend_scheduled_guest_message: { ...D, openWorldHint: true },
   schedule_guest_reply: { ...D, openWorldHint: true },
   update_menu: { ...D, openWorldHint: true, idempotentHint: true },
   // Creating a home reports the live-home count to the business's Stripe subscription.
@@ -780,6 +785,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_blog_post: R,
   list_conversations: R,
   get_conversation: R,
+  submit_guest_review: { ...D, openWorldHint: true },
   send_message: { ...D, openWorldHint: true, idempotentHint: true },
   set_conversation_state: { ...D, idempotentHint: true },
   list_conversation_recipients: R,

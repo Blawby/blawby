@@ -1,4 +1,5 @@
 import { blockMediaSlots, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
+import { isPlatformSite } from '~/utils/site-routing'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -82,16 +83,31 @@ async function postMediaQueries(db: DbClient, input: PlacementAuthInput): Promis
 async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput, adding = false): Promise<string | null> {
   const locationId = await requirePlacementOwner(db, input)
   if (input.placement.owner_type === 'content_document' || input.placement.owner_type === 'content_block') {
-    const document = await queryFirst<{ kind: string; product_id: string | null; root_id: string | null; block_type?: TenantPageBlockType }>(db,
+    const document = await queryFirst<{ kind: string; product_id: string | null; root_id: string | null } & (
+      { block_type?: never } |
+      { block_type: TenantPageBlockType; path: string | null; recipe: string | null; theme_id: string | null }
+    )>(db,
       input.placement.owner_type === 'content_document'
-        ? "SELECT d.kind, root.product_id, CASE WHEN d.row_role = 'representation' THEN d.root_id END AS root_id FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE d.id = ?"
-        : "SELECT d.kind, NULL AS product_id, NULL AS root_id, b.type AS block_type FROM content_blocks b JOIN content_documents d ON d.id = b.document_id JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE b.id = ?",
-      [input.placement.owner_id])
+        ? `SELECT d.kind, root.product_id, CASE WHEN d.row_role = 'representation' THEN d.root_id END AS root_id
+           FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id)
+           WHERE d.id = ? AND d.organization_id = ?`
+        : `SELECT d.kind, NULL AS product_id, NULL AS root_id, b.type AS block_type, root.path,
+                  json_extract(root.metadata_json, '$.recipe') AS recipe, o.theme_id
+           FROM content_blocks b JOIN content_documents d ON d.id = b.document_id
+           JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) AND root.organization_id = d.organization_id
+           JOIN organization o ON o.id = d.organization_id
+           WHERE b.id = ? AND d.organization_id = ?`,
+      [input.placement.owner_id, input.organizationId])
     if (document?.kind === 'qa') throw new HTTPError({ statusCode: 403, statusMessage: 'Q&A is read-only' })
     // A block takes the pictures its own fields declare; a picture in any other slot is one its page never draws.
-    if (adding && document?.block_type && !blockMediaSlots(document.block_type).accepts(input.placement.slot)) {
-      const slots = blockMediaSlots(document.block_type).names
-      throw new HTTPError({ statusCode: 409, message: `A ${document.block_type} block has no "${input.placement.slot}" picture. Its pictures go in: ${slots.join(', ') || 'none'}.`, data: { code: 'BLOCK_SLOT_UNDECLARED', field: 'slot', slots } })
+    if (adding && document?.block_type) {
+      const slots = blockMediaSlots(document.block_type, {
+        platform: document.kind === 'page' && isPlatformSite({ themeId: document.theme_id }),
+        path: document.path, recipe: document.recipe,
+      })
+      if (!slots.accepts(input.placement.slot)) {
+        throw new HTTPError({ statusCode: 409, message: `A ${document.block_type} block has no "${input.placement.slot}" picture. Its pictures go in: ${slots.names.join(', ') || 'none'}.`, data: { code: 'BLOCK_SLOT_UNDECLARED', field: 'slot', slots: slots.names } })
+      }
     }
     // A translation shows its source's cover (content/cover.ts).
     if (adding && document?.root_id && input.placement.slot === 'cover') {
@@ -464,6 +480,43 @@ export async function arrangeProductPhotos(db: DbClient, input: Parameters<typeo
   const plan = await prepareArrangeProductPhotos(db, input)
   await executeBatch(db, plan.queries, { operation: 'Arrange product photos' }).catch((error: unknown) => { throw plan.writeError(error) })
   await plan.complete()
+}
+
+/**
+ * Write a location's gallery as one ordered list in one batch. `from` is the
+ * list the caller read; when the gallery is no longer that list the write is
+ * refused with PHOTOS_CHANGED.
+ */
+export async function arrangeLocationPhotos(db: DbClient, input: {
+  organizationId: string
+  env: CloudflareEnv
+  principal: MemberAccessPrincipal
+  locationId: string
+  from: readonly string[]
+  to: readonly string[]
+}): Promise<void> {
+  const gallery: MediaPlacementKey = { owner_type: 'business_location', owner_id: input.locationId, slot: 'gallery' }
+  await authorizePlacementWrite(db, { ...input, placement: gallery })
+  if (input.to.length > MAX_ORDERED_MEDIA_ASSETS) {
+    throw new HTTPError({ statusCode: 422, statusMessage: `A location holds at most ${MAX_ORDERED_MEDIA_ASSETS} photos`, data: { code: 'PHOTO_LIMIT', field: 'photos' } })
+  }
+  const current = (await canonicalPlacementState(db, { organizationId: input.organizationId, placement: gallery })).asset_ids
+  if (current.length !== input.from.length || current.some((id, index) => id !== input.from[index])) {
+    throw new HTTPError({ statusCode: 409, statusMessage: 'The photos changed while saving; reload them and try again', data: { code: 'PHOTOS_CHANGED', field: 'photos' } })
+  }
+  const media = await hydrateMediaAssetRefs(db, {
+    organizationId: input.organizationId,
+    refs: input.to.map(asset_id => ({ asset_id })),
+    allowedKinds: allowedKindsFor(gallery),
+    fieldName: 'photos',
+  })
+  await executeBatch(db, [
+    ...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: gallery, media, now: new Date().toISOString() }),
+    organizationEventQuery({ organizationId: input.organizationId, actorId: input.principal.userId, eventType: 'media.placement_changed', entityType: 'business_location', entityId: input.locationId,
+      metadata: { operation: 'arrange', slot: 'gallery', changed_fields: ['media.gallery'] }, afterState: { asset_ids: [...input.to] } }),
+    publicResourceCacheInvalidationQuery(input.organizationId, 'location-photos-arrange'),
+  ], { operation: 'Arrange location photos' })
+  await refreshSocialCardForPlacement(db, { env: input.env, placement: gallery, principal: input.principal })
 }
 
 async function requirePlacementOwner(db: DbClient, input: {

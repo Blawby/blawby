@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { acceptConversationGuestInvite, createConversationGuestInvite, removeConversationGuest, setListingAccess } from '../../server/domain/conversation-participants.ts'
-import { readGuestConversation, resolveConversationAccess  } from '../../server/domain/conversations.ts'
+import { readGuestConversation } from '../../server/domain/conversations.ts'
 import { createStay, updateStay, type StayAccess } from '../../server/domain/stays.ts'
-import { getConversationDetails } from '../../server/domain/guest-threads/inbox.ts'
+import { prepareConversationDetails } from '../../server/domain/guest-threads/inbox.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { captureEvents } from './support/events.ts'
 import { executeGuestThreadOperation, sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
@@ -94,20 +94,20 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     // With neither an email nor a phone the guest still has their conversation, by name; contact added later is its contact.
     const bo = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bo', check_in_date: day(10), check_out_date: day(12), adults: 1, guest_name: 'Bo', total_minor: 30_000 })
     assert.deepEqual(JSON.parse((await thread(bo.conversation_id))!.payload_json), { guest: { name: 'Bo', email: null, phone: null }, ...unanswered })
-    const boWithEmail = await updateStay(db, env, manager, bo.id, { version: bo.version, guest_email: 'bo@example.test' })
+    const boWithEmail = await updateStay(db, env, manager, bo.id, { version: bo.version, guest_email: 'bo@example.test' }, 'en')
     assert.equal(boWithEmail.conversation_id, bo.conversation_id)
     assert.equal((await thread(boWithEmail.conversation_id))?.kind, 'booking')
     // A further edit does not open a second one, and the thread takes the stay's current guest.
-    const boAgain = await updateStay(db, env, manager, bo.id, { version: boWithEmail.version, guest_name: 'Bo Lee', guest_phone: '+61491570153' })
+    const boAgain = await updateStay(db, env, manager, bo.id, { version: boWithEmail.version, guest_name: 'Bo Lee', guest_phone: '+61491570153' }, 'en')
     assert.equal(boAgain.conversation_id, bo.conversation_id)
     assert.deepEqual(JSON.parse((await thread(boAgain.conversation_id))!.payload_json).guest, { name: 'Bo Lee', email: 'bo@example.test', phone: '+61491570153' })
     // The optional phone can be cleared while the conversation keeps its email.
-    const boByEmail = await updateStay(db, env, manager, bo.id, { version: boAgain.version, guest_phone: null })
+    const boByEmail = await updateStay(db, env, manager, bo.id, { version: boAgain.version, guest_phone: null }, 'en')
     assert.deepEqual(JSON.parse((await thread(boByEmail.conversation_id))!.payload_json).guest, { name: 'Bo Lee', email: 'bo@example.test', phone: null })
     // Two edits race on one version, one bringing an address and one not. Whichever is saved, the
     // thread follows the stay as saved, never the losing edit's.
     const cy = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'cy', check_in_date: day(14), check_out_date: day(16), adults: 1, guest_name: 'Cy', guest_email: 'cy-first@example.test', total_minor: 30_000 })
-    const raced = await Promise.allSettled([{ adults: 2 }, { guest_email: 'cy@example.test' }].map(change => updateStay(db, env, manager, cy.id, { version: cy.version, ...change })))
+    const raced = await Promise.allSettled([{ adults: 2 }, { guest_email: 'cy@example.test' }].map(change => updateStay(db, env, manager, cy.id, { version: cy.version, ...change }, 'en')))
     assert.deepEqual(raced.map(result => result.status).sort(), ['fulfilled', 'rejected'])
     const saved = await db.prepare("SELECT b.adults, json_extract(r.payload_json, '$.guest.email') AS guest_email, r.id AS conversation_id, b.version FROM bookings b JOIN conversations r ON r.booking_id = b.id AND r.kind = 'booking' WHERE b.id = ?").bind(cy.id).first<{ adults: number; guest_email: string | null; conversation_id: string; version: number }>()
     assert.ok(saved)
@@ -115,7 +115,7 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     assert.deepEqual([saved.adults, saved.guest_email], saved.adults === 2 ? [2, 'cy-first@example.test'] : [1, 'cy@example.test'])
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE json_extract(payload_json, '$.guest.name') = 'Cy'").first('n'), 1)
     // Add the address only if its racing edit lost.
-    if (saved.guest_email === 'cy-first@example.test') await updateStay(db, env, manager, cy.id, { version: saved.version, guest_email: 'cy@example.test' })
+    if (saved.guest_email === 'cy-first@example.test') await updateStay(db, env, manager, cy.id, { version: saved.version, guest_email: 'cy@example.test' }, 'en')
     assert.deepEqual(await db.prepare("SELECT json_extract(r.payload_json, '$.guest.email') AS guest_email, r.id AS conversation_id FROM bookings b JOIN conversations r ON r.booking_id = b.id AND r.kind = 'booking' WHERE b.id = ?").bind(cy.id).first(), { guest_email: 'cy@example.test', conversation_id: cy.conversation_id })
 
     // A booking is a conversation from the moment it is made: the inbox lists the stay before anyone writes.
@@ -126,7 +126,10 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     const detail = hostConversation.conversation
     assert(detail.kind === 'guest')
     assert.equal(detail.booking_id, ana.id)
-    const sheet = async () => getConversationDetails(db, env, (await resolveConversationAccess(db, OWNER, ana.conversation_id)).conversation, OWNER, 'member')
+    const sheet = async () => {
+      const plan = prepareConversationDetails(ana.conversation_id, OWNER)
+      return plan.read(env, await executeBatch(db, plan.queries))
+    }
     const reply = await sendGuestThreadReply(db, { threadId: ana.conversation_id, organizationId: ORG, body: 'The gate code is in your confirmation.', actorUserId: OWNER, idempotencyKey: 'reply-1', env })
     assert.deepEqual([reply.ok, reply.status], [true, 200])
     assert.deepEqual(await db.prepare(`SELECT d.channel, d.status FROM guest_thread_deliveries d JOIN messages e ON e.id = d.message_id
@@ -140,8 +143,8 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     assert.equal(listed[0]!.id, ana.conversation_id)
     const homeToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(new Date())
     const arrivalIn = Math.round((Date.parse(`${day(3)}T00:00:00Z`) - Date.parse(`${homeToday}T00:00:00Z`)) / 86_400_000)
-    assert.deepEqual({ ...listed[0]!, time: undefined }, { id: ana.conversation_id, kind: 'guest', title: 'Ana Silva', avatar_initial: 'A', image_url: null, channel: 'direct', home: 'Cabin',
-      when: `In ${arrivalIn} days`, preview: 'The gate code is in your confirmation.', preview_from: 'You', time: undefined, unread: false, markable: false })
+    assert.deepEqual({ ...listed[0]!, time: undefined }, { id: ana.conversation_id, kind: 'guest', title: 'Ana’s group of 2', avatar_initial: 'A', image_url: null, channel: 'direct', home: 'Cabin',
+      when: `In ${arrivalIn} days`, preview: 'The gate code is in your confirmation.', preview_from: 'You', preview_notice: false, time: undefined, unread: false, markable: false, muted_at: null })
     assert.deepEqual(await db.prepare("SELECT b.product_id, b.channel, c.id AS conversation_id FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.kind = 'booking' WHERE b.id = ?").bind(ana.id).first(), { product_id: cabin.id, channel: 'direct', conversation_id: ana.conversation_id })
     assert.equal((await sheet())?.actions.archive, true)
     assert.deepEqual((await listConversations(db, ORG, { userId: CLEANER })).map(row => row.id).sort(), stays.sort())
@@ -189,7 +192,7 @@ test('a stay opens its guest conversation in the one inbox', async () => {
     await db.prepare('UPDATE messages SET occurred_at = ? WHERE conversation_id = ?').bind(`${day(-40)}T00:00:00.000Z`, ana.conversation_id).run()
     await db.prepare('UPDATE conversations SET created_at = ?, last_message_at = ? WHERE id = ?').bind(`${day(-50)}T00:00:00.000Z`, `${day(-40)}T00:00:00.000Z`, ana.conversation_id).run()
     assert.equal((await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'past' })).some(row => row.id === ana.conversation_id), true)
-    assert.deepEqual((await sheet())?.actions, { archive: false, unarchive: false, report: true, block: true, unblock: false })
+    assert.deepEqual((await sheet())?.actions, { mark_unread: false, mute: true, archive: false, unarchive: false, report: true, block: true, unblock: false })
 
     // A guest's WhatsApp number finds their stay's thread; a cancelled stay's thread is not found.
     assert.deepEqual(await findSubmissionByPhone(db, '+61491570150'), { submissionType: 'booking', submissionId: ana.conversation_id, organizationId: ORG })

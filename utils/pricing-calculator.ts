@@ -40,12 +40,6 @@ export function pricingCalculatorRows(config: Record<string, unknown>): unknown[
   return Array.isArray(rows) ? rows.filter(Array.isArray).map(row => [...row]) : []
 }
 
-export function updatePricingCalculator(config: Record<string, unknown>, rows: unknown[][], note: string) {
-  return config.table
-    ? { ...config, note, table: { ...pricingCalculatorTable(config), rows } }
-    : { ...config, note, rows }
-}
-
 /** An imported amount such as "$39,900". Anything that is not an amount is refused, never read as zero. */
 export function parsePricingAmount(value: unknown, locale = 'en'): number {
   const digits = String(value ?? '').replace(/[^0-9.]/g, '')

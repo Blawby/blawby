@@ -3,7 +3,8 @@ import type { McpToolDefinition } from './shared'
 import { contentBlockObject, organizationTool, workspaceContextObject } from './shared'
 import { CONTENT_DOCUMENT_BLOCKS_SCHEMA } from './content'
 import { localizedResourceValuesSchema } from '~/server/utils/localization-registry'
-import { PRODUCT_KINDS, productDetailsSchema } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import { productDetailsSchema } from '~/shared/product-details'
 import type { McpExecutorContext } from './execution'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import {
@@ -38,15 +39,14 @@ const localizationIdentity = { id: { type: 'string' }, organization_id: { type: 
   locale: { type: 'string' }, created_at: { type: 'string' }, updated_at: { type: 'string' } } as const
 const localizationObject = { oneOf: [
   { type: 'object', properties: { ...localizationIdentity, resource_type: { type: 'string', enum: [...LOCALIZED_RESOURCE_TYPES] },
-      resource_id: { type: 'string' }, values: { type: 'object' }, route_path: { type: ['string','null'] },
+      resource_id: { type: 'string' }, values: { type: 'object' },
       created_by_user_id: { type: 'string' }, updated_by_user_id: { type: 'string' } },
-    required: [...Object.keys(localizationIdentity), 'resource_type','resource_id','values','route_path','created_by_user_id','updated_by_user_id'], additionalProperties: false, anyOf: resourceValueBranches },
+    required: [...Object.keys(localizationIdentity), 'resource_type','resource_id','values','created_by_user_id','updated_by_user_id'], additionalProperties: false, anyOf: resourceValueBranches },
   { type: 'object', properties: { ...localizationIdentity, kind: { type: 'string', enum: CONTENT_DOCUMENT_KINDS },
       row_role: { const: 'representation' }, root_id: { type: 'string' }, title: { type: ['string','null'] }, summary: { type: ['string','null'] },
-      slug: { type: ['string','null'] }, path: { type: ['string','null'] },
       seo_keywords: { type: ['string','null'] }, metadata: { type: 'object', additionalProperties: true },
       blocks: { type: 'array', items: contentBlockObject } },
-    required: [...Object.keys(localizationIdentity), 'kind','row_role','root_id','title','summary','slug','path','seo_keywords','metadata','blocks'], additionalProperties: false },
+    required: [...Object.keys(localizationIdentity), 'kind','row_role','root_id','title','summary','seo_keywords','metadata','blocks'], additionalProperties: false },
 ] } as const
 
 export const LOCALES_TOOLS: McpToolDefinition[] = [
@@ -100,7 +100,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'put_resource_localization',
-    description: 'Replace one translation completely. For content_document send the current updated_at; blocks is needed for a new translation, and left out keeps the body. A Q&A takes title (question) and summary (answer).',
+    description: 'Replace one translation completely. For content_document send the current updated_at; blocks is needed for a new translation, each with the source_block_id it translates; left out keeps the body. A Q&A takes title (question) and summary (answer).',
     domain: 'locales',
     minimumRole: 'admin',
     inputSchema: {
@@ -143,7 +143,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
     required: ['locale'],
     outputSchema: { type: 'object', properties: { locale: { type: 'string' },
       products: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: PRODUCT_KINDS }, source: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, marketing_features: { type: 'array', items: { type: 'string' } }, unit_label: { type: ['string', 'null'] }, details: productDetailsSchema() }, required: ['name', 'description', 'marketing_features', 'unit_label', 'details'], additionalProperties: false },
-        localization: { type: ['object', 'null'], properties: { values: localizedResourceValuesSchema('product'), route_path: { type: ['string', 'null'] } }, required: ['values', 'route_path'], additionalProperties: false } }, required: ['id', 'kind', 'source', 'localization'], additionalProperties: false } },
+        localization: { type: ['object', 'null'], properties: { values: localizedResourceValuesSchema('product') }, required: ['values'], additionalProperties: false } }, required: ['id', 'kind', 'source', 'localization'], additionalProperties: false } },
       collections: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, location_id: { type: ['string', 'null'] }, source: { type: 'object', properties: { name: { type: 'string' }, description: { type: ['string', 'null'] } }, required: ['name', 'description'], additionalProperties: false },
         localization: { type: ['object', 'null'], properties: { values: localizedResourceValuesSchema('collection') }, required: ['values'], additionalProperties: false } }, required: ['id', 'location_id', 'source', 'localization'], additionalProperties: false } },
     }, required: ['locale', 'products', 'collections'], additionalProperties: false },

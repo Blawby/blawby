@@ -5,6 +5,8 @@ import { isPublicProvider } from './member-scheduling'
 
 /** The private fields the listing editor reads from the canonical home response. */
 export type StayArrivalGuide = Pick<StayHome, 'product_id' | 'check_in_method' | 'check_in_instructions' | 'wifi_network' | 'wifi_password' | 'directions' | 'house_manual' | 'checkout_instructions'>
+  /** The home's check-in photos, in order, as links signed for the guide's reader. */
+  & { check_in_photo_urls: string[] }
 export type StayArrivalField = Exclude<keyof StayArrivalGuide, 'product_id'>
 export const STAY_ARRIVAL_SECTIONS = ['arrival-time', 'directions', 'check-in-method', 'wifi', 'house-manual', 'checkout-instructions', 'turnover-checklist'] as const
 
@@ -12,10 +14,11 @@ export const STAY_ARRIVAL_SECTIONS = ['arrival-time', 'directions', 'check-in-me
 export const STAY_ARRIVAL_TEXT_LIMITS = { check_in_instructions: 5000, wifi_network: 100, wifi_password: 100, directions: 5000, house_manual: 5000 } as const
 export const STAY_CHECKOUT_DETAILS_LIMIT = 500
 
-/** A home's check-in window as the listing editor summarises it: its start and end, or its start alone when the end is flexible. */
-export function stayCheckInWindow(start: string | null, end: string | null): string {
-  if (start === null) return end === null ? 'Not set' : `Until ${end}`
-  return end === null ? `From ${start}` : `${start} – ${end}`
+/** A home's check-in window and checkout time as the listing editor summarises them, in the reader's clock and words. */
+export function stayArrivalSummary(stay: { check_in_time: string | null; check_in_end_time: string | null; check_out_time: string | null },
+  clock: (value: string) => string, words: { check_in: string; checkout: string; not_set: string }): string {
+  const window = stay.check_in_time === null ? words.not_set : [stay.check_in_time, stay.check_in_end_time].filter((value): value is string => value !== null).map(clock).join(' – ')
+  return `${words.check_in}: ${window} · ${words.checkout}: ${stay.check_out_time === null ? words.not_set : clock(stay.check_out_time)}`
 }
 
 export const isStayCheckInMethod = (value: unknown): value is StayCheckInMethod =>
@@ -31,6 +34,7 @@ export function isStayArrivalGuide(value: unknown): value is StayArrivalGuide {
     if (text !== null && (typeof text !== 'string' || !text.trim() || text.length > max)) return false
   }
   if (value.check_in_method !== null && !isStayCheckInMethod(value.check_in_method)) return false
+  if (!Array.isArray(value.check_in_photo_urls) || value.check_in_photo_urls.some(url => typeof url !== 'string' || !url)) return false
   if (!Array.isArray(value.checkout_instructions)) return false
   const seen = new Set<string>()
   return value.checkout_instructions.every((entry: unknown) => {

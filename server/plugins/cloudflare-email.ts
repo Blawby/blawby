@@ -1,10 +1,7 @@
 import type { ForwardableEmailMessage } from '@cloudflare/workers-types'
 import { definePlugin } from 'nitro'
-import PostalMime from 'postal-mime'
-import { guestReplyText, receiveGuestEmail, receiveMemberEmail } from '~/server/domain/guest-threads/inbound-email'
 import { InboundEmailRejection, parseReplyToAddress } from '~/server/utils/reply-address'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { isEmailMessageId } from '~/server/utils/email-delivery'
 
 // Checks what receiving a reply reads: the D1 binding and the secret that signs
 // reply addresses. Without the secret every signature would fail to verify and
@@ -53,6 +50,9 @@ async function processEmail(message: ForwardableEmailMessage, env: unknown, repo
   if (!isCloudflareEnvironment(env)) throw new Error('Inbound email needs the DB binding and EMAIL_REPLY_SECRET')
 
   const reply = parseReplyToAddress(message.to)
+  // The parser and the conversation writes load with the first email, not in every isolate's startup.
+  const [{ default: PostalMime }, { guestReplyText, receiveGuestEmail, receiveMemberEmail }, { isEmailMessageId }] = await Promise.all([
+    import('postal-mime'), import('~/server/domain/guest-threads/inbound-email'), import('~/server/utils/email-delivery')])
 
   const rawEmail = await readEmailBytes(message.raw)
   const parsed = await PostalMime.parse(rawEmail, { attachmentEncoding: 'arraybuffer' })

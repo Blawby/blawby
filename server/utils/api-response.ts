@@ -200,8 +200,10 @@ export const cloudflareEnv = (event: H3Event): CloudflareEnv => {
     throw error
   }
   const db = d1 ? createDb(d1) : undefined
+  // Workers hands the request its waitUntil; where the runtime has none, a send is awaited.
+  const waitUntil = event.req.waitUntil ? (promise: Promise<unknown>) => event.waitUntil(promise) : undefined
   if (d1 && rawD1) {
-    bindDatabaseEvents(d1, runtimeEnv as EventsEnv)
+    bindDatabaseEvents(d1, { ...runtimeEnv as EventsEnv, waitUntil })
     bindDatabaseEvents(rawD1, runtimeEnv as EventsEnv)
   }
 
@@ -238,6 +240,8 @@ export const cloudflareEnv = (event: H3Event): CloudflareEnv => {
     ...e2eDeliveryOverrides,
     DB: d1,
     db,
+    waitUntil,
+    announced: getRequestDataMetrics(event).announced,
   } as CloudflareEnv
 }
 

@@ -1,32 +1,30 @@
 import { expect, test } from '@playwright/test'
 import { z } from 'zod'
-import { insightsIndexSchema, insightsOverviewSchema, insightsPageSchema } from '../../shared/insights'
+import { insightsIndexSchema, insightsOverviewSchema, insightsPageSchema } from '../../shared/insights-contract'
 import { paymentMoney } from '../../shared/payment-display'
-import { dashboardPresentationSchema } from '../../shared/dashboard-presentation'
-import { isEarningsPerformance } from '../../shared/earnings-display'
+import { dashboardPresentationSchema } from '../../shared/dashboard-presentation-contract'
+import { arrivedEarnings, type EarningsPerformance } from '../../shared/earnings-display'
 import { layoutDocumentSchema } from '../../shared/dashboard-layout'
+import { canarySession } from './global-setup'
 
 const text = z.string()
+const monthRow = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), paid: z.number().int(), refunded: z.number().int() })
+const earningsShape = z.object({ currency: z.string(), months: z.array(monthRow).length(12), comparison: z.object({ year: z.number().int(), months: z.array(monthRow).length(12) }).optional() })
 const nullableText = text.nullable()
 const assignee = z.object({ type: z.literal('member'), id: text, name: text, initial: text, you: z.boolean() })
 const feed = z.object({ assignees: z.array(assignee), resolved_at: text })
 
-test('the deployed dashboard reconnects and refreshes its inbox without a global warning', async ({ page, baseURL }) => {
+// The browser test starts signed in; the native tests sign in as the app does.
+test.use({ storageState: canarySession })
+
+test('the deployed dashboard reconnects and refreshes its inbox without a global warning', async ({ page }) => {
   test.setTimeout(90_000)
-  if (!baseURL) throw new Error('Set PLAYWRIGHT_PREVIEW_URL for the deployed environment')
-  const email = process.env.CANARY_LOGIN_EMAIL
-  const password = process.env.CANARY_LOGIN_PASSWORD
-  if (!email || !password) throw new Error('Configure the deployed canary login')
-  const signIn = await page.request.post('/api/auth/sign-in/email', {
-    headers: { origin: new URL(baseURL).origin }, data: { email, password, rememberMe: false },
-  })
-  expect(signIn.status(), 'Browser canary sign-in').toBe(200)
   const connected = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
   const heartbeat = connected.then(socket => socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 }))
   const document = await page.goto('/dashboard/saltleaf-stays-demo/messages')
   expect(document?.status()).toBe(200)
   await heartbeat
-  await expect(page.getByTestId('dashboard-top-nav')).toBeVisible()
+  await expect(page.getByTestId('dashboard-nav')).toBeVisible()
   const closed = (await connected).waitForEvent('close')
   await page.context().setOffline(true)
   await closed
@@ -167,28 +165,29 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
   }
   const from = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10)
   const to = new Date(Date.now() + 31 * 86_400_000).toISOString().slice(0, 10)
+  const homes = z.object({ homes: z.array(z.object({ home: z.object({ product_id: z.string() }) })) })
+    .parse(await read('/api/dashboard/bookings/calendar', { unit: 'nights', from, to })).homes.map(entry => entry.home.product_id)
   const grid = z.object({
     from: z.string(), to: z.string(), presentation: z.object({ day_header_height: z.number(), settings_label: z.string() }),
     homes: z.array(z.object({ home: z.object({ product_id: z.string() }), nights: z.array(z.object({ date: z.string() })) })),
     home_context: z.object({ homes: z.array(z.object({ product_id: z.string() }).passthrough()), manage: z.boolean() }),
-  }).parse(await read('/api/dashboard/bookings/calendar', { unit: 'nights', from, to, include_homes: 'true' }))
+  }).parse(await read('/api/dashboard/bookings/calendar', { unit: 'nights', from, to, product_ids: JSON.stringify(homes), include_homes: 'true' }))
   expect(grid.from).toBe(from)
   expect(grid.to).toBe(to)
   expect(grid.home_context.homes.length).toBeGreaterThan(0)
   expect(grid.homes.map(entry => entry.home.product_id)).toEqual(grid.home_context.homes.map(home => home.product_id))
   for (const entry of grid.homes) expect(entry.nights).toHaveLength(45)
   for (const home of grid.home_context.homes) {
-    const record = await read(`/api/dashboard/stay-homes/${home.product_id}`) as { home: unknown }
-    expect(home).toEqual(record.home)
+    const { home: { photo_rooms: _rooms, accessibility: _accessibility, ...record } } = await read(`/api/dashboard/stay-homes/${home.product_id}`) as { home: Record<string, unknown> }
+    // The night sheet's homes are the homes' settings; their photos are not sent.
+    expect(home).toEqual({ ...record, photos: [] })
   }
   const month = new Date().toISOString().slice(0, 7)
-  const landing = await read('/api/dashboard/payments', { view: 'overview', year: month.slice(0, 4), month }) as { month: string; performance: unknown; payouts: unknown }
+  const landing = await read('/api/dashboard/payments', { view: 'overview', year: month.slice(0, 4), month }) as { month: string; performance: EarningsPerformance; payouts: unknown }
   expect(landing.month).toBe(month)
-  expect(isEarningsPerformance(landing.performance)).toBe(true)
-  if (!isEarningsPerformance(landing.performance)) throw new Error('Invalid earnings landing response')
-  const earnings = await read('/api/dashboard/payments', { view: 'performance', year: month.slice(0, 4), month, comparison: 'previous_year' })
-  expect(isEarningsPerformance(earnings)).toBe(true)
-  if (!isEarningsPerformance(earnings)) throw new Error('Invalid earnings response')
+  earningsShape.parse(landing.performance)
+  const earnings = await read('/api/dashboard/payments', { view: 'performance', year: month.slice(0, 4), month, comparison: 'previous_year' }) as EarningsPerformance
+  earningsShape.parse(earnings)
   expect(earnings.months.find(row => row.month === month)).toEqual(landing.performance.months.find(row => row.month === month))
   expect(earnings.comparison?.year).toBe(Number(month.slice(0, 4)) - 1)
   expect(earnings.comparison?.months).toHaveLength(12)
@@ -212,13 +211,14 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
     expect(menu.cards[1]!.detail).toBe(`${eligible.length} ${eligible.length === 1 ? 'review' : 'reviews'}`)
 
     const card = menu.cards[0]!
-    const report = await read('/api/dashboard/payments', { org, view: 'performance', year: month.slice(0, 4), month })
-    if (!isEarningsPerformance(report)) throw new Error('Invalid menu comparison report')
+    const report = await read('/api/dashboard/payments', { org, view: 'performance', year: month.slice(0, 4), month }) as EarningsPerformance
+    earningsShape.parse(report)
     const current = report.months.find(row => row.month === month)!
-    expect(card.amount).toBe(current.paid - current.refunded)
-    expect(card.value).toBe(paymentMoney(current.paid - current.refunded, report.currency))
+    const arrived = arrivedEarnings(current)
+    expect(card.amount).toBe(arrived)
+    expect(card.value).toBe(paymentMoney(arrived, report.currency))
     expect(card.currency).toBe(report.currency)
-    expect(card.bars).toEqual(report.months.map(row => row.paid - row.refunded))
+    expect(card.bars).toEqual(report.months.map(arrivedEarnings))
     expect(menu.presentation).toEqual(overview.presentation)
   }
 

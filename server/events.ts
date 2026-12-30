@@ -1,4 +1,3 @@
-import { recordDatabaseRequestPhase } from '~/server/utils/request-metrics'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { ChannelStayTerms } from '~/server/domain/stays'
 import type { PaymentFinancialEvent } from '~/server/domain/payments/notifications'
@@ -14,9 +13,11 @@ import { isRecord } from '~/server/utils/type-guards'
 */
 export type DomainEvent =
   | { type: 'booking.created'; organization_id: string; conversation_id: string }
+  /** A business finished setup. `visitor` is the analytics identity of the request that finished it. */
+  | { type: 'business.created'; organization_id: string; visitor: Record<string, string> | null }
   | { type: 'booking.status_changed'; organization_id: string; conversation_id: string; message_id: string; delivery_id: string }
   | { type: 'booking.change'; organization_id: string; conversation_id: string; entry_id: string; proposal_id: string }
-  | { type: 'business.wake'; organization_id: string; kind: 'reviews' | 'retention' | 'checkout' | 'ad_spend' | 'channex_ari'; due_at: number }
+  | { type: 'business.wake'; organization_id: string; kind: 'outbox' | 'reviews' | 'retention' | 'checkout' | 'ad_spend' | 'channex_ari' | 'busy_calendars'; due_at: number }
   | { type: 'domain.check_requested'; organization_id: string; domains: Array<{ id: string; cloudflare_hostname_id: string | null }>; actor?: { id: string; type: 'owner' | 'admin' } }
   | { type: 'deployment.adopt_pending_work' }
   | { type: 'site.cache_changed'; organization_id: string; invalidation_id: string | null }
@@ -25,7 +26,7 @@ export type DomainEvent =
   /** Already-redacted operational telemetry and the related MCP usage. */
   | { type: 'mcp.telemetry'; record: McpToolCallEvent }
   /** A job was created, given out, moved or closed in this business: its conversation, its post and its reminders follow. */
-  | { type: 'jobs.changed'; organization_id: string; task_ids: string[]; /** Post without alerting anyone: the jobs are not news (an import, or work that already existed). */ quiet?: boolean }
+  | { type: 'jobs.changed'; organization_id: string; task_ids: string[]; /** Post without alerting anyone: the jobs are not news (an import, or work that already existed). */ quiet?: boolean; /** The member whose write changed the jobs has read their notices; absent when a guest, channel or Blawby made it. */ actor_user_id?: string }
   /** A saved stay's guest messages, nights and dashboard publication. */
   | {
       type: 'stay.changed'
@@ -39,6 +40,8 @@ export type DomainEvent =
       review_due_at?: number | null
       push_ranges: ReadonlyArray<readonly [string, string]>
       prior_homes?: ReadonlyArray<{ product_id: string; location_id: string }>
+      /** The member whose write changed the stay; absent when a guest, channel or Blawby made it. */
+      actor_user_id?: string
       quiet: boolean
       task_ids: string[]
       guest_cancellation_refund_minor?: number
@@ -48,7 +51,7 @@ export type DomainEvent =
   | { type: 'stay.checkout_expired'; organization_id: string; kind: 'request'; id: string }
   | { type: 'stay.channel_revision'; organization_id: string; booking_id: string; revision_id: string; previous: ChannelStayTerms | null; terms: ChannelStayTerms }
   | { type: 'stay.guide_changed'; organization_id: string; product_id: string }
-  | { type: 'payment.financial'; organization_id: string; payment_id: string; notice: PaymentFinancialEvent }
+  | { type: 'payment.financial'; organization_id: string; payment_id: string; notice?: PaymentFinancialEvent }
   | { type: 'payment.checkout_started'; organization_id: string; payment_id: string; saved_cards_offered: number | null }
   | {
       type: 'payment.captured'; organization_id: string; payment_id: string; notice: PaymentFinancialEvent
@@ -60,7 +63,8 @@ export type DomainEvent =
   | { type: 'order.cancelled'; organization_id: string; order_id: string }
 
 type EventDeliveryOptions = { delaySeconds: number }
-export interface EventsEnv { DB?: D1Database; EVENTS?: { send(_event: DomainEvent, _options?: EventDeliveryOptions): Promise<void> } }
+/** A request's env carries its `waitUntil`; a queue consumer or cron run has none and awaits each send. */
+export interface EventsEnv { DB?: D1Database; EVENTS?: { send(_event: DomainEvent, _options?: EventDeliveryOptions): Promise<void> }; waitUntil?: (_promise: Promise<unknown>) => void }
 
 /**
  * What the AIRBNB_SYNC queue carries, consumed one delivery at a time
@@ -71,7 +75,10 @@ export type AirbnbSyncMessage =
   | { type: 'airbnb.sync_step'; organization_id: string; job_id: string }
   | { type: 'airbnb.disconnect'; organization_id: string; user_id: string; channel_id: string }
 
-export interface AirbnbSyncEnv { AIRBNB_SYNC?: { send(_message: AirbnbSyncMessage, _options?: { delaySeconds: number }): Promise<void> } }
+export interface AirbnbSyncEnv { AIRBNB_SYNC?: {
+  send(_message: AirbnbSyncMessage, _options?: { delaySeconds: number }): Promise<void>
+  sendBatch(_messages: Array<{ body: AirbnbSyncMessage }>): Promise<void>
+} }
 
 export function isAirbnbSyncMessage(value: unknown): value is AirbnbSyncMessage {
   return typeof value === 'object' && value !== null && 'type' in value && (value.type === 'airbnb.sync_step' || value.type === 'airbnb.disconnect')
@@ -82,16 +89,28 @@ export async function publishAirbnbSync(env: AirbnbSyncEnv, message: AirbnbSyncM
   await env.AIRBNB_SYNC.send(message, options)
 }
 
-/** Announce what a write did. The write's own batch has already committed; this is one queue send, no database work. */
+/** The most messages one Queues `sendBatch` call takes (developers.cloudflare.com/queues/platform/limits); a hundred of these small messages stay far under its 256 KB. */
+const MAX_QUEUE_BATCH = 100
+
+/** Queue many steps, a call for each hundred; a refused call is thrown. */
+export async function publishAirbnbSyncs(env: AirbnbSyncEnv, messages: AirbnbSyncMessage[]): Promise<void> {
+  if (!env.AIRBNB_SYNC) throw new Error('The AIRBNB_SYNC queue is not bound: an Airbnb sync step could not be queued')
+  for (let start = 0; start < messages.length; start += MAX_QUEUE_BATCH) {
+    await env.AIRBNB_SYNC.sendBatch(messages.slice(start, start + MAX_QUEUE_BATCH).map(body => ({ body })))
+  }
+}
+
+/**
+ * Announce what a write did. The write's own batch has already committed. In a
+ * request the send runs after the response (owner decision: a save answers once
+ * D1 commits, and its queued side effects are sent after); a rejected send is
+ * the runtime's to record. Outside a request the caller awaits it.
+ */
 export async function publishEvent(env: EventsEnv, event: DomainEvent, options?: EventDeliveryOptions): Promise<void> {
   if (!env.EVENTS) throw new Error('The EVENTS queue is not bound: a write could not announce what it did')
-  const startedAt = performance.now()
-  try {
-    await env.EVENTS.send(event, options)
-  } finally {
-    if (env.DB && event.type === 'stay.changed') recordDatabaseRequestPhase(env.DB, 'stay_queue_send', startedAt)
-    if (env.DB && event.type === 'site.cache_changed') recordDatabaseRequestPhase(env.DB, 'cache_queue_send', startedAt)
-  }
+  const sent = env.EVENTS.send(event, options)
+  if (env.waitUntil) env.waitUntil(sent)
+  else await sent
 }
 
 /** Task mutations return their IDs in the same batch that writes them. */
@@ -114,6 +133,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'booking.created') {
     const { notifyProductBookingCreated } = await import('~/server/domain/product-bookings')
     await notifyProductBookingCreated(env, env.DB, event.organization_id, event.conversation_id)
+    return
+  }
+  if (event.type === 'business.created') {
+    const { completeOnboarding } = await import('~/server/utils/organization-provisioning')
+    await completeOnboarding(env, env.DB, event)
     return
   }
   if (event.type === 'calendar.changed' || event.type === 'calendar.cleanup') {
@@ -141,17 +165,8 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
     return
   }
   if (event.type === 'site.cache_changed') {
-    const { CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS, drainPublicResourceCacheInvalidations } = await import('~/server/utils/public-resource-cache')
-    const { RETENTION_HUB, retentionWakeAt } = await import('~/server/domain/due-business-work')
-    const { scheduleBusinessWake } = await import('~/server/cloudflare/guest-inbox-events')
-    const now = new Date()
-    try {
-      await drainPublicResourceCacheInvalidations(env.DB, env, {
-        organizationId: event.organization_id, invalidationId: event.invalidation_id, now,
-      })
-    } finally {
-      await scheduleBusinessWake(env, RETENTION_HUB, 'retention', retentionWakeAt(now.getTime() + CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS * 86_400_000))
-    }
+    const { drainOrganizationSocialCardRefresh } = await import('~/server/utils/social-card')
+    await drainOrganizationSocialCardRefresh(env.DB, env, event.organization_id, event.invalidation_id)
     return
   }
   if (event.type === 'mcp.telemetry') {
@@ -213,11 +228,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'stay.changed' || event.type === 'jobs.changed') {
     const alertFailures: AggregateError[] = []
     const deferAlertFailure = (failure: AggregateError) => { alertFailures.push(failure) }
-    if (event.task_ids.length) {
-      const { postJobs } = await import('~/server/domain/cleaner-jobs')
-      await postJobs(env, env.DB, event.organization_id, event.task_ids, event.quiet === true, deferAlertFailure)
-    }
     try {
+      if (event.task_ids.length) {
+        const { postJobs } = await import('~/server/domain/cleaner-jobs')
+        await postJobs(env, env.DB, event.organization_id, event.task_ids, event.quiet === true, event.actor_user_id ?? null, deferAlertFailure)
+      }
       if (event.type === 'jobs.changed') {
         const { publishBusinessInvalidation } = await import('~/server/cloudflare/guest-inbox-events')
         await publishBusinessInvalidation(env, event.organization_id)
@@ -232,7 +247,7 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
       }
     } catch (error) {
       if (!alertFailures.length) throw error
-      throw new AggregateError([...alertFailures, error], 'Assignment alerts and event processing failed', { cause: error })
+      throw new AggregateError([...alertFailures, error], 'The assignment alerts and event completion failed', { cause: error })
     }
     if (alertFailures.length === 1) throw alertFailures[0]
     if (alertFailures.length > 1) throw new AggregateError(alertFailures, 'Assignment alerts failed')

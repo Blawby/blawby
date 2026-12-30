@@ -71,7 +71,7 @@ export interface YouTubeVideoSummary {
   url: string
 }
 
-export const videoSummary = (video: VideoResource): YouTubeVideoSummary => ({
+const videoSummary = (video: VideoResource): YouTubeVideoSummary => ({
   video_id: video.id, title: video.snippet.title, published_at: video.snippet.publishedAt, duration: video.contentDetails.duration,
   privacy_status: video.status.privacyStatus, thumbnail_url: thumbnail(video.snippet.thumbnails), url: youTubeWatchUrl(video.id),
 })
@@ -116,7 +116,7 @@ export async function listCaptions(accessToken: string, videoId: string): Promis
 }
 
 /** One of the channel's videos, or null when it is not the channel's. */
-export async function channelVideo(accessToken: string, channelId: string, videoId: string) {
+async function channelVideo(accessToken: string, channelId: string, videoId: string) {
   const [video] = await readVideos(accessToken, [videoId])
   return video && video.snippet.channelId === channelId ? video : null
 }
@@ -159,27 +159,29 @@ const reportRows = (report: ReportResponse) => (report.rows ?? []).map(row =>
 const CHANNEL_METRICS = 'views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost'
 
 /** The channel's numbers for the days, as YouTube Analytics reports them, and its ten most-viewed videos. */
-export async function channelReport(accessToken: string, channelId: string, startDate: string, endDate: string) {
+export async function channelReport(accessToken: string, channelId: string, startDate: string, endDate: string, previous?: { startDate: string; endDate: string }) {
   const report = (params: Record<string, string | number>) => youtubeJson<ReportResponse>(
     `${ANALYTICS_API}?${query({ ids: `channel==${channelId}`, startDate, endDate, ...params })}`, accessToken)
-  const [totals, days, top] = await Promise.all([
+  const [totals, days, top, prior] = await Promise.all([
     report({ metrics: CHANNEL_METRICS }),
     report({ metrics: CHANNEL_METRICS, dimensions: 'day', sort: 'day' }),
     report({ metrics: 'views,estimatedMinutesWatched', dimensions: 'video', sort: '-views', maxResults: 10 }),
+    previous ? report({ ...previous, metrics: CHANNEL_METRICS, dimensions: 'day', sort: 'day' }) : undefined,
   ])
   const topRows = reportRows(top)
   const titles = new Map((await readVideos(accessToken, topRows.map(row => String(row.video)))).map(video => [video.id, video.snippet.title]))
   const number = (value: string | number | undefined) => value === undefined ? null : Number(value)
   const total = reportRows(totals)[0] ?? {}
+  const daily = (result: ReportResponse) => reportRows(result).map(row => ({
+    date: String(row.day), views: Number(row.views), estimated_minutes_watched: Number(row.estimatedMinutesWatched), average_view_duration: Number(row.averageViewDuration),
+    subscribers_gained: Number(row.subscribersGained), subscribers_lost: Number(row.subscribersLost),
+  }))
   return {
     totals: {
       views: number(total.views), estimated_minutes_watched: number(total.estimatedMinutesWatched), average_view_duration: number(total.averageViewDuration),
       subscribers_gained: number(total.subscribersGained), subscribers_lost: number(total.subscribersLost),
     },
-    days: reportRows(days).map(row => ({
-      date: String(row.day), views: Number(row.views), estimated_minutes_watched: Number(row.estimatedMinutesWatched), average_view_duration: Number(row.averageViewDuration),
-      subscribers_gained: Number(row.subscribersGained), subscribers_lost: Number(row.subscribersLost),
-    })),
+    days: daily(days), previous_days: prior && daily(prior),
     top_videos: topRows.map(row => ({
       video_id: String(row.video), title: titles.get(String(row.video)) ?? null, views: Number(row.views), estimated_minutes_watched: Number(row.estimatedMinutesWatched),
     })),

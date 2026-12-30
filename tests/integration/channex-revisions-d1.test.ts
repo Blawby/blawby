@@ -1,21 +1,28 @@
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
-import { createProduct } from '../../server/utils/product-management.ts'
-import { applyChannelBooking, cancelStay, createStay, getStay, readStayHome, releaseStayNights, setStayNights, setStayUnit, updateStay } from '../../server/domain/stays.ts'
+import { createProduct, getProduct } from '../../server/utils/product-management.ts'
+import { setStayUnit, applyChannelBooking, cancelStay, createStay, getStay, readStayHome, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
 import { saveHomeChecklist } from '../../server/domain/home-checklists.ts'
 import { getTask, taskViewer } from '../../server/domain/tasks.ts'
+import { listAgenda } from '../../server/utils/dashboard-agenda.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { captureEvents } from './support/events.ts'
-import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
+import { addLocalDays, formatCalendarRange, localDateAt } from '../../utils/timezone.ts'
+import { paymentDestinationQuery, type PaymentDestinationRow } from '../../server/domain/payments/earnings.ts'
+import { bookedDays } from '../../server/utils/earnings-screen.ts'
 import { applySchema } from './support/schema.ts'
+
+// Channex rolls its date at 02:00 in the home's timezone, and readback waits for 02:02 there;
+// the tests run at midday in Denver, the homes' timezone, on a fixed day before the bookings they record.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T19:00:00.000Z') })
 
 // Airbnb bookings landing as channel stays: acknowledged only after they
 // land, idempotent across repeated and out-of-order deliveries, overbooked
@@ -35,7 +42,7 @@ class FakeChannex {
   revisions = new Map<string, Record<string, unknown>>()
   acked: string[] = []
   beforeAck?: (revisionId: string) => Promise<void>
-  /** Channex's revision reads (by id and the feed) answer 503. */
+  /** Channex's revision reads by id answer 503. */
   failRevisions = false
   availability: Array<{ date_from: string; date_to: string; availability: number }> = []
   inventory = {
@@ -82,12 +89,6 @@ class FakeChannex {
       await this.beforeAck?.(match[1]!)
       this.acked.push(match[1]!)
       return json({ meta: { message: 'Success' } })
-    }
-    if (method === 'GET' && path === '/booking_revisions/feed') {
-      if (this.failRevisions) return new Response('upstream', { status: 503 })
-      const property = url.searchParams.get('filter[property_id]')
-      const pending = [...this.revisions.keys()].filter(id => !this.acked.includes(id) && (!property || this.revisions.get(id)?.property_id === property))
-      return json({ data: pending.map(id => ({ id, type: 'booking_revision', attributes: this.revisions.get(id) })), meta: { total: pending.length } })
     }
     match = path.match(/^\/booking_revisions\/([^/]+)$/)
     if (method === 'GET' && match) {
@@ -200,15 +201,20 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     assert.deepEqual(channex.availability, [])
     await queue.drain(env, 'stay.changed')
     // The channel booking's nights are sent too: its first three, the fourth its modification added, then the host stay's.
-    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]).sort(), [['2027-01-10', '2027-01-12', 0], ['2027-01-13', '2027-01-13', 0], ['2027-02-01', '2027-02-02', 0]])
+    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]), [['2027-01-10', '2027-01-12', 0], ['2027-01-13', '2027-01-13', 0], ['2027-02-01', '2027-02-02', 0]])
     channex.revise('rev-2', { ...booking, id: 'bk-2', arrival: '2027-02-02', departure: '2027-02-04' }, '2026-10-15T02:00:00Z')
     channex.beforeAck = async revisionId => {
       if (revisionId !== 'rev-2') return
-      assert.deepEqual((await db.prepare(`SELECT d.status FROM guest_thread_deliveries d
+      const delivery = await db.prepare(`SELECT d.status, d.email_json, c.id AS conversation_id, c.booking_id FROM guest_thread_deliveries d
         JOIN activity_entries a ON a.id = d.activity_entry_id
+        JOIN conversations c ON c.organization_id = a.organization_id AND c.booking_id = json_extract(a.payload_json, '$.entityId') AND c.kind = 'booking'
         WHERE a.organization_id = ? AND a.dedupe_key LIKE '%:rev-2'
           AND json_extract(a.payload_json, '$.metadata.template') = 'channel_stay.overlap'
-          AND d.channel = 'email'`).bind(ORG).all()).results, [{ status: 'sent' }])
+          AND d.channel = 'email'`).bind(ORG).all<{ status: string; email_json: string; conversation_id: string; booking_id: string }>()
+      assert.deepEqual(delivery.results.map(row => ({ status: row.status })), [{ status: 'sent' }])
+      const [ownerAlert] = delivery.results
+      assert(JSON.parse(ownerAlert!.email_json).message.html.includes(
+        `/dashboard/org/messages/${ownerAlert!.conversation_id}/reservation/${ownerAlert!.booking_id}?pane=beside"`))
     }
     const overlap = await applyBookingRevision(db, env, 'rev-2')
     assert.deepEqual([overlap.status, (overlap as { overbooked: boolean }).overbooked], ['acknowledged', true])
@@ -225,7 +231,7 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     // Channex does not reopen a cancelled booking's nights itself: the cancellation sends them open.
     channex.availability = []
     await queue.drain(env, 'stay.changed')
-    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]).sort(), [['2027-01-10', '2027-01-13', 1], ['2027-02-02', '2027-02-03', 0]])
+    assert.deepEqual(channex.availability.map(entry => [entry.date_from, entry.date_to, entry.availability]), [['2027-02-02', '2027-02-03', 0], ['2027-01-10', '2027-01-13', 1]])
     // A booking cancelled before either revision's nights were sent: Channex closed them and holds them closed,
     // while the last value it confirmed to us is open. They are still sent open.
     const brief: Booking = { ...booking, id: 'bk-brief', arrival: '2027-01-10', departure: '2027-01-12' }
@@ -266,7 +272,7 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
     await queue.drain(env, 'stay.changed')
     channex.availability = []
     const manager = { organizationId: ORG, actorId: OWNER, manage: true }
-    await updateStay(db, env, manager, host.id, { version: host.version, private_notes: 'Called the guest' })
+    await updateStay(db, env, manager, host.id, { version: host.version, private_notes: 'Called the guest' }, 'en')
     const updatedHost = await getStay(db, manager, host.id)
     assert.equal(updatedHost.private_notes, 'Called the guest')
     await cancelStay(db, env, manager, host.id, { version: updatedHost.version, actorRole: 'owner' })
@@ -333,16 +339,16 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     }
     if (url.pathname === '/api/v1/channels') {
       assert.equal(url.searchParams.get('filter[property_id]'), 'prop-1')
-      assert.equal(url.searchParams.get('filter[channel]'), 'VRB')
+      assert.equal(url.searchParams.get('filter[channel]'), 'VRBO')
       return Response.json({ data: [{ id: 'vrbo-channel', type: 'channel', attributes: {
-        channel: 'VRB', properties: ['prop-1'], is_active: active,
+        channel: 'VRBO', settings: {}, properties: ['prop-1'], is_active: active,
         rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'rate-1' }],
       } }], meta: { total: 1 } })
     }
     return await channex.fetch(input, init)
   }) as typeof fetch
   try {
-    await assert.rejects(startVrboSetup(db, env, ORG, 'unmapped-home', OWNER, 'Owner'), { data: { code: 'HOME_NOT_FOUND' } })
+    await assert.rejects(startVrboSetup(db, env, ORG, 'unmapped-home', OWNER, 'Owner'), { data: { code: 'PRODUCT_NOT_FOUND' } })
     assert.equal(tokenRequests, 0)
     const started = await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner')
     assert.ok('url' in started)
@@ -376,9 +382,7 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
   }
 })
 
-test('a standalone home provisions one Channex inventory and opens Vrbo only after calendar readback', { timeout: 120_000 }, async (t) => {
-  // This journey expects the full inventory to be readable after the Denver rollover.
-  t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
+test('a standalone home provisions one Channex inventory and opens Vrbo only after calendar readback', { timeout: 120_000 }, async () => {
   const { runtime, db, env, productId } = await boot(false)
   env.CHANNEX_VRBO_ENABLED = 'true'
   const channex = new FakeChannex()
@@ -428,7 +432,7 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
     }
     if (method === 'GET' && path === '/channels') {
       return Response.json({ data: channelActive ? [{ id: 'vrbo-standalone', type: 'channel', attributes: {
-        channel: 'VRB', is_active: true, properties: ['standalone-property'],
+        channel: 'VRBO', settings: {}, is_active: true, properties: ['standalone-property'],
         rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'standalone-rate' }],
       } }] : [], meta: { total: Number(channelActive) } })
     }
@@ -457,8 +461,12 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
       listing_id: null, channel_id: null, property_id: 'standalone-property', import_stage: 'complete', enabled: 0,
     })
     assert.ok(Object.keys(inventory.availability).length > 300)
+    // Opening Vrbo's setup connects nothing: until Channex reports a channel on the property, the home has no Vrbo row.
+    const channelsOf = async () => (await getProduct(db, ORG, productId)).stay?.listing_status?.channels.map(row => row.channel)
+    assert.deepEqual(await channelsOf(), ['website'])
     const connection = new ChannexConnection(db, env, ORG, OWNER)
     await connection.finishHostedProperty(productId)
+    assert.deepEqual(await channelsOf(), ['website'])
     assert.equal(await db.prepare('SELECT enabled FROM product_channel_mappings WHERE product_id = ?').bind(productId).first('enabled'), 0)
     channelActive = true
     channex.revise('standalone-revision', {
@@ -502,6 +510,11 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     await queue.drain(env, 'stay.changed')
     const saved = await getStay(db, access, landed.booking_id)
     assert.deepEqual([saved.check_out_date, saved.actual_check_out_date, saved.status, saved.total_minor], [departure, today, 'confirmed', 60_000])
+    // What a payment for it was for ends on the day the guest left.
+    await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, price_snapshot_json, created_at, updated_at)
+      VALUES ('released', ?, 'acct_seller', 0, 'booking', ?, 'USD', 5000, 5000, '{"title":"Pet fee"}', ?, ?)`).bind(ORG, landed.booking_id, saved.created_at, saved.created_at).run()
+    const paidFor = paymentDestinationQuery(ORG, 'released')
+    assert.equal(bookedDays((await db.prepare(paidFor.query).bind(...paidFor.params!).first<PaymentDestinationRow>())!, 'en'), formatCalendarRange(arrival, today, 'en'))
     assert.deepEqual(await nights(db, landed.booking_id), [arrival, addLocalDays(today, -1)])
     assert.ok(channex.availability.some(entry => entry.date_from === today && entry.date_to === addLocalDays(today, 1) && entry.availability === 1))
     channex.revise('release-modified', { ...booking, status: 'modified', amount: '610.00' }, '2026-10-15T01:01:00Z')
@@ -509,6 +522,10 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     assert.deepEqual(await nights(db, landed.booking_id), [arrival, addLocalDays(today, -1)])
     const revised = await getStay(db, access, landed.booking_id)
     assert.deepEqual([revised.actual_check_out_date, revised.check_out_date, revised.total_minor], [today, departure, 61_000])
+    // The agenda has the guest leaving on the day they left, and no longer hosted after it.
+    const membership = { organizationId: ORG, userId: OWNER, memberId: 'm-owner', role: 'owner' } as never
+    const agenda = await listAgenda(db, { organizationId: ORG }, { from: today, to: departure, kinds: ['stay'], principal: { env, membership }, organizationSlug: ORG, currentStaysAt: new Date() })
+    assert.deepEqual(agenda.items.map(item => [item.booking_id, item.stay_moment, item.day_key]), [[landed.booking_id, 'departure', today]])
 
     await createStay(db, env, access, { product_id: saved.product_id, idempotency_key: 'same-day-after-early-checkout',
       check_in_date: today, check_out_date: addLocalDays(today, 1), adults: 3, guest_name: 'New guest', total_minor: 15_000 })
@@ -526,6 +543,7 @@ test('early Airbnb checkout releases room availability and keeps the provider st
     await runtime.dispose()
   }
 })
+
 
 test('shared homes route revisions and inventory through their own Channex accounts and refuse a conflicting rejoin', async () => {
   const { runtime, db, env, queue, productId: a } = await boot()

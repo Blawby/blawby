@@ -162,7 +162,7 @@ export const conversations = sqliteTable("conversations", {
 	index("conversations_guest_email_idx").on(sql`lower(payload_json ->> '$.guest.email')`),
 ]);
 
-// One participant's seat, read position and personal archive. Member seats
+// One participant's seat, read position, and personal archive and mute. Member seats
 // require current Better Auth organization membership. A guest uses the guest
 // projection even if they work at the same organization.
 export const conversation_participants = sqliteTable("conversation_participants", {
@@ -175,6 +175,10 @@ export const conversation_participants = sqliteTable("conversation_participants"
 	host_listing_id: text().references((): AnySQLiteColumn => products.id, { onDelete: "cascade" }),
 	last_read_message_id: text().references((): AnySQLiteColumn => messages.id, { onDelete: "set null" }),
 	archived_at: text(),
+	// This person's own Mute: no message alerts from it, as Airbnb's conversation action.
+	muted_at: text(),
+	// Neither read nor written; dropped once no Worker that can still run reads it.
+	starred_at: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, table => [
 	primaryKey({ columns: [table.conversation_id, table.user_id], name: "conversation_participants_pk" }),
@@ -223,7 +227,9 @@ export const conversation_guest_invites = sqliteTable("conversation_guest_invite
 // messages, and events (event_name: a cancellation, a change, a
 // payment, a review), which names the person who caused it in author_user_id
 // when one did. Unread counts every message from someone else.
-// channel: where it was written or relayed (web, email, whatsapp, airbnb).
+// channel: where it was written or relayed (web, email, whatsapp, airbnb,
+//   instagram, facebook). Facebook is the Page's Messenger conversation and its
+//   comments; a comment carries payload.comment.
 // dedupe_key: a replay of the same message (an inbound id, a sender's
 //   idempotency key) returns it; a different message under the key is refused.
 // Photos are media_placements (owner_type 'message', slot 'attachments').
@@ -235,7 +241,7 @@ export const messages = sqliteTable("messages", {
 	sequence: integer().notNull(),
 	author_kind: text({ enum: ["guest", "member", ...PLATFORM_MESSAGE_AUTHOR_KINDS] }).notNull(),
 	author_user_id: text().references((): AnySQLiteColumn => user.id, { onDelete: "set null" }),
-	channel: text({ enum: ["web", "email", "whatsapp", "airbnb"] }),
+	channel: text({ enum: ["web", "email", "whatsapp", "airbnb", "instagram", "facebook"] }),
 	body: text(),
 	event_name: text(),
 	payload_json: text().default("{}").notNull(),
@@ -313,7 +319,7 @@ export const guest_thread_deliveries = sqliteTable("guest_thread_deliveries", {
 	index("guest_thread_deliveries_message_status_idx").on(table.message_id, table.status),
 	index("guest_thread_deliveries_activity_idx").on(table.activity_entry_id),
 	index("guest_thread_deliveries_task_idx").on(table.task_id),
-	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))`),
+	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel IN ('instagram', 'facebook') AND provider = 'meta') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))`),
 ]);
 
 export const invitation = sqliteTable("invitation", {
@@ -543,6 +549,11 @@ export const products = sqliteTable("products", {
 	// product_locations.published; seats are product_sessions.capacity. A
 	// product with active = 0 is not sold out.
 	active: integer({ mode: "boolean" }).default(true).notNull(),
+	// When the business removed this home. A home with stays or guest
+	// conversations is kept so they stay readable, but it is off, unpublished
+	// and gone from every list, picker, calendar, editor and count; one with
+	// none is deleted instead. NULL for every product in use.
+	removed_at: text(),
 	// Narrow ordering destination (a delivery partner, a booking host). NOT the
 	// public product page: that is resolved from an explicit publication/site
 	// context. Stripe's Product `url` is the page, not this.
@@ -949,7 +960,7 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	// Its writer refuses a bookable product without one.
 	assigned_member_id: text(),
 	// How long before a session's start booking, changing and cancelling close
-	// (shared/availability-settings.ts NOTICE_OPTIONS). NULL is no notice.
+	// (shared/availability-settings.ts NOTICE_MINUTES). NULL is no notice.
 	advance_notice_minutes: integer(),
 	// The tenant's own questions asked with each booking (shared/form-questions.ts):
 	// a JSON array validated by its one writer. Question-only edits leave sessions alone.
@@ -989,12 +1000,17 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	check_in_end_time: text(),
 	check_out_time: text(),
 	// Nights only: the listing's default minimum stay, imported or supplied by its host.
+	restricted_checkin_weekdays: text().default("[]").notNull(),
+	restricted_checkout_weekdays: text().default("[]").notNull(),
 	min_nights: integer(),
 	// Nights only: actual optional weekday minimums; the default stays in min_nights.
-	calendar_rules: text({ mode: "json" }).$type<Omit<import("../../shared/bookings").StayCalendarRules, "weekend_price_minor">>(),
+	calendar_rules: text({ mode: "json" }).$type<Omit<import("../../shared/bookings").StayCalendarRules, "weekend_adjustment_percent">>(),
+	weekend_adjustment_percent: real(),
 	// Nights only: for stays shorter than 28 nights, and for 28 or more.
 	cancellation_policy: text(),
 	long_term_cancellation_policy: text(),
+	// Nights only: 1 when guests may choose a non-refundable rate, 10% less, for a stay under 28 nights (Airbnb's additional policy option).
+	non_refundable_option: integer().default(0).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	created_by: text().notNull(),
@@ -1216,6 +1232,8 @@ export const bookings = sqliteTable("bookings", {
 	// answered (shared/form-questions.ts).
 	answers: text().default("[]").notNull(),
 	private_notes: text(),
+	// Lease-only settings for reminders and the connected Checkout enrollment. Stripe owns the payment method and invoices.
+	rent_settings_json: text(),
 	// The terms the guest agreed to when booking (server/utils/booking-policy-summary.ts
 	// BookingPolicy), not the product's mutable settings.
 	policy_json: text().notNull(),
@@ -1226,8 +1244,6 @@ export const bookings = sqliteTable("bookings", {
 	// computed from it and the dates, and recomputed when they change; NULL for
 	// a stay entered as a total.
 	monthly_rate_minor: integer(),
-	// When the stay last took a night it did not hold, or another home: the order stays hold shared nights in. NULL reads as created_at.
-	nights_held_at: text(),
 	// The refundable deposit the business asks for on this booking, in the
 	// booking's currency or, for one paid later with no total, the business's:
 	// a stay's security deposit, a client's retainer held in trust.
@@ -1244,6 +1260,13 @@ export const bookings = sqliteTable("bookings", {
 	// channel's own reservation code (Airbnb's), which identifies it across them.
 	external_booking_id: text(),
 	channel_booking_id: text(),
+	channex_review_id: text(),
+	guest_review: text(),
+	guest_review_submitted_at: text(),
+	// The provider's expiry or the instant it confirmed the window closed.
+	guest_review_expires_at: text(),
+	guest_review_claimed_at: text(),
+	channex_review_updated_at: text(),
 	revision_id: text(),
 	provider_updated_at: text(),
 	overbooked: integer({ mode: "boolean" }).default(false).notNull(),
@@ -1320,6 +1343,7 @@ export const bookings = sqliteTable("bookings", {
 //   cannot be removed while the config names it.
 // Deletion: cascades from Product; refused while a booking moved off it names it (bookings.booked_product_id).
 export const product_stay_configs = sqliteTable("product_stay_configs", {
+	calendar_export_token: text(),
 	unit_id: text(),
 	// Operator-only identity; initialized from the listing title on creation, then independently editable.
 	internal_name: text(),
@@ -1370,6 +1394,7 @@ export const product_stay_configs = sqliteTable("product_stay_configs", {
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [products.organization_id, products.id], name: "product_stay_configs_product_scope_fk" }).onDelete("cascade"),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.location_id], foreignColumns: [product_locations.organization_id, product_locations.product_id, product_locations.location_id], name: "product_stay_configs_location_scope_fk" }).onDelete("no action"),
 	unique("product_stay_configs_org_product_unique").on(table.organization_id, table.product_id),
+	uniqueIndex("product_stay_configs_calendar_export_token_idx").on(table.calendar_export_token),
 	index("product_stay_configs_org_unit_idx").on(table.organization_id, table.unit_id),
 	index("product_stay_configs_org_location_idx").on(table.organization_id, table.location_id),
 	check("product_stay_configs_instructions_check", sql`check_in_instructions IS NULL OR (length(trim(check_in_instructions)) BETWEEN 1 AND 5000)`),
@@ -1481,7 +1506,7 @@ export const message_templates = sqliteTable("message_templates", {
 	index("message_templates_org_updated_idx").on(table.organization_id, table.updated_at, table.id),
 	check("message_templates_text_check", sql`length(trim(title)) BETWEEN 1 AND 100 AND length(trim(body)) BETWEEN 1 AND 5000`),
 	check("message_templates_version_check", sql`version >= 1`),
-	check("message_templates_schedule_check", sql`(schedule_json IS NULL AND schedule_enabled_at IS NULL) OR (schedule_json IS NOT NULL AND schedule_enabled_at IS NOT NULL AND json_valid(schedule_json) AND json_type(schedule_json) IS 'object' AND json_type(schedule_json, '$.product_ids') IS 'array' AND json_array_length(schedule_json, '$.product_ids') BETWEEN 1 AND 100 AND ((json_extract(schedule_json, '$.trigger') = 'booking_received' AND json_extract(schedule_json, '$.delay_minutes') = 5) OR (json_extract(schedule_json, '$.trigger') IN ('check_in', 'check_out') AND ((json_type(schedule_json, '$.offset_hours') IS NULL AND json_type(schedule_json, '$.offset_days') IS 'integer' AND json_extract(schedule_json, '$.offset_days') BETWEEN -7 AND 7 AND json_extract(schedule_json, '$.local_time') GLOB '[0-2][0-9]:[0-5][0-9]' AND json_extract(schedule_json, '$.local_time') < '24:00') OR (json_type(schedule_json, '$.offset_days') IS NULL AND json_type(schedule_json, '$.local_time') IS NULL AND json_type(schedule_json, '$.offset_hours') IS 'integer' AND json_extract(schedule_json, '$.offset_hours') BETWEEN -72 AND 72))))) IS TRUE`),
+	check("message_templates_schedule_check", sql`(schedule_json IS NULL AND schedule_enabled_at IS NULL) OR (schedule_json IS NOT NULL AND schedule_enabled_at IS NOT NULL AND json_valid(schedule_json) AND json_type(schedule_json) IS 'object' AND json_type(schedule_json, '$.product_ids') IS 'array' AND json_array_length(schedule_json, '$.product_ids') BETWEEN 1 AND 100 AND ((json_extract(schedule_json, '$.trigger') = 'booking_received' AND json_type(schedule_json, '$.delay_minutes') IN ('integer', 'real') AND json_extract(schedule_json, '$.delay_minutes') IN (0, 1, 5) AND json_type(schedule_json, '$.send_if_booked_late') IS NULL) OR (json_extract(schedule_json, '$.trigger') IN ('check_in', 'check_out') AND (json_type(schedule_json, '$.send_if_booked_late') IS NULL OR (json_extract(schedule_json, '$.trigger') = 'check_in' AND json_type(schedule_json, '$.send_if_booked_late') IS 'true')) AND ((json_type(schedule_json, '$.offset_hours') IS NULL AND json_type(schedule_json, '$.offset_days') IS 'integer' AND json_extract(schedule_json, '$.offset_days') BETWEEN -365 AND 365 AND (json_type(schedule_json, '$.local_time') IS NULL OR (json_extract(schedule_json, '$.local_time') GLOB '[0-2][0-9]:[0-5][0-9]' AND json_extract(schedule_json, '$.local_time') < '24:00'))) OR (json_type(schedule_json, '$.offset_days') IS NULL AND json_type(schedule_json, '$.local_time') IS NULL AND json_type(schedule_json, '$.offset_hours') IS 'integer' AND json_extract(schedule_json, '$.offset_hours') BETWEEN -72 AND 72))))) IS TRUE`),
 	check("message_templates_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at AND (schedule_enabled_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', schedule_enabled_at, '+0 days') IS schedule_enabled_at)`),
 ]);
 
@@ -1493,9 +1518,26 @@ export const message_templates = sqliteTable("message_templates", {
 //   are offered; a stay the host enters themselves is not refused by them.
 // A night’s own rate is a prices row for its date.
 // `source`: 'host' (edited in Blawby) or 'import' (read from a channel when
-//   the home was connected).
+//   the home was connected). A cancellation-policy-only row leaves the other
+//   fields open to channel import.
 // Deletion: cascades from the home.
+export const stay_connected_calendars = sqliteTable("stay_connected_calendars", {
+	id: text().primaryKey(),
+	organization_id: text().notNull(),
+	product_id: text().notNull(),
+	name: text().notNull(),
+	url: text().notNull(),
+	last_read_at: text(),
+	last_failure: text(),
+}, (table) => [
+	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "stay_connected_calendars_home_fk" }).onDelete("cascade"),
+	uniqueIndex("stay_connected_calendars_home_url_idx").on(table.organization_id, table.product_id, table.url),
+]);
+
 export const product_nights = sqliteTable("product_nights", {
+	// A night can be held independently by several feeds and by the host.
+	connected_calendar_ids: text({ mode: "json" }).$type<Record<string, 1>>(),
+	cancellation_policy: text().$type<import("../../shared/stay-cancellation").StayNightCancellationPolicy>(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	product_id: text().notNull(),
 	date: text().notNull(),
@@ -1522,18 +1564,20 @@ export const product_nights = sqliteTable("product_nights", {
 	check("product_nights_updated_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
 ]);
 
-// Each night occupied by a reservation. Multiple records for the same home and
-// date can only come from a channel confirmation. Blawby booking writes refuse
-// occupied nights, and cancellations remove that booking's rows.
+// Each night occupied by a reservation. Blawby refuses occupied nights unless an
+// owner explicitly accepts the conflict. Cancellations remove the stay's rows.
 export const stay_nights = sqliteTable("stay_nights", {
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	product_id: text().notNull(),
 	date: text().notNull(),
 	booking_id: text().notNull(),
+	// The order the claim took this night. New claims sort after existing ones, and retained claims keep their order.
+	held_order: integer(),
 }, (table) => [
 	primaryKey({ columns: [table.booking_id, table.date], name: "stay_nights_pk" }),
-	foreignKey({ columns: [table.organization_id, table.product_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.product_id, bookings.id], name: "stay_nights_booking_scope_fk" }).onDelete("cascade"),
-	index("stay_nights_home_date_idx").on(table.product_id, table.date),
+	// A night keeps the home it was slept in: a guest moved partway through a stay leaves their slept nights where they were.
+	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "stay_nights_booking_scope_fk" }).onDelete("cascade"),
+	index("stay_nights_home_date_idx").on(table.product_id, table.date, table.booking_id),
 	check("stay_nights_date_check", sql`date(date, '+0 days') IS date`),
 ]);
 
@@ -1545,7 +1589,7 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
   source_internal_name: text().notNull(), booking_product_id: text().notNull(), created_at: text().notNull(), starts_at: text().notNull(), ends_at: text().notNull(),
 }).as(sql`
   SELECT n.organization_id, target.product_id, n.date, n.booking_id,
-    CAST(ROUND(unixepoch(COALESCE(b.nights_held_at, b.created_at), 'subsec') * 1000) AS INTEGER) AS held_order,
+    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,
     COALESCE(source.product_id, target.product_id) AS source_product_id, CASE WHEN source.product_id IS NULL THEN target.internal_name ELSE source.internal_name END AS source_internal_name,
     b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at
   FROM product_stay_configs target
@@ -1553,9 +1597,11 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
     AND target.unit_id IS NOT NULL AND source.unit_id = target.unit_id
   CROSS JOIN stay_nights n ON n.organization_id = target.organization_id AND n.product_id = COALESCE(source.product_id, target.product_id)
   CROSS JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
+  JOIN products source_home ON source_home.organization_id = n.organization_id AND source_home.id = n.product_id
+    AND (source_home.removed_at IS NULL OR b.status = 'confirmed')
   UNION ALL
   SELECT n.organization_id, target.product_id, n.date, n.booking_id,
-    CAST(ROUND(unixepoch(COALESCE(b.nights_held_at, b.created_at), 'subsec') * 1000) AS INTEGER),
+    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)),
     COALESCE(source.product_id, target.product_id) AS source_product_id, CASE WHEN source.product_id IS NULL THEN target.internal_name ELSE source.internal_name END AS source_internal_name,
     b.product_id AS booking_product_id, b.created_at, b.starts_at, b.ends_at
   FROM product_stay_configs target
@@ -1688,6 +1734,8 @@ export const product_channel_mappings = sqliteTable("product_channel_mappings", 
 	rate_plan_id: text(),
 	import_stage: text().$type<'property' | 'room' | 'rate' | 'inventory' | 'verify_inventory' | 'complete'>().notNull(),
 	import_property: text(),
+	// The non-Airbnb channels Channex reports for this home's property, as it reported them: [{ channel_id, channel, is_active, token_invalid, rate_plan_ids, checked_at, not_found_at }].
+	hosted_channels: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
@@ -1716,6 +1764,9 @@ export const product_airbnb_listings = sqliteTable("product_airbnb_listings", {
 	import_content: text(),
 	import_written: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
+	has_availability: integer({ mode: "boolean" }),
+	synchronization_category: text(),
+	checked_at: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [
@@ -1735,6 +1786,7 @@ export const product_airbnb_listings = sqliteTable("product_airbnb_listings", {
 // cron task advances `pending` rows: `done` is finished, `failed` keeps its
 // error until a new request names the listing. product_id is the home once it exists.
 export const airbnb_sync_jobs = sqliteTable("airbnb_sync_jobs", {
+	review_sync: text(),
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	listing_id: text().notNull(),
@@ -1899,6 +1951,12 @@ export const channex_connections = sqliteTable("channex_connections", {
 	authorization_title: text(),
 	authorization_expires_at: text(),
 	channel_id: text(),
+	is_active: integer({ mode: "boolean" }),
+	token_invalid: integer({ mode: "boolean" }),
+	rate_plans: text(),
+	checked_at: text(),
+	// When Channex last answered 404 for this channel; cleared by the next read that finds it.
+	not_found_at: text(),
 	connected_at: text(),
 	// Why the last disconnect failed, shown with the connection; cleared when Disconnect is asked again.
 	disconnect_error: text(),
@@ -1938,9 +1996,12 @@ export const stripe_connected_accounts = sqliteTable("stripe_connected_accounts"
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	stripe_account_id: text().unique(),
-	// The country Stripe reports for the account. Stripe's hosted onboarding has
-	// the owner choose it, so it is null until Stripe has one.
+	// The onboarding country, confirmed against the merchant account at Stripe.
 	country: text(),
+	// Existing accounts were enrolled in Separate fee billing.
+	fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
+	fee_terms_version: text(),
+	fee_terms_accepted_by: text(),
 	livemode: integer({ mode: "boolean" }).notNull(),
 	// 'creating' | 'creation_failed' | 'action_required' | 'pending_review' |
 	// 'restricted' | 'ready'. Derived only from an Accounts v2 retrieval.
@@ -1987,13 +2048,18 @@ export const oauthAccessToken = sqliteTable("oauthAccessToken", {
 });
 
 // The provider address of one guest conversation.
-// A channel inquiry has no stay yet; external_booking_id records a later provider
+// `channex`: an Airbnb conversation about one home (product_id). A channel
+// inquiry has no stay yet; external_booking_id records a later provider
 // association without inventing an operational booking or guest contact.
+// `instagram` / `facebook`: one person's comments and direct messages to the
+// organization's connected Instagram account or Facebook Page. external_thread_id
+// is `<account id>:<the person's Instagram-scoped or Page-scoped id>`; there is
+// no home or booking.
 export const channel_threads = sqliteTable("channel_threads", {
-	provider: text().$type<'channex'>().notNull(),
+	provider: text().$type<'channex' | 'instagram' | 'facebook'>().notNull(),
 	external_thread_id: text().notNull(),
 	organization_id: text().notNull(),
-	product_id: text().notNull(),
+	product_id: text(),
 	conversation_id: text().notNull(),
 	external_booking_id: text(),
 	provider_updated_at: text().notNull(),
@@ -2012,7 +2078,7 @@ export const channel_threads = sqliteTable("channel_threads", {
 	uniqueIndex("channel_threads_booking_unique").on(table.provider, table.external_booking_id).where(sql`external_booking_id IS NOT NULL`),
 	index("channel_threads_org_idx").on(table.organization_id),
 	index("channel_threads_org_product_idx").on(table.organization_id, table.product_id),
-	check("channel_threads_provider_check", sql`provider = 'channex'`),
+	check("channel_threads_provider_check", sql`provider IN ('channex', 'instagram', 'facebook') AND (provider = 'channex') = (product_id IS NOT NULL) AND (provider = 'channex' OR external_booking_id IS NULL)`),
 	check("channel_threads_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
 ]);
 
@@ -2299,6 +2365,7 @@ export const reviews = sqliteTable("reviews", {
 	// responsible members.
 	private_feedback: text(),
 	google_review_id: text(),
+	channex_updated_at: text(),
 	google_review_metadata: text(),
 	owner_reply: text(),
 	owner_reply_at: text(),
@@ -2752,18 +2819,19 @@ export const content_documents = sqliteTable("content_documents", {
 	index("content_documents_resource_idx").on(table.resource_type, table.resource_id),
 	index("content_documents_org_locale_resource_idx").on(table.organization_id, table.locale, table.resource_type),
 	uniqueIndex("content_documents_root_locale_unique").on(table.root_id, table.locale).where(sql`row_role = 'representation'`),
-	uniqueIndex("content_documents_route_unique").on(table.organization_id, table.locale, table.path).where(sql`row_role IN ('root','representation') AND path IS NOT NULL`),
-	uniqueIndex("content_documents_slug_unique").on(table.organization_id, table.kind, table.locale, table.slug).where(sql`row_role IN ('root','representation') AND slug IS NOT NULL`),
+	// A document's address is its source document's: a translation is reached at the same path or slug in its locale.
+	uniqueIndex("content_documents_route_unique").on(table.organization_id, table.path).where(sql`row_role = 'root' AND path IS NOT NULL`),
+	uniqueIndex("content_documents_slug_unique").on(table.organization_id, table.kind, table.slug).where(sql`row_role = 'root' AND slug IS NOT NULL`),
 	index("content_documents_org_kind_status_idx").on(table.organization_id, table.kind, table.row_role, table.status, table.sort_order),
 	index("content_documents_location_kind_status_idx").on(table.location_id, table.kind, table.row_role, table.status, table.sort_order),
 	check("content_documents_metadata_check", sql`json_valid(metadata_json) AND json_type(metadata_json) IS 'object'`),
-	check("content_documents_role_check", sql`(row_role = 'root' AND root_id IS NULL AND root_role IS NULL AND locale IS NOT NULL) OR (row_role = 'representation' AND ((kind = 'resource' AND root_id IS NULL AND root_role IS NULL) OR (kind <> 'resource' AND root_id IS NOT NULL AND root_id <> id AND root_role = 'root')) AND locale IS NOT NULL AND product_id IS NULL AND location_id IS NULL AND scope_path IS NULL AND status IS NULL AND visibility IS NULL AND source IS NULL AND author_id IS NULL AND published_at IS NULL AND first_published_at IS NULL)`),
+	check("content_documents_role_check", sql`(row_role = 'root' AND root_id IS NULL AND root_role IS NULL AND locale IS NOT NULL) OR (row_role = 'representation' AND ((kind = 'resource' AND root_id IS NULL AND root_role IS NULL) OR (kind <> 'resource' AND root_id IS NOT NULL AND root_id <> id AND root_role = 'root')) AND locale IS NOT NULL AND slug IS NULL AND path IS NULL AND product_id IS NULL AND location_id IS NULL AND scope_path IS NULL AND status IS NULL AND visibility IS NULL AND source IS NULL AND author_id IS NULL AND published_at IS NULL AND first_published_at IS NULL)`),
 	check("content_documents_resource_check", sql`(kind = 'resource' AND row_role = 'representation' AND resource_type IS NOT NULL AND resource_id IS NOT NULL
 	  AND created_by IS NOT NULL AND updated_by IS NOT NULL AND title IS NULL AND slug IS NULL AND summary IS NULL
 	  AND (path IS NULL OR (path LIKE '/' || locale || '/%' AND path NOT LIKE '%?%' AND path NOT LIKE '%#%' AND path NOT LIKE '%//%')))
 	  OR (kind <> 'resource' AND resource_type IS NULL AND resource_id IS NULL)`),
 	check("content_documents_path_check", sql`path IS NULL OR (path LIKE '/%' AND path NOT LIKE '//%')`),
-	check("content_documents_page_copy_check", sql`kind <> 'page' OR (path IS NOT NULL AND title IS NOT NULL)`),
+	check("content_documents_page_copy_check", sql`kind <> 'page' OR (title IS NOT NULL AND (row_role <> 'root' OR path IS NOT NULL))`),
 	check("content_documents_qa_scope_check", sql`kind <> 'qa' OR row_role <> 'root' OR ((location_id IS NULL OR scope_path IS NULL) AND (scope_path IS NULL OR scope_path LIKE '/%'))`),
 	// 'listed' and 'unlisted' say whether the document appears in its index, not
 	// whether it is published (that is `status`): an unlisted document is just
@@ -3126,6 +3194,9 @@ export const payments = sqliteTable("payments", {
  location_id: text(),
  currency: text().notNull(),
  amount: integer().notNull(),
+ capture_balance_json: text(),
+ /** Net Stripe fee returns by settlement currency, for the payment's financial reports. */
+ fee_returns_json: text(),
  price_snapshot_json: text().notNull(),
  tax_amount: integer().default(0).notNull(),
  /** The credit-card surcharge Stripe applied, read from the PaymentIntent at settlement. */
@@ -3277,9 +3348,12 @@ export const payment_refunds = sqliteTable("payment_refunds", {
  stripe_refund_id: text(),
  /** Stripe's refunded amount once it answers; NULL while a full-remaining refund is still with Stripe. */
  amount: integer(),
+ /** The reason sent to Stripe; 'business' when the business cancelled or declined and Stripe got none, 'provider' for a refund made in Stripe. */
  reason: text().notNull(),
  /** What the business told the buyer when it sent the money, as Airbnb's refund carries a message. */
  note: text(),
+ /** Whether a signed Stripe event or a Blawby request identifies a voluntary refund. */
+ voluntary_refund: integer({ mode: 'boolean' }).notNull().default(false),
  status: text().notNull(),
  error: text(),
  attempted_at: text(),
@@ -3341,6 +3415,7 @@ export const payment_cost_snapshots = sqliteTable("payment_cost_snapshots", {
 export const payment_servicing_tenants = sqliteTable("payment_servicing_tenants", {
  organization_id: text().notNull(),
  stripe_account_id: text().notNull(),
+ fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
  livemode: integer({mode:"boolean"}).notNull(),
  retained_at: text().notNull(),
 },t=>[primaryKey({columns:[t.stripe_account_id,t.livemode]})]);
@@ -3357,13 +3432,48 @@ export const member_scheduling = sqliteTable("member_scheduling", {
  public_photo_url: text(),
  public_bio: text(),
  public_approved: integer({ mode: "boolean" }).default(false).notNull(),
- calendar_account_id: text(),
- calendar_ids_json: text().default("[]").notNull(),
  updated_at: text().notNull(),
  updated_by: text().notNull(),
 }, t => [index("member_scheduling_org_idx").on(t.organization_id),
  foreignKey({ columns: [t.member_id, t.organization_id], foreignColumns: [member.id, member.organizationId] }).onDelete("cascade"),
  check("member_scheduling_hours_check", sql`(${t.timezone} IS NULL AND ${t.weekly_json} IS NULL AND ${t.time_off_json} IS NULL) OR (${t.timezone} IS NOT NULL AND ${t.weekly_json} IS NOT NULL AND ${t.time_off_json} IS NOT NULL)`),
+]);
+
+// The calendars a member selected for busy times, through one linked Google
+// account, and Google's push on each: the watch channel and the position in its
+// change list. Its busy times are member_busy_times. A calendar the business
+// wake has not watched yet has no channel. Deselecting, unlinking the Google
+// account or leaving the business deletes the row and its busy times.
+export const member_busy_calendars = sqliteTable("member_busy_calendars", {
+ member_id: text().notNull(),
+ organization_id: text().notNull(),
+ calendar_id: text().notNull(),
+ account_id: text().notNull().references(() => account.id, { onDelete: "cascade" }),
+ channel_id: text().unique(),
+ // Google echoes it on every notification; one without it is not Google's.
+ channel_token: text(),
+ resource_id: text(),
+ channel_expires_at: text(),
+ sync_token: text(),
+ pulled_at: text(),
+}, t => [primaryKey({ columns: [t.member_id, t.calendar_id] }),
+ index("member_busy_calendars_org_idx").on(t.organization_id, t.channel_expires_at),
+ foreignKey({ columns: [t.member_id, t.organization_id], foreignColumns: [member.id, member.organizationId] }).onDelete("cascade"),
+ check("member_busy_calendars_channel_check", sql`(${t.channel_id} IS NULL AND ${t.channel_token} IS NULL AND ${t.resource_id} IS NULL AND ${t.channel_expires_at} IS NULL AND ${t.sync_token} IS NULL AND ${t.pulled_at} IS NULL)
+  OR (${t.channel_id} IS NOT NULL AND ${t.channel_token} IS NOT NULL AND ${t.resource_id} IS NOT NULL AND ${t.channel_expires_at} IS NOT NULL AND ${t.sync_token} IS NOT NULL AND ${t.pulled_at} IS NOT NULL)`),
+]);
+
+// The busy events on a member's selected calendars: what slot reads and the
+// booking guard check a provider's times against, in their own batch.
+export const member_busy_times = sqliteTable("member_busy_times", {
+ member_id: text().notNull(),
+ calendar_id: text().notNull(),
+ event_id: text().notNull(),
+ starts_at: text().notNull(),
+ ends_at: text().notNull(),
+}, t => [primaryKey({ columns: [t.member_id, t.calendar_id, t.event_id] }),
+ index("member_busy_times_span_idx").on(t.member_id, t.starts_at, t.ends_at),
+ foreignKey({ columns: [t.member_id, t.calendar_id], foreignColumns: [member_busy_calendars.member_id, member_busy_calendars.calendar_id] }).onDelete("cascade"),
 ]);
 
 // A tenant's job opening has its own publication lifecycle; it is not a page
@@ -3375,6 +3485,7 @@ export const career_jobs = sqliteTable("career_jobs", {
 	title: text().notNull(),
 	summary: text(),
 	location: text(),
+	applicant_country: text(),
 	employment_type: text().notNull(),
 	workplace_type: text().notNull(),
 	description: text().notNull(),

@@ -63,7 +63,8 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { blockText, blockTextOrNull, blockRecords, blockMedia, isInternalRoute } from '~/utils/tenant-page-block-data'
+import { blockText, blockTextOrNull, blockRecords, blockMedia } from '~/utils/tenant-page-block-data'
+import { isInternalRoute, siteHref } from '~/shared/site-link'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
@@ -77,7 +78,7 @@ const videoTitle = computed(() => blockTextOrNull(props.block.data.video_title))
 const actions = computed(() => [[props.block.data.label, props.block.data.url], [props.block.data.secondary_label, props.block.data.secondary_url]]
   .map(([label, url]) => ({ label: blockText(label), url: blockText(url) }))
   .filter(action => action.label && action.url)
-  .map(action => ({ ...action, url: isInternalRoute(action.url) ? localePath(action.url) : action.url })))
+  .map(action => ({ ...action, url: isInternalRoute(action.url) ? localePath(action.url) : siteHref(action.url) })))
 // The page's first block carries its headline.
 const opensPage = computed(() => props.page.blocks[0]?.id === props.block.id)
 

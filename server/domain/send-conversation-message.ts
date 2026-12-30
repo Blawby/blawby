@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { MessageDedupeConflictError, MessageStateConflictError, appendChatMessage, conversationAccessDenied, type ConversationRow, type MessageRow, type ParticipantRole } from './conversations'
+import { MessageDedupeConflictError, MessageStateConflictError, appendChatMessage, conversationAccessDenied, messageChangesToday, type ConversationRow, type MessageRow, type ParticipantRole } from './conversations'
 import { deliverGuestReply, type OperationFailure } from './guest-threads/operations'
 import { MAX_MESSAGE_PHOTOS, MessagePhotoRejection, messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './guest-threads/attachments'
 import type { InboundGuestEmail } from './guest-threads/inbound-email'
@@ -10,11 +10,24 @@ import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events
 import { creationRequestHash } from '~/server/utils/organization-events'
 import { notifyGuestThreadReply, notifySessionGuestMessage } from '~/server/utils/notifications'
 import { deliverSessionReply, sessionGuestName } from './session-conversations'
+import { platformText } from '~/shared/platform-locales'
 import type { ConversationMessage } from '~/shared/messages-contract'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
-export function assertConversationOperation<T extends { ok: true } | OperationFailure>(outcome: T): asserts outcome is Extract<T, { ok: true }> {
+const replyDeliveryFailureCopy = {
+  CHANNEL_REPLY_FAILED: 'cms.failed_to_send_reply',
+  DELIVERY_FAILED: 'cms.scheduled_failure_delivery',
+  GUEST_EMAIL_REQUIRED: 'cms.scheduled_failure_recipient',
+  SESSION_EMAIL_FAILED: 'cms.scheduled_failure_session_email',
+} satisfies Record<Extract<OperationFailure, { reason: 'delivery_failed' }>['code'], string>
+
+export function assertConversationOperation<T extends { ok: true } | OperationFailure>(outcome: T, locale: string): asserts outcome is Extract<T, { ok: true }> {
   if (outcome.ok) return
+  if (outcome.reason === 'delivery_failed') {
+    const { message: diagnostic, provider_error: providerError, ...data } = outcome
+    const message = platformText(locale, replyDeliveryFailureCopy[outcome.code])
+    throw new HTTPError({ statusCode: outcome.status, message, data, cause: new Error(diagnostic, { cause: providerError }) })
+  }
   if ('code' in outcome) throw new HTTPError({ statusCode: outcome.status, message: outcome.message, data: { ...outcome } })
   const failures = {
     thread_not_found: ['THREAD_NOT_FOUND', 'Conversation not found', 'conversation_id'],
@@ -37,6 +50,8 @@ type MessageSend = {
   photos: MessagePhotoInput
   idempotencyKey: string
   locale?: string
+  /** An Instagram or Facebook comment in a guest conversation to answer publicly. */
+  replyTo?: string
 }
 
 type ProviderReply = MessageSend & { role: 'member'; providerReply: true }
@@ -50,7 +65,7 @@ type LocalMessage = GuestMessage | { channel: null; conversation: ConversationRo
 
 async function publishChatMessage(env: CloudflareEnv, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'location_id' | 'kind'>, type: 'MESSAGE_CREATE' | 'MESSAGE_UPDATE', message?: MessageRow) {
   try {
-    await publishConversationEvent(env, env.DB, { conversationId: conversation.id, conversation, type, message: message && { id: message.id, sequence: message.sequence } })
+    await publishConversationEvent(env, env.DB, { conversationId: conversation.id, conversation, type, chat: !messageChangesToday(conversation, message?.author_kind) || undefined, message: message && { id: message.id, sequence: message.sequence } })
   } catch (cause) {
     throw new HTTPError({
       statusCode: 503, message: 'The message was saved, but live updates failed. Retry with the same message key.',
@@ -192,15 +207,15 @@ export async function sendConversationMessage(env: CloudflareEnv, input: Message
       if (conversation.kind === 'session') {
         if (role === 'guest') return deliverSessionGuestMessage(env, { conversation, userId, body, photos, channel: 'web', dedupeKey: `guest-web-reply:${threadId}:${idempotencyKey}` }, append)
         const outcome = await deliverSessionReply(db, { conversation, actorUserId: userId, body, photos, idempotencyKey, env }, append)
-        assertConversationOperation(outcome)
+        assertConversationOperation(outcome, input.locale ?? 'en')
         return outcome.message
       }
       if (role === 'guest') {
         return deliverLocalMessage(env, { conversation: await validateGuestRequest(db, conversation), userId, body, photos, channel: 'web', dedupeKey: `guest-web-reply:${threadId}:${idempotencyKey}` }, append)
       }
       const outcome = await deliverGuestReply(db, { conversation, threadId, organizationId: conversation.organization_id,
-        actorUserId: userId, body, photos, idempotencyKey, env }, append)
-      assertConversationOperation(outcome)
+        actorUserId: userId, body, photos, idempotencyKey, env, ...(input.replyTo !== undefined ? { replyTo: input.replyTo } : {}) }, append)
+      assertConversationOperation(outcome, input.locale ?? 'en')
       return outcome.message
     })
   } catch (error) {

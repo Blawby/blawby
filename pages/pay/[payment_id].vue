@@ -41,7 +41,7 @@
             <details v-if="stayPolicy" class="mt-2">
               <summary class="cursor-pointer font-semibold underline">{{ t('payment.full_policy') }}</summary>
               <ul class="mt-2 list-disc space-y-1 pl-5"><li v-for="term in stayPolicy.terms.slice(1)" :key="term">{{ term }}</li></ul>
-              <p v-if="'detail' in stayPolicy" class="mt-2">{{ stayPolicy.detail }}</p>
+              <p v-if="stayPolicy.detail" class="mt-2">{{ stayPolicy.detail }}</p>
             </details>
           </section>
 
@@ -125,6 +125,7 @@
         </aside>
 
         <div class="lg:order-1 min-w-0 space-y-6">
+          <p class="text-sm text-muted">{{ t('cms.payments_powered_by_stripe') }}</p>
           <!-- No frame around Stripe's form: its fields are the only boxes, as on Airbnb's page. -->
           <section class="space-y-4">
             <h2 class="text-lg font-semibold text-highlighted">{{ t('payment.pay_with') }}</h2>
@@ -163,7 +164,6 @@ import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { paymentMoney } from '~/shared/payment-display'
-import { cardBrandLabel } from '~/composables/usePaymentsSettings'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
@@ -265,12 +265,13 @@ const mountAttempt = ref(0)
 let elements: StripeElements | null = null
 let paymentElement: StripePaymentElement | null = null
 
+const cardBrands: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', discover: 'Discover', jcb: 'JCB', unionpay: 'UnionPay', diners: 'Diners' }
 const methodLabel = computed(() => {
   const method = review.value?.method
   if (!method) return ''
   if (method.wallet) return method.wallet.replace('_', ' ')
   if (method.bank_name && method.last4) return `${method.bank_name} •••• ${method.last4}`
-  return method.brand && method.last4 ? `${cardBrandLabel(method.brand)} •••• ${method.last4}` : method.type
+  return method.brand && method.last4 ? `${cardBrands[method.brand] ?? method.brand} •••• ${method.last4}` : method.type
 })
 
 const money = (minor: number) => paymentMoney(minor, handoff.value!.currency, locale.value)
@@ -307,7 +308,7 @@ const guests = computed(() => {
 })
 const stayPolicy = computed(() => {
   const policy = handoff.value?.stay?.cancellation_policy
-  return policy ? bookedPolicyTerms(policy, locale.value) : null
+  return policy ? bookedPolicyTerms(policy, 'guest', locale.value) : null
 })
 const policySummary = computed(() => {
   const value = handoff.value
@@ -556,6 +557,7 @@ async function changeStay(edit: 'dates' | 'guests') {
     await navigateTo({ path: offeringPath.value, query: {
       check_in_date: value.stay.check_in_date, check_out_date: value.stay.check_out_date,
       adults: String(value.stay.adults), children: String(value.stay.children), infants: String(value.stay.infants), stay_edit: edit,
+      ...(value.stay.cancellation_policy === 'non_refundable' ? { rate: 'non_refundable' } : {}),
     } })
   } catch (cause) {
     actionError.value = getErrorMessage(cause, t('payment.unavailable'))

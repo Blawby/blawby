@@ -10,8 +10,13 @@ export interface TenantHostEnv {
 export const BLAWBY_FREE_SITE_HOST = 'blawby.com'
 export const STAGING_PLATFORM_HOST = 'staging.blawby.com'
 
-const ENVIRONMENT_PLATFORM_HOST_PATTERN = /^(staging)\.(.+)$/
-const ENVIRONMENT_TENANT_ALIAS_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-staging\.blawby\.com$/
+/** The first segments under `/dashboard/` that are Blawby's own screens; every other one is a workspace's slug. */
+export const DASHBOARD_SEGMENTS = ['account', 'app', 'onboarding', 'select-organization']
+
+// The first label of a deployed non-production platform host, and the suffix of its tenants' aliases: staging and staging2.
+const ENVIRONMENT = 'staging2?'
+const ENVIRONMENT_PLATFORM_HOST_PATTERN = new RegExp(`^(${ENVIRONMENT})\\.(.+)$`)
+const ENVIRONMENT_TENANT_ALIAS_HOST_PATTERN = new RegExp(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-${ENVIRONMENT}\\.blawby\\.com$`)
 const TENANT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
 
 // Strip protocol, path, and port so config values (which may be
@@ -27,6 +32,12 @@ export function normalizeHost(value?: string | null): string {
 
 export function hostnameOf(host: string): string {
   return host?.split(':')[0] || ''
+}
+
+export function platformHostname(env: TenantHostEnv): string {
+  const domain = env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN
+  if (!domain) throw new Error('NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN is required')
+  return domain.replace(/^https?:\/\//, '').replace(/\/$/, '')
 }
 
 export function getPlatformHosts(env: TenantHostEnv): string[] {
@@ -46,7 +57,7 @@ export function isPlatformHost(host: string, env: TenantHostEnv): boolean {
 
 export function isStagingPlatformHost(host: string): boolean {
   const hostname = hostnameOf(host).toLowerCase().replace(/\.$/, '')
-  return hostname === STAGING_PLATFORM_HOST
+  return hostname.match(ENVIRONMENT_PLATFORM_HOST_PATTERN)?.[2] === BLAWBY_FREE_SITE_HOST
 }
 
 export function isEnvironmentTenantAliasHost(host: string): boolean {

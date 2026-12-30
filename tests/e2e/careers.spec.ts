@@ -38,27 +38,38 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
       }
       await route.continue()
     })
+    const createResponsePromise = dashboard.waitForResponse(response =>
+      response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/dashboard/career-jobs')
     try {
       await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
       await createRequestStarted
-      await expect(dashboard.getByLabel('Job title')).toBeDisabled()
-      await expect(dashboard.getByLabel('Job description')).toBeDisabled()
+      await expect(dashboard.getByLabel('Job title')).toHaveAttribute('readonly', '')
+      await expect(dashboard.getByLabel('Job description')).toHaveAttribute('readonly', '')
     } finally {
       releaseCreateRequest()
     }
-    await dashboard.waitForURL(url => /\/website\/careers\/[a-f0-9-]{36}$/.test(url.pathname))
-    await dashboard.unroute('**/api/dashboard/career-jobs**')
+    await dashboard.unroute('**/api/dashboard/career-jobs**', { behavior: 'wait' })
+    const createResponse = await createResponsePromise
+    expect(createResponse.status(), await createResponse.text()).toBe(201)
+    const openJob = async () => {
+      await dashboard.goto(`${baseURL}/dashboard/${encodeURIComponent(tenant.slug)}/website/careers`)
+      await dashboard.getByRole('link', { name: new RegExp(title) }).click()
+    }
+    await openJob()
     await expect(dashboard.getByRole('button', { name: 'Save changes', exact: true })).toBeVisible()
     await expect(dashboard.getByLabel('Job description')).toHaveValue('Represent clients and work with the legal team.')
     await dashboard.getByLabel('Job description').fill(updatedDescription)
-    await dashboard.getByRole('button', { name: 'Publish listing', exact: true }).click()
-    await expect(dashboard.getByLabel('Job description')).toHaveValue(updatedDescription)
     const saveResponsePromise = dashboard.waitForResponse(response =>
       response.request().method() === 'PATCH'
       && /^\/api\/dashboard\/career-jobs\/[a-f0-9-]{36}$/.test(new URL(response.url()).pathname))
     await dashboard.getByRole('button', { name: 'Save changes', exact: true }).click()
     const saveResponse = await saveResponsePromise
     expect(saveResponse.status(), await saveResponse.text()).toBe(200)
+    await openJob()
+    await expect(dashboard.getByLabel('Job description')).toHaveValue(updatedDescription)
+    await dashboard.getByRole('button', { name: 'Publish listing', exact: true }).click()
+    await openJob()
     await expect(dashboard.getByRole('button', { name: 'Close listing', exact: true })).toBeVisible()
 
     await openTenantPage(page, `${seededSiteURL('legal')}/careers/${slug}`, seededSiteHeaders('legal'))
@@ -66,6 +77,7 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
     await dashboard.getByRole('button', { name: 'Close listing', exact: true }).click()
+    await openJob()
     await expect(dashboard.getByRole('button', { name: 'Reopen listing', exact: true })).toBeVisible()
 
     const careersIndexResponse = await openTenantPage(page, `${seededSiteURL('legal')}/careers`, seededSiteHeaders('legal'))
@@ -87,6 +99,33 @@ test('a published seeded Careers role accepts a role-linked application in the e
     await loginAs(owner.request, baseURL, 'user-e2e-ncls-owner')
     await openTenantPage(page, `${seededSiteURL('legal')}/careers/${job.slug}`, seededSiteHeaders('legal'))
     await expect(page.getByRole('heading', { name: job.title, exact: true })).toBeVisible()
+    await expect(page.getByText(/Remote · United States/)).toBeVisible()
+    const detailSchema = await page.locator('script[type="application/ld+json"]').evaluateAll(scripts =>
+      scripts.flatMap(script => {
+        const parsed = JSON.parse(script.textContent ?? '{}') as { '@graph'?: Array<Record<string, unknown>> }
+        return parsed['@graph'] ?? [parsed as Record<string, unknown>]
+      }),
+    )
+    const jobPosting = detailSchema.find(node => node['@type'] === 'JobPosting')
+    expect(jobPosting).toMatchObject({
+      title: job.title,
+      description: 'Represent clients and support the legal team.',
+      datePosted: expect.any(String),
+      employmentType: 'FULL_TIME',
+      hiringOrganization: { '@id': expect.stringMatching(/#organization$/) },
+      jobLocationType: 'TELECOMMUTE',
+      applicantLocationRequirements: { '@type': 'Country', name: 'United States' },
+      mainEntityOfPage: { '@id': expect.stringMatching(/#webpage$/) },
+    })
+    await openTenantPage(page, `${seededSiteURL('legal')}/careers`, seededSiteHeaders('legal'))
+    const indexSchema = await page.locator('script[type="application/ld+json"]').evaluateAll(scripts =>
+      scripts.flatMap(script => {
+        const parsed = JSON.parse(script.textContent ?? '{}') as { '@graph'?: Array<Record<string, unknown>> }
+        return parsed['@graph'] ?? [parsed as Record<string, unknown>]
+      }),
+    )
+    expect(indexSchema.some(node => node['@type'] === 'JobPosting')).toBe(false)
+    await openTenantPage(page, `${seededSiteURL('legal')}/careers/${job.slug}`, seededSiteHeaders('legal'))
 
     const malformedApplication = await page.evaluate(async () => {
       const response = await fetch('/api/public/contact', {

@@ -5,7 +5,7 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { collectionCategoryPath } from '~/utils/article-collections'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { slugifyTitle } from '~/utils/post-slugs'
+import { slugifyTitle } from '~/server/utils/post-slugs'
 import { loadExactPublicLocalizations, type ExactPublicLocalization } from '~/server/utils/public-localization'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { documentOfRootSql } from '~/server/utils/content/documents'

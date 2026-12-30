@@ -1,0 +1,1 @@
+ALTER TABLE `product_booking_configs` ADD `non_refundable_option` integer DEFAULT 0 NOT NULL;

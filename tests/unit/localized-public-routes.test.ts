@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { validateLocaleCatalog } from '../../shared/platform-locale-catalog.ts'
 import { projectExactLocalizedResource } from '../../server/utils/public-localization.ts'
 import { resolveTenantLocalePath } from '../../utils/tenant-locale-path.ts'
-import { validateLocalizedRoutePath } from '../../server/utils/localization-registry.ts'
 import { alignTenantPageTranslationBlocks, createTenantPageBlock, createTenantPageTranslationBlocks, tenantPageLocalizedTextFields } from '../../utils/tenant-page-blocks.ts'
 
 test('page translation drafts clear declared copy and retain URLs, identities, choices and calculator values', () => {
@@ -80,18 +79,6 @@ test('localized projection clears untranslated localizable fields', () => {
   assert.equal(projected.description, '')
   // Prices are not language, so they survive verbatim.
   assert.deepEqual(projected.variants, [{ id: 'var-1', prices: [{ unit_amount: 2500 }] }])
-})
-
-test('a location translation retains its saved historical route and refuses an explicit move', () => {
-  assert.equal(validateLocalizedRoutePath('business_location', 'th', undefined, 'current-location'), '/th/locations/current-location')
-  assert.equal(validateLocalizedRoutePath('business_location', 'th', null, 'current-location'), '/th/locations/current-location')
-  assert.equal(validateLocalizedRoutePath('business_location', 'th', undefined, 'current-location', '/th/locations/historical-name'), '/th/locations/historical-name')
-  assert.equal(validateLocalizedRoutePath('business_location', 'th', null, 'current-location', '/th/locations/historical-name'), '/th/locations/historical-name')
-  assert.equal(validateLocalizedRoutePath('business_location', 'th', '/th/locations/historical-name', 'current-location', '/th/locations/historical-name'), '/th/locations/historical-name')
-  assert.throws(() => validateLocalizedRoutePath('business_location', 'th', '/th/locations/current-location', 'current-location', '/th/locations/historical-name'),
-    { statusCode: 422, message: 'A translation keeps its canonical path' })
-  assert.throws(() => validateLocalizedRoutePath('business_location', 'th', undefined, 'current-location', null),
-    { statusCode: 500, message: 'The location translation has no saved route' })
 })
 
 test('platform catalog validation rejects placeholder drift', () => {

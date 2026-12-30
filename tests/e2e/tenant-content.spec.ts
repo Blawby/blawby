@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import { openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
+import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
 
@@ -499,6 +500,103 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
   } finally {
     await owner.close()
   }
+})
+
+test('public Q&A credits a guest question and omits the asker for an owner question', async ({ page, baseURL }, testInfo) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
+  const tenant = seededTenant('restaurant')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const endpoint = `/api/editor/organizations/${tenant.organizationId}/qa`
+  const ids: string[] = []
+  try {
+    await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
+    await page.setViewportSize({ width: 375, height: 844 })
+    const ownerQuestion = 'What are the kitchen hours?'
+    const guestQuestion = 'Can we order a takeaway pizza?'
+    const added = page.waitForResponse(response => new URL(response.url()).pathname === endpoint && response.request().method() === 'POST')
+    expect((await page.goto(`/dashboard/${tenant.slug}/website/qa/new`))?.status()).toBe(200)
+    await page.getByRole('textbox', { name: 'Question', exact: true }).fill(ownerQuestion)
+    await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('The kitchen opens at eleven.')
+    await page.getByTestId('catalog-save').click()
+    const authored = await added
+    expect(authored.status(), await authored.text()).toBe(201)
+    ids.push((await authored.json() as { id: string }).id)
+    const guest = await page.request.post(endpoint, { data: { question: guestQuestion, answer: 'Yes, order from the menu.', question_author: 'A diner' } })
+    expect(guest.status(), await guest.text()).toBe(201)
+    ids.push((await guest.json() as { id: string }).id)
+
+    const publicPage = await openTenantPage(page, `${seededSiteURL('restaurant')}/qa`, seededSiteHeaders('restaurant'))
+    expect(publicPage?.status()).toBe(200)
+    const question = (name: string) => page.getByRole('heading', { name, exact: true }).locator('..')
+    await expect(question(ownerQuestion)).toBeVisible()
+    await expect(question(ownerQuestion).getByText(/asked by/i)).toHaveCount(0)
+    const byline = question(guestQuestion).getByText(/asked by a diner/i)
+    await expect(byline).toBeVisible()
+    await byline.scrollIntoViewIfNeeded()
+    await saveDashboardFixesEvidence(page, testInfo, 'website-qa-author-375.png')
+  } finally {
+    try {
+      for (const id of ids) {
+        const removed = await page.request.delete(`${endpoint}/${id}`)
+        expect(removed.status(), await removed.text()).toBe(200)
+      }
+      if (ids.length) {
+        const listed = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_qa', args: { organization_id: tenant.organizationId } })
+        expect(listed.status(), await listed.text()).toBe(200)
+        const { items } = mcpData<{ items: Array<{ id: string }> }>(await listed.json())
+        expect(items.filter(item => ids.includes(item.id))).toEqual([])
+      }
+    } finally { await release() }
+  }
+})
+
+test('an HTML article opens formatted and a title change leaves its stored body intact', async ({ page, baseURL }, testInfo) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
+  const tenant = seededTenant('restaurant')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const slug = 'from-the-ember-and-slice-kitchen'
+  const read = async () => {
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: tenant.organizationId, post_id: slug } })
+    expect(response.status(), await response.text()).toBe(200)
+    return mcpData<{ post: { id: string; title: string; updated_at: string; blocks: Array<{ id: string; type: string; updated_at: string; data: { markdown: string } }> } }>(await response.json()).post
+  }
+  try {
+    await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
+    const before = await read()
+    expect(before.blocks[0]?.data.markdown).toContain('<strong>seasonal dishes</strong>')
+    const endpoint = `/api/editor/organizations/${tenant.organizationId}/blog/${before.id}`
+    try {
+      await page.setViewportSize({ width: 375, height: 844 })
+      expect((await page.goto(`/dashboard/${tenant.slug}/website/blog/${before.id}`))?.status()).toBe(200)
+      const body = page.getByRole('textbox', { name: 'Article body', exact: true }).first()
+      await expect(body.locator('strong')).toHaveText('seasonal dishes')
+      await saveDashboardFixesEvidence(page, testInfo, 'website-article-formatted-375.png')
+
+      const save = page.getByRole('button', { name: 'Save', exact: true })
+      await page.getByRole('textbox', { name: 'Post title', exact: true }).fill(`${before.title} revised`)
+      await save.click()
+      await expect.poll(async () => (await read()).title).toBe(`${before.title} revised`)
+      expect((await read()).blocks).toEqual(before.blocks)
+
+      await body.press('Control+End')
+      await page.keyboard.insertText(' Additional seats are available.')
+      await save.click()
+      await expect.poll(async () => (await read()).blocks[0]?.data.markdown).toMatch(/\*\*seasonal dishes\*\*.* Additional seats are available\.$/)
+
+      const publicArticle = await openTenantPage(page, `${seededSiteURL('restaurant')}/blog/${slug}`, seededSiteHeaders('restaurant'))
+      expect(publicArticle?.status()).toBe(200)
+      await expect(page.getByRole('heading', { name: `${before.title} revised`, exact: true })).toBeVisible()
+      await expect(page.getByText(/Additional seats are available\./).locator('strong')).toHaveText('seasonal dishes')
+    } finally {
+      const saved = await read()
+      const restored = await page.request.patch(endpoint, { data: { title: before.title, blocks: before.blocks, updated_at: saved.updated_at } })
+      expect(restored.status(), await restored.text()).toBe(200)
+      const { post: { updated_at: restoredRevision } } = await restored.json() as { post: { updated_at: string } }
+      const wroteBody = saved.blocks[0]?.data.markdown !== before.blocks[0]?.data.markdown
+      const expectedBlocks = wroteBody ? before.blocks.map(block => ({ ...block, updated_at: restoredRevision })) : before.blocks
+      expect(await read()).toMatchObject({ title: before.title, updated_at: restoredRevision, blocks: expectedBlocks })
+    }
+  } finally { await release() }
 })
 
 for (const collection of ['blog', 'docs'] as const) {

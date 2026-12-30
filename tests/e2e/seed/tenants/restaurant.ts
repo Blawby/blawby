@@ -13,7 +13,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     await owner.json('PATCH', '/api/user/notification-preferences', { category: 'reservations_bookings', email: true, whatsapp: true, push: false }, [200])
     const tool = toolFor(owner, tenant)
     const address = (street: string) => ({ regionCode: 'US', addressLines: [street], locality: 'Brooklyn', administrativeArea: 'NY', postalCode: '11201' })
-    const brooklyn = await seedLocation(tool, tenant, 'brooklyn', { title: 'Ember & Slice Brooklyn', email: 'brooklyn@ember-slice.example', phone: '+12025550123', hours: everyDay(11, 22), address: address('120 Atlantic Avenue') }, location_id)
+    const brooklyn = await seedLocation(tool, tenant, 'brooklyn', { title: 'Ember & Slice Brooklyn', email: 'brooklyn@ember-slice.example', phone: '+17185550148', hours: everyDay(11, 22), address: address('120 Atlantic Avenue') }, location_id)
 
     // A second physical location exercises calendar scope changes without hiding online bookings.
     const westVillage = await seedLocation(tool, tenant, 'west-village', { title: 'Ember & Slice West Village', hours: everyDay(11, 22),
@@ -162,7 +162,7 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     }
 
     const { category } = await tool<{ category: { id: string; name: string } }>('create_article_category', { collection: 'blog', name: 'Kitchen', description: 'Notes from the kitchen' })
-    await seedArticle(tool, category.id, 'From the Ember & Slice kitchen', 'Our Brooklyn kitchen prepares seasonal dishes for our neighbours. Explore the menu and contact our team to plan your visit.')
+    await seedArticle(tool, category.id, 'From the Ember & Slice kitchen', '<p>Our Brooklyn kitchen prepares <strong>seasonal dishes</strong> for our neighbours. Explore the menu and contact our team to plan your visit.</p>')
     tenant.categories.kitchen = { id: category.id, name: category.name }
     const { category: specials } = await tool<{ category: { id: string; name: string } }>('create_article_category', { collection: 'blog', name: 'Specials', description: 'This week\'s specials' })
     tenant.categories.specials = { id: specials.id, name: specials.name }

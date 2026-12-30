@@ -64,7 +64,7 @@ export async function editPage(tool: Tool, variantId: string, edit: (blocks: Pag
 export async function seedArticle(tool: Tool, categoryId: string, title: string, body: string) {
   const { post } = await tool<{ post: { id: string; updated_at: string } }>('create_blog_post', {
     idempotency_key: `seed-article-${categoryId}`, title, category_id: categoryId,
-    blocks: [{ type: 'markdown', data: { markdown: body, editor_mode: 'rich' } }],
+    blocks: [{ type: 'markdown', data: { markdown: body } }],
   })
   await tool('update_blog_post', { post_id: post.id, updated_at: post.updated_at, status: 'published' })
 }

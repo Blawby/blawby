@@ -50,17 +50,34 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
   const profile = screen === 'index' ? memberProfilePlan({ sql: BATCH_VIEWER.organization }, { sql: `(SELECT c.assigned_member_id FROM product_booking_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     WHERE c.product_id = ? AND c.organization_id = ${BATCH_VIEWER.organization} AND p.kind = 'stay')`, params: [productId] }, applicationLocale(event)) : null
   return { slug, statements: [...listing.queries, ...plan?.queries ?? [], linked, ...profile ? [profile.query] : []], read: async resources => {
-    const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
+    const locale = applicationLocale(event)
+    const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale }, locationId)
+    let document: CatalogScreenDocument
+    let airbnbLinked = false
     if (read.product.kind !== 'stay') {
       if (screen !== 'index' || !read.offering) throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
-      return read.offering
+      document = read.offering
+    } else {
+      const plans = listing.queries.length + (plan?.queries.length ?? 0)
+      const context = resources.rows[plans]!.results[0] as { linked: number; unit_home_names: string }
+      airbnbLinked = Number(context.linked) === 1
+      // The host's profile row exists only while they are a member, so a home whose host has left shows its assignment and no profile.
+      const host = profile && resources.rows[plans + 1]!.results.length ? profile.read(resources.rows[plans + 1]!) : null
+      document = await stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked, screen === 'arrival-preview', (JSON.parse(context.unit_home_names) as Array<{ internal_name: string; removed_at: string | null; timezone: string; unit_stays: string }>).filter(unitHomePresent).map(home => home.internal_name), host)
     }
-    const plans = listing.queries.length + (plan?.queries.length ?? 0)
-    const context = resources.rows[plans]!.results[0] as { linked: number; unit_home_names: string }
-    const airbnbLinked = Number(context.linked) === 1
-    // The host's profile row exists only while they are a member, so a home whose host has left shows its assignment and no profile.
-    const host = profile && resources.rows[plans + 1]!.results.length ? profile.read(resources.rows[plans + 1]!) : null
-    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked, screen === 'arrival-preview', (JSON.parse(context.unit_home_names) as Array<{ internal_name: string; removed_at: string | null; timezone: string; unit_stays: string }>).filter(unitHomePresent).map(home => home.internal_name), host)
+    if (screen !== 'index') return document
+    const { organization, env } = resources
+    if (!await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { products: ['delete'] } })) return document
+    const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+    const { product } = read
+    const name = product.stay?.internal_name || product.name
+    const title = t('remove_value_1', { value_1: name })
+    const label = product.kind === 'stay' ? t('remove_listing') : title
+    const detail = product.kind === 'stay' ? t(airbnbLinked ? 'remove_listing_detail' : 'remove_unlinked_listing_detail') : t('this_cannot_be_undone')
+    return { ...document, rows: [...document.rows, { id: 'remove', label, icon: 'i-lucide-trash-2', action: { kind: 'request', label,
+      requests: [{ path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`, method: 'DELETE' }],
+      confirm: { title, detail, confirm_label: title, cancel_label: t('cancel') }, return_to: `/dashboard/${encodeURIComponent(slug)}/products`,
+    } }] }
   } }
 }
 
@@ -234,14 +251,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const details = [...unitNames.length ? [] : [row('unit', t('same_unit_as'), '', { optional_detail: true })],
     ...attributes.filter(definition => !given(definition.key)).map(definition => ({ ...row(definition.key, definition.name, '', { optional_detail: true }),
       to: `${base}/attributes/${encodeURIComponent(definition.id)}`, document: field(`attributes/${definition.id}`) }))]
-  // Owners and admins remove the listing here: it leaves Blawby, or is kept removed for its stays, and a home linked to Airbnb stops syncing. Nothing restores it.
-  const removable = await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { products: ['delete'] } })
-  const name = stay.internal_name || product.name
-  const remove: CatalogRow[] = removable ? [{ id: 'remove', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: { kind: 'request', label: t('remove_listing'),
-    requests: [{ path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`, method: 'DELETE' }],
-    confirm: { title: t('remove_value_1', { value_1: name }), detail: t(airbnbLinked ? 'remove_listing_detail' : 'remove_unlinked_listing_detail'), confirm_label: t('remove_value_1', { value_1: name }), cancel_label: t('cancel') },
-    return_to: `/dashboard/${encodeURIComponent(slug)}/products` } }] : []
-  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details, ...remove],
+  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details],
     read_ahead: ['price', 'availability', 'agreement'].flatMap(id => rows.find(row => row.id === id)?.to ?? []),
     ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],

@@ -186,7 +186,18 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     }
     return () => { latest.current++ }
   }, [path, refresh, served, kind, say])
-  useEffect(() => subscribeRefresh(() => void refresh()), [subscribeRefresh, refresh])
+  useEffect(() => {
+    // A signal that arrives during a read is read once, when that read ends.
+    let subscribed = true, reading = false, stale = false
+    async function signalled() {
+      if (reading) { stale = true; return }
+      reading = true
+      do { stale = false; await refresh() } while (stale && subscribed)
+      reading = false
+    }
+    const unsubscribe = subscribeRefresh(() => void signalled())
+    return () => { subscribed = false; unsubscribe() }
+  }, [subscribeRefresh, refresh])
   // A visit stays mounted behind the next route. Keep its cadence and catch up once on return.
   const onInterval = useEffectEvent(() => {
     if (covered) due.current = path

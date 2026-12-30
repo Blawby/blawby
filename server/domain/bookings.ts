@@ -4,7 +4,6 @@ import { isRecord } from '~/server/utils/type-guards'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { Payment } from '~/server/domain/payments'
 import { publishEvent } from '~/server/events'
-import { revokeReviewRequestQuery } from '~/server/utils/review-requests'
 import type { CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price } from '~/shared/prices'
 import { platformText } from '~/shared/platform-locales'
@@ -69,6 +68,7 @@ export async function cancelFailedCheckoutBooking(db: DbClient, env: CloudflareE
   if (!target || (target.status !== 'confirmed' && (target.status !== 'cancelled' || target.cancellation_reason !== reason))) return
   if (!target.conversation_id) throw new Error(`Booking ${bookingId} has no conversation`)
   const now = new Date().toISOString()
+  const { revokeReviewRequestQuery } = await import('~/server/utils/review-requests')
   const revokeReview = revokeReviewRequestQuery({
     query: `organization_id = ? AND booking_id = ? AND EXISTS (SELECT 1 FROM bookings b
       WHERE b.organization_id = review_requests.organization_id AND b.id = review_requests.booking_id

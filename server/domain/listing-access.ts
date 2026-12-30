@@ -1,4 +1,4 @@
-import { APIError } from 'better-auth/api'
+import { APIError } from '@better-auth/core/error'
 import { z } from 'zod'
 import { presentProductSql, queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import {
@@ -12,12 +12,6 @@ export function staffAccessWritesEnabled(env: { STAFF_ACCESS_WRITES?: unknown })
 }
 
 const listingKinds: Record<string, string> = { lodging: 'stay', restaurant: 'table', service: 'service', experience: 'experience' }
-
-export const listingGrantsSchema = z.array(z.object({
-  listing_id: z.string().min(1),
-  access: z.enum(['tasks', 'calendar', 'calendar_and_messaging', 'operations']),
-}).strict()).max(100)
-export type ListingGrant = z.infer<typeof listingGrantsSchema>[number]
 
 /** Better Auth stores a member's roles as one comma-separated string; each must be this workspace's. */
 export function assertStaffRoles(vertical: string | null, role: string): OrganizationRole[] {
@@ -51,6 +45,10 @@ export async function validateInvitationGrants(db: DbClient, organization: { id:
   if (typeof stored !== 'string') throw invalid()
   let value: unknown
   try { value = JSON.parse(stored) } catch { throw invalid() }
+  const listingGrantsSchema = z.array(z.object({
+    listing_id: z.string().min(1),
+    access: z.enum(['tasks', 'calendar', 'calendar_and_messaging', 'operations']),
+  }).strict()).max(100)
   const parsed = listingGrantsSchema.safeParse(value)
   if (!parsed.success) throw invalid()
   const distinct = new Set(parsed.data.map(grant => grant.listing_id))

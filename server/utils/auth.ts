@@ -34,7 +34,7 @@ import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
 import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
 import { platformAdminAccessControl, platformAdminRoles } from '~/server/utils/platform-admin-access'
-import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
+import type { StripePlanLoader } from '~/server/utils/better-auth-stripe'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { isTracingTranscript, recordRequestExternalCall, timeTranscriptPhase, unwrapInstrumentedD1 } from '~/server/utils/request-metrics'
 import { timingSafeEqualText } from '~/server/utils/dev-route-auth'
@@ -608,7 +608,10 @@ function buildAuth(env: CloudflareEnv) {
   if (!authBaseUrl) throw new Error('BETTER_AUTH_URL is required')
   if (!env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY is required')
   const stripeClient = createStripeClient(env.STRIPE_SECRET_KEY)
-  const loadStripePlans = createStripePlanLoader(stripeClient, env)
+  const loadStripePlans: StripePlanLoader = async (existingItems, separateBilling) => {
+    const { createStripePlanLoader } = await import('~/server/utils/better-auth-stripe')
+    return createStripePlanLoader(stripeClient, env)(existingItems, separateBilling)
+  }
   const signInCode = defineRequestState(() => ({ recovery: false, deliveryFailed: false }))
   const upgradeBilling = defineRequestState<{ items?: ReadonlySet<string>; separate: boolean } | undefined>(() => undefined)
 

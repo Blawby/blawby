@@ -6,7 +6,6 @@ import { assertRoleAllows, resolveOrganizationMembership, type ViewerTerms, BATC
 import { linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { addLocalDays, localDateAt, localDateTimeToInstant, isValidTimezone, isValidInstant } from '~/utils/timezone'
 import { MEMBER_BUSY_SCOPES, MEMBER_NAME_SQL, type MemberSchedulingSettings, type WorkingHours, type SchedulingInterval } from '~/shared/member-scheduling'
-import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
 import { CalendarError, google } from '~/server/utils/google-calendar'
@@ -199,7 +198,10 @@ export async function selectBusyCalendars(actor: SchedulingActor, memberId: stri
  if(!input || (input.account_id!==null && (typeof input.account_id!=='string' || !input.account_id)))throw new HTTPError({statusCode:400,message:'Choose a linked account or explicitly disconnect it'})
  const member=await requireSchedulingAccess(actor,memberId)
  // Turning the sync on is Business; turning it off never needs a plan.
- if(Array.isArray(input.calendar_ids)&&input.calendar_ids.length&&!await hasOrganizationEntitlement(actor.env,actor.organizationId,'calendar_sync'))throw new HTTPError({statusCode:403,message:'Google Calendar sync comes with the Business plan',data:{code:'ENTITLEMENT_REQUIRED',entitlement:'calendar_sync'}})
+ if (Array.isArray(input.calendar_ids) && input.calendar_ids.length) {
+  const { hasOrganizationEntitlement } = await import('~/server/utils/billing')
+  if (!await hasOrganizationEntitlement(actor.env, actor.organizationId, 'calendar_sync')) throw new HTTPError({ statusCode: 403, message: 'Google Calendar sync comes with the Business plan', data: { code: 'ENTITLEMENT_REQUIRED', entitlement: 'calendar_sync' } })
+ }
  if(input.account_id && member.userId!==actor.userId) throw new HTTPError({statusCode:403,message:'Only the member may select their linked Google account'})
  if(!Array.isArray(input.calendar_ids)||input.calendar_ids.length>10||input.calendar_ids.some(id=>typeof id!=='string'||!id||id.length>1024)||(!input.account_id && input.calendar_ids.length>0)) throw new HTTPError({statusCode:400,message:'Choose an account and 1–10 calendars, or disconnect both'})
  const current=await queryFirst<MemberScheduling>(actor.env.DB,'SELECT * FROM member_scheduling WHERE member_id=? AND organization_id=?',[memberId,actor.organizationId])
@@ -376,6 +378,7 @@ export async function syncBusyCalendars(env: CloudflareEnv, organizationId: stri
  const db = env.DB
  const selected = await queryAll<BusyCalendar>(db, 'SELECT * FROM member_busy_calendars WHERE organization_id=?', [organizationId])
  if (!selected.length) return null
+ const { hasOrganizationEntitlement } = await import('~/server/utils/billing')
  const tokens = new Map<string, Promise<string>>()
  const tokenFor = (accountId: string) => {
   if (!tokens.has(accountId)) tokens.set(accountId, linkedAccountAccessToken(env, accountId).then(token => token.accessToken))

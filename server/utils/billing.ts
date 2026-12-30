@@ -14,7 +14,6 @@ import { BASIC_HOMES, BILLING_METER_KEYS, isKnownRecurringPlan, billingPlanActio
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { stripeMeterContract, reportStripeMeterUsage } from '~/server/utils/stripe-meter-usage'
-import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
 import { planSubscriptionItem, recurringPriceAmount } from '~/server/utils/stripe-catalog'
 import { organizationAccessControl, organizationRoles, roleMatchesSql } from '~/utils/organization-access'
 
@@ -543,6 +542,7 @@ export async function scheduledPlanChange(env: CloudflareEnv, scheduleId: string
   const next = schedule.phases.find(phase => phase.start_date * 1000 > Date.now())
   if (!next) return null
   // The phase also carries the metered items and any service item; the plan is the item on a plan price.
+  const { createStripePlanLoader } = await import('~/server/utils/better-auth-stripe')
   const plans = await createStripePlanLoader(stripe, env)()
   const priceIds = next.items.map(item => typeof item.price === 'string' ? item.price : item.price.id)
   const matched = plans.filter(row => priceIds.includes(row.priceId!))

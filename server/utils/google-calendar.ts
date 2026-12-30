@@ -10,7 +10,6 @@ import { CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import type { ProductKind } from '~/shared/product-details'
 import { publishEvent } from '~/server/events'
 import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
-import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { z } from 'zod'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { assertOrganizationWideAccess, BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -294,7 +293,10 @@ export async function syncCalendarOrganization(env: CloudflareEnv, organizationI
   const db = env.DB
   const integration = await readCalendarIntegration(db, organizationId)
   if (!integration) return { checked: 0, failed: 0 }
-  if (checkEntitlement && integration.status !== 'disabled' && !await hasOrganizationEntitlement(env, organizationId, 'calendar_sync')) return { checked: 0, failed: 0 }
+  if (checkEntitlement && integration.status !== 'disabled') {
+    const { hasOrganizationEntitlement } = await import('~/server/utils/billing')
+    if (!await hasOrganizationEntitlement(env, organizationId, 'calendar_sync')) return { checked: 0, failed: 0 }
+  }
   const checkedAt = new Date().toISOString()
   const moreIntents = await reconcileIntents(db, organizationId, integration, bookingId, checkedAt)
   // A failure moves its link's updated_at on, so it waits behind the others rather than starving them.

@@ -149,6 +149,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(deniedAnalytics.status(), await deniedAnalytics.text()).toBe(404)
     const officeIndex = await body(await memberContext.request.get('/api/dashboard/locations', { params: { org: SLUG, organization: 'true', status: 'all' } }), 200)
     expect(officeIndex).toMatchObject({ title: 'Offices', can_create: false, locations: [] })
+    const ownerOffices = await body<{ locations: Array<{ id: string }> }>(await page.request.get('/api/dashboard/locations', { params: { org: SLUG, organization: 'true', status: 'all' } }), 200)
+    expect(ownerOffices.locations).toContainEqual(expect.objectContaining({ id: seededTenant('legal').locations.raleigh!.id }))
     const assignedRead = await body<{ booking: DashboardBookingDetails }>(
       await memberContext.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(assignedRead.booking).toMatchObject({ conversation_id: requestId, assigned_member_id: actor.id })
@@ -184,6 +186,10 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(offices.getByText('No offices assigned', { exact: true })).toBeVisible()
     await expect(offices.getByRole('link', { name: /^Add (office|your first office)$/ })).toHaveCount(0)
     await captureWholePage(memberPage, testInfo.outputPath('legal-walk-offices-staff.png'))
+    expect((await memberPage.goto(`${DASHBOARD}/tasks`))?.status()).toBe(200)
+    await expect(memberPage.getByTestId('task-kind-all')).toBeVisible()
+    for (const kind of ['turnover', 'maintenance', 'order_fulfillment']) await expect(memberPage.getByTestId(`task-kind-${kind}`)).toHaveCount(0)
+    await memberPage.getByTestId('task-kinds').screenshot({ path: testInfo.outputPath('legal-walk-tasks-staff.png') })
     const productPath = `${DASHBOARD}/products/${product.id}`
     expect((await memberPage.goto(new URL(`${productPath}/description`, baseURL!).toString()))?.status()).toBe(200)
     const legalCards = memberPage.locator('#dashboard-panel-product')

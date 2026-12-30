@@ -4164,6 +4164,7 @@ test.describe('dashboard pane hierarchy', () => {
       } finally {
         const restoredLocation = await page.request.patch(locationPath, { data: { email: savedLocation.email, phone: savedLocation.phone } })
         expect(restoredLocation.status(), await restoredLocation.text()).toBe(200)
+        expect(await locationOverview()).toMatchObject({ email: savedLocation.email, phone: savedLocation.phone })
         const restored = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency, announcement: before.announcement } })
         expect(restored.status(), await restored.text()).toBe(200)
         const after = await read()
@@ -4176,7 +4177,7 @@ test.describe('dashboard pane hierarchy', () => {
   test('a draft website language can be deleted while a published language offers Hide', async ({ page, baseURL }, testInfo) => {
     const tenant = seededTenant('restaurant')
     const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
-    const localePath = `/api/editor/organizations/${tenant.organizationId}/locales/de`
+    const localesPath = `/api/editor/organizations/${tenant.organizationId}/locales`
     const read = async () => {
       const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_organization_locales', args: { organization_id: tenant.organizationId } })
       expect(response.status(), await response.text()).toBe(200)
@@ -4184,6 +4185,10 @@ test.describe('dashboard pane hierarchy', () => {
     }
     try {
       const before = await read()
+      const source = await page.request.delete(`${localesPath}/en`)
+      expect(source.status(), await source.text()).toBe(422)
+      const published = await page.request.delete(`${localesPath}/ja`)
+      expect(published.status(), await published.text()).toBe(409)
       const draft = page.getByTestId('catalog-remove-de')
       await page.setViewportSize(EVIDENCE_PHONE)
       await open(page, `/dashboard/${tenant.slug}/website/preferences/localization`)
@@ -4201,8 +4206,9 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page.getByTestId('catalog-add-de')).toBeVisible()
     } finally {
       try {
-        const removed = await page.request.delete(localePath)
+        const removed = await page.request.delete(`${localesPath}/de`)
         expect(removed.status(), await removed.text()).toBe(200)
+        expect((await read()).some(language => language.locale === 'de')).toBe(false)
       } finally { await release() }
     }
   })
@@ -5794,6 +5800,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`${services}/products`)
       expect((await cleanupRequest.get(deletedProductPath)).status()).toBe(404)
       expect((await cleanupRequest.get(deletedPagePath)).status()).toBe(404)
+      expect((await readLocalTenant(cleanupRequest, legal.subdomain, signedURL)).status()).toBe(404)
     } catch (error) { failures.push(error) }
     finally {
       // Leave the editor before deleting its page through the independent cleanup client.

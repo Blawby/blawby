@@ -51,6 +51,26 @@ export type TextCommand = 'bold' | 'italic' | 'link' | 'paragraph' | 'heading_2'
 export interface TextMarks { bold: boolean; italic: boolean; link: boolean }
 const MENU_WIDTH = 216, MENU_HEIGHT = 276
 
+// These tags have the same representation in the editor's Markdown. Keep embeds,
+// tables and attributes that Markdown cannot represent in the source field.
+const TEXT_TAG = /^<\/?(?:p|strong|b|em|i|s|del|code|h[23]|blockquote|ul|ol|li|br|hr|a)\s*\/?>$/i
+const LINK_TAG = /^<a(?:\s+(?:href|title)=(?:"[^"]*"|'[^']*'))+\s*>$/i
+
+function canEditFormatted(editor: Editor, value: string, formatHtml: boolean | undefined): boolean {
+  if (editor.getMarkdown() === value) return true
+  if (!formatHtml) return false
+  const parser = editor.markdown!.instance
+  let hasHtml = false
+  let unsupported = false
+  parser.walkTokens(parser.lexer(value), token => {
+    if (token.type === 'table') unsupported = true
+    if (token.type !== 'html') return
+    hasHtml = true
+    if (token.raw.match(/<[^>]*>/g)?.some(tag => !TEXT_TAG.test(tag) && !LINK_TAG.test(tag))) unsupported = true
+  })
+  return hasHtml && !unsupported
+}
+
 /**
  * Markdown written as formatted text. TipTap with the extensions in rich-text-extensions, stored as the same Markdown, so a value opened and saved untouched is the value
  * it was. An Expo DOM component: the page on web and a
@@ -164,7 +184,7 @@ export default function RichText({ label, canvas, formatHtml, run, onMarks, onBl
       void onFailure(errorChainForTelemetry(cause, 'expo'))
       return
     }
-    if (!formatHtml && created.getMarkdown() !== value) { created.destroy(); void onSource(); return }
+    if (!canEditFormatted(created, value, formatHtml)) { created.destroy(); void onSource(); return }
     setEditor(created)
     const unfollow = onCaret && followCaret(created, caret => { void onCaret(caret) })
     return () => { unfollow?.(); created.destroy() }
@@ -175,7 +195,7 @@ export default function RichText({ label, canvas, formatHtml, run, onMarks, onBl
     const echoed = reported.current.lastIndexOf(value)
     if (echoed >= 0) { reported.current = reported.current.slice(echoed); return }
     editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false })
-    if (!formatHtml && editor.getMarkdown() !== value) { void onSource(); return }
+    if (!canEditFormatted(editor, value, formatHtml)) { void onSource(); return }
     reported.current = [value]
   }, [editor, value, formatHtml])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])

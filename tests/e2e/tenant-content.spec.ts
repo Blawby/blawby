@@ -538,6 +538,12 @@ test('public Q&A credits a guest question and omits the asker for an owner quest
         const removed = await page.request.delete(`${endpoint}/${id}`)
         expect(removed.status(), await removed.text()).toBe(200)
       }
+      if (ids.length) {
+        const listed = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_qa', args: { organization_id: tenant.organizationId } })
+        expect(listed.status(), await listed.text()).toBe(200)
+        const { items } = mcpData<{ items: Array<{ id: string }> }>(await listed.json())
+        expect(items.filter(item => ids.includes(item.id))).toEqual([])
+      }
     } finally { await release() }
   }
 })
@@ -546,8 +552,9 @@ test('an HTML article opens formatted and a title change leaves its stored body 
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
   const tenant = seededTenant('restaurant')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const slug = 'from-the-ember-and-slice-kitchen'
   const read = async () => {
-    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: tenant.organizationId, post_id: 'from-the-ember-and-slice-kitchen' } })
+    const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: tenant.organizationId, post_id: slug } })
     expect(response.status(), await response.text()).toBe(200)
     return mcpData<{ post: { id: string; title: string; updated_at: string; blocks: Array<{ id: string; type: string; data: { markdown: string } }> } }>(await response.json()).post
   }
@@ -573,10 +580,16 @@ test('an HTML article opens formatted and a title change leaves its stored body 
       await page.keyboard.insertText(' Additional seats are available.')
       await save.click()
       await expect.poll(async () => (await read()).blocks[0]?.data.markdown).toMatch(/\*\*seasonal dishes\*\*.* Additional seats are available\.$/)
+
+      const publicArticle = await openTenantPage(page, `${seededSiteURL('restaurant')}/blog/${slug}`, seededSiteHeaders('restaurant'))
+      expect(publicArticle?.status()).toBe(200)
+      await expect(page.getByRole('heading', { name: `${before.title} revised`, exact: true })).toBeVisible()
+      await expect(page.getByText(/Additional seats are available\./).locator('strong')).toHaveText('seasonal dishes')
     } finally {
       const saved = await read()
       const restored = await page.request.patch(endpoint, { data: { title: before.title, blocks: before.blocks, updated_at: saved.updated_at } })
       expect(restored.status(), await restored.text()).toBe(200)
+      expect(await read()).toMatchObject({ title: before.title, blocks: before.blocks })
     }
   } finally { await release() }
 })

@@ -266,30 +266,35 @@ export const TURNOVER_HOME_FROM = `product_stay_configs c
   JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
   JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id`
 
-export const TURNOVER_HOME_CLOCK_COLUMNS = 'c.product_id, c.location_id, l.timezone, b.check_in_time, b.check_out_time'
+const TURNOVER_HOME_CLOCK_COLUMNS = 'c.product_id, c.location_id, l.timezone, b.check_in_time, b.check_out_time'
 
 type TurnoverChange = { organizationId: string; before: { product_id: string } | null; after: StayWindow; now: string }
 
-type TurnoverHomeClock = TurnoverHome & { arrival_days: string }
+export type TurnoverHomeClock = TurnoverHome & { arrival_days: string }
 
 const previousNightSql = `LEFT JOIN stay_nights prior ON prior.booking_id = n.booking_id AND prior.date = date(n.date, '-1 day')`
 const firstNightAtHomeSql = `prior.product_id IS NOT n.product_id`
 
-function readTurnoverHomes(db: DbClient, { before, after, now, organizationId }: TurnoverChange): Promise<TurnoverHomeClock[]> {
+export function turnoverHomeClockProjection(now: string, checkout?: string): BatchQuery {
   // A new move-out can start today in any home timezone.
   const earliestMove = addLocalDays(now.slice(0, 10), -1)
-  const earliestNewClean = after.check_out_date < earliestMove ? after.check_out_date : earliestMove
-  return queryAll<TurnoverHomeClock>(db, `SELECT ${TURNOVER_HOME_CLOCK_COLUMNS},
+  const earliestNewClean = checkout !== undefined && checkout < earliestMove ? checkout : earliestMove
+  return { query: `${TURNOVER_HOME_CLOCK_COLUMNS},
     ${turnoverAssigneeSql('c', 'b')} AS assigned_member_id, ${turnoverOfferSql('c')} AS claim_role,
     (SELECT json_group_array(DISTINCT n.date)
       FROM stay_nights n INDEXED BY stay_nights_home_date_idx ${previousNightSql}
       WHERE n.organization_id = c.organization_id AND n.product_id = c.product_id AND ${firstNightAtHomeSql}
         AND n.date >= min(?, COALESCE((SELECT MIN(${turnoverDepartureSql('t')}) FROM tasks t
-          WHERE t.organization_id = c.organization_id AND t.product_id = c.product_id AND t.kind = 'turnover' AND t.status = 'open'), ?))) AS arrival_days
-    FROM ${TURNOVER_HOME_FROM}
+          WHERE t.organization_id = c.organization_id AND t.product_id = c.product_id AND t.kind = 'turnover' AND t.status = 'open'), ?))) AS arrival_days`,
+    params: [earliestNewClean, earliestNewClean] }
+}
+
+function readTurnoverHomes(db: DbClient, { before, after, now, organizationId }: TurnoverChange): Promise<TurnoverHomeClock[]> {
+  const clock = turnoverHomeClockProjection(now, after.check_out_date)
+  return queryAll<TurnoverHomeClock>(db, `SELECT ${clock.query} FROM ${TURNOVER_HOME_FROM}
     WHERE c.organization_id = ? AND c.product_id IN (
       SELECT ? UNION SELECT ? UNION SELECT product_id FROM stay_nights WHERE booking_id = ? AND organization_id = ?
-    )`, [earliestNewClean, earliestNewClean, organizationId, after.product_id, before?.product_id ?? null, after.id, organizationId])
+    )`, [...clock.params!, organizationId, after.product_id, before?.product_id ?? null, after.id, organizationId])
 }
 
 type TurnoverBatchQuery = BatchQuery & { refreshTurnoverDeadline?: () => Promise<BatchQuery> }
@@ -372,9 +377,9 @@ function turnoverArrivalSql(task: string, projection: string, latest: string) {
     ORDER BY n.date, n.booking_id LIMIT 1)`
 }
 
-export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange) {
+export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, preparedHomes?: TurnoverHomeClock[]) {
   const { organizationId, after, now } = input
-  const homes = await readTurnoverHomes(db, input)
+  const homes = preparedHomes ?? await readTurnoverHomes(db, input)
   const afterHome = homes.find(home => home.product_id === after.product_id)
   if (!afterHome) throw new Error(`Home ${after.product_id} has no stay settings`)
   const guard = stayIs(organizationId, after, afterHome.timezone)

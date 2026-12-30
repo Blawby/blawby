@@ -19,7 +19,7 @@ import { bookChannelConversationGuest, reconcileGuestListingParticipants } from 
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
-import { executeTurnoverBatch, jobAssigneeSql, moveOutTurnoverQueries, TURNOVER_HOME_CLOCK_COLUMNS, TURNOVER_HOME_FROM, turnoverTaskIdsQuery, turnoverTaskQueries } from '~/server/domain/tasks'
+import { executeTurnoverBatch, jobAssigneeSql, moveOutTurnoverQueries, TURNOVER_HOME_FROM, turnoverHomeClockProjection, turnoverTaskIdsQuery, turnoverTaskQueries, type TurnoverHomeClock } from '~/server/domain/tasks'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
@@ -3337,9 +3337,7 @@ async function publishBookingNights(env: StayMutationEnv, organizationId: string
   return stay
 }
 
-type BookingHomeClock = Pick<StayHome, 'product_id' | 'location_id' | 'timezone' | 'check_in_time' | 'check_out_time'>
-
-export type StayCreationHome = BookingHomeClock & Pick<StayHome, 'max_guests' | 'cancellation_policy' | 'long_term_cancellation_policy'>
+export type StayCreationHome = TurnoverHomeClock & Pick<StayHome, 'max_guests' | 'cancellation_policy' | 'long_term_cancellation_policy'>
   & { night_cancellation_policy: StayNightCancellationPolicy | null }
   & Omit<Parameters<typeof bookingPolicy>[0], 'accessibility_contact_required' | 'online_payment_required'>
   & {
@@ -3353,8 +3351,9 @@ export type StayCreationHome = BookingHomeClock & Pick<StayHome, 'max_guests' | 
   }
 
 export function stayCreationHomeQuery(organization: BatchQuery, product: BatchQuery, checkIn: unknown, key: string): BatchQuery {
+  const clock = turnoverHomeClockProjection(new Date().toISOString())
   return { query: `
-    SELECT ${TURNOVER_HOME_CLOCK_COLUMNS}, c.organization_id, o.default_currency AS currency, b.default_capacity AS max_guests,
+    SELECT ${clock.query}, c.organization_id, o.default_currency AS currency, b.default_capacity AS max_guests,
            b.cancellation_policy, b.long_term_cancellation_policy, b.questions, b.advance_notice_minutes,
            (SELECT n.cancellation_policy FROM product_nights n WHERE n.organization_id = c.organization_id AND n.product_id = c.product_id AND n.date = ?) AS night_cancellation_policy,
            b.party_size_min, b.party_size_max, b.minimum_guest_age, b.accessibility_contact_required,
@@ -3365,7 +3364,7 @@ export function stayCreationHomeQuery(organization: BatchQuery, product: BatchQu
       JOIN organization o ON o.id = c.organization_id
      WHERE c.organization_id = ${organization.query} AND c.product_id = ${product.query} AND b.unit = 'nights'
   `,
-    params: [typeof checkIn === 'string' ? checkIn : null, key.trim(), ...organization.params ?? [], ...product.params ?? []] }
+    params: [...clock.params!, typeof checkIn === 'string' ? checkIn : null, key.trim(), ...organization.params ?? [], ...product.params ?? []] }
 }
 
 export async function createStay(db: DbClient, env: StayMutationEnv & CloudflareEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; idempotency_key: string }, options?: { imported: HostawayStaySource } | { home: StayCreationHome | undefined }): Promise<StayDetail> {
@@ -3434,7 +3433,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const conversationId = crypto.randomUUID()
   const partySize = fields.adults + fields.children
   const turnovers = await turnoverTaskQueries(db, { organizationId: access.organizationId, now, before: null,
-    after: { id, product_id: home.product_id, status: 'confirmed', check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } })
+    after: { id, product_id: home.product_id, status: 'confirmed', check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } }, [home])
   // What the new stay still owes, with the receipt taken alongside it: each unpaid month of a lease, or the rest of its total.
   const ledger = { owner: 'app' as const, channel, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor, timezone: home.timezone }
   const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: { ...ledger, id, product_id: home.product_id, status: 'confirmed' },
@@ -3477,12 +3476,15 @@ export function assertStayRequestEditable(stay: Pick<Stay, 'status' | 'respond_b
   if (stay.status === 'pending' && stay.respond_by) fail(409, 'STAY_REQUEST_PENDING', 'A stay request can be edited once the guest has paid.', 'booking_id')
 }
 
-function stayTurnoverHomeQuery(organization: BatchQuery, stayId: string): BatchQuery {
+function stayTurnoverHomesQuery(organization: BatchQuery, stayId: string, checkout?: string): BatchQuery {
+  const clock = turnoverHomeClockProjection(new Date().toISOString(), checkout)
   return {
-    query: `SELECT ${TURNOVER_HOME_CLOCK_COLUMNS}, b.default_capacity AS max_guests FROM ${TURNOVER_HOME_FROM}
-      JOIN bookings s ON s.organization_id = c.organization_id AND s.product_id = c.product_id
-      WHERE s.organization_id = ${organization.query} AND s.id = ? AND s.product_session_id IS NULL`,
-    params: [...organization.params ?? [], stayId],
+    query: `SELECT ${clock.query}, b.default_capacity AS max_guests FROM ${TURNOVER_HOME_FROM}
+      JOIN bookings s ON s.organization_id = c.organization_id AND s.id = ? AND s.product_session_id IS NULL
+      WHERE s.organization_id = ${organization.query} AND c.product_id IN (
+        SELECT s.product_id UNION SELECT product_id FROM stay_nights WHERE booking_id = s.id AND organization_id = s.organization_id
+      )`,
+    params: [...clock.params!, stayId, ...organization.params ?? []],
   }
 }
 
@@ -3495,7 +3497,7 @@ function versionChanged(results: readonly D1Result[]): boolean {
 export function stayEditQueries(organization: BatchQuery, stayId: string, input: Record<string, unknown>, scope?: ReturnType<typeof visibleHomes>, nights = stayEditNightsRange(input)): BatchQuery[] {
   return [
     stayDetailSelection(organization, stayId, 'edit', scope),
-    stayTurnoverHomeQuery(organization, stayId),
+    stayTurnoverHomesQuery(organization, stayId, nights?.to),
     ...nights ? stayExtensionNightsQueries(organization, stayId, nights.from, nights.to) : [],
   ]
 }
@@ -3510,7 +3512,7 @@ function stayEditNightsRange(input: Record<string, unknown>): { from: string; to
   return { from: isStayDate(input.check_in_date) && input.check_in_date < to ? input.check_in_date : addLocalDays(to, -MAX_STAY_NIGHTS), to }
 }
 
-export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: Record<string, unknown> & { version: unknown }, locale: string, prepared?: { current: unknown; home: unknown; nights: D1Result[] }): Promise<StayDetail & { extension?: StayExtension }> {
+export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, stayId: string, input: Record<string, unknown> & { version: unknown }, locale: string, prepared?: { current: unknown; homes: unknown[]; nights: D1Result[] }): Promise<StayDetail & { extension?: StayExtension }> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
   const organization = { query: '?', params: [access.organizationId] }
   const nightsRange = stayEditNightsRange(input)
@@ -3524,8 +3526,9 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   if (current.status === 'cancelled') fail(409, 'STAY_NOT_EDITABLE', 'This stay is cancelled')
   assertStayRequestEditable(current)
   if (input.version !== current.version) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
-  const home = (prepared ? prepared.home : homeResult?.results[0]) as (BookingHomeClock & Pick<StayHome, 'max_guests'>) | undefined
-  if (!home || home.product_id !== current.product_id) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
+  const homes = (prepared?.homes ?? homeResult?.results ?? []) as Array<TurnoverHomeClock & Pick<StayHome, 'max_guests'>>
+  const home = homes.find(home => home.product_id === current.product_id)
+  if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   const before: StayFields = { check_in_date: current.check_in_date, check_out_date: current.check_out_date, arrival_time: recordedArrival(current, home), adults: current.adults, children: current.children, infants: current.infants,
     guest_name: current.guest_name ?? '', guest_email: current.guest_email, guest_phone: current.guest_phone, total_minor: current.total_minor, monthly_rate_minor: current.monthly_rate_minor, private_notes: current.private_notes }
   // A stay at a monthly rate keeps it through a change of dates, and its total follows; a total sent with no rate replaces the rate.
@@ -3607,7 +3610,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     params: [access.organizationId, stayId, next, now],
   })] : []
   const turnovers = await turnoverTaskQueries(db, { organizationId: access.organizationId, now, before: current,
-    after: { id: stayId, product_id: current.product_id, status: current.status, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } })
+    after: { id: stayId, product_id: current.product_id, status: current.status, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } }, homes)
   // New dates or a new total change what a lease owes each month, and what a stay paid at once still owes.
   const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: edited, money: editedMoney,
     guard: { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)', params: [access.organizationId, stayId, next, now] } })

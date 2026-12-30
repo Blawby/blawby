@@ -3194,7 +3194,7 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     const pond = await home(db, env, { name: 'Pond', location: 'lake-site' })
     const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'staying', check_in_date: '2027-03-01', check_out_date: '2027-03-04', ...guest })
     // Another guest slept at the lake on Mar 1, the first night of this stay.
-    await createStay(db, env, manager, { product_id: lake.id, idempotency_key: 'lake-guest', check_in_date: '2027-02-27', check_out_date: '2027-03-02', ...guest, adults: 1, guest_name: 'Bo' })
+    const lakeGuest = await createStay(db, env, manager, { product_id: lake.id, idempotency_key: 'lake-guest', check_in_date: '2027-02-27', check_out_date: '2027-03-02', ...guest, adults: 1, guest_name: 'Bo' })
     // Mar 2, 6 PM at the homes: the guest has slept one night.
     t.mock.timers.setTime(Date.parse('2027-03-03T01:00:00.000Z'))
     const state = async () => ({
@@ -3207,7 +3207,7 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
     const offered = stayMoveOptionsFrom(await db.prepare(options.query).bind(...options.params).all().then(rows => rows.results))
     assert.deepEqual(offered.filter(home => !home.taken.length && home.refusal === null).map(home => home.product_id).sort(), [lake.id, pond.id].sort())
     assert.deepEqual(offered.filter(home => home.product_id === lake.id).map(home => [home.max_guests, home.party]), [[1, 2]])
-    // Bo's stay never moved: what every reader reads of it is the same after this stay moves.
+    // Bo's reservation stays in place. Its clean acquires the new arrival's deadline.
     const window = { from: '2027-02-26', to: '2027-03-05' }
     const unmoved = async () => {
       const bo = (stays: Array<{ booking_id: string; guest_name: string | null }>) => stays.filter(item => item.guest_name === 'Bo')
@@ -3222,9 +3222,11 @@ test('a guest moved partway through a stay keeps the nights slept where they sle
         turnovers: (await db.prepare("SELECT dedupe_key, product_id, starts_at, due_at, status FROM tasks WHERE kind = 'turnover' AND product_id = ? AND dedupe_key NOT LIKE ? ORDER BY dedupe_key").bind(lake.id, `%${stay.id}%`).all()).results }
     }
     const beforeMove = await unmoved()
+    const lakeClean = { dedupe_key: `turnover:${lakeGuest.id}`, product_id: lake.id, starts_at: '2027-03-02T17:00:00.000Z', due_at: null, status: 'open' }
+    assert.deepEqual(beforeMove.turnovers, [lakeClean])
     const moved = await moveStay(db, env, manager, stay.id, { version: stay.version, product_id: lake.id }, 'en')
     assert.equal(moved.product_id, lake.id)
-    assert.deepEqual(await unmoved(), beforeMove)
+    assert.deepEqual(await unmoved(), { ...beforeMove, turnovers: [{ ...lakeClean, due_at: '2027-03-02T23:00:00.000Z' }] })
     // Every calendar draws the stay as its part at each home: the cabin's goes on at the lake, the lake's came from the cabin.
     const parts = (stays: Array<{ booking_id: string; product_id: string; check_in_date: string; check_out_date: string }>) => stays.filter(item => item.booking_id === stay.id)
       .map(item => [item.product_id, item.check_in_date, item.check_out_date, 'segment_key' in item ? [item.continues_from, item.continues_to] : null])

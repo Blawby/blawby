@@ -49,9 +49,10 @@ import taskFormRoute from '../../server/api/organizations/[organization_id]/task
 import mcpRoute from '../../server/api/mcp.ts'
 import { publicCacheRevision } from '../../server/utils/edge-cache.ts'
 import { listQa } from '../../server/utils/location-qa.ts'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { applySchema } from './support/schema.ts'
 
 // Today's cards are the business's own bookings, read from the stored booked
@@ -278,10 +279,11 @@ async function releasedTaskSchema(screen: 'form' | 'today'): Promise<{ safeParse
   const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
   if (!existsSync(`${directory}/shared/today-screen.ts`)) {
     mkdirSync(directory, { recursive: true })
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: directory, stdio: 'pipe' })
-    git('init', '--quiet')
-    git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'https://github.com/Blawby/blawby.git', revision)
-    git('checkout', '--quiet', 'FETCH_HEAD', '--', 'shared/task-form.ts', 'shared/dashboard-presentation.ts',
+    const run = promisify(execFile)
+    const git = (...args: string[]) => run('git', args, { cwd: directory })
+    await git('init', '--quiet')
+    await git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'https://github.com/Blawby/blawby.git', revision)
+    await git('checkout', '--quiet', 'FETCH_HEAD', '--', 'shared/task-form.ts', 'shared/dashboard-presentation.ts',
       'shared/today-screen.ts', 'shared/dashboard-layout.ts', 'shared/device-notifications.ts')
   }
   if (screen === 'today') return (await import(`${directory}/shared/today-screen.ts`)).todayScreenResponseSchema

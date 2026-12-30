@@ -5302,7 +5302,7 @@ async function publishStayChange(
 ): Promise<void> {
   await publishEvent(env, {
     type: 'stay.changed', organization_id: organizationId, booking_id: stay.id, product_id: stay.product_id,
-    location_id: stay.location_id, conversation_id: stay.conversation_id, version: stay.version,
+    location_id: stay.location_id, version: stay.version,
     nights_changed: nightsChanged, push_ranges: ranges, quiet, task_ids: taskIds,
     ...(priorHomes?.length ? { prior_homes: priorHomes } : {}),
     ...(actorUserId === null ? {} : { actor_user_id: actorUserId }),
@@ -5315,7 +5315,7 @@ async function publishStayChange(
 /** Respond to the committed stay using the current booking and inventory. */
 export async function reactToStayChange(env: CloudflareEnv, event: Extract<DomainEvent, { type: 'stay.changed' }>, deferAlertFailure: (failure: AggregateError) => void): Promise<void> {
   const db = env.DB
-  const { organization_id, location_id, product_id, booking_id, conversation_id, version, push_ranges } = event
+  const { organization_id, location_id, product_id, booking_id, version, push_ranges } = event
   // A stay that moved homes frees the same nights at the home it left; the outcome reported is the worst of them.
   const severity = (pushed: ChannelPushCompletion) => pushed instanceof Error ? 3 : pushed?.state === 'needs_review' ? 2 : pushed?.state === 'pending' ? 1 : 0
   let outcome: ChannelPushCompletion = null
@@ -5340,7 +5340,11 @@ export async function reactToStayChange(env: CloudflareEnv, event: Extract<Domai
     await publishStayInvalidation(env, { ...input, type: 'stay.changed' }, { version })
     if (event.nights_changed) await publishStayInvalidation(env, { ...input, type: 'nights.changed' }, { version })
     if (event.prior_homes?.length) await publishAccessInvalidation(env, { organizationId: organization_id })
-    await publishConversationEvent(env, db, { conversationId: conversation_id, type: 'MESSAGE_UPDATE' })
+    // The stay's conversation as it is now: a channel's conversation can have joined another since the change was saved.
+    const conversation = await queryFirst<{ id: string; organization_id: string; location_id: string | null; kind: string }>(db,
+      "SELECT id, organization_id, location_id, kind FROM conversations WHERE organization_id = ? AND booking_id = ? AND kind = 'booking'", [organization_id, booking_id])
+    if (!conversation) throw new Error(`Stay ${booking_id} has no conversation to publish`)
+    await publishConversationEvent(env, db, { conversationId: conversation.id, conversation, type: 'MESSAGE_UPDATE' })
     if (event.guest_cancellation_refund_minor !== undefined) {
       const { notifyStayCancelled } = await import('~/server/utils/notifications')
       await notifyStayCancelled(env, db, organization_id, booking_id, 'guest', event.guest_cancellation_refund_minor)
@@ -5957,13 +5961,13 @@ export async function readApprovedStayCheckout(db: DbClient, organizationId: str
 }
 
 export function checkoutStayChangedEvent(input: {
-  organizationId: string; stayId: string; productId: string; locationId: string; conversationId: string;
+  organizationId: string; stayId: string; productId: string; locationId: string;
   version: number; range: readonly [string, string] | null; endsAt: string;
 }): Extract<DomainEvent, { type: 'stay.changed' }> {
   return {
     type: 'stay.changed', checkout_saved: true, organization_id: input.organizationId,
     booking_id: input.stayId, product_id: input.productId, location_id: input.locationId,
-    conversation_id: input.conversationId, version: input.version, nights_changed: input.range !== null,
+    version: input.version, nights_changed: input.range !== null,
     push_ranges: input.range ? [input.range] : [], review_due_at: bookingReviewDueAt(input.endsAt), quiet: false, task_ids: [],
   }
 }
@@ -5986,7 +5990,7 @@ export function stayFromCheckoutQueries(input: { organizationId: string; stayId:
         quote.adults + quote.children, quote.adults, quote.children, quote.infants, JSON.stringify(guest.answers ?? []), input.policy, quote.total_minor, quote.currency, `checkout:${input.paymentId}`,
         input.websiteSource, input.now, input.now, input.now, input.organizationId, quote.product_id, input.paymentId, input.organizationId, ...(input.availability.params ?? []), ...bookable.params],
       event: checkoutStayChangedEvent({ organizationId: input.organizationId, stayId: input.stayId, productId: quote.product_id,
-        locationId: input.home.location_id, conversationId: requestId, version: 1, range: [quote.check_in_date, quote.check_out_date], endsAt: window.ends_at }),
+        locationId: input.home.location_id, version: 1, range: [quote.check_in_date, quote.check_out_date], endsAt: window.ends_at }),
     },
     organizationEventQuery({ organizationId: input.organizationId, locationId: input.home.location_id, actorId: null, eventType: 'stay.created', entityType: 'stay', entityId: input.stayId, metadata: { channel: 'direct', payment_id: input.paymentId }, onlyIfPreviousChangedOneRow: true }),
     assertBookingBatchWrite({ query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id=? AND id=?)', params: [input.organizationId, input.stayId] }),

@@ -113,11 +113,11 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
     if (hold.status === 'converted') {
       // A webhook can resume after the booking committed and before follow-up publication.
       if (hold.session_id === null && hold.organization_exists) {
-        if (!hold.converted_booking_id || !hold.product_id || !hold.location_id || !hold.receipt_conversation_id || !hold.booking_version || !hold.booking_ends_at) {
-          throw new Error('Saved stay is missing its booking or conversation')
+        if (!hold.converted_booking_id || !hold.product_id || !hold.location_id || !hold.booking_version || !hold.booking_ends_at) {
+          throw new Error('Saved stay is missing its booking')
         }
         await publishEvent(env, checkoutStayChangedEvent({ organizationId: hold.organization_id, stayId: hold.converted_booking_id,
-          productId: hold.product_id, locationId: hold.location_id, conversationId: hold.receipt_conversation_id,
+          productId: hold.product_id, locationId: hold.location_id,
           version: hold.booking_version, range: approval ? null : [hold.starts_at, hold.ends_at], endsAt: hold.booking_ends_at }))
       } else if (hold.converted_booking_id && hold.organization_exists) {
         await publishEvent(env, { type: 'calendar.changed', organization_id: hold.organization_id, booking_id: hold.converted_booking_id })
@@ -435,7 +435,7 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
        AND status='pending' AND version=? AND ${activeCheckout.query}`,
       params: [now, bookingId, payment.organization_id, approval.version, ...activeCheckout.params],
       event: checkoutStayChangedEvent({ organizationId: hold.organization_id, stayId: bookingId, productId: hold.product_id,
-        locationId: hold.location_id, conversationId: hold.conversation_id, version: approval.version + 1, range: null, endsAt: hold.booking_ends_at }) },
+        locationId: hold.location_id, version: approval.version + 1, range: null, endsAt: hold.booking_ends_at }) },
     organizationEventQuery({ organizationId: payment.organization_id, locationId: hold.location_id, actorId: null, eventType: 'stay.updated',
      entityType: 'stay', entityId: bookingId, metadata: { status: 'confirmed', payment_id: payment.id },
      dedupeKey: stayRequestConfirmationKey(bookingId), onlyIfPreviousChangedOneRow: true }),

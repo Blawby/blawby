@@ -168,7 +168,7 @@ class Provider {
 async function boot() {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'channel-messages-proof', compatibilityDate: '2024-11-01',
-    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { constructor(state) { this.storage = state.storage } async fetch(request) { const heard = await this.storage.get("heard") ?? []; if (request.method === "GET") return Response.json(heard); await this.storage.put("heard", [...heard, { path: new URL(request.url).pathname, body: await request.json() }]); return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
     exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
     env: { DB: { type: 'd1' }, AI: { type: 'ai' }, ORGANIZATION_CACHE: { type: 'kv' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'channel-messages-proof', exportName: 'Hub' } },
   } }] })
@@ -338,7 +338,7 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
 })
 
 test('a guest who wrote before booking keeps one conversation: the reservation\'s own joins the inquiry\'s, nothing discarded', async () => {
-  const { runtime, db, env, productId } = await boot()
+  const { runtime, db, env, queue, productId } = await boot()
   const provider = new Provider(), realFetch = globalThis.fetch
   globalThis.fetch = provider.fetch as typeof fetch
   try {
@@ -358,6 +358,10 @@ test('a guest who wrote before booking keeps one conversation: the reservation\'
     await mirrorChannexMessageEvent(db, env, { event: 'message_thread_booking_assigned', property_id: 'property', payload: { booking_id: 'booking', message_thread_id: 'thread' } })
     assert.deepEqual(await db.prepare("SELECT c.id AS conversation_id FROM bookings b JOIN conversations c ON c.booking_id = b.id AND c.kind = 'booking' WHERE b.id = ?").bind(stay.id).first(), { conversation_id: inquiry })
     assert.deepEqual(await db.prepare('SELECT id FROM conversations').all().then(rows => rows.results), [{ id: inquiry }])
+    // The reservation's change, queued while it still had its own conversation, tells open inboxes about the one it joined.
+    await queue.drain(env, 'stay.changed')
+    const heard = await (await env.GUEST_INBOX_HUBS!.get(env.GUEST_INBOX_HUBS!.idFromName(ORG)).fetch('https://guest-inbox.internal/heard')).json() as Array<{ path: string; body: { type: string; conversation_id?: string } }>
+    assert.deepEqual(heard.filter(entry => entry.path === '/broadcast' && entry.body.type === 'MESSAGE_UPDATE').map(entry => entry.body.conversation_id), [inquiry])
     // Every entry of both timelines is in the one conversation, the reservation's after the inquiry's.
     assert.deepEqual(await ledger(inquiry), before)
     assert.equal(await db.prepare('SELECT message_id FROM guest_thread_deliveries WHERE id = ?').bind(receipt.id).first('message_id'), historical.id)

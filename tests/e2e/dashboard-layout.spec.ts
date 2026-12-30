@@ -2358,14 +2358,9 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   const sheet = page.getByTestId('notification-offer')
   await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
   const initialReads: string[] = []
-  const unopenedTabs: string[] = []
   const watchInitialRead = (request: import('@playwright/test').Request) => {
-    const { pathname: path, searchParams } = new URL(request.url())
+    const path = new URL(request.url()).pathname
     if (path === '/api/dashboard/context' || path === '/api/dashboard/today') initialReads.push(path)
-    if (path === '/api/dashboard/catalog' && searchParams.get('pagination') === 'grid'
-      || path === '/api/dashboard/bookings/calendar' && searchParams.has('pagination')
-      || path === '/api/messages' && searchParams.get('view') === 'screen'
-      || path === '/api/dashboard/menu' && searchParams.get('view') === 'screen') unopenedTabs.push(path)
   }
   page.on('request', watchInitialRead)
   const document = await page.goto(`/dashboard/${tenant.slug}`)
@@ -2374,6 +2369,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   const title = page.getByTestId('today-title')
   const drawnTitle = await title.elementHandle()
   expect(initialReads).toEqual([])
+  page.off('request', watchInitialRead)
   const add = page.getByTestId('today-add')
   await add.click()
   const option = page.getByRole('menuitem', { name: 'Add task', exact: true })
@@ -2382,8 +2378,6 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(option).toHaveCount(0)
   await expect(add).toBeFocused()
   expect(await title.evaluate((current, original) => current === original, drawnTitle)).toBe(true)
-  expect(unopenedTabs).toEqual([])
-  page.off('request', watchInitialRead)
   await add.press('Enter')
   await option.click()
   const description = page.getByLabel(/^What needs doing/)

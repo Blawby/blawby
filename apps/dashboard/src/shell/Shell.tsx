@@ -76,7 +76,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     read: chrome?.page_failure_label ?? words.failed, retry: chrome?.retry_label ?? words.retry, report: host.reportError }), [chrome, words, host.reportError])
   const say = useMessage(failureWords)
   const hideContent = offline && Boolean(chrome)
-  // The tabs' documents, read ahead so opening a tab draws its content at once.
   const latestHost = useRef(host)
   latestHost.current = host
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)

@@ -288,7 +288,7 @@
             </div>
           </section>
 
-          <WhoYouMeet v-if="booking || isStay" class="mt-10" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" :session-id="bookingController.selectedSession.value?.id" :contact-to="enquiryPath" />
+          <WhoYouMeet v-if="booking || isStay" class="mt-10" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" :session-id="bookingController.selectedSession.value?.id" :contact-to="contactPath" />
 
           <section v-if="isStay ? guestSafety.length : thingsToKnow.length" id="things-to-know" class="mt-10 scroll-mt-24 border-t border-default pt-10">
             <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('site.experience_detail.things_to_know') }}</h2>
@@ -722,9 +722,10 @@ const priceLabel = computed(() => {
  * rule the old experience surface called inquiry_only.
  */
 const enquiryOnly = computed(() => offer.value === null && priceLabel.value !== null)
+const contactPath = computed(() => `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`)
 const enquiry = computed(() => nativeConsultationDisabled.value && consultation.value?.mode === 'external_url'
   ? { to: localePath(consultation.value.schedule_path), label: consultation.value.cta_label }
-  : { to: `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`, label: t('site.experience_detail.enquire') })
+  : { to: contactPath.value, label: t('site.experience_detail.enquire') })
 
 const compareAtLabel = computed(() => {
   const price = offer.value

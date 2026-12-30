@@ -65,14 +65,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           ref: ${{ inputs.ref }}
-      # A ref cut before staging2 existed (a main-based hotfix) takes staging2's environment from the staging branch.
+      # A ref cut before staging2 existed (a main-based hotfix) takes staging2's environment from the staging branch. Every ref takes
+      # its database from there: a ref cut before staging's database moved still names the old one.
       - name: Give the ref staging2's environment
         run: |
+          staging="$(git show origin/staging:wrangler.toml)"
           if ! grep -q '^\[env\.staging2\]' wrangler.toml; then
-            git show origin/staging:wrangler.toml | awk '
-              /^\[\[?env\.staging2[].]/ { inside = 1 }
-              /^\[/ && !/^\[\[?env\.staging2[].]/ { inside = 0 }
-              inside' >> wrangler.toml
+            awk '/^\[/ { inside = /^\[\[?env\.staging2[].]/ } inside' <<<"$staging" >> wrangler.toml
+          else
+            awk '/^\[/ { inside = /^\[\[env\.staging2\.d1_databases\]\]/ } !inside' wrangler.toml > "$RUNNER_TEMP/wrangler.toml"
+            awk '/^\[/ { inside = /^\[\[env\.staging2\.d1_databases\]\]/ } inside' <<<"$staging" >> "$RUNNER_TEMP/wrangler.toml"
+            mv "$RUNNER_TEMP/wrangler.toml" wrangler.toml
           fi
       - name: Refuse migrations staging does not have
         run: &staging-migrations |

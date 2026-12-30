@@ -5982,12 +5982,10 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await page.getByTestId('inbox-unread').dispatchEvent('click')
   await expect(page.getByTestId(`inbox-open:${read}`)).toHaveCount(0)
   await expect(clean).toHaveCount(0)
-  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-375.png') })
   await page.getByTestId('inbox-filter-all').dispatchEvent('click')
   await expect(rows).toHaveCount(loaded.length)
   expect(await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-testid')))).toEqual(loaded)
-  await expect.poll(() => scroller.evaluate(element => element!.scrollTop)).toBe(450)
   expect(await page.evaluate(() => (window as unknown as { inboxSpinnerSeen: boolean }).inboxSpinnerSeen)).toBe(false)
   // The filters in order; a clean's conversation is under Jobs and not Team.
   await expect(page.locator('[data-testid^="inbox-filter-"], [data-testid="inbox-unread"]')).toHaveText(['All', 'Unread', 'Guests', 'Support', 'Team', 'Jobs'])

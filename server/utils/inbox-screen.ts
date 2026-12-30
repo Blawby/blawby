@@ -174,14 +174,14 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
     ]), accessibility_label: thread.unread ? thread.title + ', unread' : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
-    if (scope) row.children!.push({
-      kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
-      accessibility_label: 'Actions for ' + thread.title, style: 'action', options: [
-      { label: thread.unread ? 'Mark as read' : 'Mark as unread', icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
-        action: { kind: 'submit', method: 'POST', endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread} } },
+    const options: NonNullable<Node['options']> = [
+      // A conversation with nothing from someone else for this reader (a job addressed to its cleaner) has nothing to mark.
+      ...(thread.unread || thread.markable ? [{ label: thread.unread ? 'Mark as read' : 'Mark as unread', icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
+        action: { kind: 'submit' as const, method: 'POST' as const, endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread} } }] : []),
       ...(current && !values.q ? [{label:'Archive', icon:'i-lucide-archive', symbol:'archivebox', action:{kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived:true}, expect:{archived:true}}}] : []),
-      ],
-    })
+    ]
+    if (scope && options.length) row.children!.push({ kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
+      accessibility_label: 'Actions for ' + thread.title, style: 'action', options })
     return row
   })
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]

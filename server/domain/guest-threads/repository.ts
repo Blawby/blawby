@@ -191,6 +191,7 @@ type ListRow = {
   record_image_url: string | null
   latest_message_id: string | null
   unread: number
+  markable: number
   latest_author_kind: MessageRow['author_kind'] | null
   latest_author_user_id: string | null
   latest_actor_name: string | null
@@ -225,6 +226,8 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   const scope = inboxScope(organizationId, opts, now.toISOString())
   const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'gt.user_id = me.user_id')}` : ''
   const unread = unreadSql('gt', opts.userId)
+  // Whether Mark as unread has anything to mark: a message from someone else that is for the viewer, read or not.
+  const markable = unreadSql('gt', opts.userId, null)
   const viewer = typeof opts.userId === 'string' ? { sql: '?', params: [opts.userId] } : { sql: opts.userId.sql, params: [] }
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 200))
   // Each row arrives with its last message and, for the team's, its members: one statement, one round trip.
@@ -247,15 +250,17 @@ export function conversationListQuery(organizationId: string | { sql: string } |
         ORDER BY mp.slot = 'gallery', mp.sort_order, mp.id LIMIT 1) AS record_image_url,
       (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1) AS latest_message_id,
       ${unread.sql} AS unread,
-      -- A team conversation is placed by its newest message that is for the viewer: a job post addressed to someone else does not move it.
+      -- A team conversation is placed by its newest message that is for the viewer: a job post addressed to someone else does not move it,
+      -- and a conversation with nothing for the viewer comes after every one that has something.
       CASE WHEN gt.kind = 'team' THEN COALESCE((SELECT placed.occurred_at FROM messages placed WHERE placed.conversation_id = gt.id
-        AND ${addressedToSql('placed', 'gt', viewer.sql)} ORDER BY placed.sequence DESC LIMIT 1), gt.created_at) ELSE gt.last_message_at END AS placed_at
+        AND ${addressedToSql('placed', 'gt', viewer.sql)} ORDER BY placed.sequence DESC LIMIT 1), '') ELSE gt.last_message_at END AS placed_at,
+      ${markable.sql} AS markable
     FROM ${scope.from}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
     LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(op.product_id, ps.product_id)
     WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
-    ORDER BY placed_at DESC, gt.id
+    ORDER BY placed_at DESC, gt.last_message_at DESC, gt.id
     LIMIT ? OFFSET ?
     )
     SELECT listed.*, e.author_kind AS latest_author_kind, e.author_user_id AS latest_author_user_id,
@@ -275,8 +280,8 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     FROM listed
     LEFT JOIN messages e ON e.id = listed.latest_message_id
     LEFT JOIN user u ON u.id = e.author_user_id
-    ORDER BY listed.placed_at DESC, listed.id
-  `, params: [...unread.params, ...viewer.params, ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0] }
+    ORDER BY listed.placed_at DESC, listed.last_message_at DESC, listed.id
+  `, params: [...unread.params, ...viewer.params, ...markable.params, ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0] }
 }
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {
@@ -310,7 +315,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         home: row.record_unit === 'nights' ? row.record_title : row.location_title, when,
         preview: message ? messagePreview(message.text, message.photos, locale) : '',
         preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null,
-        time, unread: row.unread === 1,
+        time, unread: row.unread === 1, markable: row.markable === 1,
       } satisfies InboxRow
     }
     if (row.kind === 'session') {
@@ -323,7 +328,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.placed_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1,
+        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1, markable: row.markable === 1,
       } satisfies InboxRow
     }
     const shownName = opts.buyerAudience ? row.organization_name : guestName
@@ -342,7 +347,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       preview: message ? messagePreview(message.text, message.photos, locale) : '',
       preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }) : null,
       time,
-      unread: row.unread === 1,
+      unread: row.unread === 1, markable: row.markable === 1,
     } satisfies InboxRow
   })
 }

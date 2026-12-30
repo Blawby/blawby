@@ -12,7 +12,7 @@ import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery,
 import { bookingDay, bookingReadWindow } from '~/server/domain/requests'
 import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, OWNER_PICTURE_SLOT, resolveOwnerPicture } from '~/shared/media-placement-contract'
-import { releasedApp } from '~/server/utils/app-version'
+import { appUsesBearerSession, releasedAndroidApp, releasedApp } from '~/server/utils/app-version'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
@@ -37,7 +37,6 @@ import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '
 import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
 import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
-import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
 import { taskCountControls, taskCountPath, taskCountScope, tasksPath } from '~/server/utils/tasks-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
@@ -181,7 +180,7 @@ async function presentToday(
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
-    organization_wide: number; status: string; onboarding_status: string; subdomain: string | null; public_url: string | null } | undefined
+    organization_wide: number; status: string; onboarding_status: string; subdomain: string | null; public_url: string | null; timezone: string } | undefined
   if (!viewer) throw new HTTPError({ statusCode: 404, message: 'Organization not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['read'] } })
   const manage = viewer.organization_wide === 1
@@ -200,9 +199,7 @@ async function presentToday(
 
   const event = input.presentation?.event ?? native?.event
   const releasedIOS = event !== undefined && releasedApp(event)
-  const bearerOnly = event !== undefined && !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
-  // The frozen Android host sends no app-platform header and rebuilds Today URLs with only the range.
-  const frozenAndroid = !releasedIOS && bearerOnly && !event?.req.headers.has('x-blawby-app-platform')
+  const frozenAndroid = event !== undefined && releasedAndroidApp(event)
   const released = releasedIOS || frozenAndroid
   const query = todayQuery(input)
   const categories = query?.getAll('category') ?? []
@@ -233,7 +230,7 @@ async function presentToday(
     return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
   }
   // Installed Android sends only a bearer session and opens a reservation URL in its booking screen, which has no composer.
-  const legacy = native || released || bearerOnly
+  const legacy = native || released || event !== undefined && appUsesBearerSession(event)
   const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => {
     if (!seated || !conversationId) return readable ? bookingEditorPath(viewer.slug, bookingId) : null
     if (legacy || !readable) return conversation(conversationId)
@@ -265,7 +262,8 @@ async function presentToday(
     return card
   }
 
-  for (const record of (recordResult!.results as BookedRecordInRange[])) {
+  const records = recordResult!.results as BookedRecordInRange[]
+  for (const record of records) {
     const pending = record.status === 'pending'
     // A request waits for a decision whenever it is for; Today shows it, to whoever may answer it, until it is answered.
     if (pending && (range !== 'today' || !requests.has(record.id))) continue
@@ -591,7 +589,8 @@ async function presentToday(
       to: recordPath(bookingId, row.conversation_id, row.viewer_seated, row.viewer_can_read_booking), draft: null, ...collect })
   }
 
-  let refreshSeconds = TODAY_REFRESH_INTERVAL_SECONDS
+  const zones = new Set([viewer.timezone, ...records.map(record => record.timezone), ...works.map(work => work.timezone)])
+  let staleAt = Math.min(...[...zones].map(zone => localDateTimeToInstant(addLocalDays(today(zone), 1), '00:00', zone, 'compatible').getTime()))
   if (input.document && range === 'today' && !isDemoOrganization(viewer)) {
     const back = workspaceTodayPath(viewer.slug, range, category)
     for (const row of supportingResults[1]!.results as GuestReviewRow[]) {
@@ -604,7 +603,7 @@ async function presentToday(
         bookings: [], day: today(row.timezone), when: guestReviewDaysLeft(locale, state.days_left), image_url: null, guest: portrait(row.guest_name, null),
         icon: todayIcon('stay'), headline: platformText(locale, 'cms_metadata.today.group_checked_out', { group: group.charAt(0).toUpperCase() + group.slice(1) }), line: row.home_name, action: { title, detail: '', icon: 'i-lucide-star' },
         to: frozenAndroid ? webEditor(path) : path, destination: releasedIOS ? { native: 'website-content', title, query: {} } : null, draft: null })
-      refreshSeconds = Math.min(refreshSeconds, Math.ceil((state.expiresAt.getTime() - now.getTime()) / 1000))
+      staleAt = Math.min(staleAt, state.expiresAt.getTime() - (state.days_left - 1) * 86_400_000)
     }
   }
   // The operator's name for each home, whichever read supplied it.
@@ -726,7 +725,7 @@ async function presentToday(
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections,
-      context.editorHomes, refreshSeconds, { released, category, categoryLinks,
+      context.editorHomes, new Date(staleAt).toISOString(), { released, category, categoryLinks,
         tasksUrl: category ? undefined : webEditor(tasksPath(viewer.slug) + (range === 'upcoming' ? '?range=upcoming' : '')),
         taskControls: taskCount && taskCountControls(viewer.slug, locale, taskCount, released ? webEditor : undefined),
       },

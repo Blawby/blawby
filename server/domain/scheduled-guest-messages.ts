@@ -1,14 +1,14 @@
-import { maintainOngoingRent, planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
+import { planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
-import { expireStayDeliveryTasks, guestContactKey, guestContactTaskQueries, messageDeliveryTaskQueries, stayDeliveryDeadline } from './tasks'
+import { guestContactKey, guestContactTaskQueries, messageDeliveryTaskQueries, stayDeliveryDeadline } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
 import { CHECK_IN_MESSAGE_TITLE, guestMessageDueAt, messageText, messagingError, type GuestMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
 import { scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, templateSchedule, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply } from './guest-threads/operations'
 import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, readConversation } from './conversations'
 import { deliverSessionReply } from './session-conversations'
-import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import { BusinessWakeFailure, publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { ChannexError } from '~/server/integrations/channex/client'
 import { BOOKING_RECORDS_SQL, bookedRecordGuard, bookedRecordWindow, getGuestRequest, readBookedRecord, type BookedRecord } from './requests'
 import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } from '~/server/utils/member-access'
@@ -564,10 +564,8 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
       failures.push(new Error(`Scheduled message ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }))
     }
   }
-  const expiry = await expireStayDeliveryTasks(db, organizationId, now)
-  if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}): ${failures.map(error => error.message).join('; ')}`)
-  const nextRent = await maintainOngoingRent(db, env, organizationId, now)
-  const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending'", [organizationId])
-  const wakes = [expiry, next?.next, nextRent].filter((value): value is string => typeof value === 'string').sort()
-  return { ...counts, next: wakes[0] ?? null }
+  const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending' AND (? = 0 OR due_at > ?)", [organizationId, failures.length, now])
+  if (failures.length) throw new BusinessWakeFailure(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}): ${failures.map(error => error.message).join('; ')}`,
+    next?.next == null ? null : Date.parse(next.next))
+  return { ...counts, next: next?.next ?? null }
 }

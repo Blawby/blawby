@@ -1,3 +1,5 @@
+import { publicationWallTime } from '~/server/domain/scheduled-publications'
+import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import { publicationChannels, publicationInstruction, publicationInstructions, type PublicationCode } from '~/server/utils/post-publication-feedback'
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
@@ -36,14 +38,14 @@ export function postEditorScreenPane(event: H3Event, slug: string, query: Record
     const places = locations.read(rows.slice(offset, offset + locations.queries.length), organization.id).locations
     const channels = presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
       connections.read(rows.slice(offset + locations.queries.length), organization.id)).channels
-    return postEditorDocument(event, slug, organization, queryLocationId, post, places, channels, query.publish_failure)
+    return postEditorDocument(event, slug, organization, queryLocationId, post, places, channels, query.publish_failure, query.schedule === 'true')
   } }
 }
 
 type SavedPost = NonNullable<Awaited<ReturnType<ReturnType<typeof preparePost>['read']>>>
 
 function postEditorDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, queryLocationId: string | null, post: SavedPost | null,
-  places: Array<{ id: string; title: string }>, channels: ReturnType<typeof presentSocialConnections>['channels'], failure: unknown): CatalogScreenDocument {
+  places: Array<{ id: string; title: string }>, channels: ReturnType<typeof presentSocialConnections>['channels'], failure: unknown, editSchedule: boolean): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/posts`
@@ -65,8 +67,31 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       targets[channel.channel] = { channel: channel.channel, target_id: channel.target_id, connection_revision: channel.connection_revision }
     }
   }
+  const scheduled = post?.publication_schedule
+  const pending = scheduled?.status === 'scheduled'
+  const destinationName = (channel: string) => channel === 'organization' ? t('website') : CHANNEL_NAMES[channel as keyof typeof CHANNEL_NAMES]
+  if (editSchedule) {
+    if (!post) throw new HTTPError({ statusCode: 404, message: 'Post not found' })
+    const here = `${list}/${encodeURIComponent(post.id)}`
+    const available = Object.values(targets).filter(target => target.channel === 'organization'
+      ? post.status !== 'published' : !post.publications.some(publication => publication.channel === target.channel && publication.state === 'published'))
+    if (pending) {
+      for (const target of scheduled.targets ?? []) {
+        if (!available.some(choice => choice.channel === target.channel)) available.push(target)
+      }
+    }
+    return { title: t('schedule_publication'), presentation: dashboardPresentation, back_to: here,
+      fields: [
+        { key: 'published_at', kind: 'datetime', label: t('publication_date'), value: publicationWallTime(pending ? scheduled.published_at : null, organization.timezone), today: localDateAt(new Date(), organization.timezone) },
+        { key: 'schedule_channels', kind: 'tags', choice_style: 'chips', label: t('publish_to'), value: '',
+          values: pending ? (scheduled.targets ?? []).map(target => target.channel) : [],
+          choices: available.map(target => ({ value: target.channel!, label: destinationName(target.channel!) })) },
+      ], rows: [], save_label: t('schedule_publication'), cancel_label: t('cancel'), require_valid_save: true,
+      commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}/publish`, method: 'POST',
+        base: { updated_at: post.updated_at, targets: available }, return_to: here } }
+  }
   const retry = post ? [...failures].flatMap(([channel, code]) => {
-    if (code === 'removed' || code === 'target_conflict' || channel === 'organization' && post.status === 'published' ||
+    if (code === 'removed' || code === 'target_conflict' || code === 'provider_unreachable' || channel === 'organization' && post.status === 'published' ||
       post.publications.some(publication => publication.channel === channel && publication.state === 'published')) return []
     return targets[channel] ? [targets[channel]!] : []
   }) : []
@@ -110,12 +135,29 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       destinations.push({ id: channel.channel, group: 'publish', label: name, ...(channel.target_name ? { value: channel.target_name } : {}),
         status: state === 'published' ? 'success' : state === 'failed' || code ? 'error' : undefined,
         summary: state === 'published' ? t('live') : state === 'failed' ? t('not_published') : state === 'removed' ? t('removed_from_the_channel') : t('not_published'),
-        lines: [reason ?? '', publication?.local_content_changed ? t('the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited') : ''].filter(Boolean),
+        lines: [publication?.message ?? '', reason ?? '', publication?.local_content_changed ? t('the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited') : ''].filter(Boolean),
         ...(publication?.public_url ? { external_url: publication.public_url } : {}),
-        ...(!blocked && !failures.has(channel.channel) && (!publication || state === 'failed') && channel.target_id && channel.connection_revision
+        ...(!blocked && !failures.has(channel.channel) && (!publication || state === 'failed' && code !== 'provider_unreachable') && channel.target_id && channel.connection_revision
           ? { action: publish(t('publish_to_value_1', { value_1: name }), [targets[channel.channel]!]) } : {}) })
     }
-    if (retry.length) destinations.push({ id: 'publish-again', group: 'publish', label: t('post_publish_again'), button: 'primary',
+    if (scheduled) {
+      for (const row of destinations) {
+        const outcome = scheduled.outcomes?.find(item => item.channel === row.id)
+        if (scheduled.targets?.some(item => item.channel === row.id) && pending) row.summary = t('scheduled')
+        if (outcome?.status === 'failed' || outcome?.status === 'skipped') {
+          row.summary = t('failed')
+          row.lines = [...row.lines ?? [], ...(outcome.message ? [outcome.message] : [])]
+        }
+        if (pending) delete row.action
+      }
+    }
+    destinations.push({ id: 'schedule', group: 'publish', label: t('schedule_publication'),
+      ...(scheduled ? { value: t(scheduled.status), summary: formatTimestamp(scheduled.published_at, locale, organization.timezone) } : {}),
+      to: `${list}/${encodeURIComponent(post.id)}/schedule` })
+    if (pending) destinations.push({ id: 'cancel-schedule', group: 'publish', label: t('cancel_publication_schedule'),
+      action: { kind: 'request', label: t('cancel_publication_schedule'), return_to: savedPath,
+        requests: [{ path: `${api}/${encodeURIComponent(post.id)}/publish`, method: 'POST', body: { updated_at: post.updated_at, cancel: true } }] } })
+    if (retry.length && !pending) destinations.push({ id: 'publish-again', group: 'publish', label: t('post_publish_again'), button: 'primary',
       needs_saved: t('save_changes'), action: publish(t('post_publish_again'), retry) })
   }
   if (!post) {

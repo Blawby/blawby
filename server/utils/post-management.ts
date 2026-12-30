@@ -1,3 +1,4 @@
+import { publicationSchedule, type PublicationSchedule } from '~/server/domain/scheduled-publications'
 import { localePath } from '~/utils/tenant-locale-path'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
@@ -82,6 +83,7 @@ export interface Post {
   media: PostMedia[]
   social_image: SocialImageSource | null
   publications: PostPublicationSummary[]
+  publication_schedule: PublicationSchedule | null
   author_id?: string | null
   author_name?: string | null
   created_by: string | null
@@ -95,6 +97,7 @@ interface PostRow extends ContentDocumentRow {
   title: string | null
   body: string | null
   metadata_json: string
+  schedule: string | null
   status: Post['status']
   visibility: Post['visibility']
   published_at: string | null
@@ -105,7 +108,7 @@ interface PostRow extends ContentDocumentRow {
   updated_at: string
 }
 
-const POST_COLUMNS = `p.id, p.organization_id, p.location_id, p.slug, p.title, p.summary AS body, p.metadata_json, p.status, p.visibility,
+const POST_COLUMNS = `p.id, p.organization_id, p.location_id, p.slug, p.title, p.summary AS body, p.metadata_json, json_extract(p.metadata_json, '$.publication_schedule') AS schedule, p.status, p.visibility,
   p.published_at, p.author_id, p.created_by, u.name AS author_name, p.created_at, p.updated_at, p.kind, p.row_role, p.root_id, p.locale`
 
 export function recentPostCardsQuery(organization: string | { sql: string }): BatchQuery {
@@ -197,7 +200,7 @@ export async function postPayloadFingerprint(post: Pick<Post, 'body' | 'call_to_
   return await creationRequestHash({
     body: post.body, call_to_action: post.call_to_action,
     media: post.media.map(item => ({ asset_id: item.asset_id, revision: item.updated_at })),
-    destination,
+    destination: { channel: destination.channel, target_id: destination.target_id },
   })
 }
 
@@ -255,11 +258,12 @@ async function attachPostFields(env: CloudflareEnv, rows: PostRow[], domain: Pos
     const publicPath = postPublicPath(row.slug)
     const items = (placements.get(row.id) ?? []).filter(item => item.owner_type === 'content_document')
     const post = { body: row.body, call_to_action: callToActionOf(row.metadata_json), media: orderedPostMedia(items) }
-    const { kind: _kind, row_role: _role, root_id: _rootId, locale: _locale, ...fields } = row
+    const { kind: _kind, row_role: _role, root_id: _rootId, locale: _locale, schedule, metadata_json: _metadata, ...fields } = row
     return {
       ...fields,
       ...post,
       public_path: publicPath,
+      publication_schedule: publicationSchedule(schedule, row.published_at),
       canonical_url: row.status === 'published' ? absoluteUrl(origins.publicOrigin, publicPath) : null,
       preview_url: row.status === 'draft' && previewToken ? absoluteUrl(origins.previewOrigin, `${publicPath}?${PREVIEW_TOKEN_QUERY}=${encodeURIComponent(previewToken)}`) : null,
       social_image: publicSocialMediaFromPlacements('content_document', items, brand).social_image,
@@ -311,11 +315,12 @@ export async function getPost(db: DbClient, env: CloudflareEnv, organizationId: 
 type PostListFilter = { status?: string | null; locationId?: string | null }
 
 function postListQuery(organizationId: string | { sql: string }, filter: PostListFilter, window: { limit: number; offset: number }): BatchQuery {
-  if (filter.status && filter.status !== 'draft' && filter.status !== 'published') throw new PostValidationError('status must be draft or published')
+  if (filter.status && !['draft', 'published', 'scheduled'].includes(filter.status)) throw new PostValidationError('status must be draft, published or scheduled')
   return { query: `SELECT ${POST_COLUMNS} FROM content_documents p
     LEFT JOIN user u ON u.id = COALESCE(p.author_id, p.created_by)
     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
-      ${filter.status ? 'AND p.status = ?' : ''} ${filter.locationId ? 'AND p.location_id = ?' : ''}
+      ${filter.status === 'scheduled' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') = ?" : filter.status ? 'AND p.status = ?' : ''}
+      ${filter.status === 'draft' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') IS NOT 'scheduled'" : ''} ${filter.locationId ? 'AND p.location_id = ?' : ''}
     ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(filter.status ? [filter.status] : []), ...(filter.locationId ? [filter.locationId] : []), window.limit + 1, window.offset] }
 }
 
@@ -349,8 +354,8 @@ export function preparePostList(organizationId: string | { sql: string }, filter
         group.push({ channel, state })
         publications.set(post_id, group)
       }
-      const posts = rows.slice(0, window.limit).map(({ id, title, body, status, visibility, author_name, updated_at, published_at }) => ({
-        id, title, body, status, visibility, author_name, updated_at, published_at,
+      const posts = rows.slice(0, window.limit).map(({ id, title, body, status, visibility, author_name, updated_at, published_at, schedule }) => ({
+        id, title, body, status, visibility, author_name, updated_at, published_at, publication_schedule: publicationSchedule(schedule, published_at),
         media: orderedPostMedia(media.get(id) ?? []), publications: publications.get(id) ?? [],
       }))
       return { posts, page_info: mcpPageInfo(window, posts.length, rows.length > window.limit, resource) }

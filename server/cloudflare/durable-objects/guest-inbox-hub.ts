@@ -5,7 +5,8 @@ import { queryAll, queryFirst } from '~/server/db'
 import type { ResolvedMembership } from '~/server/utils/member-access'
 import type { ConversationEntriesPage } from '~/shared/messages-contract'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { BUSINESS_WAKE_KINDS, BusinessWakeFailure, guestInboxTarget, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
+import { BUSINESS_WAKE_KINDS, BusinessWakeFailure, guestInboxTarget, publishBusinessInvalidation, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
+import { describeFailure } from '~/server/scheduled-tasks'
 import { isRecord } from '~/server/utils/type-guards'
 
 // Every isolate evaluates this module at startup because the Worker exports its class (exports.cloudflare.ts). The hub's domain modules load when it
@@ -14,10 +15,9 @@ const memberAccess = () => import('~/server/utils/member-access')
 const conversations = () => import('~/server/domain/conversations')
 
 /** The business whose outbox this hub wakes for, using the existing alarm's storage key. */
-const OUTBOX_ORGANIZATION = 'jobs:organization'
+const BUSINESS_ORGANIZATION = 'jobs:organization'
 
 const BUSINESS_WAKES = 'outbox:wakes'
-const ALARM_MAX_RETRIES = 6
 type Wake = { at: number; revision: string }
 type BusinessWakes = Partial<Record<BusinessWakeKind, Wake | null>>
 
@@ -179,16 +179,13 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
   private async scheduleWake(organizationId: string, kind: BusinessWakeKind, at: number): Promise<void> {
     await this.ctx.storage.transaction(async (storage) => {
       const scheduled = await storage.getAlarm()
-      // An existing alarm without a purpose belongs to the original message outbox.
-      const wakes = await storage.get<BusinessWakes>(BUSINESS_WAKES)
-        ?? (scheduled === null ? {} : { outbox: { at: scheduled, revision: crypto.randomUUID() } })
-      if ((kind === 'reviews' || kind === 'retention' || kind === 'checkout') && !Object.hasOwn(wakes, kind)) at = Date.now()
+      const wakes = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? {}
       const previous = wakes[kind]
       if (!previous || previous.revision === this.activeWakes.get(kind) || at < previous.at) {
         wakes[kind] = { at, revision: crypto.randomUUID() }
         await storage.put(BUSINESS_WAKES, wakes)
       }
-      await storage.put(OUTBOX_ORGANIZATION, organizationId)
+      await storage.put(BUSINESS_ORGANIZATION, organizationId)
       const pendingTimes = BUSINESS_WAKE_KINDS.flatMap(purpose => {
         const wake = wakes[purpose]
         return wake && wake.revision !== this.activeWakes.get(purpose) ? [wake.at] : []
@@ -202,6 +199,25 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     if (kind === 'outbox') {
       const { sendDueOutbox } = await import('~/server/domain/scheduled-guest-messages')
       const { next } = await sendDueOutbox(this.env.DB, this.env, organizationId)
+      return next === null ? null : Date.parse(next)
+    }
+    if (kind === 'publications') {
+      const { runScheduledPublications } = await import('~/server/domain/scheduled-publications')
+      return runScheduledPublications({ ...this.env, waitUntil: promise => this.ctx.waitUntil(promise) }, organizationId, now)
+    }
+    if (kind === 'rent') {
+      const { maintainOngoingRent } = await import('~/server/domain/rent-reminders')
+      const next = await maintainOngoingRent(this.env.DB, this.env, organizationId, new Date(now).toISOString())
+      if (next !== null) {
+        await this.scheduleWake(organizationId, 'outbox', now)
+        this.ctx.waitUntil(publishBusinessInvalidation(this.env, organizationId))
+      }
+      return next === null ? null : Date.parse(next)
+    }
+    if (kind === 'delivery_expiry') {
+      const { expireStayDeliveryTasks } = await import('~/server/domain/tasks')
+      const { next, changed } = await expireStayDeliveryTasks(this.env.DB, organizationId, new Date(now).toISOString())
+      if (changed) this.ctx.waitUntil(publishBusinessInvalidation(this.env, organizationId))
       return next === null ? null : Date.parse(next)
     }
     if (kind === 'checkout') {
@@ -226,73 +242,53 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     throw new Error(`Business wake ${kind} has no processor`)
   }
 
-  override async alarm(info?: AlarmInvocationInfo): Promise<void> {
-    const organizationId = await this.ctx.storage.get<string>(OUTBOX_ORGANIZATION)
+  override async alarm(): Promise<void> {
+    const organizationId = await this.ctx.storage.get<string>(BUSINESS_ORGANIZATION)
     if (!organizationId) throw new Error('The alarm fired for a hub that holds no organization')
     const now = Date.now()
     const wakes = await this.ctx.storage.get<BusinessWakes>(BUSINESS_WAKES)
-      ?? { outbox: { at: now, revision: crypto.randomUUID() } }
+    if (!wakes) throw new Error('The business alarm has no scheduled work')
     const due = BUSINESS_WAKE_KINDS.flatMap(kind => {
       const wake = wakes[kind]
       return wake && wake.at <= now ? [{ kind, ...wake }] : []
     })
-    const failures: unknown[] = []
-    const failedRevisions = new Map<BusinessWakeKind, string>()
     for (const wake of due) this.activeWakes.set(wake.kind, wake.revision)
     try {
-      for (const wake of due) {
+      await Promise.all(due.map(async wake => {
         let next: number | null
+        let failure: string | null = null
         try {
           next = await this.runWake(organizationId, wake.kind, now)
         } catch (cause) {
-          failures.push(new Error(`Business wake ${wake.kind} failed for ${organizationId}`, { cause }))
-          // The rest of a partly failed wake keeps its own deadline, so a part that keeps failing does not unschedule the others.
-          if (cause instanceof BusinessWakeFailure) next = cause.next
-          else {
-            failedRevisions.set(wake.kind, wake.revision)
-            await this.ctx.storage.transaction(async (storage) => {
-              const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes
-              const current = pending[wake.kind]
-              if (!current || wake.at < current.at) {
-                pending[wake.kind] = { at: wake.at, revision: wake.revision }
-                await storage.put(BUSINESS_WAKES, pending)
-              }
-            })
-            continue
-          }
+          failure = describeFailure(cause)
+          next = cause instanceof BusinessWakeFailure && cause.next !== null && cause.next > now ? cause.next : null
+          // #2871: a failed alarm used to strand saved deadlines. A publication
+          // wake can throw while reading or saving D1. Destination failures are
+          // recorded on the post; replaying local work reads the saved receipts.
+          if (wake.kind === 'publications') next = now + 60_000
         }
-        await this.ctx.storage.transaction(async (storage) => {
-          const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes
+        await this.ctx.storage.transaction(async storage => {
+          const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES)
+          if (!pending) throw new Error('The business alarm lost its scheduled work')
           const current = pending[wake.kind]
-          if (!current || current.revision === wake.revision) {
-            if (next === null) pending[wake.kind] = null
-            else pending[wake.kind] = { at: next, revision: crypto.randomUUID() }
-          } else if (next !== null && next < current.at) {
-            pending[wake.kind] = { at: next, revision: current.revision }
+          if (current?.revision === wake.revision || (next !== null && current && next < current.at)) {
+            pending[wake.kind] = next === null ? null : { at: next, revision: crypto.randomUUID() }
+            await storage.put(BUSINESS_WAKES, pending)
           }
-          await storage.put(BUSINESS_WAKES, pending)
+          if (failure) await storage.put(`jobs:failure:${wake.kind}`, { at: now, message: failure })
+          else await storage.delete(`jobs:failure:${wake.kind}`)
         })
-      }
+        if (failure) console.error('[NITRO_SERVER_ERROR]', { organizationId, kind: wake.kind, message: failure })
+      }))
     } finally {
       this.activeWakes.clear()
-    }
-    // Cloudflare retries the current alarm. On its last try, give the next
-    // independent wake an alarm of its own even when the current one failed.
-    if (!failures.length || info?.retryCount === ALARM_MAX_RETRIES) {
-      await this.ctx.storage.transaction(async (storage) => {
-        const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? {}
-        const times = BUSINESS_WAKE_KINDS.flatMap(kind => {
-          const wake = pending[kind]
-          return wake && wake.revision !== failedRevisions.get(kind) ? [wake.at] : []
-        })
+      await this.ctx.storage.transaction(async storage => {
+        const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES)
+        if (!pending) throw new Error('The business alarm lost its scheduled work')
+        const times = BUSINESS_WAKE_KINDS.flatMap(kind => pending[kind]?.at ?? [])
         if (times.length) await storage.setAlarm(Math.min(...times))
       })
     }
-    // The logged message is all Workers Logs keeps of an alarm's error, so it names each failed wake and its cause.
-    if (failures.length) throw new AggregateError(failures, `Business deadlines failed: ${failures.map(failure => {
-      const error = failure as Error & { cause?: unknown }
-      return `${error.message}: ${error.cause instanceof Error ? `${error.cause.name}: ${error.cause.message}` : String(error.cause)}`
-    }).join('; ')}`)
   }
 
   override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
@@ -336,11 +332,10 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     // A stay, booking or message write is announced this way; what it stored to send later is picked up at once.
     // The wake is armed after delivery: its alarm runs the outbox in this object, and dashboards must not wait for it.
     const wakesOutbox = event.type === 'stay.changed' || event.type === 'business.changed' || event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE'
-    try {
-      return await this.deliver(event, organizationId, scheduleOnly, scheduledAuthor)
-    } finally {
-      if (wakesOutbox) await this.scheduleWake(organizationId, 'outbox', Date.now())
-    }
+    const response = await this.deliver(event, organizationId, scheduleOnly, scheduledAuthor)
+    if (response.ok && wakesOutbox) await this.scheduleWake(organizationId, 'outbox', Date.now())
+    if (response.ok && event.type === 'stay.changed' && event.booking_id) await this.scheduleWake(organizationId, 'delivery_expiry', Date.now())
+    return response
   }
 
   private async deliver(event: DashboardInvalidation, organizationId: string, scheduleOnly: boolean, scheduledAuthor: string | null): Promise<Response> {

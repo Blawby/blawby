@@ -12,7 +12,7 @@ import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
 import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, LayoutScreen } from '~/shared/dashboard-layout'
-import { dashboardBackTo, TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
+import { dashboardBackTo } from '~/shared/dashboard-route'
 import { listSearch, listToolbarStyles } from './list-toolbar'
 
 type Node = DashboardLayoutNode
@@ -27,7 +27,7 @@ export function personalAgendaFilters(locale: string) {
   return (['today', 'upcoming'] as const).map(value => ({
     value, label: platformText(locale, 'cms.' + value),
     to: value === 'today' ? '/dashboard/account' : '/dashboard/account?range=upcoming',
-    document: { kind: 'agenda' as const, endpoint: '/api/account/today?' + new URLSearchParams({ range: value, document: 'true', locale }), refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+    document: { kind: 'agenda' as const, endpoint: '/api/account/today?' + new URLSearchParams({ range: value, document: 'true', locale }) },
   }))
 }
 
@@ -43,7 +43,7 @@ export function workspaceAgendaTarget(slug: string, range: TodayRange, locale: s
   new URL(to, 'https://dashboard.local').searchParams.forEach((value, key) => query.set(key, value))
   return {
     to,
-    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + query, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + query },
   }
 }
 
@@ -63,7 +63,7 @@ export function businessTodayScreen(
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
   sections: readonly TodayHeadingSection[],
   stayEditorHomes: StayHomeCore[] | null,
-  refreshSeconds: number,
+  staleAt: string,
   { released, category, categoryLinks, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; taskControls?: TaskAgendaControls; tasksUrl?: string },
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
@@ -164,7 +164,9 @@ export function businessTodayScreen(
     read_ahead: [...new Set(data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []))].slice(0, 3),
     layout: taskControls ? tasksAgendaLayout(styles, locale, taskControls, content, released)
       : { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
-    refresh_interval_seconds: refreshSeconds, sheet,
+    stale_at: staleAt, sheet,
+    // Installed brownfield builds require this field in their pinned decoder.
+    ...(released ? { refresh_interval_seconds: 60 } : {}),
   }
 }
 
@@ -372,7 +374,7 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
 }
 
 /** Upcoming and Today use the same controls as the workspace, with personal visit cards. */
-export function personalTodayScreen(range: 'today' | 'upcoming', locale: string, cards: TodayCard[], items: AgendaItem[]) {
+export function personalTodayScreen(range: 'today' | 'upcoming', locale: string, cards: TodayCard[], items: AgendaItem[], staleAt: string, released: boolean) {
   const p = dashboardPresentation
   const styles = agendaStyles()
   styles.personal_list = { fill_width: true, max_width: 640, gap: p.gap }
@@ -403,6 +405,7 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
   ])
   return {
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
-    layout: { header, body, styles }, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS,
+    layout: { header, body, styles }, stale_at: staleAt,
+    ...(released ? { refresh_interval_seconds: 60 } : {}),
   }
 }

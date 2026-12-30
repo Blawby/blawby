@@ -1,7 +1,7 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DocumentReadAddress, useMessage, Said } from './catalog/ink'
-import { type Pressable, type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
+import { type Pressable, type ScrollView, ActivityIndicator, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
 import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
@@ -207,20 +207,20 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const unsubscribe = subscribeRefresh(() => void signalled())
     return () => { subscribed = false; unsubscribe() }
   }, [subscribeRefresh, refresh])
-  // A visit stays mounted behind the next route. Keep its cadence and catch up once on return.
-  const onInterval = useEffectEvent(() => {
+  // A covered visit refreshes when it comes back into view.
+  const onDeadline = useEffectEvent(() => {
     if (covered) due.current = path
-    else if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh()
+    else void refresh()
   })
   useEffect(() => {
     if (!covered && due.current === path) void refresh()
   }, [covered, path, refresh])
   useEffect(() => {
-    const interval = document?.screen.refresh_interval_seconds
-    if (!interval) return
-    const timer = setInterval(() => onInterval(), interval * 1000)
-    return () => clearInterval(timer)
-  }, [document?.screen.refresh_interval_seconds, path])
+    const staleAt = document?.screen.stale_at
+    if (!staleAt) return
+    const timer = setTimeout(() => onDeadline(), Math.max(0, Date.parse(staleAt) - Date.now()))
+    return () => clearTimeout(timer)
+  }, [document?.screen.stale_at, path])
   const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])

@@ -909,7 +909,7 @@ const catalogScreenSchema = z.object({
    * Rows only a provider can answer, read after the screen paints from this one request: its rows replace the painted rows of the same id and the
    * rest join their groups, with the group labels it names. `loading_label` is said while it reads; a failure is said with its reason and read again when tapped.
    */
-  refresh_interval_seconds: z.optional(z.int().check(z.positive())),
+  stale_at: z.optional(z.iso.datetime()),
   rows_from: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), loading_label: z.string() })),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout } from 'node:timers/promises'
 import { Miniflare } from 'miniflare'
+import type { DomainEvent } from '../../server/events.ts'
 import { createReservationWebhook, type ReservationWebhookDelivery } from '../../server/domain/reservation-webhooks.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -35,9 +36,10 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
         NUXT_PUBLIC_SITE_URL: { type: 'text', value: 'http://localhost:3000' },
         NUXT_PUBLIC_APP_NAME: { type: 'text', value: 'Blawby' },
         DB: { type: 'd1' },
+        EVENTS: { type: 'queue', name: 'events-e2e' },
         RESERVATION_WEBHOOKS: { type: 'queue', name: 'webhooks-e2e' },
       },
-      triggers: [{ type: 'queue', name: 'webhooks-e2e', maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 2, retryDelay: 0 }],
+      triggers: [{ type: 'queue', name: 'events-e2e', maxBatchTimeout: 0 }, { type: 'queue', name: 'webhooks-e2e', maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 2, retryDelay: 0 }],
     },
     dev: { outboundService: { type: 'fetcher', handler: async request => {
       const url = new URL(request.url)
@@ -79,8 +81,9 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
       db.prepare("UPDATE bookings SET starts_at = '2099-12-21', version = 2 WHERE id = 'alpha-booking'"),
       db.prepare("UPDATE bookings SET status = 'cancelled', version = 3 WHERE id = 'alpha-booking'"),
     ])
-    const worker = await runtime.getWorker()
-    await worker.scheduled({ cron: '* * * * *' })
+    const events = await runtime.getQueueProducer<DomainEvent>('EVENTS')
+    await events.send({ type: 'calendar.changed', organization_id: 'alpha', booking_id: 'alpha-booking' })
+    await events.send({ type: 'calendar.changed', organization_id: 'bravo', booking_id: 'bravo-booking' })
     const limit = Date.now() + 25_000
     while (received.length < 5 && Date.now() < limit) await setTimeout(100)
     assert.equal(received.length, 5)
@@ -106,7 +109,7 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
     assert.deepEqual(updates[0], updates[1])
     const queue = await runtime.getQueueProducer<ReservationWebhookDelivery>('RESERVATION_WEBHOOKS')
     await queue.send({ type: 'reservation.webhook', activity_id: updates[0].event_id, endpoint_id: bravo.id })
-    await worker.scheduled({ cron: '* * * * *' })
+    await events.send({ type: 'calendar.changed', organization_id: 'alpha', booking_id: 'alpha-booking' })
     await setTimeout(500)
     assert.equal(received.length, 5)
   } finally {

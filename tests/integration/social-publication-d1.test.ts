@@ -1,3 +1,4 @@
+import { runScheduledPublications } from '../../server/domain/scheduled-publications.ts'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
@@ -415,7 +416,7 @@ test('publication: one result and one external post per target; a failure is the
     assert.equal(attempts.results.length, 2)
     assert.deepEqual(attempts.results.map(row => row.actor_user_id).sort(), ['owner', 'publisher'])
 
-    // The publishing call's connection dropped before Facebook answered: failed with that answer, and the post can be edited; publishing again publishes.
+    // The publishing call's connection dropped. Local edits are allowed and a repeat returns the recorded failure.
     const fourth = await create('key-4', { body: 'Lost feed', media: [{ asset_id: 'a2', slot: 'cover' }] })
     meta.fault('dropped', request => request.path.endsWith(`${PAGE}/feed`))
     const lost = await publishPost(env, 'org-a', fourth.post.id, { expectedUpdatedAt: fourth.post.updated_at, targets: [targets.facebook()] }, 'owner')
@@ -432,8 +433,10 @@ test('publication: one result and one external post per target; a failure is the
     const editedLost = await updatePost(db, cardless, 'org-a', fourth.post.id, { changes: { body: 'Edited' }, expectedUpdatedAt: pinned.updated_at }, 'owner')
     assert.equal(editedLost!.body, 'Edited')
     assert.equal((await mcp('list_posts', {})).posts?.find(post => post.id === pinned.id)?.body, 'Edited')
-    assert.equal((await publishPost(env, 'org-a', fourth.post.id, { expectedUpdatedAt: editedLost!.updated_at, targets: [targets.facebook()] }, 'owner')).outcomes[0]!.status, 'published')
-    await publishedOnMeta(fourth.post.id, 'facebook')
+    const sendsBeforeReplay = meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length
+    const repeatedLost = await publishPost(env, 'org-a', fourth.post.id, { expectedUpdatedAt: editedLost!.updated_at, targets: [targets.facebook()] }, 'owner')
+    assert.equal(repeatedLost.outcomes[0]!.code, 'provider_unreachable')
+    assert.equal(meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length, sendsBeforeReplay)
 
     // The publishing call took effect but its answer was lost: failed until reconciliation is told the post it became, which it reads on the Page.
     const fifth = await create('key-5', { body: 'Answer lost' })
@@ -444,20 +447,31 @@ test('publication: one result and one external post per target; a failure is the
       meta.fbPosts.set(createdId, { published: true, message: request.body.message, link: request.body.link, attached: [] })
       return true
     })
-    const answerLost = await publishPost(env, 'org-a', fifth.post.id, { expectedUpdatedAt: fifth.post.updated_at, targets: [targets.facebook()] }, 'owner')
-    assert.deepEqual([answerLost.outcomes[0]!.status, answerLost.outcomes[0]!.code], ['failed', 'provider_unreachable'])
+    const exact = Date.now() + 60_000
+    await publishPost(env, 'org-a', fifth.post.id, {
+      expectedUpdatedAt: fifth.post.updated_at, targets: [targets.facebook()], published_at: new Date(exact).toISOString(),
+    }, 'owner')
+    const sendsBeforeAlarm = meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length
+    assert.equal(await runScheduledPublications(env, 'org-a', exact - 1), exact)
+    assert.equal(meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length, sendsBeforeAlarm)
+    assert.equal(await runScheduledPublications(env, 'org-a', exact), null)
+    assert.equal(await runScheduledPublications(env, 'org-a', exact), null)
+    assert.equal(meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length, sendsBeforeAlarm + 1)
+    const failure = (await getPost(db, env, 'org-a', fifth.post.id))!.publication_schedule
+    assert.deepEqual([failure?.status, failure?.outcomes?.[0]?.code], ['failed', 'provider_unreachable'])
+    assert.match((await db.prepare("SELECT notes FROM tasks WHERE organization_id = 'org-a' AND status = 'open'").first<string>('notes'))!, /Network connection lost/)
     const fifthPublication = (await getPost(db, env, 'org-a', fifth.post.id))!.publications[0]!
     assert.equal((await reconcilePostPublication(env, 'org-a', fifthPublication.id, createdId)).state, 'published')
     await publishedOnMeta(fifth.post.id, 'facebook')
 
-    // Meta answering media_publish "not ready" (9007/2207027) on a FINISHED container is waited out by the same call.
-    meta.publishNotReady = 2
+    // Meta's refusal after a FINISHED container is visible after one publish call.
+    meta.publishNotReady = 1
     const notReadyYet = await create('key-not-ready', { media: [{ asset_id: 'a1', slot: 'cover' }] })
     const publishesBeforeWait = meta.sent(request => request.path.endsWith('media_publish')).length
-    assert.equal((await publishPost(env, 'org-a', notReadyYet.post.id, { expectedUpdatedAt: notReadyYet.post.updated_at, targets: [targets.instagram()] }, 'owner')).outcomes[0]!.status, 'published')
-    assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 3)
-    assert.equal(meta.publishNotReady, 0)
-    await publishedOnMeta(notReadyYet.post.id, 'instagram')
+    const notReady = await publishPost(env, 'org-a', notReadyYet.post.id, { expectedUpdatedAt: notReadyYet.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(notReady.outcomes[0]!.code, 'provider_rejected')
+    assert.match(notReady.outcomes[0]!.message!, /Media ID is not available/)
+    assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 1)
 
     // Instagram refusing media_publish is a failed publication with Meta's reason; the next call prepares new containers and publishes.
     const refusedContainer = await create('key-refused-publish', { media: [{ asset_id: 'a1', slot: 'cover' }] })
@@ -495,6 +509,26 @@ test('publication: one result and one external post per target; a failure is the
     assert.equal(await db.prepare("SELECT count(*) FROM post_publications WHERE post_id IS NULL AND provider_post_id IS NOT NULL").first('count(*)'), 1)
     // Deleted keys answer gone.
     await assert.rejects(create('key-race', { media: [{ asset_id: 'a1', slot: 'cover' }] }), /deleted/)
+    const carousel = await create('scheduled-carousel', { body: 'Carousel at a set time',
+      media: [{ asset_id: 'a1', slot: 'cover' }, { asset_id: 'a2', slot: 'gallery' }] })
+    const at = Date.now() + 20 * 60_000
+    const publishedAt = new Date(at).toISOString()
+    await publishPost(env, 'org-a', carousel.post.id, { expectedUpdatedAt: carousel.post.updated_at,
+      targets: [targets.website, targets.instagram()], published_at: publishedAt }, 'owner')
+    const beforeCarousel = meta.igMedia.size
+    assert.equal(await runScheduledPublications(env, 'org-a', at - 600_001), at - 600_000)
+    assert.equal(await runScheduledPublications(env, 'org-a', at - 600_000), at - 300_000)
+    assert.equal(await runScheduledPublications(env, 'org-a', at - 300_000), at)
+    assert.equal(meta.igMedia.size, beforeCarousel)
+    assert.equal((await getPost(db, env, 'org-a', carousel.post.id))!.canonical_url, null)
+    assert.equal(await runScheduledPublications(env, 'org-a', at), null)
+    assert.equal(await runScheduledPublications(env, 'org-a', at), null)
+    const delivered = (await getPost(db, env, 'org-a', carousel.post.id))!
+    assert.equal(meta.igMedia.size, beforeCarousel + 1, JSON.stringify(delivered.publication_schedule))
+    assert.equal(delivered.published_at, publishedAt)
+    assert.deepEqual(delivered.publication_schedule?.outcomes?.map(outcome => [outcome.channel, outcome.status]),
+      [['organization', 'published'], ['instagram', 'published']])
+    await publishedOnMeta(carousel.post.id, 'instagram')
     assert.equal(await db.prepare('PRAGMA foreign_key_check').all().then(result => result.results.length), 0)
   } finally {
     restore()

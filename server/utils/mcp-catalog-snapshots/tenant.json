@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a2ce4205c073618cd6c94e0024b9d3b26c04341bef6856ba607f0eec04e3c64f",
-  "documentationFingerprint": "sha256:c8914138102f42e8a89f335a231f0b83d05353bfc8d93157e6bc5fc83e2ea186",
+  "fingerprint": "sha256:29a8cbb607c39991773d2ce24683968a04836f11e59cef869625fc7363629c33",
+  "documentationFingerprint": "sha256:6d1ae2aed03b5f1e70cd7417cb620de282237f24d6cba6757eb6d5d46da78571",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -1802,6 +1802,74 @@
       "uiResourceUri": null
     },
     {
+      "name": "cancel_scheduled_publication",
+      "title": "Cancel scheduled publication",
+      "description": "Cancel a scheduled article or post before it publishes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "const": "cancelled"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "updated_at",
+          "status"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Cancel scheduled publication"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "posts",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "complete_task",
       "title": "Complete task",
       "description": "Mark a task done. Report what you found, with photos, in its conversation with send_message.",
@@ -2796,7 +2864,7 @@
     {
       "name": "create_blog_post",
       "title": "Create blog post",
-      "description": "Create a draft blog or documentation article. It needs a category before it can be published. In Markdown, link dashboard settings as /dashboard/app/<path>, such as /dashboard/app/products.",
+      "description": "Create a draft or schedule a blog or documentation article. It needs a category before it can be published. In Markdown, link dashboard settings as /dashboard/app/<path>, such as /dashboard/app/products.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -4354,6 +4422,13 @@
             "minLength": 1,
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
+          },
+          "published_at": {
+            "description": "ISO 8601 date and time with an offset. A future time schedules the article. Publication dates order articles within the same sort_order.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "seo_keywords": {
             "description": "Omit to keep; null clears.",
@@ -8674,6 +8749,133 @@
                   "null"
                 ]
               },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "published": {
                 "type": "boolean"
               },
@@ -8704,7 +8906,8 @@
               "status": {
                 "enum": [
                   "draft",
-                  "published"
+                  "published",
+                  "scheduled"
                 ],
                 "type": "string"
               },
@@ -8764,7 +8967,7 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create blog post"
       },
@@ -11158,6 +11361,133 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "publications": {
@@ -36150,6 +36480,133 @@
                   "null"
                 ]
               },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "published": {
                 "type": "boolean"
               },
@@ -36180,7 +36637,8 @@
               "status": {
                 "enum": [
                   "draft",
-                  "published"
+                  "published",
+                  "scheduled"
                 ],
                 "type": "string"
               },
@@ -42973,6 +43431,133 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "publications": {
@@ -63254,7 +63839,8 @@
           "status": {
             "enum": [
               "draft",
-              "published"
+              "published",
+              "scheduled"
             ],
             "type": "string"
           }
@@ -63424,6 +64010,133 @@
                     "null"
                   ]
                 },
+                "publication_schedule": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "outcomes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "channel": {
+                                "enum": [
+                                  "organization",
+                                  "facebook",
+                                  "instagram",
+                                  "discord"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "public_url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "publication_id": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "published",
+                                  "already_published",
+                                  "failed",
+                                  "skipped"
+                                ],
+                                "type": "string"
+                              },
+                              "target_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "channel",
+                              "target_id",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "published_at": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "scheduled",
+                            "published",
+                            "failed",
+                            "cancelled"
+                          ],
+                          "type": "string"
+                        },
+                        "targets": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "description": "The organization's website.",
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "organization"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "channel"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "facebook",
+                                      "instagram",
+                                      "discord"
+                                    ]
+                                  },
+                                  "connection_revision": {
+                                    "description": "Returned with it.",
+                                    "type": "string"
+                                  },
+                                  "target_id": {
+                                    "description": "From get_social_connections.",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "channel",
+                                  "target_id",
+                                  "connection_revision"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "published_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "published": {
                   "type": "boolean"
                 },
@@ -63454,7 +64167,8 @@
                 "status": {
                   "enum": [
                     "draft",
-                    "published"
+                    "published",
+                    "scheduled"
                   ],
                   "type": "string"
                 },
@@ -67133,7 +67847,8 @@
           "status": {
             "enum": [
               "draft",
-              "published"
+              "published",
+              "scheduled"
             ],
             "type": "string"
           }
@@ -67308,6 +68023,133 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "publication_schedule": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "outcomes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "channel": {
+                                "enum": [
+                                  "organization",
+                                  "facebook",
+                                  "instagram",
+                                  "discord"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "public_url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "publication_id": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "published",
+                                  "already_published",
+                                  "failed",
+                                  "skipped"
+                                ],
+                                "type": "string"
+                              },
+                              "target_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "channel",
+                              "target_id",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "published_at": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "scheduled",
+                            "published",
+                            "failed",
+                            "cancelled"
+                          ],
+                          "type": "string"
+                        },
+                        "targets": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "description": "The organization's website.",
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "organization"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "channel"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "facebook",
+                                      "instagram",
+                                      "discord"
+                                    ]
+                                  },
+                                  "connection_revision": {
+                                    "description": "Returned with it.",
+                                    "type": "string"
+                                  },
+                                  "target_id": {
+                                    "description": "From get_social_connections.",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "channel",
+                                  "target_id",
+                                  "connection_revision"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "published_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "publications": {
@@ -69019,6 +69861,201 @@
       ],
       "domain": "guest_messaging",
       "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_scheduled_publications",
+      "title": "List scheduled publications",
+      "description": "List scheduled articles and posts with their dates, destinations and revisions.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "publications": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "article",
+                    "social_post"
+                  ],
+                  "type": "string"
+                },
+                "outcomes": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "channel": {
+                        "enum": [
+                          "organization",
+                          "facebook",
+                          "instagram",
+                          "discord"
+                        ],
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "public_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "publication_id": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "published",
+                          "already_published",
+                          "failed",
+                          "skipped"
+                        ],
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "channel",
+                      "target_id",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "published_at": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "scheduled",
+                    "published",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                "targets": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "The organization's website.",
+                        "properties": {
+                          "channel": {
+                            "enum": [
+                              "organization"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "channel"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "channel": {
+                            "enum": [
+                              "facebook",
+                              "instagram",
+                              "discord"
+                            ]
+                          },
+                          "connection_revision": {
+                            "description": "Returned with it.",
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "From get_social_connections.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "channel",
+                          "target_id",
+                          "connection_revision"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "published_at",
+                "id",
+                "kind",
+                "title",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "publications"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List scheduled publications"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "posts",
+      "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null
@@ -71915,7 +72952,7 @@
     {
       "name": "publish_post",
       "title": "Publish post",
-      "description": "Publish a post to the website, Facebook, Instagram or Discord, with one result per destination. After provider_unreachable, look for the post there and use reconcile_post_publication before trying again.",
+      "description": "Publish or schedule a post to the website, Facebook, Instagram or Discord. Set published_at to schedule it or change its schedule. After provider_unreachable, use reconcile_post_publication with the ID of the matching post on its destination.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -71926,6 +72963,11 @@
             "type": "string"
           },
           "post_id": {
+            "type": "string"
+          },
+          "published_at": {
+            "description": "A future instant. Omit to publish now.",
+            "format": "date-time",
             "type": "string"
           },
           "targets": {
@@ -71997,7 +73039,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "ok": {
-            "description": "True only when every requested target is published or already published.",
+            "description": "True when a schedule is saved or every requested destination is published.",
             "type": "boolean"
           },
           "outcomes": {
@@ -72052,6 +73094,126 @@
           },
           "post_id": {
             "type": "string"
+          },
+          "publication_schedule": {
+            "additionalProperties": false,
+            "properties": {
+              "outcomes": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "channel": {
+                      "enum": [
+                        "organization",
+                        "facebook",
+                        "instagram",
+                        "discord"
+                      ],
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "public_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "publication_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "published",
+                        "already_published",
+                        "failed",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "target_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "target_id",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "published_at": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "scheduled",
+                  "published",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "targets": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "The organization's website.",
+                      "properties": {
+                        "channel": {
+                          "enum": [
+                            "organization"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "channel"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "channel": {
+                          "enum": [
+                            "facebook",
+                            "instagram",
+                            "discord"
+                          ]
+                        },
+                        "connection_revision": {
+                          "description": "Returned with it.",
+                          "type": "string"
+                        },
+                        "target_id": {
+                          "description": "From get_social_connections.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "channel",
+                        "target_id",
+                        "connection_revision"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "status",
+              "published_at"
+            ],
+            "type": "object"
           },
           "updated_at": {
             "type": "string"
@@ -94286,7 +95448,7 @@
     {
       "name": "update_blog_post",
       "title": "Update blog post",
-      "description": "Edit, publish or place an article. blocks replaces the whole body; blocks and status need the latest updated_at. A published article changes at once; publishing emails nobody and posts nothing to social media.",
+      "description": "Edit, publish, schedule or place an article. blocks replaces the whole body; blocks and status need the latest updated_at. A published article changes at once; publishing emails nobody and posts nothing to social media.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -95070,6 +96232,11 @@
           {
             "required": [
               "cover_asset_id"
+            ]
+          },
+          {
+            "required": [
+              "published_at"
             ]
           },
           {
@@ -95930,6 +97097,13 @@
           "post_id": {
             "description": "Post id or slug.",
             "type": "string"
+          },
+          "published_at": {
+            "description": "ISO 8601 date and time with an offset. A future time schedules the article. Publication dates order articles within the same sort_order.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "seo_keywords": {
             "description": "Omit to keep; null clears.",
@@ -100265,6 +101439,133 @@
                   "null"
                 ]
               },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "published": {
                 "type": "boolean"
               },
@@ -100295,7 +101596,8 @@
               "status": {
                 "enum": [
                   "draft",
-                  "published"
+                  "published",
+                  "scheduled"
                 ],
                 "type": "string"
               },
@@ -108219,6 +109521,133 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "publications": {
@@ -123717,9 +125146,9 @@
         "text": "Call create_post with a new idempotency_key and this body: <body> If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery. Publish only to: <destinations>. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere. Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination. Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; failed with the provider's reason; or skipped."
       },
       "toolContracts": {
-        "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
+        "create_post": "sha256:ff4bd4322d3f79d8fb38fc59721294b4888405b0d61c95988789f8073de3e16b",
         "get_social_connections": "sha256:7c0c99cd872a7e5868d32ffa473f0360a3de1cb14b3c4929b08032d35f0edc6e",
-        "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e"
+        "publish_post": "sha256:c1e89fda5d5b36a70fc6a029961992f10fda5c0bf22b1481b9b00f496694be67"
       }
     },
     {
@@ -123800,7 +125229,7 @@
       },
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
-        "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
+        "get_post": "sha256:f116400d1cedee5b4722b9af4a684244ff26ebff66fbffd52930864cad7a388f",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
@@ -123879,7 +125308,7 @@
         "text": "Use get_workspace_context and get_organization_analytics (conversion/booking-conversion and conversion/sources) to read recent visits and the bookings they led to. Use list_products, get_product and list_product_booking_sessions for bookable offerings and availability, and list_conversations plus get_conversation for current guest demand. Recommend the most useful action supported by those records. Use send_message, update_product or create_post and publish_post for the action the user requests, then read back its actual outcome and report any incomplete delivery or dashboard handoff."
       },
       "toolContracts": {
-        "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
+        "create_post": "sha256:ff4bd4322d3f79d8fb38fc59721294b4888405b0d61c95988789f8073de3e16b",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
@@ -123887,7 +125316,7 @@
         "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
+        "publish_post": "sha256:c1e89fda5d5b36a70fc6a029961992f10fda5c0bf22b1481b9b00f496694be67",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
         "update_product": "sha256:d7e686e2469847bcb4fadf3e12aaa0a77576f87e8393d11785208e6b3360b8fe"
       }

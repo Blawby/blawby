@@ -178,7 +178,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('blog', 'organization-blog', 'blog', { index: true, blank: true, take: ['?filter', '?cursor'] }),
   content('blog/:post_id', 'blog-article', 'article', { preview: true, index: true, meta: { dashboardFrame: true }, take: ['post_id', '?collection'] }),
   // An article's settings, each its own screen under the article, as the Vue editor's settings menu.
-  ...['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords'].map(setting =>
+  ...['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords', 'published-at'].map(setting =>
     content(`blog/:post_id/${setting}`, `blog-article-${setting}`, 'article', { aside: true, take: ['post_id', '?from'], with: { article_field: setting } })),
   content('blog/categories', 'organization-blog-categories', 'categories', { index: true, take: ['?collection'] }),
   content('blog/categories/:category_id', 'organization-blog-category', 'category', { take: ['category_id', '?collection'] }),
@@ -195,7 +195,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('pages/:page_id/sections/:block_id', 'organization-page-section', 'section', { index: true, preview: true, take: ['page_id', 'block_id', '?type', '?after', '?before', '?insert'] }),
   content('pages/:page_id/sections/:block_id/:collection/:record_index', 'organization-page-record', 'record', { take: ['page_id', 'block_id', 'collection', 'record_index'] }),
   content('posts', 'organization-posts', 'posts', { index: true, take: ['?location_id', '?status', '?cursor'] }),
-  content('posts/:post_id', 'post-editor', 'post', { preview: true, take: ['post_id', '?location_id', '?publish_failure'] }),
+  content('posts/:post_id/schedule', 'post-schedule', 'post', { take: ['post_id'], with: { schedule: 'true' } }),
+  content('posts/:post_id', 'post-editor', 'post', { preview: true, index: true, take: ['post_id', '?location_id', '?publish_failure'] }),
   website('preferences', 'organization-preferences', { index: true, blank: true }),
   website('preferences/currency', 'organization-currency'),
   website('preferences/domains', 'organization-domains', { index: true }),

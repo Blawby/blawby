@@ -131,12 +131,12 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     }
   }, [subscribeRefresh, refresh, reload, visit])
   useEffect(() => { setFailure(undefined) }, [endpoint])
-  const refreshSeconds = raw?.refresh_interval_seconds ?? raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
+  const staleAt = raw?.stale_at
   useEffect(() => {
-    if (!refreshSeconds) return
-    const timer = setInterval(() => void reload(), refreshSeconds * 1000)
-    return () => clearInterval(timer)
-  }, [refreshSeconds, reload])
+    if (!staleAt) return
+    const timer = setTimeout(() => void reload(), Math.max(0, Date.parse(staleAt) - Date.now()))
+    return () => clearTimeout(timer)
+  }, [staleAt, reload])
 
   return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, saveAndRead, left, edit }
 }

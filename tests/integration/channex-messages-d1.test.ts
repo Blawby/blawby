@@ -832,7 +832,7 @@ test('Airbnb guest reviews claim a stay before sending and record only a confirm
     const agenda = await today()
     const layout = agenda.document?.screen.layout.body.children
     assert.deepEqual(layout?.filter(node => node.role === 'heading').map(node => [node.id, node.text]), [['today-title', 'Overdue'], ['today-section:listing_issue', 'You have 1 listing issue'], ['today-section:follow_up', 'You have 2 follow-ups']])
-    assert.equal(agenda.document?.screen.refresh_interval_seconds, 10)
+    assert.equal(agenda.document?.screen.stale_at, '2027-01-05T17:00:10.000Z')
     assert.deepEqual((await reviewCards()).map(card => [card.id, card.when, card.headline, card.line, card.action, card.to]), [
       [`guest-review:${soon.id}`, '1 day left', 'Earlier checked out', 'Cabin', { title: 'Leave Earlier Guest a review', detail: '', icon: 'i-lucide-star' }, `/dashboard/org/bookings/${soon.id}/guest-review?back=%2Fdashboard%2Forg`],
       [`guest-review:${stay.id}`, '12 days left', 'Actual checked out', 'Cabin', { title: 'Leave Actual Guest a review', detail: '', icon: 'i-lucide-star' }, `/dashboard/org/bookings/${stay.id}/guest-review?back=%2Fdashboard%2Forg`],

@@ -1,3 +1,5 @@
+import { scheduledPublicationSql } from '~/server/domain/scheduled-publications'
+import { enqueueReservationWebhooks } from '~/server/domain/reservation-webhooks'
 import { execute, queryAllPages, queryFirst } from '~/server/db'
 import { publishAirbnbSync, publishEvent, type DomainEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -30,6 +32,12 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       FROM bookings b JOIN organization o ON o.id = b.organization_id
       WHERE ${automaticReviewRequestsSql('o')} AND b.channel = 'direct' AND b.status = 'confirmed' AND length(b.ends_at) > 10 AND b.ends_at > ?
       UNION ALL SELECT organization_id, 'checkout' FROM checkout_businesses
+      UNION ALL SELECT DISTINCT organization_id, 'publications' FROM content_documents WHERE ${scheduledPublicationSql}
+      UNION ALL SELECT DISTINCT organization_id, 'outbox' FROM scheduled_guest_messages WHERE status = 'pending'
+      UNION ALL SELECT DISTINCT organization_id, 'delivery_expiry' FROM tasks WHERE kind = 'message_delivery' AND status = 'open'
+      UNION ALL SELECT DISTINCT organization_id, 'rent' FROM bookings WHERE status = 'confirmed' AND owner = 'app' AND channel = 'direct'
+        AND product_session_id IS NULL AND json_type(rent_settings_json, '$.rent_schedule.last_due_on') = 'null'
+        AND json_extract(rent_settings_json, '$.rent_schedule.stopped_on') IS NULL
       UNION ALL SELECT DISTINCT organization_id, 'busy_calendars' FROM member_busy_calendars
       UNION ALL SELECT DISTINCT organization_id, 'channex_ari'
       FROM product_channel_mappings WHERE provider = 'channex' AND enabled = 1
@@ -64,6 +72,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     else if (kind === 'airbnb') await publishAirbnbSync(env, { type: 'airbnb.sync_step', organization_id, job_id })
     else await publishEvent(env, { type: 'business.wake', organization_id, kind, due_at: due })
   }
+  await enqueueReservationWebhooks(env)
 }
 
 /** Run the retention window once for its UTC day, only when it has due rows. */

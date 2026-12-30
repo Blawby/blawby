@@ -1,3 +1,4 @@
+import { publishBusinessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { bound, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
@@ -340,7 +341,7 @@ async function importReviewById(db: DbClient, env: ChannexEnv, home: ReviewHome,
   await importReviewPage(db, home, [response.data], started, result)
 }
 
-export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, propertyId: unknown, payload: unknown, now: Date) {
+export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, propertyId: unknown, payload: unknown, now: Date) {
   const ref = reviewRef.safeParse(payload)
   if (!ref.success || typeof propertyId !== 'string' || !propertyId) {
     throw reviewError(400, 'INVALID_WEBHOOK', 'The review notification needs review and property IDs', 'payload')
@@ -358,6 +359,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, pr
     throw reviewError(503, 'REVIEW_NOT_IMPORTED', 'Airbnb could not find the review.', 'payload.id')
   }
   if (result.could_not_import) throw reviewError(422, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
+  await publishBusinessInvalidation(env, home.organization_id)
   return { status: 'mirrored', review_sync: result }
 }
 
@@ -508,5 +510,6 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
       AND (guest_review_claimed_at = ? OR (guest_review_claimed_at IS NULL AND guest_review IS NULL)) RETURNING id`,
   [JSON.stringify(guest_review), new Date().toISOString(), bookingId, principal.organizationId, state.channex_review_id, state.external_booking_id, claim])
   if (!stored) throw reviewError(409, 'GUEST_REVIEW_STATE_CHANGED', 'Channex accepted the review but the submission could not be recorded')
+  await publishBusinessInvalidation(principal.env, principal.organizationId)
   return { booking_id: bookingId, guest_review }
 }

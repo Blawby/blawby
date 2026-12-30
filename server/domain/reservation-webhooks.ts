@@ -1,6 +1,6 @@
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto'
 import { HTTPError } from 'nitro'
-import { queryAll, queryFirst, rawClient, type DbClient } from '~/server/db'
+import { execute, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { isRecord } from '~/server/utils/type-guards'
 
@@ -60,29 +60,29 @@ export async function disableReservationWebhook(db: DbClient, organizationId: st
 
 type CapturedEvent = { id: string; endpoint_ids: string }
 
-export async function enqueueReservationWebhooks(env: Pick<CloudflareEnv, 'DB' | 'RESERVATION_WEBHOOKS'>): Promise<number> {
-  const queue = env.RESERVATION_WEBHOOKS
-  if (!queue) throw new Error('RESERVATION_WEBHOOKS queue is not bound')
-  const events = await queryAll<CapturedEvent>(env.DB, `
+export async function enqueueReservationWebhooks(env: Pick<CloudflareEnv, 'DB' | 'RESERVATION_WEBHOOKS'>, organizationId?: string): Promise<number> {
+  const events = await queryAllPages<CapturedEvent>(env.DB, `
     SELECT id, json_extract(payload_json, '$.endpoint_ids') AS endpoint_ids
     FROM activity_entries
     WHERE webhook_enqueued_at IS NULL
       AND event_name IN ('reservation.created', 'reservation.updated', 'reservation.cancelled')
       AND json_type(payload_json, '$.endpoint_ids') = 'array'
-    ORDER BY created_at, id LIMIT 100
-  `)
+      ${organizationId !== undefined ? 'AND organization_id = ?' : ''}
+    ORDER BY created_at, id
+  `, organizationId === undefined ? [] : [organizationId])
+  if (!events.length) return 0
+  const queue = env.RESERVATION_WEBHOOKS
+  if (!queue) throw new Error('RESERVATION_WEBHOOKS queue is not bound')
   const messages = events.flatMap(event => (JSON.parse(event.endpoint_ids) as string[]).map(endpoint_id => ({
     body: { type: 'reservation.webhook' as const, activity_id: event.id, endpoint_id },
   })))
   for (let offset = 0; offset < messages.length; offset += 100) {
     await queue.sendBatch(messages.slice(offset, offset + 100))
   }
-  if (events.length) {
-    await rawClient(env.DB).prepare(`
+  await execute(env.DB, `
       UPDATE activity_entries SET webhook_enqueued_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id IN (SELECT value FROM json_each(?)) AND webhook_enqueued_at IS NULL
-    `).bind(JSON.stringify(events.map(event => event.id))).run()
-  }
+  `, [JSON.stringify(events.map(event => event.id))])
   return messages.length
 }
 

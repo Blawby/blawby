@@ -19,7 +19,7 @@ export const publicationInstructions = {
   not_published: 'try_again',
   provider_processing_failed: 'post_replace_media',
   provider_rejected: 'post_check_content',
-  provider_unreachable: 'try_again',
+  provider_unreachable: 'refresh_status',
   rate_limited: 'post_try_later',
   removed: 'new_post',
   stale_revision: 'post_refresh',

@@ -8,7 +8,7 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, execute, executeBatch, mergeStatements, tableColumnsSql, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, d1JsonValue, execute, executeBatch, mergeStatements, tableColumnsSql, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { tasks } from '~/server/db/schema'
 import { guestFirstNameSql, searchFieldsMatchSql } from '~/server/domain/search'
 import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBookingDetailsSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
@@ -316,12 +316,13 @@ export async function executeTurnoverBatch(db: DbClient, queries: TurnoverBatchQ
   try {
     return await executeBatch(db, queries, options)
   } catch (error) {
-    if (!(error instanceof Error) || !error.message.includes('TURNOVER_ARRIVAL_CHANGED')) throw error
-    return executeBatch(db, await Promise.all(queries.map(query => query.refreshTurnoverDeadline?.() ?? query)), options)
+    if (!(error instanceof Error) || !error.message.includes('TURNOVER_ARRIVAL_CHANGED')) throw turnoverClockWriteError(error)
+    const refreshed = await Promise.all(queries.map(query => query.refreshTurnoverDeadline?.() ?? query))
+    return executeBatch(db, refreshed, options).catch(cause => { throw turnoverClockWriteError(cause) })
   }
 }
 
-function turnoverTimes(home: TurnoverHome, day: string, boundary: 'check_in_time' | 'check_out_time') {
+function turnoverTimes(home: Pick<TurnoverHome, 'check_in_time' | 'check_out_time' | 'timezone'>, day: string, boundary: 'check_in_time' | 'check_out_time') {
   const clock = home[boundary]
   return clock === null ? null : localDateTimeToInstant(day, clock, home.timezone, 'compatible').toISOString()
 }
@@ -392,12 +393,86 @@ function turnoverArrivalSql(task: string, projection: string, latest: string, de
 }
 
 // Task edits record the before and after values in the same batch as the task.
-const manualTurnoverDeadlineSql = (task: string) => `EXISTS (
+const manualTurnoverClockSql = (task: string, field: 'due_at' | 'starts_at' = 'due_at') => `EXISTS (
   SELECT 1 FROM activity_entries a WHERE a.organization_id = ${task}.organization_id AND a.created_at >= ${task}.created_at
     AND a.event_name IN ('task.updated', 'task.assigned') AND json_extract(a.payload_json, '$.entityType') = 'task'
     AND json_extract(a.payload_json, '$.entityId') = ${task}.id
-    AND json_extract(a.payload_json, '$.beforeState.due_at') IS NOT json_extract(a.payload_json, '$.afterState.due_at')
+    AND json_extract(a.payload_json, '$.beforeState.${field}') IS NOT json_extract(a.payload_json, '$.afterState.${field}')
 )`
+
+export interface TurnoverProductClock { productId: string; checkIn?: string | null; checkOut?: string | null; homeName?: string }
+type TurnoverClockChange = TurnoverProductClock | { locationId: string; timezone: string; productClock?: TurnoverProductClock }
+
+type TurnoverClockRow = Pick<TaskRow, 'id' | 'organization_id' | 'kind' | 'subject_type' | 'subject_id' | 'dedupe_key' | 'location_id' | 'starts_at' | 'due_at' | 'timezone' | 'version'> & {
+  product_id: string; home_timezone: string; check_in_time: string | null; check_out_time: string | null
+  departure_day: string; arrival_day: string | null; home_name: string; conversation_id: string | null; ordinary: number; manual_start: number
+}
+
+/** Read the same reservation-night arrival as booking writes, then guard the schedule against edits before this batch. */
+export async function planTurnoverClockChange(db: DbClient, organizationId: string, change: TurnoverClockChange, now: string) {
+  const departure = turnoverDepartureSql('t')
+  const clocks = `WITH homes AS MATERIALIZED (
+    SELECT ${TURNOVER_HOME_CLOCK_COLUMNS}, COALESCE(c.internal_name, p.name) AS home_name,
+      ${latestHomeArrivalSql('c.organization_id', 'c.product_id')} AS latest_arrival
+    FROM ${TURNOVER_HOME_FROM} JOIN products p ON p.id = c.product_id AND p.organization_id = c.organization_id
+    WHERE c.organization_id = ? AND ${'productId' in change ? 'c.product_id' : 'c.location_id'} = ?
+  ) SELECT t.id, t.organization_id, t.kind, t.subject_type, t.subject_id, t.dedupe_key, t.product_id, t.location_id,
+      t.starts_at, t.due_at, t.timezone, t.version, home.timezone AS home_timezone, home.check_in_time, home.check_out_time,
+      home.home_name, ${departure} AS departure_day, ${ordinaryTurnoverSql('t')} AS ordinary,
+      ${manualTurnoverClockSql('t', 'starts_at')} AS manual_start,
+      ${turnoverArrivalSql('t', 'n.date', 'home.latest_arrival', departure)} AS arrival_day,
+      (${jobConversationSql('t', { booking: 't.subject_id',
+        user: '(SELECT userId FROM member WHERE id = t.assigned_member_id AND organizationId = t.organization_id)', requireCurrentPost: true })}) AS conversation_id
+    FROM homes home JOIN tasks t ON t.organization_id = ? AND t.product_id = home.product_id
+    WHERE t.kind = 'turnover' AND t.status = 'open' AND NOT ${manualTurnoverClockSql('t')}`
+  const params = [organizationId, 'productId' in change ? change.productId : change.locationId, organizationId]
+  const rows = await queryAll<TurnoverClockRow>(db, clocks, params)
+  const productClock = 'productId' in change ? change : change.productClock
+  const projected = rows.map(row => {
+    const product = productClock?.productId === row.product_id ? productClock : undefined
+    return {
+      ...row,
+      home_timezone: 'timezone' in change ? change.timezone : row.home_timezone,
+      home_name: product?.homeName ?? row.home_name,
+      check_in_time: product?.checkIn !== undefined ? product.checkIn : row.check_in_time,
+      check_out_time: product?.checkOut !== undefined ? product.checkOut : row.check_out_time,
+    }
+  })
+  const tasks = projected.flatMap((row, index) => {
+    const clock = { ...row, timezone: row.home_timezone }
+    const previous = rows[index]!
+    // A move-out starts when the guest moved. Only a changed checkout clock moves an automatic checkout start.
+    const checkoutClockChanged = row.home_timezone !== previous.home_timezone || row.check_out_time !== previous.check_out_time
+    const starts_at = row.ordinary && !row.manual_start && checkoutClockChanged ? turnoverTimes(clock, row.departure_day, 'check_out_time') : row.starts_at
+    const arrival = row.arrival_day === null ? null : turnoverTimes(clock, row.arrival_day, 'check_in_time')
+    const due_at = arrival !== null && starts_at !== null && arrival < starts_at ? starts_at : arrival
+    return starts_at === row.starts_at && due_at === row.due_at && clock.timezone === row.timezone
+      ? [] : [{ ...clock, starts_at, due_at }]
+  })
+  const before = d1JsonValue(projected.map(row => [row.id, row.version, row.arrival_day, row.departure_day, row.home_timezone, row.check_in_time, row.check_out_time, row.home_name, row.conversation_id]))
+  const queries: BatchQuery[] = [{
+    query: `WITH live AS MATERIALIZED (SELECT json_array(id, version, arrival_day, departure_day, home_timezone, check_in_time, check_out_time, home_name, conversation_id) AS value
+        FROM (${clocks})), prepared AS MATERIALIZED (SELECT value FROM json_each(?))
+      SELECT CASE WHEN EXISTS (SELECT value FROM live EXCEPT SELECT value FROM prepared)
+        OR EXISTS (SELECT value FROM prepared EXCEPT SELECT value FROM live)
+      THEN json_extract('{}', 'TURNOVER_CLOCK_CONFLICT') END`,
+    params: [...params, before],
+  }]
+  if (tasks.length) queries.push({
+    query: `UPDATE tasks SET starts_at = changed.value ->> 'starts_at', due_at = changed.value ->> 'due_at',
+      timezone = changed.value ->> 'timezone', version = version + 1, updated_at = ?
+      FROM json_each(?) changed WHERE tasks.organization_id = ? AND tasks.id = changed.value ->> 'id'
+      RETURNING id AS changed_task_id`,
+    params: [now, d1JsonValue(tasks.map(({ id, starts_at, due_at, timezone }) => ({ id, starts_at, due_at, timezone }))), organizationId],
+  })
+  return { queries, tasks }
+}
+
+export function turnoverClockWriteError(error: unknown): unknown {
+  if (!(error instanceof Error) || !error.message.includes('TURNOVER_CLOCK_CONFLICT')) return error
+  return new HTTPError({ statusCode: 409, statusMessage: 'The cleaning schedule changed while you were editing. Reload the home and try again.',
+    data: { code: 'TURNOVER_CLOCK_CONFLICT' }, cause: error })
+}
 
 export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, preparedHomes?: TurnoverHomeClock[]) {
   const { organizationId, before, after, now, move_date } = input
@@ -410,7 +485,18 @@ export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, p
   const checkoutChanged = before !== null
     && (before.product_id !== after.product_id || (before.actual_check_out_date ?? before.check_out_date) !== after.check_out_date)
   const moveKey = move_date && before ? `${key}:${before.product_id}:${move_date}` : null
-  const queries: TurnoverBatchQuery[] = []
+  // A settings edit may commit after this booking prepared the home's clock.
+  // Refuse that stale booking batch before it can overwrite the new schedule.
+  const queries: TurnoverBatchQuery[] = [{
+    query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM json_each(?) prepared WHERE NOT EXISTS (
+        SELECT 1 FROM ${TURNOVER_HOME_FROM}
+        WHERE c.organization_id = ? AND c.product_id = prepared.value ->> 'product_id'
+          AND l.timezone = prepared.value ->> 'timezone'
+          AND b.check_in_time IS prepared.value ->> 'check_in_time'
+          AND b.check_out_time IS prepared.value ->> 'check_out_time'
+      )) THEN json_extract('{}', 'TURNOVER_CLOCK_CONFLICT') END`,
+    params: [d1JsonValue(homes.map(({ product_id, timezone, check_in_time, check_out_time }) => ({ product_id, timezone, check_in_time, check_out_time }))), organizationId],
+  }]
   if (after.status === 'confirmed') {
     const startsAt = turnoverTimes(afterHome, after.check_out_date, 'check_out_time')
     if (after.check_out_date >= localDateAt(new Date(now), afterHome.timezone)) {
@@ -426,8 +512,8 @@ export async function turnoverTaskQueries(db: DbClient, input: TurnoverChange, p
     if (checkoutChanged) queries.push({
       // Keep the manager's scheduled window if the new checkout is after its deadline.
       query: `UPDATE tasks SET product_id = ?, location_id = ?, timezone = ?,
-          starts_at = CASE WHEN ? > due_at AND ${manualTurnoverDeadlineSql('tasks')} THEN starts_at ELSE ? END,
-          due_at = CASE WHEN ${manualTurnoverDeadlineSql('tasks')} THEN due_at END,
+          starts_at = CASE WHEN ? > due_at AND ${manualTurnoverClockSql('tasks')} THEN starts_at ELSE ? END,
+          due_at = CASE WHEN ${manualTurnoverClockSql('tasks')} THEN due_at END,
           assigned_member_id = CASE WHEN product_id IS ? AND assigned_member_id IS NOT NULL THEN assigned_member_id ELSE ${jobAssigneeSql('organization_id', '?')} END,
           version = version + 1, updated_at = ?
         WHERE dedupe_key = ? AND status = 'open' AND (${guard.query}) RETURNING id AS changed_task_id`,
@@ -512,7 +598,7 @@ function turnoverDeadlineQuery({ organizationId, before, after, now }: TurnoverC
       END AS due_at FROM arrivals t
       WHERE (t.own_window OR EXISTS (SELECT 1 FROM changes c WHERE c.product_id = t.product_id AND c.date >= t.departure_day
         AND (t.arrival IS NULL OR (c.date, t.changed_booking) <= (t.arrival ->> 0, t.arrival ->> 1))))
-        AND NOT ${manualTurnoverDeadlineSql('t')}
+        AND NOT ${manualTurnoverClockSql('t')}
     ), windows AS (
       SELECT id, CASE WHEN due_at < starts_at THEN starts_at ELSE due_at END AS due_at FROM deadlines
     )
@@ -556,8 +642,8 @@ export function moveOutTurnoverQueries(input: { organizationId: string; stayId: 
         -- Only a home the guest slept at the night before: the nights are written earlier in the batch.
         AND EXISTS (SELECT 1 FROM stay_nights WHERE booking_id = ? AND product_id = ? AND date = date(?, '-1 day'))
       ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL,
-        starts_at = CASE WHEN excluded.starts_at > tasks.due_at AND ${manualTurnoverDeadlineSql('tasks')} THEN tasks.starts_at ELSE excluded.starts_at END,
-        due_at = CASE WHEN ${manualTurnoverDeadlineSql('tasks')} THEN tasks.due_at END,
+        starts_at = CASE WHEN excluded.starts_at > tasks.due_at AND ${manualTurnoverClockSql('tasks')} THEN tasks.starts_at ELSE excluded.starts_at END,
+        due_at = CASE WHEN ${manualTurnoverClockSql('tasks')} THEN tasks.due_at END,
         version = tasks.version + 1, updated_at = excluded.updated_at
       WHERE tasks.status = 'cancelled'
       RETURNING id AS changed_task_id`,

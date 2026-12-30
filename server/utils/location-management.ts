@@ -1,3 +1,5 @@
+import type { TurnoverProductClock } from '~/server/domain/tasks'
+import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { slugifyTitle } from '~/server/utils/post-slugs'
 import type { SlugRenamePair } from '~/server/utils/content/redirects'
@@ -434,9 +436,9 @@ type LocationUpdateRefusal = { status: number; data: Record<string, unknown> };
 type LocationVersion = { query: string; params: Array<string | undefined> };
 export type LocationUpdatePlan = LocationUpdateRefusal
   | { unchanged: true; existing: LocationRecord; version: LocationVersion; cardInputChanged: boolean }
-  | { prepared: true; existing: LocationRecord; version: LocationVersion; cardInputChanged: boolean; statements: BatchQuery[]; activation: string | undefined };
+  | { prepared: true; existing: LocationRecord; version: LocationVersion; cardInputChanged: boolean; statements: BatchQuery[]; activation: string | undefined; updatedAt: string };
 
-export async function prepareLocationUpdate(db: D1Database, organizationId: string, existing: LocationRecord, input: UpdateLocationInput, userId: string | null): Promise<LocationUpdatePlan> {
+export async function prepareLocationUpdate(db: D1Database, organizationId: string, existing: LocationRecord, input: UpdateLocationInput, userId: string | null, productClock?: TurnoverProductClock): Promise<LocationUpdatePlan> {
   const locationId = existing.id;
   let nextSlug = existing.slug;
   if (input.slug !== undefined) {
@@ -658,7 +660,18 @@ export async function prepareLocationUpdate(db: D1Database, organizationId: stri
     })));
     statements.push(...(await loadRedirects()).prepareSlugRenameRedirects({ organizationId, pairs, now }));
   }
-  return { prepared: true, existing, version, cardInputChanged, statements, activation: input.status };
+  if (normalizedTimezone !== undefined && (normalizedTimezone !== existing.timezone || productClock !== undefined)) {
+    const { turnoverClockQueries } = await import('~/server/domain/cleaner-jobs')
+    const { queries } = await turnoverClockQueries(db, organizationId, { locationId, timezone: normalizedTimezone, productClock }, now)
+    statements.push(...queries)
+  }
+  return { prepared: true, existing, version, cardInputChanged, statements, activation: input.status, updatedAt: now };
+}
+
+export async function finishLocationUpdate(db: D1Database, env: CloudflareEnv, organizationId: string, locationId: string, updatedAt: string, cardInputChanged: boolean, userId: string | null) {
+  await (await loadGuestInboxEvents()).publishBusinessInvalidation(env, organizationId);
+  if (cardInputChanged) await (await loadSocialCard()).refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId });
+  await publishLocationHomes(db, env, organizationId, locationId, updatedAt);
 }
 
 export async function updateLocation(
@@ -714,14 +727,14 @@ export async function updateLocation(
     if (!changed) return LOCATION_STALE;
     location = results![preceding.length + 2]!.results[0] as LocationRecord | undefined ?? null;
     if (!location) throw new Error('Updated location was not returned');
+    await publishChangedJobs(env, organizationId, changedTaskIds(results!));
   } catch (error) {
     const refusal = billing?.capacityRefusalOf(error);
     if (refusal) return refusal;
-    throw error;
+    const { turnoverClockWriteError } = await import('~/server/domain/tasks');
+    throw turnoverClockWriteError(error);
   }
-  await (await loadGuestInboxEvents()).publishBusinessInvalidation(env, organizationId);
-  if (cardInputChanged) await (await loadSocialCard()).refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId })
-  await publishLocationHomes(db, env, organizationId, locationId, location.updated_at);
+  await finishLocationUpdate(db, env, organizationId, locationId, plan.updatedAt, cardInputChanged, userId);
   return { status: 200, data: { success: true, location } };
 }
 

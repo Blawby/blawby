@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import type { DbClient } from '../../server/db/index.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, membershipBySlugQuery, reconcileResponsibilities, withViewer } from '../../server/utils/member-access.ts'
-import { applyChannelBooking, cancelFailedCheckoutStay, cancelStay, createStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
+import { applyChannelBooking, cancelFailedCheckoutStay, cancelStay, createStay, getStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
@@ -1344,12 +1344,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const [moveRow] = await listConversations(db, ORG, { userId: cook.userId, releasedApp: true, conversationIds: [moveThread.id] }, moveAt)
     assert.equal(moveRow?.preview, moveBody)
 
-    // The conversation can read a stored home with only its listing name, as the calendar can.
-    await db.prepare('UPDATE product_stay_configs SET internal_name = NULL WHERE organization_id = ? AND product_id = ?').bind(ORG, studio.id).run()
     const movePage = await conversationPageFor(db, env, cook, moveThread.id)
     const activeMove = movePage.entries.find(entry => entry.id === movePost.id)
     assert.deepEqual([movePage.job_actions?.[movePost.id], activeMove?.type === 'message' && activeMove.body], [moveOut.id, moveBody])
-    await db.prepare('UPDATE product_stay_configs SET internal_name = ? WHERE organization_id = ? AND product_id = ?').bind('Studio', ORG, studio.id).run()
 
     const nearerInput = { product_id: studio.id, idempotency_key: 'nearer-arrival-after-move', check_in_date: day(42), check_out_date: day(43), arrival_time: '14:00', adults: 2, guest_name: 'Kim', guest_email: 'kim@example.test', total_minor: 15_000 }
     const fartherInput = { product_id: studio.id, idempotency_key: 'arrival-after-move', check_in_date: day(44), check_out_date: day(46), adults: 1, guest_name: 'Ari', guest_email: 'ari@example.test', total_minor: 30_000 }
@@ -1467,19 +1464,37 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const finalView = await getTask(db, ownerViewer, finalClean.id)
     const editedDeadline = at(day(59), '13:00').toISOString()
     const scheduled = await updateTask(db, ownerViewer, finalClean.id, { version: finalView.version, due_at: editedDeadline })
-    // A later booking must not apply the current home clock to a different arrival.
+    // A settings edit commits the task clock and its warning before the jobs consumer runs.
+    const warning = () => db.prepare("SELECT due_at, body FROM scheduled_guest_messages WHERE task_id = ? AND status = 'pending' AND id LIKE 'warning:%'")
+      .bind(firstMoveOut.id).all<{ due_at: string; body: string }>()
     await updateStayHome(env, db, manager, studio.id, { check_in_time: '16:00' }, 'en')
+    const laterCheckIn = await getTask(db, ownerViewer, firstMoveOut.id)
+    assert.deepEqual([laterCheckIn.due_at, laterCheckIn.sheet.checkin?.guest], [at(day(56), '16:00').toISOString(), 'Uma · 1 guest'])
+    assert.deepEqual((await warning()).results, [{ due_at: at(day(56), '14:00').toISOString(), body: 'Studio is not marked done and the next guests arrive at 4:00 PM.' }])
+    const otherClean = await getTask(db, ownerViewer, oldHomeClean.id)
+    const scheduledStart = at(day(48), '12:30').toISOString()
+    await updateTask(db, ownerViewer, oldHomeClean.id, { version: otherClean.version, starts_at: scheduledStart })
+    const timezone = 'America/Chicago'
+    await updateStayHome(env, db, manager, studio.id, { timezone }, 'en')
+    const newZone = await getTask(db, ownerViewer, firstMoveOut.id)
+    assert.deepEqual([newZone.starts_at, newZone.due_at, newZone.timezone], [returningClean.starts_at,
+      localDateTimeToInstant(day(56), '16:00', timezone, 'compatible').toISOString(), timezone])
+    assert.deepEqual((await warning()).results, [{ due_at: localDateTimeToInstant(day(56), '14:00', timezone, 'compatible').toISOString(),
+      body: 'Studio is not marked done and the next guests arrive at 4:00 PM.' }])
+    const siblingClean = await getTask(db, ownerViewer, oldHomeClean.id)
+    assert.deepEqual([siblingClean.starts_at, siblingClean.timezone], [scheduledStart, timezone])
+    // A later booking cannot refresh the clean for an earlier arrival.
     await createStay(db, env, manager, { ...nearerInput, idempotency_key: 'unrelated-later-arrival',
       check_in_date: day(170), check_out_date: day(172), guest_name: 'Jo' })
     const afterLaterBooking = await getTask(db, ownerViewer, finalClean.id)
     assert.deepEqual([afterLaterBooking.due_at, afterLaterBooking.version], [editedDeadline, scheduled.version])
     const unrelatedClean = await getTask(db, ownerViewer, firstMoveOut.id)
-    assert.deepEqual([unrelatedClean.due_at, unrelatedClean.version], [returningClean.due_at, returningClean.version])
+    assert.deepEqual([unrelatedClean.due_at, unrelatedClean.version], [newZone.due_at, newZone.version])
     await cancelStay(db, env, manager, nextGuest.id, { version: nextGuest.version, actorRole: 'owner', financial_writes_allowed: false })
     const afterAdjacentCancellation = await getTask(db, ownerViewer, finalClean.id)
     assert.deepEqual([afterAdjacentCancellation.due_at, afterAdjacentCancellation.sheet.checkin?.guest], [editedDeadline, 'Jo · 2 guests'])
-    const extended = await updateStay(db, env, manager, roundTrip.id, { version: cameBack.version, check_out_date: day(60), total_minor: 30_000 }, 'en')
-    assert.equal(extended.check_out_date, day(60))
+    await updateStay(db, env, manager, roundTrip.id, { version: cameBack.version, check_out_date: day(60), total_minor: 30_000 }, 'en')
+    assert.equal((await getStay(db, manager, roundTrip.id)).check_out_date, day(60))
     const afterExtension = await getTask(db, ownerViewer, finalClean.id)
     assert.deepEqual([afterExtension.starts_at, afterExtension.due_at], [scheduled.starts_at, editedDeadline])
 

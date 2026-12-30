@@ -31,7 +31,7 @@ import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/
 import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, bookingOperationsScope, JOINED_VIEWER, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { organizationEventQuery, type OrganizationEvent } from '~/server/utils/organization-events'
-import { createLocation, updateLocation, type UpdateLocationInput } from '~/server/utils/location-management'
+import { createLocation, finishLocationUpdate, loadLocation, prepareLocationUpdate, updateLocation, type UpdateLocationInput } from '~/server/utils/location-management'
 import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
@@ -1626,17 +1626,48 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
   // The arrival guide is written in the product's batch: both save, or neither does. An import writes its guide on its own, with its edit guard.
   const withProduct = arrival !== null && !stayImport
+  const writesProduct = Object.keys(patch).length > 0 || withProduct
+  const timezoneChanged = zone !== null && zone !== home.timezone
+  const placePatch = { ...location, ...(timezoneChanged ? { timezone: zone } : {}) }
+  let combinedLocation: Extract<Awaited<ReturnType<typeof prepareLocationUpdate>>, { prepared: true }> | undefined
+  if (writesProduct && timezoneChanged) {
+    const current = await loadLocation(db as D1Database, access.organizationId, home.location_id)
+    if (!current) fail(404, 'LOCATION_NOT_FOUND', 'The home location could not be found.', 'location_id')
+    const plan = await prepareLocationUpdate(db as D1Database, access.organizationId, current, placePatch, access.actorId, {
+      productId, checkIn: stay.check_in_time, checkOut: stay.check_out_time, homeName: stay.internal_name,
+    })
+    if ('status' in plan) locationFailure(plan)
+    if ('prepared' in plan) combinedLocation = plan
+  }
   const deferred = { nights: false, settings: null as AirbnbSettingSections | null, submittedRules: pricing ? undefined : body.calendar_rules }
-  if (Object.keys(patch).length || withProduct) await updateProduct(db, { organizationId: access.organizationId, productId,
-    patch: { ...patch, updated_at: updatedAt ?? (stay.calendar_rules !== undefined ? home.updated_at : undefined) }, actor: { actorId: access.actorId }, env, deferStayNightPush: deferred, stayImport, locale,
-    ...(withProduct ? { additionalWrites: { writes: arrival.writes, request: { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } } } : {}) })
+  if (writesProduct) {
+    try {
+      await updateProduct(db, { organizationId: access.organizationId, productId,
+        patch: { ...patch, updated_at: updatedAt ?? (combinedLocation || stay.calendar_rules !== undefined ? home.updated_at : undefined) },
+        actor: { actorId: access.actorId }, env, deferStayNightPush: deferred, stayImport, locale,
+        ...(withProduct || combinedLocation ? { additionalWrites: {
+          writes: [...(withProduct ? arrival.writes : []), ...(combinedLocation?.statements ?? [])],
+          request: {
+            ...(withProduct ? { arrival_guide: Object.fromEntries([...arrival.columns, 'check_in_photo_ids'].map(column => [column, body[column]])) } : {}),
+            ...(combinedLocation ? { location: placePatch } : {}),
+          },
+          includesHomeClock: combinedLocation !== undefined,
+        } } : {}) })
+    } catch (error) {
+      if (combinedLocation && error instanceof Error && error.message.includes('LOCATION_VERSION_CONFLICT')) {
+        fail(409, 'LOCATION_VERSION_CONFLICT', 'The location changed since it was read. Reload it and try again.', 'updated_at')
+      }
+      throw error
+    }
+  }
   const touched = deferred.settings
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   // Airbnb's own non-refundable option read in by an import is not sent back either.
   const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false, non_refundable: false } : null) : touched
-  // The product's checks are the ones a valid request can still fail, so it is written first.
-  if ((zone !== null && zone !== home.timezone) || Object.keys(location).length) {
-    const moved = await updateLocation(db as D1Database, access.organizationId, home.location_id, { ...location, ...(zone !== null && zone !== home.timezone ? { timezone: zone } : {}) }, access.actorId, env)
+  if (combinedLocation) {
+    await finishLocationUpdate(db as D1Database, env, access.organizationId, home.location_id, combinedLocation.updatedAt, combinedLocation.cardInputChanged, access.actorId)
+  } else if (timezoneChanged || Object.keys(location).length) {
+    const moved = await updateLocation(db as D1Database, access.organizationId, home.location_id, placePatch, access.actorId, env)
     if (moved.status !== 200) locationFailure(moved)
   }
   if ('published' in body && body.published !== home.published) {

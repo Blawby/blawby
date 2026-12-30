@@ -624,9 +624,16 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const { task: hinge } = await createTask(db, ownerViewer, { kind: 'maintenance', title: 'Gate hinge', location_id: 'cabin-site', assigned_member_id: 'm-fixer', idempotency_key: 'hinge' })
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:00'))
     const handedOff = await updateTask(db, ownerViewer, hinge.id, { version: hinge.version, assigned_member_id: 'm-admin' })
+    // An owner in both conversations opens the task until the current assignment has a post.
+    const hingeDestination = async (time: string) => (await readToday({ slug: ORG, userId: owner.userId, range: 'today', now: at(day(5), time), document: true }))
+      .cards.find(item => item.id === `task:${hinge.id}`)?.to
+    const hingeDetail = `${repairBack}/tasks/${hinge.id}?${new URLSearchParams({ back: repairBack })}`
+    assert.equal(await hingeDestination('10:04'), hingeDetail)
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:05'))
     const handedBack = await updateTask(db, ownerViewer, hinge.id, { version: handedOff.version, assigned_member_id: 'm-fixer' })
+    assert.equal(await hingeDestination('10:09'), hingeDetail)
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:10'))
+    assert.equal(await hingeDestination('10:10'), `${conversationTo}?${new URLSearchParams({ back: repairBack })}`)
     const hingePosts = (await automatic(repairThread!.id)).map(message => message.key).filter(key => key.includes(hinge.id))
     assert.equal(hingePosts.filter(key => key.startsWith(jobKey(hinge))).length, 2, `posts: ${hingePosts.join(', ')}`)
     // Of the repairs in one conversation, the row is the open one's: AC is done and the hinge, posted since, is not.

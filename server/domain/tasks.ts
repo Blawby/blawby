@@ -1705,10 +1705,7 @@ export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFr
         CASE WHEN ${guestCard} THEN ${conversationMemberSql('r', viewer.user)} ELSE 0 END AS viewer_seated,
         CASE WHEN ${guestCard} AND b.id IS NOT NULL THEN ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)} ELSE 0 END AS viewer_can_read_booking,
         CASE WHEN x.kind IN ('maintenance', 'turnover') THEN (
-          SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.user_id = ${viewer.user} AND seat.role = 'member'
-          WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
-            AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
-          ORDER BY c.created_at DESC, c.id LIMIT 1) END AS team_conversation_id
+          ${jobConversationSql('x', { booking: 'x.booking_id', user: viewer.user, requireCurrentPost: true })}) END AS team_conversation_id
       FROM ${viewer.join ?? ''}(SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
           ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           ${taskCardNotesSql(viewer.member)} AS notes,

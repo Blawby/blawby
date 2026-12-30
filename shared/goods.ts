@@ -117,13 +117,13 @@ export interface StockState {
 /** How many can be bought now: unlimited when untracked or made to order. */
 export function purchasableQuantity(stock: StockState): number | null {
   if (!stock.inventory_tracked || stock.inventory_policy === 'continue') return null
-  return Math.max(stock.available ?? 0, 0)
+  return stock.available ?? 0
 }
 
 /** Of a quantity bought, the part sold past the stock on hand, which is made to order. */
 export function madeToOrderQuantity(stock: StockState, quantity: number): number {
   if (!stock.inventory_tracked) return 0
-  return Math.max(quantity - Math.max(stock.available ?? 0, 0), 0)
+  return Math.max(quantity - (stock.available ?? 0), 0)
 }
 
 export interface ShippingRateRule {

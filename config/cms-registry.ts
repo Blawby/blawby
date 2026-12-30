@@ -152,10 +152,9 @@ const verticalDefaultFeatures: Record<OrganizationVertical, readonly ProductFeat
 }
 
 /**
- * The kinds of offering each vertical adds, its own first: what Add offers in
- * Catalog. A law firm adds practice areas, a rental its places to stay and then
- * the extras and experiences it sells, and an agency sells nothing.
- * Presentation only: the server still creates any kind, so MCP and existing mixed catalogs stay valid.
+ * The kinds of offering each vertical sells, its own first: what Add and a product's Type offer, and the only kinds the
+ * server creates or changes a product to (`planProduct`), from the dashboard, REST and MCP alike. A law firm adds practice
+ * areas, a rental its places to stay and then the extras and experiences it sells, and an agency sells nothing.
  */
 export const VERTICAL_PRODUCT_KINDS: Record<OrganizationVertical, readonly ProductKind[]> = {
   restaurant: ['dish', 'table', 'experience', 'item'],

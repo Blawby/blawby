@@ -2764,6 +2764,7 @@
   "cms.kind_change_removes_value_1": "Xóa {value_1}, loại này không có mục đó.",
   "cms.kind_unavailable_with_bookings": "Không khả dụng khi mục này đang nhận đặt chỗ.",
   "cms.kind_unavailable_with_goods": "Không khả dụng khi mặt hàng này có tùy chọn, tồn kho hoặc thời gian giao hàng.",
+  "cms.kind_outside_vertical": "Doanh nghiệp này không cung cấp “{value_1}”.",
   "cms.remove_question": "Xóa câu hỏi",
   "cms.remove_selected_photos": "Xóa ảnh đã chọn",
   "cms.remove_signed_copy": "Xóa bản đã ký",

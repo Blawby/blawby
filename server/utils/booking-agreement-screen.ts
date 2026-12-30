@@ -38,10 +38,13 @@ const agreementEndpoints = (conversation: string) => {
   return { generate: `${base}/generate`, send: `${base}/send`, sign: `${base}/sign`, store: `${base}/store` }
 }
 
-/** The screen a signer reads and signs the document on; the business and the booking's own account open the same one. */
-export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; conversation: string; back: string; label: string }): AgreementScreen {
-  const { agreement, conversation, back, label } = input
-  const screen = { mode: 'sign' as const, intent: 'send' as const, title: label, locale, back_to: back, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation) }
+/**
+ * The screen a signer reads and signs the document on; the business and the booking's own account open the same one. It is named by the
+ * document sent, and with none sent it is the booking's agreement, never another kind's document name.
+ */
+export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; conversation: string; back: string }): AgreementScreen {
+  const { agreement, conversation, back } = input
+  const screen = { mode: 'sign' as const, intent: 'send' as const, title: agreement?.label ?? platformText(locale, 'cms.agreement'), locale, back_to: back, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation) }
   if (!agreement?.can_sign) return { ...screen, labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign') } }
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
@@ -69,9 +72,8 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   const endpoints = agreementEndpoints(conversation)
   const labelsFor = (keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, t(key, SLOTS)]))
   const agreement = record.agreement
+  if (mode === 'sign') return agreementSignScreen(locale, { agreement, conversation, back })
   const label = agreement?.label ?? agreementLabel(kind, false, locale)
-
-  if (mode === 'sign') return agreementSignScreen(locale, { agreement, conversation, back, label })
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
   if (!signers) throw new HTTPError({ statusCode: 403, message: t('this_booking_has_no_agreement_you_can_manage') })
   const day = (date: string) => formatCalendarDate(date, locale)

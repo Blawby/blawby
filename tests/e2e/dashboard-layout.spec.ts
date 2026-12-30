@@ -1566,7 +1566,8 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     expect(document.status()).toBe(200)
     const empty = 'There’s no agreement to sign for this booking.'
     const signing = agreementScreenSchema.parse(await document.json())
-    expect(signing).toMatchObject({ mode: 'sign', labels: { agreement_nothing_to_sign: empty } })
+    // With nothing sent the screen names no kind's document: a stay's is not a Rental agreement, a table's not an Event contract.
+    expect(signing).toMatchObject({ mode: 'sign', title: 'Agreement', labels: { agreement_nothing_to_sign: empty } })
     expect(signing.sign).toBeUndefined()
     const payload = JSON.parse((await trip.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent())!) as { paint: { documents: Record<string, unknown> } }
     expect(payload.paint.documents[signPath]).toEqual(signing)
@@ -2638,6 +2639,25 @@ test('a host can change the amount requested from the reservation’s security d
   const reservation = bookingEditorPath(tenant.slug, booking.booking_id)
   const deposit = `${reservation}/deposit`
   const depositRow = page.getByTestId('catalog-deposit')
+
+  // Opened from the Calendar, the deposit and its amount stay over that reservation with Calendar lit, and closing the amount returns to the deposit.
+  const fromCalendar = `/dashboard/${tenant.slug}/calendar/reservation/${booking.booking_id}`
+  const litTab = page.getByTestId('dashboard-nav').locator('a.dn-tab[aria-current="page"]')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open(page, fromCalendar)
+  await page.locator('#dashboard-panel-booking-details').getByTestId('catalog-deposit').click()
+  await expect(page).toHaveURL(url => url.pathname === `${fromCalendar}/deposit`)
+  await page.locator('#dashboard-panel-booking-deposit').getByTestId('catalog-required').click()
+  await expect(page).toHaveURL(url => url.pathname === `${fromCalendar}/deposit/required`)
+  const amount = page.locator('#dashboard-panel-booking-deposit-required')
+  await expect(amount.getByRole('textbox', { name: 'Amount (THB)', exact: true })).toBeVisible()
+  await expect(litTab).toHaveAttribute('href', new RegExp(`^/dashboard/${tenant.slug}/calendar(\\?|$)`))
+  await page.screenshot({ path: testInfo.outputPath('stay-host-parity-deposit-required-from-calendar-1280.png') })
+  await amount.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === `${fromCalendar}/deposit`)
+  await expect(litTab).toHaveAttribute('href', new RegExp(`^/dashboard/${tenant.slug}/calendar(\\?|$)`))
+  await page.setViewportSize(EVIDENCE_PHONE)
+
   await open(page, reservation)
   await depositRow.click()
   await expect(page).toHaveURL(url => url.pathname === deposit)

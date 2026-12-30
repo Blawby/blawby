@@ -64,10 +64,7 @@ export function prepareAccountAgreementSign(event: H3Event, account: string | Ba
     const { owned, guestStay, record } = await plan.read(user, results)
     const locale = applicationLocale(event)
     const agreement = guestStay ? guestStay.stay.agreement : record.agreement
-    const kind = guestStay ? 'stay' : record.product_kind
-    if (!kind) throw new Error('An owned booking must have a product kind for its agreement')
-    return agreementSignScreen(locale, { agreement, conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`,
-      label: agreement?.label ?? agreementLabel(kind, false, locale) })
+    return agreementSignScreen(locale, { agreement, conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}` })
   } }
 }
 

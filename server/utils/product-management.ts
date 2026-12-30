@@ -49,8 +49,10 @@ import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { platformText } from '~/shared/platform-locales'
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
-import { allProductDetailFields, assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
+import { allProductDetailFields, assertProductKind, productKindLabels, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
 import { hasSiteProductPage, presentationForProduct, type CatalogCounts } from '~/utils/product-presentation'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { slugifyTitle } from '~/server/utils/post-slugs'
@@ -1063,6 +1065,20 @@ export async function organizationDefaultCurrency(db: DbClient, organizationId: 
   return checkedOrganizationCurrency(organizationId, organization.default_currency)
 }
 
+/** What every product of an organization is planned against: the currency its prices default to and the kinds of offering its vertical sells. */
+export interface OrganizationProductFacts { currency: CurrencyCode; kinds: readonly ProductKind[] }
+
+export const ORGANIZATION_PRODUCT_FACTS_SQL = 'SELECT default_currency, vertical FROM organization WHERE id = ?'
+
+export function organizationProductFactsFrom(organizationId: string, row: { default_currency: string | null; vertical: string } | undefined): OrganizationProductFacts {
+  if (!row) notFound('Organization not found')
+  return { currency: checkedOrganizationCurrency(organizationId, row.default_currency), kinds: VERTICAL_PRODUCT_KINDS[normalizeVertical(row.vertical) as OrganizationVertical] }
+}
+
+export async function organizationProductFacts(db: DbClient, organizationId: string): Promise<OrganizationProductFacts> {
+  return organizationProductFactsFrom(organizationId, await queryFirst<{ default_currency: string; vertical: string }>(db, ORGANIZATION_PRODUCT_FACTS_SQL, [organizationId]) ?? undefined)
+}
+
 export function checkedOrganizationCurrency(organizationId: string, currency: string | null) {
   if (!isCurrencyCode(currency)) throw new Error(`Organization ${organizationId} has an unsupported default currency`)
   return currency
@@ -1407,7 +1423,8 @@ async function planProduct(
     locale?: string
     existingId?: string
     existingSlug?: string
-    defaultCurrency?: CurrencyCode | null
+    /** A batch reads its organization's facts once and hands them down. */
+    organization?: OrganizationProductFacts
     takenSlugs?: Set<string>
     /** Preloaded answers for a batch: same rules, one round trip instead of per product. */
     idOwners?: SuppliedIdOwners
@@ -1420,6 +1437,12 @@ async function planProduct(
   let kind: ProductKind
   try { kind = assertProductKind(input.kind); validateProductDetails(kind, input.details ?? {}) }
   catch (error) { if (!(error instanceof ProductDetailError)) throw error; invalid(error.message) }
+  const organization = context.organization ?? await organizationProductFacts(db, organizationId)
+  // A business offers the kinds its vertical sells: a restaurant has no practice areas, a law firm no dishes.
+  if (!organization.kinds.includes(kind)) {
+    throw new HTTPError({ statusCode: 400, statusMessage: platformText(context.locale ?? 'en', 'cms.kind_outside_vertical', { value_1: productKindLabels(context.locale ?? 'en')[kind] }),
+      data: { code: 'PRODUCT_KIND_OUTSIDE_VERTICAL', field: 'kind', kinds: organization.kinds } })
+  }
   const name = requireTrimmedProductString(input.name, 'name', PRODUCT_LIMITS.name)
   const variants = input.variants === undefined
     ? [{ name, sku: null, active: true, sort_order: 0, ...validateVariantGoods({}, 'variants[0]') } satisfies NormalizedProductVariant]
@@ -1427,11 +1450,7 @@ async function planProduct(
 
   await assertSuppliedIdsBelongHere(db, organizationId, context.existingId ?? null, variants, context.idOwners)
 
-  // One site has one default currency: a batch resolves it once and hands it
-  // down, rather than asking the same question for every product in it.
-  const defaultCurrency = context.defaultCurrency !== undefined
-    ? context.defaultCurrency
-    : context.organizationId ? await organizationDefaultCurrency(db, organizationId) : null
+  const defaultCurrency = organization.currency
   const declaredVariants = input.variants ?? []
   const plannedVariants: PlannedVariant[] = variants.map((variant, index) => ({
     id: variant.id ?? crypto.randomUUID(),
@@ -1998,7 +2017,7 @@ export async function planProductCreateWrites(db: DbClient, input: {
     loadSuppliedIdOwners(db, input.products.flatMap(product => (product.variants ?? []).map(variant => variant.id).filter((id): id is string => Boolean(id)))),
   ])
   for (const [slug, id] of knownSlugs) if (input.replacedProductIds?.has(id)) knownSlugs.delete(slug)
-  const defaultCurrency = input.organizationId ? await organizationDefaultCurrency(db, input.organizationId) : null
+  const organization = await organizationProductFacts(db, input.organizationId)
   const queries: BatchQuery[] = []
   const ids: string[] = []
   const pages: Array<{ variantId: string; path: string }> = []
@@ -2008,7 +2027,7 @@ export async function planProductCreateWrites(db: DbClient, input: {
   // batch both take the same free slug.
   const taken = new Set<string>()
   for (const product of input.products) {
-    const planned = await planProduct(db, input.organizationId, product, { organizationId: input.organizationId, defaultCurrency, takenSlugs: taken, knownSlugs, idOwners })
+    const planned = await planProduct(db, input.organizationId, product, { organizationId: input.organizationId, organization, takenSlugs: taken, knownSlugs, idOwners })
     assertVariantPricesConsistent(planned)
     if (input.publication?.published && planned.kind === 'experience' && !planned.order_url) invalid('Create experiences with booking details before publishing them')
     queries.push(...productWrites(input.organizationId, planned, input.actor, input.now, 'insert'), ...await stayBookingWrites(db, { organizationId: input.organizationId, planned, actorId: input.actor.actorId, env: input.env }))
@@ -2083,7 +2102,7 @@ async function planProductUpdate(db: DbClient, input: {
   partialRules?: StayCalendarRules
   /** Product-owned child changes committed in the same transaction. */
   additionalChangedFields?: string[]
-  defaultCurrency?: CurrencyCode | null
+  organization?: OrganizationProductFacts
   takenSlugs?: Set<string>
   idOwners?: SuppliedIdOwners
   knownSlugs?: ReadonlyMap<string, string>
@@ -2165,7 +2184,7 @@ async function planProductUpdate(db: DbClient, input: {
   if (kindBlock) throw new HTTPError({ statusCode: 409, statusMessage: platformText(input.locale ?? 'en', kindBlock === 'bookings' ? 'cms.kind_unavailable_with_bookings' : 'cms.kind_unavailable_with_goods'),
     data: { code: 'PRODUCT_KIND_CHANGE_BLOCKED', field: 'kind', product_id: current.id, reason: kindBlock } })
   const planned = await planProduct(db, organizationId, merged, {
-    organizationId: input.organizationId, locale: input.locale, existingId: productId, existingSlug: nextSlug, defaultCurrency: input.defaultCurrency,
+    organizationId: input.organizationId, locale: input.locale, existingId: productId, existingSlug: nextSlug, organization: input.organization,
     takenSlugs: input.takenSlugs,
     idOwners: input.idOwners ?? (variants.every(variant => !variant.id || current.variants.some(saved => saved.id === variant.id))
       ? new Map(current.variants.map(variant => [variant.id, `${organizationId}:${current.id}`])) : undefined),
@@ -2578,11 +2597,11 @@ export async function updateProduct(db: DbClient, input: {
   if (input.booking && !dedupeKey) invalid('An idempotency key is required when configuring bookable sessions')
   const currentPlan = prepareOrganizationProduct(input.organizationId, input.productId)
   const currentRows = await executeBatch(db, [...currentPlan.queries, homeMessagesQuery(input.organizationId, input.productId), {
-    query: 'SELECT default_currency FROM organization WHERE id = ?', params: [input.organizationId],
+    query: ORGANIZATION_PRODUCT_FACTS_SQL, params: [input.organizationId],
   }], { operation: 'Read product update facts' })
   const current = currentPlan.read(currentRows.slice(0, currentPlan.queries.length))[0] ?? notFound('Product not found')
   before = current
-  const defaultCurrency = checkedOrganizationCurrency(input.organizationId, (currentRows.at(-1)!.results[0] as { default_currency: string } | undefined)?.default_currency ?? null)
+  const organization = organizationProductFactsFrom(input.organizationId, currentRows.at(-1)!.results[0] as { default_currency: string; vertical: string } | undefined)
   const roomChanged = (): never => {
     throw new HTTPError({ statusCode: 409, statusMessage: 'The room or listing changed while you were editing. Nothing was changed; reload the room and try again.', data: { code: 'ROOM_DETAILS_CHANGED', field: 'expected_details_version', product_id: input.productId } })
   }
@@ -2633,7 +2652,7 @@ export async function updateProduct(db: DbClient, input: {
   // guard. Only room amenity assignments also author the Product's global set.
   const plan = rooms && !roomAmenities.length ? null : await planProductUpdate(db, {
     organizationId: input.organizationId, current, patch, actor: input.actor, now,
-    env: input.env, booking: input.booking?.data, additionalChangedFields, defaultCurrency, locale: input.locale, homeEdit: input.deferStayNightPush, partialRules,
+    env: input.env, booking: input.booking?.data, additionalChangedFields, organization, locale: input.locale, homeEdit: input.deferStayNightPush, partialRules,
     cacheInvalidations: rooms ? [publicResourceCacheInvalidationQuery(input.organizationId, 'stay-photo-room-details')] : [publicResourceCacheInvalidationQuery(input.organizationId, 'product_updated')],
   })
   settings = plan?.airbnbSettings ?? null
@@ -3643,7 +3662,7 @@ async function planMenuProducts(db: DbClient, input: {
     loadProductSlugs(db, input.organizationId),
     listProductsByIds(db, input.organizationId, requestedIds),
   ])
-  const defaultCurrency = input.organizationId ? await organizationDefaultCurrency(db, input.organizationId) : null
+  const organization = await organizationProductFacts(db, input.organizationId)
   const idOwners = await loadSuppliedIdOwners(db, input.products.flatMap(entry => (entry.variants ?? []).map(variant => variant.id).filter((id): id is string => Boolean(id))))
   const byId = new Map(existingProducts.map(product => [product.id, product]))
 
@@ -3663,7 +3682,7 @@ async function planMenuProducts(db: DbClient, input: {
     if (current) {
       const planned = await planProductUpdate(db, {
         organizationId: input.organizationId, current, patch: rest, actor: input.actor, now,
-        defaultCurrency, takenSlugs: taken, idOwners, knownSlugs,
+        organization, takenSlugs: taken, idOwners, knownSlugs,
         // One invalidation per site at the end of the batch, not one per product.
         cacheInvalidations: [],
       })
@@ -3673,7 +3692,7 @@ async function planMenuProducts(db: DbClient, input: {
       continue
     }
     const planned = await planProduct(db, input.organizationId, rest as CreateProductInput, {
-      organizationId: input.organizationId, existingId: productId, defaultCurrency, takenSlugs: taken, idOwners, knownSlugs,
+      organizationId: input.organizationId, existingId: productId, organization, takenSlugs: taken, idOwners, knownSlugs,
     })
     assertVariantPricesConsistent(planned)
     plannedProducts.push(planned)

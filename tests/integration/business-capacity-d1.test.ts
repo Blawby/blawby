@@ -191,9 +191,9 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.deepEqual(last('cus_inn'), 4)
     // Other offerings are products at a location: adding one or moving it changes no count and reports nothing.
     const before = reportsFor('cus_inn')
-    const soup = await createProduct(db, { env, organizationId: 'inn', actor, product: { kind: 'dish', name: 'Soup', variants: [{ name: 'Soup', prices: [{ unit_amount: 9_00, currency: 'USD' }] }] } })
-    await setProductLocation(db, { organizationId: 'inn', productId: soup.id, locationId: villas[0]!.location_id, actor, env })
-    await removeProductLocation(db, { organizationId: 'inn', productId: soup.id, locationId: villas[0]!.location_id })
+    const basket = await createProduct(db, { env, organizationId: 'inn', actor, product: { kind: 'item', name: 'Welcome basket', variants: [{ name: 'Basket', prices: [{ unit_amount: 9_00, currency: 'USD' }] }] } })
+    await setProductLocation(db, { organizationId: 'inn', productId: basket.id, locationId: villas[0]!.location_id, actor, env })
+    await removeProductLocation(db, { organizationId: 'inn', productId: basket.id, locationId: villas[0]!.location_id })
     assert.equal(reportsFor('cus_inn'), before)
     // A home withdrawn from the site is a draft again: off the bill, and reported.
     await setProductPublication(db, { env, organizationId: 'inn', productId: villas[2]!.product_id, published: false, actor, allowHomeActivation: false })

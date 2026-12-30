@@ -3509,6 +3509,7 @@ export default {
     "kind_change_removes_value_1": "Removes {value_1}, which this type doesn't have.",
     "kind_unavailable_with_bookings": "Not available while this takes bookings.",
     "kind_unavailable_with_goods": "Not available while this item has options, stock or shipping times.",
+    "kind_outside_vertical": "This business doesn't offer “{value_1}”.",
     "cover_photo": "Cover photo",
     "move_from_value_1": "Move from {value_1}?",
     "sleeping_arrangements": "Sleeping arrangements",

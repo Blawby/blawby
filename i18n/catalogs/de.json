@@ -2729,6 +2729,7 @@
   "cms.kind_change_removes_value_1": "Entfernt {value_1}, da dieser Typ das nicht hat.",
   "cms.kind_unavailable_with_bookings": "Nicht verfügbar, solange hier Buchungen angenommen werden.",
   "cms.kind_unavailable_with_goods": "Nicht verfügbar, solange dieser Artikel Optionen, Bestand oder Versandzeiten hat.",
+  "cms.kind_outside_vertical": "Dieses Unternehmen bietet „{value_1}“ nicht an.",
   "cms.remove_question": "Frage entfernen",
   "cms.remove_selected_photos": "Ausgewählte Fotos entfernen",
   "cms.remove_signed_copy": "Unterschriebene Kopie entfernen",

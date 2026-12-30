@@ -2729,6 +2729,7 @@
   "cms.kind_change_removes_value_1": "이 유형에 없는 {value_1}을(를) 삭제합니다.",
   "cms.kind_unavailable_with_bookings": "예약을 받는 동안에는 선택할 수 없습니다.",
   "cms.kind_unavailable_with_goods": "이 상품에 옵션, 재고 또는 배송 기간이 있는 동안에는 선택할 수 없습니다.",
+  "cms.kind_outside_vertical": "이 비즈니스는 ‘{value_1}’을(를) 제공하지 않습니다.",
   "cms.remove_question": "질문 삭제",
   "cms.remove_selected_photos": "선택한 사진 삭제",
   "cms.remove_signed_copy": "서명된 사본 삭제",

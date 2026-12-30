@@ -2729,6 +2729,7 @@
   "cms.kind_change_removes_value_1": "Supprime {value_1}, que ce type ne propose pas.",
   "cms.kind_unavailable_with_bookings": "Indisponible tant que des réservations sont acceptées.",
   "cms.kind_unavailable_with_goods": "Indisponible tant que cet article a des options, du stock ou des délais d’expédition.",
+  "cms.kind_outside_vertical": "Cette entreprise ne propose pas « {value_1} ».",
   "cms.remove_question": "Retirer la question",
   "cms.remove_selected_photos": "Supprimer les photos sélectionnées",
   "cms.remove_signed_copy": "Retirer la copie signée",

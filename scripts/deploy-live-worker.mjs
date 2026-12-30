@@ -10,7 +10,7 @@
 // Cloudflare records for it are compared with the live version's. Only an identical version is deployed. A release that changes a binding, the
 // placement, the compatibility settings or a Durable Object migration deploys its code without this step and says so with a warning.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { unstable_readConfig } from 'wrangler'
@@ -52,7 +52,7 @@ for (const [module, file] of await content.formData()) writeFileSync(resolve(dir
 
 // The live pages read the build they belong to from latest.json; until the new code is deployed it names the live build.
 const latest = '.output/public/_nuxt/builds/latest.json'
-renameSync(latest, resolve(directory, 'new-latest.json'))
+const next = readFileSync(latest)
 try {
   writeFileSync(latest, await (await read(`${origin}/_nuxt/builds/latest.json`)).text())
   const output = resolve(directory, 'wrangler-output.ndjson')
@@ -77,5 +77,5 @@ try {
     console.log(`${name}: live version ${live.version_id} redeployed as ${uploaded} with this build's assets`)
   }
 } finally {
-  renameSync(resolve(directory, 'new-latest.json'), latest)
+  writeFileSync(latest, next)
 }

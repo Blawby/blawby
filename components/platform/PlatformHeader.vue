@@ -10,13 +10,14 @@
         </span>
       </NuxtLink>
 
-      <!-- Desktop nav pill. Collapsed, it stays laid out, unseen, so its width says when it fits again. -->
+      <!-- Desktop nav pill. Collapsed, and as the server draws it before its width is measured, it stays laid out, unseen, so
+           a row too long for the header is never drawn clipped and its width says when it fits. -->
       <nav
         v-if="section === 'platform'"
         ref="desktopNav"
         :aria-label="$t('cms.main')"
         class="hidden w-max shrink-0 items-center gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex"
-        :class="{ 'kc-nav-collapsed': collapsed }"
+        :class="{ 'kc-nav-collapsed': collapsed || !measured }"
       >
         <template v-for="item in navigation.header" :key="item.label">
           <div v-if="isNavigationGroup(item)" class="group relative">
@@ -217,6 +218,7 @@ const wordmark = ref<ComponentPublicInstance | null>(null)
 const desktopNav = ref<HTMLElement | null>(null)
 const account = ref<ComponentPublicInstance | null>(null)
 const collapsed = ref(false)
+const measured = ref(false)
 function fitNavigation() {
   const row = headerRow.value
   const nav = desktopNav.value
@@ -228,6 +230,7 @@ function fitNavigation() {
     - (wordmark.value!.$el as HTMLElement).getBoundingClientRect().width - (account.value!.$el as HTMLElement).getBoundingClientRect().width
   // Below the nav breakpoint the stylesheet already shows the menu.
   collapsed.value = width > 0 && width > free
+  measured.value = true
 }
 useResizeObserver([headerRow, desktopNav, wordmark, account], fitNavigation)
 

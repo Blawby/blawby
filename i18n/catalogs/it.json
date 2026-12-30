@@ -2729,6 +2729,7 @@
   "cms.kind_change_removes_value_1": "Rimuove {value_1}, che questo tipo non prevede.",
   "cms.kind_unavailable_with_bookings": "Non disponibile finché accetta prenotazioni.",
   "cms.kind_unavailable_with_goods": "Non disponibile finché questo articolo ha opzioni, scorte o tempi di spedizione.",
+  "cms.kind_outside_vertical": "Questa attività non offre «{value_1}».",
   "cms.remove_question": "Rimuovi domanda",
   "cms.remove_selected_photos": "Rimuovi foto selezionate",
   "cms.remove_signed_copy": "Rimuovi copia firmata",

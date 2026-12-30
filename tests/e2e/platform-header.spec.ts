@@ -42,6 +42,11 @@ test('Blawby’s header shows its links only while they fit beside the account a
   const long = ['Preise und Tarife', 'Funktionen im Überblick', 'Unterkünfte', 'Erlebnisse', 'Restaurants', 'Rechtsberatung', 'Dokumentation', 'Unternehmensblog']
   let original: { navigation: Navigation } | null = null
   let visitor: BrowserContext | null = null
+  let unscripted: BrowserContext | null = null
+  // A link or button drawn past the row's right edge: the header clips it, so the page itself never overflows.
+  const beyondViewport = () => `(() => [...document.querySelectorAll('header a, header button')]
+    .filter(element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible' && element.getBoundingClientRect().right > window.innerWidth)
+    .map(element => element.textContent.trim()))()`
   try {
     original = { navigation: (await settings()).navigation }
     visitor = await browser.newContext({ viewport: { width: 1100, height: 800 } })
@@ -49,19 +54,28 @@ test('Blawby’s header shows its links only while they fit beside the account a
     const main = view.getByRole('navigation', { name: 'Main', exact: true })
     const menu = view.getByRole('button', { name: 'Open menu', exact: true })
     const horizontalOverflow = () => view.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    // The page as the server draws it, before any script measures the row: the links are laid out unseen, so none is drawn cut off.
+    unscripted = await browser.newContext({ viewport: { width: 1100, height: 800 }, javaScriptEnabled: false })
+    const firstPaint = await unscripted.newPage()
 
     await store(links(short))
     expect((await view.goto(testBaseUrl() + '/'))?.status()).toBe(200)
     for (const label of short) await expect(main.getByRole('link', { name: label, exact: true })).toBeVisible()
     await expect(menu).toBeHidden()
     expect(await horizontalOverflow()).toBe(0)
+    expect(await view.evaluate(beyondViewport())).toEqual([])
     await view.screenshot({ path: testInfo.outputPath('platform-header-fits-1100.png') })
 
     await store(links(long))
+    expect((await firstPaint.goto(testBaseUrl() + '/'))?.status()).toBe(200)
+    await expect(firstPaint.getByRole('navigation', { name: 'Main', exact: true })).toBeHidden()
+    expect(await firstPaint.evaluate(beyondViewport())).toEqual([])
+    await firstPaint.screenshot({ path: testInfo.outputPath('platform-header-first-paint-1100.png') })
     expect((await view.goto(testBaseUrl() + '/'))?.status()).toBe(200)
     await expect(menu).toBeVisible()
     await expect(main).toBeHidden()
     expect(await horizontalOverflow()).toBe(0)
+    expect(await view.evaluate(beyondViewport())).toEqual([])
     await view.screenshot({ path: testInfo.outputPath('platform-header-collapsed-1100.png') })
     await menu.click()
     const collapsed = view.locator('#platform-mobile-nav')
@@ -70,6 +84,7 @@ test('Blawby’s header shows its links only while they fit beside the account a
   } finally {
     try {
       await visitor?.close()
+      await unscripted?.close()
       if (original) await store(original.navigation)
     } finally { await release() }
   }

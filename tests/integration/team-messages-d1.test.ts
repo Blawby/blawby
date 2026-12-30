@@ -3,7 +3,6 @@ import test from 'node:test'
 import { captureEvents } from './support/events.ts'
 import { Miniflare } from 'miniflare'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { createTables } from './support/table-product.ts'
 import { listOrganizationNotificationMembers, memberAccessPrincipal, reconcileResponsibilities, type MemberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { assertConversationAccess, markConversationRead, markConversationUnread, parseTranscriptWindow, resolveConversationAccess } from '../../server/domain/conversations.ts'
@@ -184,10 +183,14 @@ test('members talk in team conversations, see unread state and receive recorded 
     assert.notEqual(floorChat.id, direct.id)
     assert.notEqual(floorChat.id, about.id)
 
-    // Giving cook the site's tables gives cook access to reuse and view the location conversation
-    await createTables(db, env, { organizationId: ORG, locationId: 'cabin-site', actorId: 'owner', memberId: 'm-cook', name: 'Cabin tables', durationMinutes: 90, seats: 12, open: '18:00', lastSeating: '20:00', idempotencyKey: 'cabin-tables' })
+    // Giving cook the site's experience gives cook access to reuse and view the location conversation
+    await db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_approved, updated_at, updated_by)
+      VALUES ('m-cook', ?, 'UTC', '[]', '[]', 'Cook', 1, '2026-10-15T00:00:00.000Z', 'owner')`).bind(ORG).run()
+    await createProduct(db, { env, organizationId: ORG, actor: { actorId: 'owner' }, idempotencyKey: 'cabin-cooking-class', product: {
+      kind: 'experience', name: 'Cabin cooking class', variants: [{ name: 'Guest', prices: [{ unit_amount: 4_000, currency: 'USD', type: 'one_time' }] }],
+    }, booking: { env, data: { location_id: 'cabin-site', duration_minutes: 90, default_capacity: 12, confirmation_mode: 'instant', scheduling_mode: 'business', assigned_member_id: 'm-cook', weekly_slots: [{ weekday: 6, start_time: '10:00' }] } } })
     await assert.rejects(assertConversationAccess(db, principal('cook', 'member'), stayConversation), refused(404, 'THREAD_NOT_FOUND', 'conversation_id'))
-    assert.deepEqual((await listOrganizationNotificationMembers(env, ORG, { requestId: stayConversation, guestMessage: true })).map(member => member.userId).sort(), ['cleaner', 'owner'], 'handling the site\'s tables does not reach a lodging conversation either')
+    assert.deepEqual((await listOrganizationNotificationMembers(env, ORG, { requestId: stayConversation, guestMessage: true })).map(member => member.userId).sort(), ['cleaner', 'owner'], 'hosting the site\'s experience does not reach a lodging conversation either')
     assert.deepEqual(await createTeamThread(env, db, cook, { member_user_ids: ['owner'], location_id: 'cabin-site' }), { id: floorChat.id, created: false })
     const cookFloorView = await teamThread(cook, floorChat.id)
     assert.deepEqual([cookFloorView.id, cookFloorView.capabilities.can_leave], [floorChat.id, false])
@@ -474,7 +477,7 @@ test('members talk in team conversations, see unread state and receive recorded 
     const promotedMember = await auth.api.updateMemberRole({ headers, body: { organizationId: ORG, memberId: 'm-cook', role: 'admin' } })
     assert.equal(promotedMember.role, 'admin')
     assert.equal(await assignee(), 'm-cook')
-    // Each departure releases the home, the open turnover that followed the home's assignee, and the tables the cook handled.
+    // Each departure releases the home, the open turnover that followed the home's assignee, and the experience the cook hosts.
     assert.deepEqual((await db.prepare("SELECT json_extract(payload_json, '$.entityType') AS entity, COUNT(*) AS n FROM activity_entries WHERE event_name = 'member.access_scope_revoked' AND actor_kind = 'system' AND organization_id = ? GROUP BY entity ORDER BY entity").bind(ORG).all()).results,
       [{ entity: 'product_booking_configs', n: 3 }, { entity: 'tasks', n: 2 }])
     assert.deepEqual((await db.prepare(`SELECT json_extract(payload_json, '$.afterState.assigned_member_id') AS assigned_member_id

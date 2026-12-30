@@ -349,9 +349,6 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags, ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` } }
 }
 
-// A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
-const RETURNING_LEAVES = new Set(['dates', 'extension', 'guest', 'guest-review', 'home', 'manage', 'private-note', 'payment', 'refund', 'change', 'cancel'])
-
 /** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. A sheet stands over one screen: what that screen was itself opened from is left behind. */
 export function openedFrom(slug: string, from: string | undefined): string | undefined {
   if (!from) return undefined
@@ -388,18 +385,23 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     return { screen: 'insights', org: slug, documentPath: `/api/dashboard/insights/${page}?${query}` }
   }
   if (entry.component === 'agreement-sign') return { screen: 'agreement_sign', org: slug, documentPath: '/api/account/screen?' + new URLSearchParams({ path: context.path }) }
-  if (entry.component === 'agreement') return { screen: entry.leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, params.record_id!, entry.leaf as 'prepare' | 'sign', entry.leaf === 'prepare' ? context.query.intent : undefined) }
-  if (entry.component === 'booking') {
+  if (entry.component === 'booking' || entry.component === 'agreement') {
     const leaf = named(entry.leaf!, params)
     const bookingId = params.record_id!
     const query = new URLSearchParams(context.query as Record<string, string>)
     // The conversation owns its return to Today. Its reservation uses the same document as Show reservation.
     if (entry.meta?.thirdPane) query.delete('back')
+    // Every screen of a reservation returns to the reservation it was opened from: the booking's own page, the Calendar's or the conversation's pane.
     // Today opens these two itself and is where they return.
-    const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(context.path.replace(/\/[^/]+$/, ''), query, entry.query)
+    const depth = entry.path.split('/').length - entry.path.split('/').indexOf(':record_id') - 1
+    const reservation = context.path.split('/').slice(0, -depth).join('/')
+    const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(reservation, query, entry.query)
+    if (entry.component === 'agreement') {
+      return { screen: leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, bookingId, leaf as 'prepare' | 'sign', back, leaf === 'prepare' ? context.query.intent : undefined) }
+    }
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
-      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query, ['pane']) } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back })
+      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query, ['pane']) } : { ...context.query, back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)

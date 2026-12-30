@@ -48,7 +48,7 @@ import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CAN
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTime, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
-import { createProduct, getProduct, readStayAdditionalCancellationOption, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, updateProduct, type StayRoomsWrite, type StayImportWrite } from '~/server/utils/product-management'
+import { createProduct, getProduct, organizationProductFacts, requireOfferedKind, readStayAdditionalCancellationOption, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, updateProduct, type StayRoomsWrite, type StayImportWrite } from '~/server/utils/product-management'
 import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/types/products'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -1680,6 +1680,8 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
  */
 export async function createStayHome(env: Parameters<typeof createLocation>[0], db: DbClient, access: StayAccess, home: NewStayHome, idempotencyKey: string, existingLocationId?: string): Promise<StayHome> {
   requireManager(access)
+  // Refused before its location is written, so a business that has no homes is left with no location either.
+  requireOfferedKind(await organizationProductFacts(db, access.organizationId), 'stay')
   await assertResponsibleMember(db, access.organizationId, home)
   const locationId = existingLocationId ?? await createStayHomeLocation(env, db, access, home, idempotencyKey)
   const product = await createProduct(db, {

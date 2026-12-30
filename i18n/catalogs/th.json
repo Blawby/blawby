@@ -2764,6 +2764,7 @@
   "cms.kind_change_removes_value_1": "นำ {value_1} ออก ซึ่งประเภทนี้ไม่มี",
   "cms.kind_unavailable_with_bookings": "ใช้ไม่ได้ขณะที่รายการนี้รับการจอง",
   "cms.kind_unavailable_with_goods": "ใช้ไม่ได้ขณะที่สินค้านี้มีตัวเลือก สต็อก หรือระยะเวลาจัดส่ง",
+  "cms.kind_outside_vertical": "ธุรกิจนี้ไม่มี “{value_1}”",
   "cms.remove_question": "นำคำถามออก",
   "cms.remove_selected_photos": "นำรูปที่เลือกออก",
   "cms.remove_signed_copy": "นำสำเนาที่ลงนามแล้วออก",

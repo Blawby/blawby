@@ -6,8 +6,9 @@ import { staySafetyDetailFields, staySafetyFields, staySafetyDetailKeys } from '
 import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 
 
-export function editableProductKinds(kind?: ProductKind) {
-  return PRODUCT_KINDS.filter(value => kind === undefined || (value === 'stay') === (kind === 'stay'))
+/** The types a product may become: the ones its business's vertical offers (`VERTICAL_PRODUCT_KINDS`), a place to stay staying one. */
+export function editableProductKinds(kind: ProductKind, offered: readonly ProductKind[]) {
+  return offered.filter(value => (value === 'stay') === (kind === 'stay'))
 }
 export const productKindLabels = memoize((locale: string = 'en') => ({ dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'), experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'), service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'), stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'), table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'), item: platformText(locale, 'cms_metadata.registry.physical_item_9768ab') } as const), { getKey: (locale: string = 'en') => locale })
 export type ProductKind = typeof PRODUCT_KINDS[number]

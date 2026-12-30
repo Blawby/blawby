@@ -4,6 +4,7 @@ import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_WORKSPACE_PICKER, accountAvailabili
 import { NOTIFICATION_CATEGORIES } from '../../shared/notification-categories'
 import { captureWholePage } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
+import { mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
@@ -1106,6 +1107,19 @@ test('a dish with allergens becomes a physical item, told before Save which of i
     await page.goto(`/dashboard/${tenant.slug}/products/${id}/kind`)
     const item = page.getByRole('radio', { name: 'Physical item', exact: true })
     await expect(item).toBeVisible()
+    // A restaurant offers what its vertical sells, never a law firm's practice areas.
+    const offered = ['Food or drink', 'Table reservation', 'Experience or class', 'Physical item']
+    for (const name of offered) await expect(page.getByRole('radio', { name, exact: true })).toBeVisible()
+    await expect(page.getByRole('radio')).toHaveCount(offered.length)
+    // The server refuses the kind the screen leaves out, from the dashboard's own write and from MCP alike.
+    const refused = await page.request.patch(`${api}/${id}`, { data: { kind: 'service' } })
+    expect(refused.status()).toBe(400)
+    expect(await refused.json()).toMatchObject({ data: { code: 'PRODUCT_KIND_OUTSIDE_VERTICAL', field: 'kind', kinds: ['dish', 'table', 'experience', 'item'] } })
+    const viaMcp = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'create_product', args: { organization_id: tenant.organizationId, kind: 'service', name: 'Family law consultation', active: false, idempotency_key: `kind-outside-${id}` } })
+    expect(viaMcp.status()).toBe(200)
+    const { result } = await viaMcp.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }
+    expect(result.isError).toBe(true)
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({ status: 400, code: 'PRODUCT_KIND_OUTSIDE_VERTICAL' })
     // Every other type has neither field, so each says so; the item is the one chosen here.
     await expect(item.getByText("Removes Allergens and Ingredients, which this type doesn't have.", { exact: true })).toBeVisible()
     await item.click()
@@ -1122,6 +1136,69 @@ test('a dish with allergens becomes a physical item, told before Save which of i
   } finally {
     expect((await page.request.delete(`${api}/${id}`)).status()).toBe(200)
   }
+})
+
+test('every workspace adds and retypes only the kinds its vertical sells, and an agency adds none', async ({ page, baseURL }, info) => {
+  const labels = { dish: 'Food or drink', table: 'Table reservation', experience: 'Experience or class', item: 'Physical item', service: 'Practice area or consultation', stay: 'Place to stay' } as const
+  type Kind = keyof typeof labels
+  const kinds = Object.keys(labels) as Kind[]
+  const offers = async (sold: readonly Kind[]) => {
+    for (const kind of kinds) await expect(page.getByTestId(`catalog-${kind}`)).toHaveCount(sold.includes(kind) ? 1 : 0)
+  }
+  const retypes = async (sold: readonly Kind[]) => {
+    for (const kind of sold) await expect(page.getByRole('radio', { name: labels[kind], exact: true })).toBeVisible()
+    await expect(page.getByRole('radio')).toHaveCount(sold.length)
+  }
+  // Add offers the vertical's kinds; a product's Type offers the same, a place to stay keeping its kind and nothing else becoming one.
+  const workspaces = [
+    { key: 'lodging', sold: ['stay', 'experience', 'item'], retyped: 'item', typeOffers: ['experience', 'item'] },
+    { key: 'experience', sold: ['experience', 'item'], retyped: 'experience', typeOffers: ['experience', 'item'] },
+    { key: 'legal', sold: ['service'], retyped: 'service', typeOffers: ['service'] },
+  ] as const
+  for (const { key, sold, retyped, typeOffers } of workspaces) {
+    const tenant = seededTenant(key)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.goto(`/dashboard/${tenant.slug}/products/new`)
+    await expect(page.getByTestId(`catalog-${sold[0]}`)).toBeVisible()
+    await offers(sold)
+    await wholePicture(page, info, `offering-add-${key}`)
+    // The lodging fixture holds only homes, so its other kind is added here and removed after.
+    const api = `/api/editor/organizations/${tenant.organizationId}/products`
+    let added: string | null = null
+    const seeded = Object.values(tenant.products).find(product => product.kind === retyped)
+    if (!seeded) {
+      const created = await page.request.post(api, { data: { kind: retyped, name: `Type offers ${crypto.randomUUID()}`, variants: [{ name: 'Standard', prices: [{ unit_amount: 2000 }] }] } })
+      expect(created.status(), await created.text()).toBe(201)
+      added = (await created.json() as { product: { id: string } }).product.id
+    }
+    try {
+      await page.goto(`/dashboard/${tenant.slug}/products/${seeded?.id ?? added}/kind`)
+      await expect(page.getByRole('radio', { name: labels[retyped], exact: true })).toBeVisible()
+      await retypes(typeOffers)
+      await wholePicture(page, info, `offering-kind-${key}`)
+    } finally {
+      if (added) {
+        expect((await page.request.delete(`${api}/${added}`)).status()).toBe(200)
+        // Read back through the workspace's catalog: the product added for this check is gone.
+        const listed = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'list_products', args: { organization_id: tenant.organizationId, kind: retyped } })
+        expect(listed.status()).toBe(200)
+        expect(JSON.stringify(await listed.json())).not.toContain(added)
+      }
+    }
+  }
+
+  // An agency sells nothing: Add says so, and MCP refuses any product.
+  const agency = seededTenant('agency')
+  await loginAs(page.request, baseURL!, undefined, agency.organizationId)
+  await page.goto(`/dashboard/${agency.slug}/products/new`)
+  await expect(page.getByText('No offerings', { exact: true })).toBeVisible()
+  await offers([])
+  await wholePicture(page, info, 'offering-add-agency')
+  const refused = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'create_product', args: { organization_id: agency.organizationId, kind: 'item', name: 'Studio print', active: false, idempotency_key: `agency-item-${crypto.randomUUID()}` } })
+  expect(refused.status()).toBe(200)
+  const { result } = await refused.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }
+  expect(result.isError).toBe(true)
+  expect(JSON.parse(result.content[0]!.text)).toMatchObject({ status: 400, code: 'PRODUCT_KIND_OUTSIDE_VERTICAL' })
 })
 
 test('a room accessibility feature opens the room photo picker from its photos', async ({ page, baseURL }, info) => {

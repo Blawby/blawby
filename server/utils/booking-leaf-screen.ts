@@ -2,7 +2,6 @@ import { moneyRequestRefusalText, paidAtCheckout } from '~/server/domain/unpaid'
 import { rentReviewKey, rentSettings } from '~/server/domain/rent-settings'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { bookingEditorPath } from '~/shared/messages-contract'
 import { childAddress, workspaceTodayBack } from '~/shared/dashboard-route'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
@@ -121,7 +120,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (requested !== null && (requested < timed.booking_date || requested >= horizon)) throw refuseWindow()
     const from = requested ?? timed.booking_date
     const window = { from, to: addLocalDays(from, 30) < horizon ? addLocalDays(from, 30) : horizon }
-    const changeAt = (day: string) => `${bookingEditorPath(slug, bookingId)}/change?${new URLSearchParams({ from: day, ...query.get('back') ? { back: query.get('back')! } : {} })}`
+    const changeAt = (day: string) => childAddress(back, 'change', { from: day })
     const earlier = addLocalDays(from, -30) > timed.booking_date ? addLocalDays(from, -30) : timed.booking_date
     const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
     const here = bookingChangeSessionsFrom(slots, booked, window)

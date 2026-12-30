@@ -94,6 +94,11 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     // Each problem names its field, and nothing is written.
     assert.deepEqual(refusal(await call(owner, 'POST', { ...cabin, city: ' ' })), { status: 422, code: 'MISSING_DETAIL', field: 'city' })
     assert.deepEqual([await count('business_locations'), await count('products')], [0, 0])
+    // A business whose vertical has no homes is refused before the home's location is written.
+    await db.prepare("UPDATE organization SET vertical = 'restaurant' WHERE id = ?").bind(ORG).run()
+    assert.deepEqual(refusal(await call(owner, 'POST', cabin)), { status: 400, code: 'PRODUCT_KIND_OUTSIDE_VERTICAL', field: 'kind', kinds: ['dish', 'table', 'experience', 'item'] })
+    assert.deepEqual([await count('business_locations'), await count('products')], [0, 0])
+    await db.prepare("UPDATE organization SET vertical = 'lodging' WHERE id = ?").bind(ORG).run()
 
     // The first home starts from the location the business already has: its street and unit apart in the web form, as one text for the released apps.
     const started = { regionCode: 'US', addressLines: ['1 Road', 'Unit 2'], sublocality: 'Old Town', locality: 'Moab', administrativeArea: 'UT', postalCode: '84532' }

@@ -2764,6 +2764,7 @@
   "cms.kind_change_removes_value_1": "このタイプにはない{value_1}を削除します。",
   "cms.kind_unavailable_with_bookings": "予約を受け付けている間は選択できません。",
   "cms.kind_unavailable_with_goods": "この商品にオプション、在庫、発送日数がある間は選択できません。",
+  "cms.kind_outside_vertical": "このビジネスでは「{value_1}」を提供していません。",
   "cms.remove_question": "質問を削除",
   "cms.remove_selected_photos": "選択した写真を削除",
   "cms.remove_signed_copy": "署名済みの写しを削除",

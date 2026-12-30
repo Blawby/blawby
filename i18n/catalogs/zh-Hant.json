@@ -2729,6 +2729,7 @@
   "cms.kind_change_removes_value_1": "將移除此類型沒有的{value_1}。",
   "cms.kind_unavailable_with_bookings": "接受預訂期間無法選擇。",
   "cms.kind_unavailable_with_goods": "此商品有選項、庫存或出貨時間時無法選擇。",
+  "cms.kind_outside_vertical": "此商家不提供「{value_1}」。",
   "cms.remove_question": "移除問題",
   "cms.remove_selected_photos": "移除所選照片",
   "cms.remove_signed_copy": "移除已簽署副本",

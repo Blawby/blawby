@@ -120,7 +120,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (requested !== null && (requested < timed.booking_date || requested >= horizon)) throw refuseWindow()
     const from = requested ?? timed.booking_date
     const window = { from, to: addLocalDays(from, 30) < horizon ? addLocalDays(from, 30) : horizon }
-    const changeAt = (day: string) => childAddress(back, 'change', { from: day })
+    const changeAt = (day: string) => childAddress(back, 'change', { change_from: day })
     const earlier = addLocalDays(from, -30) > timed.booking_date ? addLocalDays(from, -30) : timed.booking_date
     const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
     const here = bookingChangeSessionsFrom(slots, booked, window)

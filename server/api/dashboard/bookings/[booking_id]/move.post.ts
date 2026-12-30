@@ -19,7 +19,7 @@ export default defineHandler(async event => {
     // added nights add to its total. It names the version this save made, so it is answered once: a later save, its own included, retires it.
     const back = bookingScreenBase(event, organization.slug, bookingId)
     const to = 'extension' in saved && saved.extension && saved.extension.amount_minor !== 0
-      ? childAddress(back, 'extension', { from: saved.extension.from, to: saved.booking.check_out_date, version: String(saved.booking.version) }) : back
+      ? childAddress(back, 'extension', { extension_from: saved.extension.from, to: saved.booking.check_out_date, version: String(saved.booking.version) }) : back
     return jsonResponse({ ...saved, to })
   }
   return jsonResponse({ ...await dashboardBookingDetails(event), change_status: result.changeStatus })

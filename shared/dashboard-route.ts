@@ -399,9 +399,13 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     if (entry.component === 'agreement') {
       return { screen: leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, bookingId, leaf as 'prepare' | 'sign', back, leaf === 'prepare' ? context.query.intent : undefined) }
     }
+    // The address and its Calendar can each name a start day; the booking API still accepts `from` for the form's start.
+    const { change_from, extension_from, ...scope } = context.query
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
-      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: screenAddress(context.path, query, ['pane']) } : { ...context.query, back })
+      : bookingScreenEndpoint(slug!, bookingId, leaf, { ...scope,
+        from: leaf === 'change' ? change_from : leaf === 'extension' ? extension_from : undefined,
+        back: leaf === 'detail' ? screenAddress(context.path, query, ['pane']) : back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)
@@ -514,6 +518,7 @@ function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardL
     const beside = length === segments.length && (flags.thirdPane || flags.id === 'organization-upgrade') && target.searchParams.get('pane') === 'beside'
     levels.unshift({ ...route, ...flags, path, ...beside && { index: true, beside: true as const, query: [...flags.query ?? [], 'pane'] }, ...over !== undefined && { over } })
     if (flags.sheet && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
+    for (const key of flags.query ?? []) target.searchParams.delete(key)
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under === null) break
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)

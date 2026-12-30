@@ -4,6 +4,7 @@ import { oncePerRequest } from '~/server/utils/request-scope'
 import { recordRequestPhase } from '~/server/utils/request-metrics'
 import type { HTTPEvent } from 'nitro/h3'
 import { useRuntimeConfig } from 'nitro/runtime-config'
+import { getSessionCookie } from 'better-auth/cookies'
 import { hostnameOf, isNonProductionHost } from '~/server/utils/tenant-hosts'
 import { isNonIndexableHost, isUnsharedHtmlPath } from '~/server/utils/seo-policy'
 import { PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
@@ -46,7 +47,7 @@ function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subd
       || isNonProductionHost(host) || isNonIndexableHost(hostnameOf(host))
       || isDemoOrganization({ subdomain }) || req.url.includes('?') || isUnsharedHtmlPath(url.pathname)) return null
     const cookies = req.headers.get('cookie') ?? ''
-    if (cookies.includes('better-auth.session_token') || isPreviewRequest(url, cookies)) return null
+    if (getSessionCookie(req.headers) || isPreviewRequest(url, cookies)) return null
 
     // The active Worker build owns the assets named by the document. The committed
     // tenant revision makes old documents unreachable as soon as a site edit commits.

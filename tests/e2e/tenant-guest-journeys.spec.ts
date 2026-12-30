@@ -5,7 +5,7 @@ import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from '
 import { loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTables } from './helpers/tables'
-import { localDateAt } from '../../utils/timezone'
+import { addLocalDays, formatCalendarDate, localDateAt } from '../../utils/timezone'
 
 type DeliveryRow = { conversation_id: string; channel: 'email' | 'whatsapp'; purpose: string; status: string }
 type NotificationState = { deliveries: DeliveryRow[] }
@@ -22,13 +22,14 @@ function wheelClass() {
 
 async function expectCalendarReservation(
   browser: Browser, request: APIRequestContext, booking: CreatedGuestBooking,
-  slug: string, guest: string, detailLabel: string, locationId?: string,
+  slug: string, guest: string, detailLabel: string, table?: { locationId: string; evidence: string },
 ) {
   const owner = await browser.newPage({ storageState: await request.storageState(), viewport: { width: 1280, height: 900 } })
   try {
     const root = `${testBaseUrl()}/dashboard/${slug}`
-    const day = new URL(`${root}/calendar/${localDateAt(new Date(booking.starts_at), booking.timezone)}`)
-    if (locationId) day.searchParams.set('location_id', locationId)
+    const bookingDay = localDateAt(new Date(booking.starts_at), booking.timezone)
+    const day = new URL(`${root}/calendar/${bookingDay}`)
+    if (table) day.searchParams.set('location_id', table.locationId)
     const reservation = `${root}/messages/${booking.conversation_id}/reservation/${booking.booking_id}?pane=beside`
     const response = await owner.goto(day.href)
     expect(response?.status()).toBe(200)
@@ -44,6 +45,47 @@ async function expectCalendarReservation(
     await owner.goBack()
     await expect(owner).toHaveURL(day.href)
     await expect(guestName).toBeVisible()
+    if (table) {
+      const month = new URL(`${root}/calendar`)
+      month.search = new URLSearchParams({ view: 'month', from: bookingDay, location_id: table.locationId, q: guest }).toString()
+      expect((await owner.goto(month.href))?.status()).toBe(200)
+      const record = owner.locator(`a[href^="/dashboard/${slug}/calendar/reservation/${booking.booking_id}?"]`).first()
+      const address = new URL((await record.getAttribute('href'))!, root)
+      await record.click()
+      await expect(owner).toHaveURL(address.href)
+      const period = owner.getByTestId('calendar-month-picker')
+      await expect(period).toBeVisible()
+      const monthLabel = await period.getAttribute('aria-label')
+      const change = owner.locator('#dashboard-panel-booking-change')
+      const later = change.getByRole('link', { name: /^Later times/ })
+      const earlier = change.getByRole('link', { name: /^Earlier times/ })
+      const times = change.getByRole('radiogroup', { name: 'Time', exact: true })
+      const timesOn = (date: string) => times.getByRole('group', {
+        name: new RegExp(`${formatCalendarDate(date, 'en', { weekday: 'long', month: 'long', day: 'numeric' })}$`),
+      }).first()
+      const originalTimes = timesOn(bookingDay)
+      const laterTimes = timesOn(addLocalDays(bookingDay, 30))
+      for (const pageBack of [false, true]) {
+        await detail.getByTestId('catalog-manage').click()
+        await owner.locator('#dashboard-panel-booking-manage').getByTestId('catalog-change').click()
+        await expect(originalTimes).toBeVisible()
+        await later.click()
+        await expect(earlier).toBeVisible()
+        await expect(laterTimes).toBeVisible()
+        await expect(originalTimes).toHaveCount(0)
+        if (pageBack) {
+          await earlier.click()
+          await expect(earlier).toBeHidden()
+          await expect(originalTimes).toBeVisible()
+          await expect(laterTimes).toHaveCount(0)
+        }
+        await change.getByRole('button', { name: 'Cancel', exact: true }).click()
+        await expect(owner).toHaveURL(address.href)
+        await expect(period).toHaveAttribute('aria-label', monthLabel!)
+        await expect(detail.getByTestId('catalog-guest').getByText(guest, { exact: true })).toBeVisible()
+      }
+      await owner.screenshot({ path: table.evidence })
+    }
   } finally {
     await owner.close()
   }
@@ -230,6 +272,7 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
   })
 
   test('Ember & Slice table booking persists and creates log-only owner dispatch', async ({ page, request, browser }, testInfo) => {
+    test.slow()
     const restaurant = seededTenant('restaurant')
     const brooklyn = restaurant.locations.brooklyn!
     const baseURL = seededSiteURL('restaurant')
@@ -281,7 +324,8 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
       await expect(page.locator('main')).toContainText('Restaurant Journey Test')
 
       await loginAs(request, testBaseUrl(), 'user-e2e-demo-owner', restaurant.organizationId)
-      await expectCalendarReservation(browser, request, reservation, restaurant.slug, 'Restaurant Journey Test', brooklyn.title, brooklyn.id)
+      await expectCalendarReservation(browser, request, reservation, restaurant.slug, 'Restaurant Journey Test', brooklyn.title,
+        { locationId: brooklyn.id, evidence: testInfo.outputPath('calendar-table-change-return.png') })
     } finally {
       await unlock()
     }

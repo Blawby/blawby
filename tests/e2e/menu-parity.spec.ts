@@ -1106,7 +1106,8 @@ test('a dish with allergens becomes a physical item, told before Save which of i
     await page.goto(`/dashboard/${tenant.slug}/products/${id}/kind`)
     const item = page.getByRole('radio', { name: 'Physical item', exact: true })
     await expect(item).toBeVisible()
-    await expect(page.getByText("Removes Allergens and Ingredients, which this type doesn't have.", { exact: true })).toBeVisible()
+    // Every other type has neither field, so each says so; the item is the one chosen here.
+    await expect(item.getByText("Removes Allergens and Ingredients, which this type doesn't have.", { exact: true })).toBeVisible()
     await item.click()
     await wholePicture(page, info, 'offering-kind-change')
     const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `${api}/${id}`)
@@ -1137,7 +1138,7 @@ test('a room accessibility feature opens the room photo picker from its photos',
     const room = `/dashboard/${tenant.slug}/products/${home.id}/photo/rooms/${roomId}`
     await page.goto(`${room}/accessibility/step_free_access`)
     await page.getByRole('radio', { name: 'Yes', exact: true }).click()
-    await expect(page.getByText('Photos', { exact: true }).filter({ visible: true })).toBeVisible()
+    await expect(page.getByText(/^Photos\s*\*$/u).filter({ visible: true })).toBeVisible()
     const add = page.getByRole('link', { name: 'Add photos', exact: true }).filter({ visible: true })
     await expect(add).toBeVisible()
     await wholePicture(page, info, 'room-accessibility-photos')

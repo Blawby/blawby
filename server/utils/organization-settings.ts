@@ -46,6 +46,7 @@ const MAX_SLUG_ATTEMPTS = 10
 interface OrganizationSettingsRow {
   id: string
   status: string
+  onboarding_status: string
   subdomain: string | null
   name: string | null
   vertical: string
@@ -188,7 +189,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
   const params = typeof organizationId === 'string' ? [organizationId] : []
   const connections = prepareConnectionSummary(organizationId)
   const queries = [{ query: `
-    SELECT o.id, subdomain, o.status,
+    SELECT o.id, subdomain, o.status, o.onboarding_status,
            (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url, COALESCE((SELECT status FROM organization_domains WHERE organization_id = o.id AND type = 'custom' AND status <> 'disabled' ORDER BY role = 'canonical' DESC, created_at, id LIMIT 1), 'none') AS custom_domain_status, default_currency, timezone,
            name, brand_description,
            ${automaticReviewRequestsSql('o')} AS automatic_review_requests,
@@ -233,7 +234,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     if (!['active', 'inactive', 'suspended'].includes(updatedOrganization.status)) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
     const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
-    const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
+    const display = websiteSettingsDisplay({ status: updatedOrganization.status, onboarding_status: updatedOrganization.onboarding_status, vertical: updatedOrganization.vertical,
       font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, stay_booking_summary: updatedOrganization.stay_booking_summary, inquiry_questions: questions })
 
     return {
@@ -241,6 +242,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       subdomain: updatedOrganization.subdomain,
       theme: site,
       status: updatedOrganization.status,
+      onboarding_status: updatedOrganization.onboarding_status,
       display,
 
       public_url: updatedOrganization.public_url ? tenantOrganizationOrigin({

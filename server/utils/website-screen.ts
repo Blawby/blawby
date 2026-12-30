@@ -25,6 +25,7 @@ import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { formatTimestamp } from '~/utils/timezone'
 import { pageTasks, sectionCount } from '~/server/utils/page-screens'
+import { hasCompletedWebsiteSetup, isPublicWebsite, WEBSITE_ONBOARDING_PATH } from '~/shared/onboarding-flow'
 
 
 /**
@@ -85,7 +86,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       image: settings.media.find(item => item.slot === 'logo')?.public_url ?? undefined, avatar: true, to })
     if (screen === 'index') {
       const display = websiteSettingsDisplay(settings, locale)
-      const published = settings.status === 'active'
+      const published = isPublicWebsite(settings)
       const site = resource as Awaited<ReturnType<ReturnType<typeof prepareWebsiteSettings>['read']>>
       const content = (id: string) => site.content_editors.find(editor => editor.id === id)
       // The pages as their own titles, the home page first, each with its photo and how many sections it has.
@@ -108,7 +109,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
         rows: [
           { id: 'website-status-banner', label: display.status_label, group: 'status', status: published ? 'success' : settings.status === 'suspended' ? 'error' : 'neutral',
-            summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
+            summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : hasCompletedWebsiteSetup(settings) ? 'your_website_is_in_draft_mode_and_not_visible_to_the_public' : 'your_website_goes_public_when_you_finish_setting_it_up'),
             ...settings.status === 'suspended' ? {} : { to: `${website}/preferences/status?from=website` } },
           ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, to: pages.to, group: 'content',
             features: listed.slice(0, 3).map(page => ({ label: page.path === '/' ? t('home') : page.title, summary: sectionCount(page.section_count, locale), image: page.image_url, icon: 'i-lucide-file-text' })),
@@ -248,7 +249,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const state = (status: string) => t(status === 'pending' ? 'dns_required' : status === 'verifying' ? 'checking_domain' : status)
         const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]
         const rows = [
-          ...payload.included_address && !payload.included_address.url ? [{ id: 'included-address', label: payload.included_address.host, summary: t(settings.status === 'suspended' ? 'suspended' : 'private'),
+          ...payload.included_address && !payload.included_address.url ? [{ id: 'included-address', label: payload.included_address.host, summary: t(settings.status === 'suspended' ? 'suspended' : hasCompletedWebsiteSetup(settings) ? 'private' : 'setup_not_finished'),
             external_url: payload.included_address.url, group: 'address' }] : [],
           ...payload.action?.to ? [{ id: 'domain-plans', label: t('view_plans'), to: payload.action.to, group: 'custom' }] : [],
           ...payload.domain_groups.flatMap(group => {
@@ -337,6 +338,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const back = openedFrom(slug, typeof from === 'string' ? from : undefined) ?? preferences
         const base = { presentation: dashboardPresentation, fields: [], rows: [], fit_sheet: true as const, back_to: back }
         if (settings.status === 'suspended') return { ...base, title: t('status'), lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') }
+        // Until setup is finished the address answers nobody, and Live or Draft changes nothing a visitor sees.
+        if (!hasCompletedWebsiteSetup(settings)) return { ...base, title: t('setup_not_finished'), lead: t('your_website_goes_public_when_you_finish_setting_it_up'),
+          rows: [{ id: 'website-setup', label: t('account_continue_website_setup'), icon: 'i-lucide-arrow-right', to: WEBSITE_ONBOARDING_PATH }] }
         const published = settings.status === 'active'
         if (published && from === 'today') return { ...base, title: t('website'), redirect_to: back }
         return { ...base,

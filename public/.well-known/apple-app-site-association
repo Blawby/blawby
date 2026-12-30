@@ -2,7 +2,7 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["AUX79W8H33.com.krabiclaw.app"],
+        "appIDs": ["WDXU8XZ7J6.com.krabiclaw.app", "AUX79W8H33.com.krabiclaw.app"],
         "components": [
           { "/": "/dashboard/*" },
           { "/": "/accept-invitation/*" },

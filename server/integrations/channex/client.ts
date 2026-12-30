@@ -93,11 +93,14 @@ export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv 
  */
 export class ChannexError extends HTTPError<{ code: string; field: string; resource?: string; provider_status: number }> {
   readonly providerStatus: number
+  /** A 429's Retry-After: the seconds Channex asks for before the next attempt (docs.channex.io/api-v.1-documentation/rate-limits). */
+  readonly retryAfterSeconds: number | null
   declare readonly data: { code: string; field: string; resource?: string; provider_status: number }
-  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }) {
+  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }, retryAfterSeconds: number | null = null) {
     const coded = context ?? { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response' }
     super({ status: coded.code === 'CHANNEX_NOT_CONFIGURED' ? 500 : 502, message, data: { ...coded, provider_status: providerStatus } })
     this.providerStatus = providerStatus
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -124,7 +127,11 @@ export async function channexRequest(env: ChannexEnv, path: string, method: 'GET
     if (error instanceof ChannexError) throw error
     throw new ChannexError(`Channex could not be reached for ${label}: ${error instanceof Error ? error.message : String(error)}`, 502)
   }
-  if (!response.ok) throw new ChannexError(`Channex answered ${response.status} to ${label}: ${text.slice(0, 500)}`, response.status)
+  if (!response.ok) {
+    const retryAfter = response.status === 429 ? response.headers.get('retry-after') : null
+    throw new ChannexError(`Channex answered ${response.status} to ${label}: ${text.slice(0, 500)}`, response.status, undefined,
+      retryAfter !== null && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter) : null)
+  }
   if (text.length > MAX_RESPONSE_BYTES) throw new ChannexError(`Channex's answer to ${label} exceeds 10 MB`, 502)
   let parsed: unknown
   try {

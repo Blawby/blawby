@@ -202,17 +202,33 @@ export async function listChannexMessages(env: ChannexEnv, threadId: string): Pr
   }), 'messages')
 }
 
+/**
+ * Channex answers a rate-limited call 429 with a Retry-After of seconds, and
+ * its contract is to wait that long before the next attempt
+ * (docs.channex.io/api-v.1-documentation/rate-limits). A 429 accepted nothing,
+ * so the call is made once more after that wait; a second refusal is the failure.
+ */
+async function afterRetryAfter<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (error) {
+    if (!(error instanceof ChannexError) || error.providerStatus !== 429 || error.retryAfterSeconds === null) throw error
+    await new Promise(resolve => setTimeout(resolve, error.retryAfterSeconds! * 1000))
+    return await call()
+  }
+}
+
 /** Channex accepts one attachment instead of text: sending both silently discards the attachment. */
 export async function sendChannexMessage(env: ChannexEnv, threadId: string, text: string, photo?: { bytes: Uint8Array<ArrayBuffer>; filename: string; contentType: string }): Promise<ChannexMessage> {
   if (photo ? Boolean(text.trim()) : !text.trim()) throw new ChannexError('A channel reply needs text or one photo sent separately', 400)
   let attachmentId: string | undefined
   if (photo) {
-    const uploaded = await channexRequest(env, '/attachments', 'POST', { attachment: { file: Buffer.from(photo.bytes).toString('base64'), file_name: photo.filename, file_type: photo.contentType } })
+    const uploaded = await afterRetryAfter(() => channexRequest(env, '/attachments', 'POST', { attachment: { file: Buffer.from(photo.bytes).toString('base64'), file_name: photo.filename, file_type: photo.contentType } }))
     const attachment = read('attachment', 'data', () => object(uploaded.data, 'data'))
     if (attachment.type !== 'attachment') fail('attachment', 'type', 'Expected an attachment resource')
     attachmentId = read('attachment', 'id', () => string(attachment.id, 'id'))
   }
-  const row = await channexCreate(env, `/message_threads/${encodeURIComponent(threadId)}/messages`, { message: attachmentId ? { attachment_id: attachmentId } : { message: text } }, 'message')
+  const row = await afterRetryAfter(() => channexCreate(env, `/message_threads/${encodeURIComponent(threadId)}/messages`, { message: attachmentId ? { attachment_id: attachmentId } : { message: text } }, 'message'))
   const message = parseChannexMessage(row, env)
   if (message.threadId !== threadId) fail(`message:${message.id}`, 'relationships.message_thread', 'Reply belongs to a different thread')
   if (message.sender !== 'property') fail(`message:${message.id}`, 'sender', 'Reply was not returned as a property message')

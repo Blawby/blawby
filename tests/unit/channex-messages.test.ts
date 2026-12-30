@@ -135,6 +135,32 @@ test('photo replies upload base64 once and send only the singular attachment ide
   assert.equal(paths.length, 2, 'invalid mixed content performs no provider writes')
 })
 
+test('a reply Channex refuses 429 is posted once more only after its Retry-After; a second refusal is the failure', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const refused = () => Response.json({ errors: { code: 'http_too_many_requests', title: 'Too Many Requests' } }, { status: 429, headers: { 'retry-after': '2' } })
+  const answers = [refused, () => Response.json({ data: { ...message, attributes: { ...message.attributes, sender: 'property', message: 'Check-in at 3' } } })]
+  const posts: string[] = []
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    posts.push(input)
+    return answers.shift()!()
+  })
+  const sending = sendChannexMessage(env, 'thread', 'Check-in at 3')
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(1999)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(posts.length, 1, 'nothing is sent before Retry-After passes')
+  t.mock.timers.tick(1)
+  assert.equal((await sending).text, 'Check-in at 3')
+  assert.equal(posts.length, 2)
+
+  answers.push(refused, refused)
+  const failing = sendChannexMessage(env, 'thread', 'Check-in at 3')
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(2000)
+  await assert.rejects(failing, { providerStatus: 429, retryAfterSeconds: 2 })
+  assert.equal(posts.length, 4)
+})
+
 test('an already installed Messages application requires no is_active field and performs no write', async (t) => {
   const methods: string[] = []
   t.mock.method(globalThis, 'fetch', async (_input: string, init: RequestInit) => {

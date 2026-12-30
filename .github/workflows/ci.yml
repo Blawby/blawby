@@ -381,6 +381,27 @@ jobs:
             throw new Error(`Refusing outdated deployment ${GITHUB_SHA}; ${GITHUB_REF} now points to ${object?.sha}.`)
           }
           JS
+      # A page the live version rendered asks the new version for its chunks; the new version carries what the live
+      # version's entry scripts reach: the Nuxt app's (platform and tenant pages) and the Expo dashboard's (members only).
+      - name: Carry the live staging version's assets
+        env:
+          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
+          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
+        run: node scripts/carry-live-assets.mjs https://staging.blawby.com/ https://staging.blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo-staging.blawby.com/
+      # A page the new version renders asks a location still on the live version for its chunks: the live code is deployed
+      # first with both builds' files, so every version serving traffic has the new files before any page names them
+      # (scripts/download-live-worker.mjs). It runs the code already live, so it precedes the migrations.
+      - name: Deploy the live staging code with this build's assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The live pages read the build they belong to from latest.json; until the new code is deployed it names the live build.
+        run: |
+          entry="$(node scripts/download-live-worker.mjs blawby-staging "$RUNNER_TEMP/live-worker")"
+          mv .output/public/_nuxt/builds/latest.json "$RUNNER_TEMP/latest.json"
+          node --input-type=module -e 'const r = await fetch(process.argv[1]); if (r.status !== 200) throw new Error(`${r.status} ${r.url}`); process.stdout.write(await r.text())' https://staging.blawby.com/_nuxt/builds/latest.json > .output/public/_nuxt/builds/latest.json
+          corepack yarn wrangler deploy "$entry" --config wrangler.toml --no-bundle --strict --env staging
+          mv "$RUNNER_TEMP/latest.json" .output/public/_nuxt/builds/latest.json
       # D1 keeps no planner statistics until `PRAGMA optimize` runs (D1 "Use
       # indexes"). Without them SQLite read a conversation's messages through
       # the (kind, created_at) index, scanning every message once per inbox row.
@@ -399,13 +420,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn lint:live-schema --env staging
-      # A page the live version rendered asks the new version for its chunks; the new version carries what the live
-      # version's entry scripts reach: the Nuxt app's (platform and tenant pages) and the Expo dashboard's (members only).
-      - name: Carry the live staging version's assets
-        env:
-          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
-          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
-        run: node scripts/carry-live-assets.mjs https://staging.blawby.com/ https://staging.blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo-staging.blawby.com/
       - name: Deploy staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -496,6 +510,25 @@ jobs:
           printf 'id=%s\n' "$build_id" >> "$GITHUB_OUTPUT"
       # Migrations before the deploy, for the reason given in the staging job.
       - *require_current_deployment_branch
+      - name: Carry the live production version's assets
+        env:
+          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
+          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
+        run: node scripts/carry-live-assets.mjs https://blawby.com/ https://blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo.blawby.com/
+      # A page the new version renders asks a location still on the live version for its chunks: the live code is deployed
+      # first with both builds' files, so every version serving traffic has the new files before any page names them
+      # (scripts/download-live-worker.mjs). It runs the code already live, so it precedes the migrations.
+      - name: Deploy the live production code with this build's assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # The live pages read the build they belong to from latest.json; until the new code is deployed it names the live build.
+        run: |
+          entry="$(node scripts/download-live-worker.mjs blawby "$RUNNER_TEMP/live-worker")"
+          mv .output/public/_nuxt/builds/latest.json "$RUNNER_TEMP/latest.json"
+          node --input-type=module -e 'const r = await fetch(process.argv[1]); if (r.status !== 200) throw new Error(`${r.status} ${r.url}`); process.stdout.write(await r.text())' https://blawby.com/_nuxt/builds/latest.json > .output/public/_nuxt/builds/latest.json
+          corepack yarn wrangler deploy "$entry" --config wrangler.toml --no-bundle --strict
+          mv "$RUNNER_TEMP/latest.json" .output/public/_nuxt/builds/latest.json
       - name: Apply production migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -508,11 +541,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn lint:live-schema --production
-      - name: Carry the live production version's assets
-        env:
-          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
-          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
-        run: node scripts/carry-live-assets.mjs https://blawby.com/ https://blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo.blawby.com/
       - name: Deploy production Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -125,7 +125,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
       params: [...calendar.query.params ?? [], ...booked.params ?? []],
     } : booked),
     withViewer(membership, openWorkQuery(JOINED_VIEWER, isToday ? { wideTo } : { wideFrom, wideTo }, now.toISOString())),
-    withViewer(membership, todayWork ? todayWork.query : paymentWorkQuery(BATCH_VIEWER, wideTo)),
+    withViewer(membership, todayWork ? todayWork.query : paymentWorkQuery(JOINED_VIEWER, wideTo)),
     withViewer(membership, {
       query: `${pictures.map(placements => `SELECT owner_type, owner_id, slot, sort_order, presentation_json, id, kind, public_url, thumbnail_url, status
         FROM (${placements.query})`).join(' UNION ALL ')} ORDER BY owner_type DESC, owner_id, slot, sort_order`,

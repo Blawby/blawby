@@ -1687,7 +1687,7 @@ export function paymentWorkQuery(viewer: WorkViewer, wideTo: string): BatchQuery
   return {
     query: `SELECT timezone, work_at, booking_id, dedupe_key FROM (
       SELECT t.timezone, ${WORK_AT_SQL} AS work_at, t.id, t.starts_at, t.due_at, t.dedupe_key, ${jobBookingIdSql('t')} AS booking_id
-      FROM tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)})
+      FROM ${viewer.join ?? ''}tasks t WHERE ${openTaskSql(viewer)} AND ${paymentWorkScopeSql(viewer)})
       WHERE COALESCE(work_at, '') <= ? ORDER BY COALESCE(starts_at, due_at, work_at), id`,
     params: [wideTo],
   }

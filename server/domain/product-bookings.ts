@@ -832,7 +832,8 @@ export interface BookedRecordInRange {
  * waiting for a decision that has not ended; `cancelled` keeps cancelled ones.
  * A `guest` read is the viewer's own visits and stays across businesses, as
  * their account shows them. Today, the Agenda, the host Calendar and the
- * bookings list read it.
+ * bookings list read it. JOINED_VIEWER terms read records by date range: a search's matches and a homes page are derived tables beside the
+ * joined row, which cannot read it.
  */
 export function bookedRecordsInRange(viewer: ViewerTerms, range: (
   { from: string; to: string; search?: undefined; includeStayTurnover?: 'before' | 'both' }

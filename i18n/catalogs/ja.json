@@ -563,6 +563,7 @@
   "cms.agreement_from_listing": "掲載情報より",
   "cms.agreement_host_last": "{name}（あなた、最後に署名）",
   "cms.agreement_not_signed": "未署名",
+  "cms.agreement_nothing_to_sign": "この予約には署名する契約書がありません。",
   "cms.agreement_open_failed": "{agreement}を開けませんでした（{status}）",
   "cms.agreement_show_failed": "{agreement}を表示できませんでした。「PDFを確認」から開いてください。",
   "cms.agreement_sign_last": "この予約の契約書を署名のために送信します。あなたが最後に署名します。",

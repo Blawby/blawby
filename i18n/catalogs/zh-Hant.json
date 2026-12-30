@@ -477,6 +477,7 @@
   "cms.agreement_from_listing": "來自房源",
   "cms.agreement_host_last": "{name}（您，最後簽署）",
   "cms.agreement_not_signed": "尚未簽署",
+  "cms.agreement_nothing_to_sign": "此預訂沒有需要簽署的協議。",
   "cms.agreement_open_failed": "無法開啟{agreement}（{status}）",
   "cms.agreement_show_failed": "無法顯示{agreement}。請透過「查看 PDF」開啟。",
   "cms.agreement_sign_last": "傳送此預訂的協議以供簽署。您最後簽署。",

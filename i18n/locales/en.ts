@@ -6020,6 +6020,7 @@ export default {
     "electronic_signature_consent": "I agree that my name above is my legally binding electronic signature on this {agreement}, with the same legal effect as a handwritten signature.",
     "adopt_sign": "Adopt and sign",
     "signer": "Signer",
+    "agreement_nothing_to_sign": "There’s no agreement to sign for this booking.",
     "agreement_open_failed": "The {agreement} could not be opened ({status})",
     "agreement_show_failed": "The {agreement} could not be shown. Open it with Review PDF.",
     "document_close_failed": "The document could not be closed",

@@ -563,6 +563,7 @@
   "cms.agreement_from_listing": "จากรายการที่พัก",
   "cms.agreement_host_last": "{name} (คุณ ลงนามคนสุดท้าย)",
   "cms.agreement_not_signed": "ยังไม่ได้ลงนาม",
+  "cms.agreement_nothing_to_sign": "ไม่มีข้อตกลงให้ลงนามสำหรับการจองนี้",
   "cms.agreement_open_failed": "เปิด{agreement}ไม่สำเร็จ ({status})",
   "cms.agreement_show_failed": "แสดง{agreement}ไม่สำเร็จ โปรดเปิดด้วยตรวจสอบ PDF",
   "cms.agreement_sign_last": "ส่งข้อตกลงของการจองนี้เพื่อให้ลงนาม คุณลงนามเป็นคนสุดท้าย",

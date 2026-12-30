@@ -477,6 +477,7 @@
   "cms.agreement_from_listing": "Del anuncio",
   "cms.agreement_host_last": "{name} (tú, firmas al final)",
   "cms.agreement_not_signed": "Aún sin firmar",
+  "cms.agreement_nothing_to_sign": "No hay ningún acuerdo que firmar para esta reserva.",
   "cms.agreement_open_failed": "No se pudo abrir {agreement} ({status})",
   "cms.agreement_show_failed": "No se pudo mostrar {agreement}. Ábrelo con Revisar PDF.",
   "cms.agreement_sign_last": "Envía el acuerdo de esta reserva para su firma. Tú firmas al final.",

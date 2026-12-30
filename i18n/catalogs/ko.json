@@ -477,6 +477,7 @@
   "cms.agreement_from_listing": "숙소 정보에서",
   "cms.agreement_host_last": "{name}(회원님, 마지막 서명)",
   "cms.agreement_not_signed": "아직 서명하지 않음",
+  "cms.agreement_nothing_to_sign": "이 예약에는 서명할 계약서가 없습니다.",
   "cms.agreement_open_failed": "{agreement}을(를) 열 수 없습니다({status})",
   "cms.agreement_show_failed": "{agreement}을(를) 표시할 수 없습니다. PDF 검토로 여세요.",
   "cms.agreement_sign_last": "이 예약의 계약서를 서명하도록 보내세요. 회원님이 마지막으로 서명합니다.",

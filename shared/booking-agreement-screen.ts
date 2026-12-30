@@ -16,6 +16,7 @@ const sizeSchema = z.object({ width: z.number().check(z.positive()), height: z.n
 /**
  * The two PDF screens of a booking's agreement: the business preparing a document for signing, and a signer reviewing and signing it.
  * Every word is served in `labels`; a label with a `{name}` in it is filled by the screen.
+ * When there is nothing to sign, the signing document has an `agreement_nothing_to_sign` label and no `sign` payload.
  */
 export const agreementScreenSchema = z.object({
   mode: z.enum(['prepare', 'sign']),

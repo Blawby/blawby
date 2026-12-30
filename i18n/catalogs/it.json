@@ -477,6 +477,7 @@
   "cms.agreement_from_listing": "Dall’annuncio",
   "cms.agreement_host_last": "{name} (tu, dopo gli altri)",
   "cms.agreement_not_signed": "Non ancora firmato",
+  "cms.agreement_nothing_to_sign": "Non ci sono accordi da firmare per questa prenotazione.",
   "cms.agreement_open_failed": "Impossibile aprire {agreement} ({status})",
   "cms.agreement_show_failed": "Impossibile visualizzare {agreement}. Aprilo con Esamina PDF.",
   "cms.agreement_sign_last": "Invia l’accordo di questa prenotazione per la firma. Tu firmi per ultimo.",

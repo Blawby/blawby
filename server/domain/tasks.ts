@@ -595,8 +595,9 @@ function taskMemberScopeSql(alias: string, assign: string, maintenance: string, 
   const bookingId = `CASE WHEN ${alias}.subject_type = 'scheduled_guest_message' THEN (
     SELECT message.booking_id FROM scheduled_guest_messages message WHERE message.organization_id = ${alias}.organization_id AND message.id = ${alias}.subject_id
   ) ELSE ${jobBookingIdSql(alias)} END`
-  const offeringResponsibility = `CASE WHEN (${alias}.kind <> 'booking_review' OR b.id IS NOT NULL) AND ${responsibility} THEN m.id END`
-  const bookedResponsibility = `(SELECT ${bookingAssignedMemberSql('b', offeringResponsibility)} IS m.id
+  const offeringResponsibility = `CASE WHEN ${responsibility} THEN m.id END`
+  const bookedResponsibility = `(SELECT CASE WHEN ${alias}.kind = 'booking_review' AND b.id IS NULL THEN 0
+    ELSE ${alias}.assigned_member_id IS m.id OR ${bookingAssignedMemberSql('b', offeringResponsibility)} IS m.id END
     FROM (SELECT ${bookingId} AS id) subject
     LEFT JOIN bookings b ON b.id = subject.id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
   return `(${assign} = 1

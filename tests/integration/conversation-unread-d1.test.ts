@@ -7,7 +7,7 @@ import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain
 import { appendMessage, markConversationRead, markConversationUnread, type ConversationRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { planTemplateMessages, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
+import { getTask, listTasks, parseTaskListQuery, taskViewer, updateTask, type TaskViewer } from '../../server/domain/tasks.ts'
 import { guestThreadMessagingContext, type MessageTemplateRow } from '../../server/domain/guest-messaging.ts'
 import { receiveGuestEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { claimSessionCapacity } from '../../server/utils/availability.ts'
@@ -17,6 +17,7 @@ import { setListingAccess } from '../../server/domain/conversation-participants.
 import { archiveConversation, conversationTaskQueries, listConversations, prepareUnreadMailboxes, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { joinedMemberPrincipal, listOrganizationNotificationMembers, withViewer } from '../../server/utils/member-access.ts'
+import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
 // Unread is one statement (conversations.ts unreadSql): a message from someone
@@ -229,7 +230,7 @@ test('a class date is one conversation: the host writes once to everyone booked,
     await applySchema(db)
     const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example',
       STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
-      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' }
+      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', EVENTS: captureEvents().binding }
     const ANA = 'ana', BEN = 'ben'
     await db.batch([
       `INSERT INTO organization (id,name,slug,subdomain,default_currency,timezone) VALUES ('${ORG}','Proof Kitchen','proof','proof','USD','UTC')`,
@@ -293,16 +294,25 @@ test('a class date is one conversation: the host writes once to everyone booked,
     const bookingConversationId = `${ANA}-booking-conversation`
     await appendMessage(db, { conversationId: bookingConversationId, authorKind: 'guest', authorUserId: ANA,
       eventName: 'booking_change.requested', body: 'Can we change the time?' }, conversationTaskQueries(bookingConversationId, NOW))
-    const changeTasks = async (memberId: string, userId: string) => {
-      const viewer = await taskViewer(joinedMemberPrincipal({ organizationId: ORG, memberId, userId, role: 'member' }, { env }))
+    const memberViewer = (memberId: string, userId: string) => taskViewer(joinedMemberPrincipal({ organizationId: ORG, memberId, userId, role: 'member' }, { env }))
+    const changeTasks = async (viewer: TaskViewer) => {
       const { sections } = await listTasks(db, viewer, parseTaskListQuery({ kind: 'booking_change' }), new Date(NOW))
-      return sections.flatMap(section => section.tasks.map(task => task.booking_id))
+      return sections.flatMap(section => section.tasks)
     }
-    assert.deepEqual(await changeTasks('m-host', 'class-host'), [anaBooking])
-    assert.deepEqual(await changeTasks('m-next', 'next-host'), [])
+    const originalHost = await memberViewer('m-host', 'class-host')
+    const replacement = await memberViewer('m-next', 'next-host')
+    const hostTasks = await changeTasks(originalHost)
+    assert.deepEqual(hostTasks.map(task => task.booking_id), [anaBooking])
+    assert.deepEqual(await changeTasks(replacement), [])
+    const [change] = hostTasks
+    assert(change)
+    const ownerPrincipal = joinedMemberPrincipal({ userId: OWNER, organizationId: ORG, memberId: 'm-owner', role: 'owner' }, { env })
+    await updateTask(db, await taskViewer(ownerPrincipal), change.id, { version: change.version, assigned_member_id: 'm-next' })
+    assert.deepEqual((await changeTasks(replacement)).map(task => [task.id, task.booking_id]), [[change.id, anaBooking]])
+    const handedOff = await getTask(db, replacement, change.id)
+    assert.deepEqual([handedOff.booking_id, handedOff.assignee?.id, handedOff.assignee?.you], [anaBooking, 'm-next', true])
 
     // Suggested replies and MCP read the date as what the conversation is about.
-    const ownerPrincipal = joinedMemberPrincipal({ userId: OWNER, organizationId: ORG, memberId: 'm-owner', role: 'owner' }, { env })
     assert.deepEqual((await guestThreadMessagingContext(db, ownerPrincipal, session.id)).record,
       { unit: 'slot', status: 'scheduled', name: 'Pizza Night', location: 'Kitchen', address: null, phone: null, party_size: 2, timezone: 'UTC', starts: '2099-01-01 18:00', ends: '2099-01-01 20:00' })
 

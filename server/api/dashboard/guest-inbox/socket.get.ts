@@ -1,5 +1,6 @@
 import { HTTPError, defineHandler } from 'nitro'
 import { getQuery } from 'nitro/h3'
+import { getSessionCookie } from 'better-auth/cookies'
 import { guestInboxTarget } from '~/server/cloudflare/guest-inbox-events'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
@@ -8,14 +9,19 @@ import { membershipBySlugQuery } from '~/server/utils/member-access'
 import { queryFirst } from '~/server/db'
 import { readDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
 
+const unauthorized = () => new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
+
 export default defineHandler(async (event) => {
+  // Without Better Auth's session cookie or the apps' bearer there is no session to read: refuse
+  // before building the Better Auth instance, which a fresh isolate would otherwise build for it.
+  if (!getSessionCookie(event.req.headers) && !event.req.headers.has('authorization')) throw unauthorized()
   const env = cloudflareEnv(event)
   const { org, scope } = getQuery(event)
   const personal = scope === 'account' && org === undefined
   const slug = scope === undefined && typeof org === 'string' && org.length > 0 ? org : null
   const startup = slug ? await readDashboardSocketScope(event, env, slug) : null
   const session = startup?.session ?? await createAuth(env).api.getSession({ headers: event.req.headers, query: { disableCookieCache: true, disableRefresh: true } })
-  if (!session) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
+  if (!session) throw unauthorized()
   requireFinancialBrowserOrAppRequest(event)
   if (event.req.headers.get('upgrade')?.toLowerCase() !== 'websocket') throw new HTTPError({ statusCode: 426, message: 'Expected WebSocket upgrade' })
   const namespace = env.GUEST_INBOX_HUBS

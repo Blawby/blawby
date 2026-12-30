@@ -1662,6 +1662,18 @@ test('dashboard document 404s render the existing Expo states and return actions
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
 
+  const obsoleteDomains = `/dashboard/${tenant.slug}/website/domains`
+  expect((await page.goto(obsoleteDomains))?.status()).toBe(404)
+  await expect(page).toHaveURL(new URL(obsoleteDomains, baseURL).href)
+  await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+  await page.screenshot({ path: testInfo.outputPath('website-obsolete-domains-375.png') })
+  const preferences = `/dashboard/${tenant.slug}/website/preferences`
+  await page.goto(preferences)
+  await page.getByTestId('catalog-domains').click()
+  await expect(page).toHaveURL(new URL(`${preferences}/domains`, baseURL).href)
+  await expect(page.getByRole('heading', { name: 'Domains', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('website-preferences-domains-375.png') })
+
   const direct = await page.context().newPage()
   await direct.setViewportSize(EVIDENCE_PHONE)
   await direct.emulateMedia({ colorScheme: 'light' })

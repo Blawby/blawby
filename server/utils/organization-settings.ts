@@ -38,6 +38,7 @@ import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { newsletterOrganizationQuery, type NewsletterOrganization } from '~/server/domain/newsletter'
 import { readNewsletterSettings } from '~/shared/newsletter'
 import { isEmailAddress } from '~/shared/email-address'
+import { isPublicWebsite } from '~/shared/onboarding-flow'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
 
@@ -525,9 +526,16 @@ async function attemptOrganizationUpdate(
     if (organization.status === 'suspended') {
       return { status: 409, data: { error: 'This website is suspended. Contact support to restore it.' } }
     }
+    if (canonicalStatus === 'active' && !isPublicWebsite({ ...organization, status: canonicalStatus })) {
+      return { status: 409, data: { error: platformText(locale, 'cms.finish_setting_up_your_website_before_publishing') } }
+    }
     setParts.push('status = ?')
     params.push(canonicalStatus)
     guards.push("status <> 'suspended'")
+    if (canonicalStatus === 'active') {
+      guards.push('onboarding_status = ?')
+      guardParams.push(organization.onboarding_status)
+    }
   }
   if (updates.seo_title !== undefined) {
     setParts.push('seo_title = ?')
@@ -579,17 +587,6 @@ async function attemptOrganizationUpdate(
   ]
   if (organizationWrites.length > MAX_D1_BATCH_STATEMENTS) {
     return { status: 422, data: { error: platformText(locale, 'cms.edit_home_booking_methods_individually') } }
-  }
-
-  // A guard that matched nothing means the row no longer answers to this
-  // write — a suspended tenant being told to go Live. Reporting success would
-  // leave the owner believing they published it.
-  if (updates.status !== undefined && setParts.length > 0) {
-    const guarded = await queryFirst<{ status: string }>(db,
-      'SELECT status FROM organization WHERE id = ? LIMIT 1', [organizationId])
-    if (guarded?.status === 'suspended') {
-      return { status: 409, data: { error: 'This website is suspended. Contact support to restore it.' } }
-    }
   }
 
   try {
@@ -666,7 +663,7 @@ export async function updateOrganizationSettingsFields(
   }
 
   const organization = await queryFirst<OrganizationSettingsRow>(db, `
-    SELECT id, status, subdomain, name, vertical, theme_id
+    SELECT id, status, onboarding_status, subdomain, name, vertical, theme_id
     FROM organization
     WHERE id = ?
     LIMIT 1

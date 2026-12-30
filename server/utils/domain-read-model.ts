@@ -223,10 +223,11 @@ export async function organizationDomainsDashboardPayload(
     subdomain: organization.subdomain ?? '',
     canonicalDomain: includedDomain.domain,
   })
+  const isPublic = isPublicWebsite(organization)
   const included_address = url ? {
     host: new URL(url).host,
-    url: isPublicWebsite(organization) ? url : null,
-    status: isPublicWebsite(organization) ? 'Live' : organization.status === 'suspended' ? 'Suspended' : 'Private',
+    url: isPublic ? url : null,
+    status: isPublic ? 'Live' : organization.status === 'suspended' ? 'Suspended' : 'Private',
   } : null
 
   return {

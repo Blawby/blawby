@@ -5806,7 +5806,7 @@
   "cms.setup_needed": "Einrichtung erforderlich",
   "cms.setup_website": "{name}: Die Website-Einrichtung ist nicht abgeschlossen",
   "cms.setup_not_finished": "Einrichtung nicht abgeschlossen",
-  "cms.your_website_goes_public_when_you_finish_setting_it_up": "Ihre Website wird öffentlich, sobald Sie die Einrichtung abschließen.",
+  "cms.finish_setting_up_your_website_before_publishing": "Schließen Sie die Einrichtung Ihrer Website ab, bevor Sie sie veröffentlichen.",
   "cms.setup_no_menu": "{name}: keine veröffentlichte Speisekarte",
   "cms.setup_unpriced_dishes": "{name}: {count} veröffentlichtes Gericht hat keinen Preis | {name}: {count} veröffentlichte Gerichte haben keinen Preis",
   "cms.setup_no_payments": "{name}: Zahlungen sind nicht aktiviert",

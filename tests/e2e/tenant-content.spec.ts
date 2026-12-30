@@ -435,6 +435,8 @@ test('dashboard search opens the signed-in business’s record', async ({ page, 
   await expect(page).toHaveURL(/\/login(\?|$)/)
   expect((await page.request.get('/api/auth/get-session')).status()).toBe(200)
   expect(await (await page.request.get('/api/auth/get-session')).json()).toBeNull()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.screenshot({ path: testInfo.outputPath('website-dashboard-signed-out-375.png') })
 })
 
 test('Blawby Support uses Blawby’s domain setup guidance to answer a paraphrased question', async ({ page }) => {

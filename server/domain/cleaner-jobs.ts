@@ -115,7 +115,7 @@ function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'time
       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
       ON CONFLICT (id) DO UPDATE SET conversation_id = excluded.conversation_id, body = excluded.body, due_at = excluded.due_at,
         timezone = excluded.timezone, status = 'pending', reason = NULL, error_code = NULL, started_at = NULL, updated_at = excluded.updated_at
-        WHERE (scheduled_guest_messages.status = 'cancelled' AND scheduled_guest_messages.error_code = 'job_changed')
+        WHERE (scheduled_guest_messages.status = 'cancelled' AND scheduled_guest_messages.error_code IN ('job_changed', 'job_reminder_passed'))
           OR (scheduled_guest_messages.status = 'pending'
           AND (scheduled_guest_messages.conversation_id IS NOT excluded.conversation_id OR scheduled_guest_messages.body <> excluded.body
             OR scheduled_guest_messages.due_at <> excluded.due_at OR scheduled_guest_messages.timezone <> excluded.timezone))`,

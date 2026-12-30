@@ -152,7 +152,7 @@ const ORGANIZATION_SETTINGS_READ_PROPERTIES = {
   theme: { type: 'string' },
   status: { type: 'string' },
   onboarding_status: { type: 'string', description: 'active when website setup is complete.' },
-  public_url: { type: ['string', 'null'] },
+  public_url: { type: ['string', 'null'], description: 'The address visitors can open while the website is published.' },
   custom_domain_status: { type: ['string', 'null'] },
   name: { type: ['string', 'null'] },
   social_card_refresh: socialCardRefreshSchema,
@@ -306,7 +306,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
           settings: {
             type: 'object',
             properties: ORGANIZATION_SETTINGS_READ_PROPERTIES,
-            required: ['id', 'subdomain', 'default_currency', 'timezone'],
+            required: ['id', 'subdomain', 'default_currency', 'timezone', 'onboarding_status'],
           },
         },
         required: ['settings'],

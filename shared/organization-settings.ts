@@ -171,12 +171,11 @@ export function websiteSettingsDisplay(settings: {
   status: string; onboarding_status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
   stay_booking_summary?: 'instant' | 'review' | 'mixed' | null; inquiry_questions: readonly unknown[];
 }, locale = 'en'): WebsiteSettingsDisplay {
+  const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label
+  if (!font_label || !['active', 'inactive', 'suspended'].includes(settings.status)) throw new Error('Website display settings are invalid')
   const statusKey = settings.status === 'suspended' ? 'suspended'
     : isPublicWebsite(settings) ? 'published'
-    : settings.status === 'active' || settings.status === 'inactive' ? hasCompletedWebsiteSetup(settings) ? 'draft' : 'setup_not_finished'
-    : null
-  const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label
-  if (!statusKey || !font_label) throw new Error('Website display settings are invalid')
+    : hasCompletedWebsiteSetup(settings) ? 'draft' : 'setup_not_finished'
   const consultationMode = settings.consultation_choices?.find(choice => choice.value === settings.consultation_mode)?.value
   const consultation = consultationMode
     ? ({ native: platformText(locale, 'cms_metadata.registry.accepting_consultation_requests_online_61abcd'), native_disabled: platformText(locale, 'cms_metadata.registry.inquiries_only_offline_scheduling_9ee2c3'), external_url: platformText(locale, 'cms_metadata.registry.scheduling_through_an_external_website_9c3497') } as Record<string, string>)[consultationMode] : null

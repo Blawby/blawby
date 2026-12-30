@@ -2,6 +2,7 @@ import { negotiatePlatformLocale } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { listingGrantSql } from '~/server/domain/listing-access'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { fileInput, paginationInputSchema, pageInfoObject, organizationTool, type McpToolDefinition } from './shared'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { HTTPError } from 'nitro'
@@ -221,20 +222,21 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     return { sessions: page.items, page_info: page.page_info }
   }
   if (toolName === 'list_product_bookings') {
+    const assignee = bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')
     const filters: string[] = ['b.organization_id = ?']
     const params: Array<string | number | null> = [organizationId]
     if (!managesBookings) {
       const assigned = await roleAllows({ ...principal, permissions: { operations: ['assigned'] } })
       const listing = await roleAllows({ ...principal, permissions: { operations: ['listing_reply'] } })
       const scopes = [
-        ...(assigned ? [assignedMemberSql('c')] : []),
+        ...(assigned ? [assignedMemberSql('b', '?', assignee)] : []),
         ...(listing ? [listingGrantSql('b.organization_id', 'b.product_id', '?', 'details')] : []),
       ]
       filters.push(scopes.length ? `(${scopes.join(' OR ')})` : '0')
       if (assigned) params.push(organization.userId)
       if (listing) params.push(principal.memberId)
     }
-    for (const [argument, column] of [['assigned_member_id', 'c.assigned_member_id'], ['product_id', 'b.product_id']] as const) {
+    for (const [argument, column] of [['assigned_member_id', assignee], ['product_id', 'b.product_id']] as const) {
       if (typeof args[argument] === 'string') { filters.push(`${column} = ?`); params.push(args[argument] as string) }
     }
     if (args.status === 'completed') filters.push(`b.status = 'confirmed' AND ${BOOKING_ENDS_SQL('b')} < strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
@@ -256,7 +258,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     if (search) filters.push('b.rowid = found.id')
     const resource = { resource: `product-bookings:${JSON.stringify({ filters, params, q })}` }
     const window = mcpPageWindow(args, resource)
-    const rows = await queryAll<Record<string, unknown> & { status: BookingStatus; ends_at: string; guest_json: string | null; provenance_json: string | null }>(db, `SELECT b.id AS booking_id, r.id AS conversation_id, b.product_id, p.kind AS product_kind, b.product_variant_id, b.product_session_id, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.status, b.party_size, b.user_id, b.version, b.updated_at, c.assigned_member_id, b.location_id, b.starts_at, b.ends_at, b.timezone, json_extract(r.payload_json, '$.guest') AS guest_json, json_extract(r.payload_json, '$.provenance') AS provenance_json FROM ${search ? `(${search.sql}) found CROSS JOIN ` : ''}bookings b JOIN product_booking_configs c ON c.product_id = b.product_id AND c.organization_id = b.organization_id JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id LEFT JOIN product_stay_configs sc ON sc.organization_id = b.organization_id AND sc.product_id = b.product_id LEFT JOIN conversations r ON r.booking_id = b.id AND r.organization_id = b.organization_id AND r.kind = 'booking' WHERE ${filters.join(' AND ')} ORDER BY b.starts_at DESC, b.id LIMIT ? OFFSET ?`, [...search?.params ?? [], ...params, window.limit + 1, window.offset])
+    const rows = await queryAll<Record<string, unknown> & { status: BookingStatus; ends_at: string; guest_json: string | null; provenance_json: string | null }>(db, `SELECT b.id AS booking_id, r.id AS conversation_id, b.product_id, p.kind AS product_kind, b.product_variant_id, b.product_session_id, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.status, b.party_size, b.user_id, b.version, b.updated_at, ${assignee} AS assigned_member_id, b.location_id, b.starts_at, b.ends_at, b.timezone, json_extract(r.payload_json, '$.guest') AS guest_json, json_extract(r.payload_json, '$.provenance') AS provenance_json FROM ${search ? `(${search.sql}) found CROSS JOIN ` : ''}bookings b JOIN product_booking_configs c ON c.product_id = b.product_id AND c.organization_id = b.organization_id JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id LEFT JOIN product_stay_configs sc ON sc.organization_id = b.organization_id AND sc.product_id = b.product_id LEFT JOIN conversations r ON r.booking_id = b.id AND r.organization_id = b.organization_id AND r.kind = 'booking' WHERE ${filters.join(' AND ')} ORDER BY b.starts_at DESC, b.id LIMIT ? OFFSET ?`, [...search?.params ?? [], ...params, window.limit + 1, window.offset])
     const now = new Date().toISOString()
     const bookings = rows.slice(0, window.limit).map(({ guest_json, provenance_json, user_id: _userId, ...booking }) => {
       const guest = guest_json === null ? null : JSON.parse(guest_json) as ThreadPayload['guest']

@@ -29,6 +29,7 @@ import { readPublicProductAvailability } from '../../server/utils/public-session
 import { createProduct, getProduct, removeProductLocation, setProductLocation, updateProduct } from '../../server/utils/product-management.ts'
 import { addLocalDays, formatTimestamp, localDateTimeToInstant, localNow } from '../../utils/timezone.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { listOrganizationNotificationMembers } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
 
 const ORG = 'org-sessions'
@@ -581,6 +582,16 @@ test('one provider\'s online offerings exclude overlapping pending requests and 
     assert.equal((await savedPlaces(db, env, inputs[1 - index]!.sessionId)).is_full, true)
     assert.equal((await savedPlaces(db, env, 'session-adjacent')).remaining, 1)
     assert.equal((await savedPlaces(db, env, 'session-independent')).remaining, 1)
+    const other = inputs[1 - index]!
+    await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'provider-y' WHERE product_id = ?").bind(winner.productId).run()
+    assert.equal((await savedPlaces(db, env, other.sessionId)).remaining, 0, 'the booked host is still busy on their other offering')
+    assert.equal((await savedPlaces(db, env, 'session-independent')).remaining, 1, 'the replacement host has not taken the earlier booking')
+    await assert.rejects(claim(other), CapacityUnavailableError)
+    const recipients = await listOrganizationNotificationMembers(env, ORG, {
+      requestId: winner.requestId, schedule: { booking_id: record!.id, conversation_id: winner.requestId },
+    })
+    assert.deepEqual(recipients.map(({ userId, booking_id, conversation_id }) => ({ userId, booking_id, conversation_id })),
+      [{ userId: 'provider-x-user', booking_id: record!.id, conversation_id: winner.requestId }])
     const confirm = { threadId: winner.requestId, organizationId: ORG, action: 'confirm', actorUserId: ACTOR, idempotencyKey: 'confirm-once', env: { ...env, NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof', EMAIL_DELIVERY_MODE: 'log_only' } }
     assert.equal((await executeGuestThreadOperation(db, confirm)).ok, true)
     assert.equal((await executeGuestThreadOperation(db, confirm)).ok, true)
@@ -590,10 +601,15 @@ test('one provider\'s online offerings exclude overlapping pending requests and 
     assert.equal(await db.prepare('SELECT id FROM messages WHERE conversation_id = ? ORDER BY sequence DESC LIMIT 1').bind(winner.requestId).first('id'), guestReply.id,
       'the repeated confirmation does not replace the newer guest message')
     assert.equal(await db.prepare('SELECT COUNT(*) n FROM bookings').first('n'), 1)
+    await db.prepare("UPDATE member_scheduling SET time_off_json = ? WHERE member_id = 'provider-y' AND organization_id = ?")
+      .bind(JSON.stringify([{ start: '2098-11-02T15:00:00.000Z', end: '2098-11-02T16:15:00.000Z' }]), ORG).run()
     const moved = await sessionMoveQuery(db, { env, bookingId: record!.id, organizationId: ORG, fromProductId: winner.productId, productId: winner.productId, productVariantId: winner.productVariantId, sessionId: winner.sessionId, partySize: 1, now: new Date().toISOString() })
-    assert.equal((await db.prepare(moved.query).bind(...moved.params!).run()).meta.changes, 1, 'same-session changes exclude the allocation being moved')
-    assert.equal((await getThreadOperationalRecord(db, winner.requestId))?.id, record!.id)
-    assert.equal((await getThreadOperationalRecord(db, winner.requestId))?.status, 'confirmed')
+    assert.equal((await db.prepare(moved.query).bind(...moved.params!).run()).meta.changes, 1, 'a booking change checks the booked host and excludes its own claim')
+    const movedRecord = await getThreadOperationalRecord(db, winner.requestId)
+    assert.equal(movedRecord?.id, record!.id)
+    assert.equal(movedRecord?.assigned_member_id, 'provider-x')
+    assert.equal(movedRecord?.status, 'confirmed')
+    await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'provider-x' WHERE product_id = ?").bind(winner.productId).run()
     const cancel = { ...confirm, action: 'cancel', idempotencyKey: 'cancel-once' }
     assert.equal((await executeGuestThreadOperation(db, cancel)).ok, true)
     assert.equal((await executeGuestThreadOperation(db, cancel)).ok, true)
@@ -668,10 +684,10 @@ test('new legal consultations require an eligible named attorney while experienc
       await db.prepare("INSERT INTO product_sessions (id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES (?,?,?,?,'UTC',?,?,1,'scheduled',?,?)")
         .bind(id, ORG, product, LOCATION, start, end, ACTOR, ACTOR).run()
     }
-    // An earlier consultation is its practice area's like every other one.
+    // The earlier consultation was recorded without an attorney.
     await db.prepare(`INSERT INTO bookings (id,organization_id,product_id,product_session_id,product_variant_id,party_size,policy_json,status,location_id,starts_at,ends_at,timezone) SELECT 'historical-consultation',?,?,'consultation-historical','consultation-variant',1,'{"advance_notice_minutes":null,"party_size_min":null,"party_size_max":null,"minimum_guest_age":null,"accessibility_contact_required":false,"payment":null,"cancellation":null}','confirmed',location_id,starts_at,ends_at,timezone FROM product_sessions WHERE id = 'consultation-historical'`).bind(ORG, consultation).run()
     const experience = await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env, organizationId: ORG, productId: PRODUCT, sessionId: 'class-business-clock', productVariantId: 'var-adult', partySize: 1 })
-    assert.equal(await db.prepare('SELECT c.assigned_member_id FROM bookings b JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id WHERE b.id=?').bind(experience.bookingId).first('assigned_member_id'), 'class-host', 'a class booking is its host\'s')
+    assert.equal(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id=?').bind(experience.bookingId).first('assigned_member_id'), 'class-host', 'a class booking keeps its host')
     const scope = { organizationId: ORG, productId: consultation, actorId: ACTOR, env, policyJson: OPEN_TERMS_JSON }
     const attorneyRequired = (error: unknown) => { const failure = error as { status: number; data: unknown }; assert.equal(failure.status, 409); assert.deepEqual(failure.data, { code: 'ATTORNEY_REQUIRED', field: 'scheduling_mode' }); return true }
     await assert.rejects(setProductBookingConfig(db, { ...scope, patch: { duration_minutes: 30 } }), attorneyRequired)
@@ -683,10 +699,10 @@ test('new legal consultations require an eligible named attorney while experienc
     await setProductBookingConfig(db, { ...scope, patch: { scheduling_mode: 'provider', assigned_member_id: 'morgan' } })
     assert.equal((await savedPlaces(db, env, 'consultation-morgan')).is_full, false)
     const booked = await claimSessionCapacity(db, { websiteSource: null, ...scope, sessionId: 'consultation-morgan', productVariantId: 'consultation-variant', partySize: 1 })
-    assert.equal(await db.prepare('SELECT c.assigned_member_id FROM bookings b JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id WHERE b.id=?').bind(booked.bookingId).first('assigned_member_id'), 'morgan')
+    assert.equal(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id=?').bind(booked.bookingId).first('assigned_member_id'), 'morgan')
     assert.deepEqual(await publicProductHosts(db, ORG, consultation, 'consultation-morgan'), [{ name: 'Attorney Morgan', photo_url: null, bio: null }])
     assert.deepEqual(await publicProductHosts(db, ORG, consultation, 'consultation-historical'), [{ name: 'Attorney Morgan', photo_url: null, bio: null }])
-    assert.equal(await db.prepare('SELECT c.assigned_member_id FROM bookings b JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id WHERE b.id=?').bind('historical-consultation').first('assigned_member_id'), 'morgan', 'every consultation of the practice area is its attorney\'s')
+    assert.equal(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id=?').bind('historical-consultation').first('assigned_member_id'), null, 'setting up the practice area does not invent an attorney for the earlier consultation')
 
     await setProductBookingConfig(db, { ...scope, patch: { assigned_member_id: 'morgan', held_online: true } })
     const onlineOffering = await getProduct(db, ORG, consultation)

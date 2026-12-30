@@ -58,7 +58,7 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     from: { query: `strftime('%Y-%m-%dT00:00:00.000Z', max(${starts}, ?), '-2 days')`, params: [bookingId, later ?? '', new Date().toISOString()] },
     to: { query: `strftime('%Y-%m-%dT00:00:00.000Z', ${starts}, '+32 days')`, params: [bookingId, later ?? ''] },
   }, [{ query: `SELECT (${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}) OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?
-      AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')}) AS may_move`, params: [bookingId] }]) : null
+      AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update', 'b')}) AS may_move`, params: [bookingId] }]) : null
   if (change && readMode === 'standalone') {
     const booking = prepareDashboardBookingChangeRead(bookingId)
     return { slug, statements: [booking.query, change.query], read: async member =>

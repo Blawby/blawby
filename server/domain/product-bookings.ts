@@ -50,6 +50,7 @@ import { assertCanOperateBookingProduct, assignedMemberSql, BATCH_VIEWER, member
 import type { dashboardMemberQuery } from '~/server/utils/dashboard-context'
 import { conversationMemberSql, CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 
 export interface BookingCreationContext {
   organizationId: string
@@ -855,8 +856,9 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
    */
   days?: { slots: boolean; locationId?: string; search?: string };
 }): BatchQuery {
+  const assignee = bookingAssignedMemberSql('b', 'c.assigned_member_id')
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
-    AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
+    AND ${assignedMemberSql('b', viewer.user, assignee)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
   // A homes calendar draws a moved stay at each home it was at, so there a cleaner of a home the guest slept at reads the stay too.
   const drawsMoves = Boolean(range.calendarHomes && range.includeCalendarGrants)
@@ -980,7 +982,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
              OR b.id IN (SELECT moved_night.booking_id FROM stay_nights moved_night WHERE moved_night.product_id IN (${homes.query}) AND moved_night.date >= ? AND moved_night.date <= ?))))` : ''}
            ${range.organizationId ? 'AND b.organization_id = ?' : ''}
            ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
-           ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
+           ${range.assignedMemberId ? `AND b.product_session_id IS NOT NULL AND ${assignee} = ?` : ''}
          LIMIT -1) k
       CROSS JOIN bookings b ON b.rowid = k.booking_rowid`
   const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ? addLocalDays(range.from, -1) : '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
@@ -1008,8 +1010,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
         CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
         ${paid} AS paid_minor${dues}${ledger},
         ${workspaceSummary ? '' : `b.organization_id, org.name AS organization_name, org.vertical, b.adults, b.children, b.party_size_is_minimum, b.version,
-        c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
-          WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
+        ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AS assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+          WHERE m.id = ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
         ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
         ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
           AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}${turnover?.sql ?? ''}

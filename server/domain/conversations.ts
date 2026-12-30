@@ -9,6 +9,7 @@ import type { GuestThreadDeliveryChannel, GuestThreadDeliveryProvider, GuestThre
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
 import { HELP_FORM_SOURCE, PLATFORM_MESSAGE_AUTHOR_KIND, type PLATFORM_MESSAGE_AUTHOR_KINDS, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationParticipant } from '~/shared/messages-contract'
 import { PUBLISHED_PROFILE_SQL } from '~/shared/member-scheduling'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, workspaceGuestMessagingRoles } from '~/utils/organization-access'
 
@@ -93,8 +94,10 @@ export function conversationParticipantsSql(conversation: string, viewerRole: st
                AND invite.organization_id = seat.organization_id AND invite.accepted_user_id = seat.user_id
            ) END AS invitation_id,
            CASE WHEN ${vertical} = 'service' AND seat.role = 'guest' THEN '${t('cms_metadata.stay.client')}'
-             WHEN ${vertical} = 'service' AND m.id = (SELECT assigned_member_id FROM product_booking_configs
-               WHERE organization_id = seat.organization_id AND product_id = ${product}) THEN '${t('cms.booking_attorney')}'
+             WHEN ${vertical} = 'service' AND m.id = (CASE WHEN ${conversation}.kind = 'booking'
+               THEN (SELECT ${bookingAssignedMemberSql('b')} FROM bookings b WHERE b.id = ${conversation}.booking_id AND b.organization_id = seat.organization_id)
+               ELSE (SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = seat.organization_id AND product_id = ${product})
+             END) THEN '${t('cms.booking_attorney')}'
              WHEN ${conversation}.kind = 'team' OR ${vertical} = 'service' AND seat.role = 'member' THEN '${t('cms.team')}'
              WHEN ${vertical} = 'agency' AND seat.role = 'guest' THEN '${t('vertical.agency.person').replace(/^./u, letter => letter.toUpperCase())}'
              WHEN ${vertical} = 'agency' THEN '${t('cms.team')}'
@@ -627,12 +630,18 @@ export function conversationProductSql(conversation: string, kind?: 'booking'): 
  */
 export function guestConversationMemberSql(conversation: string, member: string, guest = guestSeatSql(conversation, `${member}.userId`), kind?: 'booking'): string {
   const product = conversationProductSql(conversation, kind)
+  const booked = `EXISTS (SELECT 1 FROM bookings b WHERE b.id = ${conversation}.booking_id AND b.organization_id = ${conversation}.organization_id
+    AND ${bookingAssignedMemberSql('b')} = ${member}.id)`
+  const assigned = kind === 'booking' ? booked : `(CASE
+    WHEN ${conversation}.kind = 'session' THEN EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${conversation}.organization_id
+      AND b.product_session_id = ${conversation}.product_session_id AND b.status IN ('pending', 'confirmed') AND b.assigned_member_id = ${member}.id)
+    WHEN ${conversation}.kind = 'booking' AND ${conversation}.booking_id IS NOT NULL THEN ${booked}
+    ELSE EXISTS (SELECT 1 FROM product_booking_configs cfg WHERE cfg.organization_id = ${conversation}.organization_id
+      AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}.id) END)`
   return `(${guestConversationSql(conversation)} AND ${member}.organizationId = ${conversation}.organization_id
     AND NOT ${guest}
     AND (${roleMatchesSql(`${member}.role`, workspaceGuestMessagingRoles)}
-      OR (${roleMatchesSql(`${member}.role`, assignedOperationsRoles)}
-        AND EXISTS (SELECT 1 FROM product_booking_configs cfg WHERE cfg.organization_id = ${conversation}.organization_id
-          AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}.id))
+      OR (${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND ${assigned})
       OR ${listingGrantSql(`${conversation}.organization_id`, product, `${member}.id`, 'reply', `${member}.role`)}))`
 }
 

@@ -1,4 +1,5 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
@@ -557,9 +558,9 @@ export function withViewer(membership: MembershipQuery, statement: BatchQuery): 
   return withCte('viewer', membership.viewer ?? membership, statement, true)
 }
 
-export function assignedMemberSql(alias: string, userSql = '?'): string {
+export function assignedMemberSql(alias: string, userSql = '?', assignedMember = `${alias}.assigned_member_id`): string {
   return `EXISTS (SELECT 1 FROM member assigned
-    WHERE assigned.id = ${alias}.assigned_member_id AND assigned.organizationId = ${alias}.organization_id AND assigned.userId = ${userSql})`
+    WHERE assigned.id = ${assignedMember} AND assigned.organizationId = ${alias}.organization_id AND assigned.userId = ${userSql})`
 }
 
 /**
@@ -612,13 +613,13 @@ export async function assertProductAccess(db: DbClient, input: MemberAccessPrinc
  */
 export function assignedGuestThreadScope(alias: string, user: string | { /** Trusted query column, never request input. */ column: string }): { sql: string; params: string[] } {
   const userSql = typeof user === 'string' ? '?' : user.column
-  const sql = `((${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM bookings b JOIN product_booking_configs c ON c.product_id = b.product_id AND c.organization_id = b.organization_id
-        WHERE b.id = ${alias}.booking_id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL AND ${assignedMemberSql('c', userSql)}))
+  const sql = `((${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM bookings b
+        WHERE b.id = ${alias}.booking_id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL AND ${assignedMemberSql('b', userSql, bookingAssignedMemberSql('b'))}))
       OR (${alias}.kind = 'contact' AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, userSql)}))`
   return { sql, params: typeof user === 'string' ? Array(sql.match(/\?/g)?.length ?? 0).fill(user) : [] }
 }
 
-/** Workspace operators see all bookings; members see bookings for their assigned products. */
+/** Workspace operators see all bookings; other members see the bookings assigned or granted to them. */
 export async function bookingOperationsScope(input: Pick<MemberAccessPrincipal, 'organizationId' | 'role'>): Promise<'manage' | 'assigned' | null> {
   if (await roleAllows({ ...input, permissions: { operations: ['update'] } })) return 'manage'
   return (await roleAllows({ ...input, permissions: { operations: ['assigned'] } })
@@ -626,15 +627,16 @@ export async function bookingOperationsScope(input: Pick<MemberAccessPrincipal, 
 }
 
 /** A booking operation follows the assignee or an explicit listing grant. */
-export function bookingListingScopeSql(organization: string, product: string, member: string, role: string, action: 'details' | 'update') {
-  return `((${roleMatchesSql(role, assignedOperationsRoles)} AND EXISTS (SELECT 1 FROM product_booking_configs cfg
-    WHERE cfg.organization_id = ${organization} AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}))
+export function bookingListingScopeSql(organization: string, product: string, member: string, role: string, action: 'details' | 'update', booking?: string) {
+  const assigned = booking ? bookingAssignedMemberSql(booking)
+    : `(SELECT cfg.assigned_member_id FROM product_booking_configs cfg WHERE cfg.organization_id = ${organization} AND cfg.product_id = ${product})`
+  return `((${roleMatchesSql(role, assignedOperationsRoles)} AND ${assigned} = ${member})
     OR ${listingGrantSql(organization, product, member, action, role)})`
 }
 
 /** The reservation a seated workspace member may read in their conversation. */
 export function conversationBookingDetailsSql(booking: string, member: string, role: string) {
-  return `(${roleMatchesSql(role, workspaceOperationsRoles)} OR ${bookingListingScopeSql(`${booking}.organization_id`, `${booking}.product_id`, member, role, 'details')})`
+  return `(${roleMatchesSql(role, workspaceOperationsRoles)} OR ${bookingListingScopeSql(`${booking}.organization_id`, `${booking}.product_id`, member, role, 'details', booking)})`
 }
 
 /** The account record belongs to the buyer of both the booking and its conversation. */
@@ -650,12 +652,12 @@ export async function assertCanOperateBookingProduct(db: DbClient, principal: Me
   if (!product) throw new HTTPError({ statusCode: 404, message: 'Offering not found or access denied', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
 }
 
-/** A booking is its product's assigned member's. Who sees a conversation is conversations.ts conversationAccessSql. */
+/** Booking operations follow the booking's responsibility and listing grants. */
 export async function assertAssignedBookingAccess(db: DbClient, input: MemberAccessPrincipal & { bookingId: string; action?: 'read' | 'update' }): Promise<void> {
   if (await roleAllows({ ...input, permissions: { operations: ['update'] } })) return
   const action = input.action === 'update' ? 'update' : 'details'
   const assigned = await queryFirst(db, `SELECT 1 FROM bookings b JOIN member m ON m.organizationId = b.organization_id AND m.id = ?
-    WHERE b.organization_id = ? AND b.id = ? AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', 'm.id', 'm.role', action)}`,
+    WHERE b.organization_id = ? AND b.id = ? AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', 'm.id', 'm.role', action, 'b')}`,
   [input.memberId, input.organizationId, input.bookingId])
   if (!assigned) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
 }

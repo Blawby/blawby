@@ -1,8 +1,23 @@
 import { PUBLISHED_PROFILE_SQL } from '~/shared/member-scheduling'
+import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
+
+const BOOKED_PERSON_KINDS_SQL = PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')
+
+export function keepsBookedMember(kind: string): boolean {
+  return PERSONAL_BOOKING_KINDS.some(bookable => kind === bookable)
+}
+
+/** Consultations and experiences keep their booked person; tables and homes use the offering's operational responsibility. */
+export function bookingAssignedMemberSql(booking: string, offeringMember?: string, kind?: string) {
+  const productKind = kind ?? `(SELECT p.kind FROM products p WHERE p.organization_id = ${booking}.organization_id AND p.id = ${booking}.product_id)`
+  const responsibleMember = offeringMember ?? `(SELECT c.assigned_member_id FROM product_booking_configs c WHERE c.organization_id = ${booking}.organization_id AND c.product_id = ${booking}.product_id)`
+  return `(CASE WHEN ${productKind} IN (${BOOKED_PERSON_KINDS_SQL}) THEN ${booking}.assigned_member_id ELSE ${responsibleMember} END)`
+}
 
 /** The member whose working hours a provider-mode offering's session is; NULL when the business schedules it. */
-export function providerMemberSql(s: string): string {
-  return `(SELECT c.assigned_member_id FROM product_booking_configs c WHERE c.organization_id=${s}.organization_id AND c.product_id=${s}.product_id AND c.scheduling_mode='provider')`
+export function providerMemberSql(s: string, moving?: string): string {
+  const member = moving ? bookingAssignedMemberSql(moving, 'c.assigned_member_id') : 'c.assigned_member_id'
+  return `(SELECT ${member} FROM product_booking_configs c WHERE c.organization_id=${s}.organization_id AND c.product_id=${s}.product_id AND c.scheduling_mode='provider')`
 }
 
 /**
@@ -39,9 +54,9 @@ function providerConflictSql(s: string, replacingBooking: string, member: string
       AND EXISTS (SELECT 1 FROM json_each(?, ${entry} || '.windows') w WHERE json_extract(w.value,'$.start')<=${s}.starts_at AND json_extract(w.value,'$.end')>=${s}.ends_at)
       AND NOT EXISTS (SELECT 1 FROM json_each(ms.time_off_json) t WHERE json_extract(t.value,'$.start')<${s}.ends_at AND json_extract(t.value,'$.end')>${s}.starts_at)
       AND NOT EXISTS (SELECT 1 FROM member_busy_times busy WHERE busy.member_id=ms.member_id AND busy.starts_at<${s}.ends_at AND busy.ends_at>${s}.starts_at))
-    OR EXISTS (SELECT 1 FROM bookings b JOIN product_sessions occupied ON occupied.id=b.product_session_id AND occupied.organization_id=b.organization_id
-      JOIN product_booking_configs busy_config ON busy_config.product_id=b.product_id AND busy_config.organization_id=b.organization_id AND busy_config.scheduling_mode='provider'
-      WHERE b.organization_id=${s}.organization_id AND busy_config.assigned_member_id=${member} AND b.status IN ('pending','confirmed')
-      AND b.id IS NOT ${replacingBooking} AND occupied.id<>${s}.id AND occupied.starts_at<${s}.ends_at AND occupied.ends_at>${s}.starts_at)
+    OR EXISTS (SELECT 1 FROM bookings b
+      LEFT JOIN product_booking_configs busy_config ON busy_config.product_id=b.product_id AND busy_config.organization_id=b.organization_id AND busy_config.scheduling_mode='provider'
+      WHERE b.organization_id=${s}.organization_id AND ${bookingAssignedMemberSql('b', 'busy_config.assigned_member_id')}=${member} AND b.status IN ('pending','confirmed')
+      AND b.id IS NOT ${replacingBooking} AND b.product_session_id<>${s}.id AND b.starts_at<${s}.ends_at AND b.ends_at>${s}.starts_at)
   ))`
 }

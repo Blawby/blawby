@@ -77,6 +77,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const latest = useRef(0)
   // The refresh in flight, which an appended page supersedes and then repeats.
   const refreshing = useRef(0)
+  // The read an append started last: it reads the document again once its page joins.
+  const appended = useRef(0)
   const seededPath = useRef(initialDocument === undefined || revalidate ? undefined : path)
   const loadedPath = useRef(initialDocument === undefined ? undefined : path)
   const wasServed = useRef(served)
@@ -192,7 +194,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     async function signalled() {
       if (reading) { stale = true; return }
       reading = true
-      do { stale = false; await refresh() } while (stale && subscribed)
+      do {
+        stale = false
+        const pending = refresh()
+        const read = latest.current
+        await pending
+        // An append that started during this read reads again once its page joins; another read now would drop that page.
+        if (appended.current > read) break
+      } while (stale && subscribed)
       reading = false
     }
     const unsubscribe = subscribeRefresh(() => void signalled())
@@ -292,6 +301,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         // and read again once the page has joined, so a change it was carrying (an archived conversation) still shows.
         const interrupted = refreshing.current !== 0
         const read = ++latest.current
+        appended.current = read
         setPageError('')
         let raw: unknown
         try { raw = await host.request(action.document.endpoint) }

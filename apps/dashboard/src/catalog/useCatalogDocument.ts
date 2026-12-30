@@ -23,6 +23,16 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   const latest = useRef(0)
   const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<boolean> }>(undefined)
   const marks = useRef(0)
+  // A read ends once its document is drawn: a save resolves with what it saved on screen, so a field is never written again against the record before it.
+  const drawing = useRef<{ revision: number; drawn(): void }[]>([])
+  useLayoutEffect(() => {
+    const { revision } = current
+    drawing.current = drawing.current.filter(entry => {
+      if (entry.revision > revision) return true
+      entry.drawn()
+      return false
+    })
+  }, [current])
   const [visitNumber, renew] = useState(0)
   const visit = useMemo(() => new AbortController(), [endpoint, visitNumber])
   const mountedVisit = useRef<AbortController>(undefined)
@@ -53,9 +63,11 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
                 const document = catalogScreenDocumentSchema.parse(value)
                 const shown = lastRead.current.value !== undefined
                 lastRead.current = { endpoint, value }
+                const drawn = new Promise<void>(resolve => drawing.current.push({ revision: read, drawn: resolve }))
                 const update = () => setCurrent({ endpoint, document, revision: read })
                 if (shown) startTransition(update)
                 else update()
+                await drawn
               }
               setFailure(undefined)
               refreshed = true
@@ -98,7 +110,12 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   useEffect(() => {
     if (!rendered.current && !reading.current) void reload()
     rendered.current = false
-    return () => { latest.current++; reading.current = undefined }
+    return () => {
+      latest.current++
+      reading.current = undefined
+      // A document no longer shown here is not drawn: what waited for it goes on.
+      for (const entry of drawing.current.splice(0)) entry.drawn()
+    }
   }, [reload])
   useEffect(() => {
     const { signal } = visit

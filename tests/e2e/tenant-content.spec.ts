@@ -577,11 +577,15 @@ test('an HTML article opens formatted and a title change leaves its stored body 
       await save.click()
       await expect.poll(async () => (await read()).title).toBe(`${before.title} revised`)
       expect((await read()).blocks).toEqual(before.blocks)
+      // The body can be written in again once the form has drawn what it saved.
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
       await body.press('Control+End')
       await page.keyboard.insertText(' Additional seats are available.')
       await save.click()
       await expect.poll(async () => (await read()).blocks[0]?.data.markdown).toMatch(/\*\*seasonal dishes\*\*.* Additional seats are available\.$/)
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await saveDashboardFixesEvidence(page, testInfo, 'website-article-saved-375.png')
 
       const publicArticle = await openTenantPage(page, `${seededSiteURL('restaurant')}/blog/${slug}`, seededSiteHeaders('restaurant'))
       expect(publicArticle?.status()).toBe(200)

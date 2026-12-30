@@ -595,8 +595,10 @@ function taskMemberScopeSql(alias: string, assign: string, maintenance: string, 
   const bookingId = `CASE WHEN ${alias}.subject_type = 'scheduled_guest_message' THEN (
     SELECT message.booking_id FROM scheduled_guest_messages message WHERE message.organization_id = ${alias}.organization_id AND message.id = ${alias}.subject_id
   ) ELSE ${jobBookingIdSql(alias)} END`
-  const bookedResponsibility = `(SELECT ${bookingAssignedMemberSql('b', `CASE WHEN ${responsibility} THEN m.id END`)} IS m.id
-    FROM bookings b WHERE b.id = (${bookingId}) AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
+  const offeringResponsibility = `CASE WHEN (${alias}.kind <> 'booking_review' OR b.id IS NOT NULL) AND ${responsibility} THEN m.id END`
+  const bookedResponsibility = `(SELECT ${bookingAssignedMemberSql('b', offeringResponsibility)} IS m.id
+    FROM (SELECT ${bookingId} AS id) subject
+    LEFT JOIN bookings b ON b.id = subject.id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
   return `(${assign} = 1
       OR (${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id
         AND ${alias}.kind NOT IN ('message_delivery', 'booking_change', 'booking_review')
@@ -606,7 +608,7 @@ function taskMemberScopeSql(alias: string, assign: string, maintenance: string, 
       OR (${alias}.kind = 'booking_review' AND ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, 'm.id', 'update', operationsRole)})
       OR (${alias}.claim_role IS NULL AND ${alias}.kind <> 'maintenance' AND ${assignedOperations}
         AND (CASE WHEN ${alias}.kind IN ('booking_review', 'booking_change', 'message_delivery')
-          THEN COALESCE(${bookedResponsibility}, ${alias}.kind <> 'booking_review' AND ${responsibility})
+          THEN ${bookedResponsibility}
         ELSE ${responsibility} END)))`
 }
 

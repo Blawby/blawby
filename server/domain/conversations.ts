@@ -635,11 +635,10 @@ export function guestConversationMemberSql(conversation: string, member: string,
   const offering = `EXISTS (SELECT 1 FROM product_booking_configs cfg WHERE cfg.organization_id = ${conversation}.organization_id
     AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}.id)`
   const assigned = kind === 'booking' ? booked : `(CASE
-    WHEN ${conversation}.kind = 'session' THEN COALESCE((SELECT MAX(b.assigned_member_id IS ${member}.id) FROM bookings b
-      WHERE b.organization_id = ${conversation}.organization_id AND b.product_session_id = ${conversation}.product_session_id
-        AND b.status IN ('pending', 'confirmed')), ${offering})
     WHEN ${conversation}.kind = 'booking' AND ${conversation}.booking_id IS NOT NULL THEN ${booked}
-    ELSE ${offering} END)`
+    ELSE COALESCE((SELECT MAX(b.assigned_member_id IS ${member}.id) FROM bookings b
+      WHERE b.organization_id = ${conversation}.organization_id AND b.product_session_id = ${conversation}.product_session_id
+        AND ${conversation}.kind = 'session' AND b.status IN ('pending', 'confirmed')), ${offering}) END)`
   return `(${guestConversationSql(conversation)} AND ${member}.organizationId = ${conversation}.organization_id
     AND NOT ${guest}
     AND (${roleMatchesSql(`${member}.role`, workspaceGuestMessagingRoles)}

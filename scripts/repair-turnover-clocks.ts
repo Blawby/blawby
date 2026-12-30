@@ -15,7 +15,7 @@ const productId = values['product-id']
 if (!organizationId || !productId) throw new Error('Pass the organization and home IDs.')
 
 const config = unstable_readConfig({ config: 'wrangler.toml', env: 'staging', hideWarnings: true })
-const database = config.d1_databases.find(binding => binding.binding === 'DB')
+const database = config.d1_databases.find((binding: { binding: string }) => binding.binding === 'DB')
 if (!database?.database_id || database.database_name !== 'blawby-staging-v32h-c') throw new Error('The staging database binding does not match.')
 const session = await startRemoteProxySession({ DB: { type: 'd1', database_id: database.database_id } })
 const runtime = new Miniflare({

@@ -467,14 +467,15 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
               if (response.url() === messagesDocument && response.request().method() === 'GET') preload ??= response
             })
             return async () => {
+              await expect(page).toHaveURL(new URL(todayPath, baseURL).href)
+              await expect(page.locator('#dashboard-panel-today').getByTestId('today-title')).toBeVisible()
+              const messages = page.locator('#root').getByRole('link', { name: 'Messages', exact: true })
+              await messages.focus()
               await expect.poll(() => preload !== undefined, { message: 'Messages screen document preload', timeout: 15_000 }).toBe(true)
               expect(preload!.status()).toBe(200)
               expect(layoutDocumentSchema.parse(await preload!.json()).screen.title).toBe('Messages')
               await expect(page).toHaveURL(new URL(todayPath, baseURL).href)
-              await expect(page.locator('#dashboard-panel-today').getByTestId('today-title')).toBeVisible()
-              // Measure the first visit after the tab bar's one-second idle pass on both arms.
-              await page.waitForFunction(() => performance.now() >= (performance.getEntriesByName('all-homes-editor-visible')[0]?.startTime ?? Infinity) + 1500)
-              editors.warmMessages = await timeTap(page, page.locator('#root').getByRole('link', { name: 'Messages', exact: true }),
+              editors.warmMessages = await timeTap(page, messages,
                 '#dashboard-panel-organization-messages', '[data-testid="inbox-title"]:is(h1,h2,[role="heading"])', 'Messages')
             }
           })

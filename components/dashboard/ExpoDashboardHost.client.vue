@@ -58,9 +58,11 @@ const host: DashboardHost = {
   },
   subscribeDevice(fn) { return watch(snapshot, fn) },
   subscribeRefresh(fn) {
-    const stop = watch(invalidations.event, event => { if (event && event.type !== 'access.changed' && businessChanged(event)) fn() })
+    const stop = watch(invalidations.event, (event) => {
+      if (event && event.type !== 'access.changed' && businessChanged(event)) fn(event.type === 'stay.changed' || event.type === 'nights.changed' ? event.product_id : undefined)
+    })
     const stopReconnect = watch(invalidations.reconnectEpoch, epoch => { if (epoch > 0) fn() })
-    const stopSignal = watch(() => props.refreshKey, fn)
+    const stopSignal = watch(() => props.refreshKey, () => fn())
     const resume = () => { if (document.visibilityState === 'visible') fn() }
     window.addEventListener('focus', resume)
     document.addEventListener('visibilitychange', resume)

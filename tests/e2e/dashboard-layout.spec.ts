@@ -2624,6 +2624,44 @@ test('the Worker records a native Expo report with the app session', async ({ pa
   expect((await page.request.post(BROWSER_ERROR_PATH, { data: unsafe })).status()).toBe(400)
 })
 
+test('a table reservation opened from a day keeps Calendar active and closes to the same date', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('restaurant')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const root = `/dashboard/${tenant.slug}`
+  const date = addLocalDays(tenant.seedDay, 7)
+  const month = date.slice(0, 7)
+  const product = tenant.products['tables-brooklyn']!
+  const response = await page.request.get('/api/dashboard/bookings', { params: {
+    org: tenant.slug, unit: 'slot', product_id: product.id, from: date, to: addLocalDays(date, 1),
+  } })
+  expect(response.status()).toBe(200)
+  const { bookings } = await response.json() as { bookings: Array<{ booking_id: string; guest_name: string }> }
+  const [booking] = bookings
+  if (!booking) throw new Error('The restaurant fixture has no table reservation that day')
+
+  const calendar = `${root}/calendar?view=month&month=${month}`
+  await open(page, calendar)
+  const cell = page.getByTestId(`month-${month}`).getByTestId(`day-${date}`)
+  await cell.getByRole('link').click()
+  const day = page.locator('#dashboard-panel-calendar-day')
+  await expect(page).toHaveURL(url => url.pathname === `${root}/calendar/${date}`)
+  await day.getByRole('link').filter({ hasText: booking.guest_name }).click()
+
+  const reservation = page.locator('#dashboard-panel-booking-details')
+  const litTab = page.getByTestId('dashboard-nav').locator('a.dn-tab[aria-current="page"]')
+  await expect(page).toHaveURL(`${root}/calendar/reservation/${booking.booking_id}?view=month&month=${month}&date=${date}`)
+  await expect(litTab).toHaveAccessibleName('Calendar')
+  await expect(reservation.getByTestId('catalog-message')).toHaveAttribute('href', new RegExp(`^${root}/messages/[^/?]+$`))
+  await page.screenshot({ path: testInfo.outputPath('calendar-table-reservation-1280.png') })
+
+  await reservation.getByTestId('dashboard-record-close').click()
+  await expect(page).toHaveURL(`${calendar}&date=${date}`)
+  await expect(litTab).toHaveAccessibleName('Calendar')
+  await expect(cell.getByRole('link')).toHaveAttribute('aria-current', 'page')
+})
+
 test('a host can change the amount requested from the reservation’s security deposit', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)

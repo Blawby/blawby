@@ -574,7 +574,7 @@ export function paintedLevels(levels: readonly DashboardLevel[], wide: boolean):
 /**
  * Where `level` goes when it opens `to` beside itself on a wide screen, or nothing. A conversation's reservation is a third pane: from three panes it
  * opens with its conversation; below that, a list opens the conversation alone, so the list stays beside it, and a conversation opened from that list
- * waits for its reservation to be asked for. A conversation followed from elsewhere (a booking from Calendar) opens its reservation at any width.
+ * waits for its reservation to be asked for. A conversation followed from elsewhere opens its reservation at any width.
  */
 export function besideTarget(level: DashboardLevel, to: string, wide: boolean, fromList: boolean): string | undefined {
   const chain = resolveDashboardLevels(to)

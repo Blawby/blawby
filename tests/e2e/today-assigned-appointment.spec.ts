@@ -187,7 +187,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(memberPage.getByRole('dialog', { name: 'Legal Services preview', exact: true }).getByText('Your role does not have access to website previews.', { exact: true })).toBeVisible()
     await expect(memberPage.getByTestId('content-preview-frame')).toHaveCount(0)
     // The owner's day agenda includes the online request, while availability follows the seeded office's hours.
-    const calendarPath = `${DASHBOARD}/calendar/${day}`
+    const calendarPath = `${DASHBOARD}/calendar/${day}?view=month`
     const ownerCalendarResponse = await page.request.get(calendarPath)
     expect(ownerCalendarResponse.status()).toBe(200)
     const ownerCalendarDay = await embeddedDashboardDocument(page, await ownerCalendarResponse.text(), calendarPath, 'calendar-day')
@@ -203,13 +203,20 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
     const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), calendarPath, 'calendar-day')
-    expect(calendarDay.rows.filter(row => row.to === conversationWithReservationPath)).toHaveLength(1)
-    await memberPage.locator(`#dashboard-panel-calendar-day a[href="${conversationWithReservationPath}"]`).click()
+    const calendarReservationPath = `${DASHBOARD}/calendar/reservation/${bookingId}?view=month&month=${day.slice(0, 7)}&date=${day}`
+    expect(calendarDay.rows.filter(row => row.to === calendarReservationPath)).toHaveLength(1)
+    await memberPage.locator(`#dashboard-panel-calendar-day a[href="${calendarReservationPath}"]`).click()
+    await expect(memberPage).toHaveURL(new URL(calendarReservationPath, baseURL!).href)
+    const detail = memberPage.locator('#dashboard-panel-booking-details')
+    await expect(detail.getByRole('heading', { name: 'Consultation', level: 1, exact: true })).toBeVisible()
+    await expect(detail.getByTestId('catalog-message')).toHaveAttribute('href', conversationPath)
+
+    // The conversation still has its own paired reservation and its separate phone details.
     const conversationWithReservationUrl = new URL(conversationWithReservationPath, baseURL!).href
     const reservationUrl = new URL(reservationPath, baseURL!).href
+    expect((await memberPage.goto(conversationWithReservationUrl))?.status()).toBe(200)
     await expect(memberPage).toHaveURL(conversationWithReservationUrl)
     const thread = memberPage.locator('#dashboard-panel-organization-messages-thread')
-    const detail = memberPage.locator('#dashboard-panel-booking-details')
     await expect(thread).toBeVisible()
     await expect(detail.getByRole('heading', { name: 'Consultation', level: 1, exact: true })).toBeVisible()
     const threadBounds = await thread.boundingBox()

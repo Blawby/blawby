@@ -93,14 +93,14 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     assert.equal(activated.status, 200, await activated.clone().text())
 
     const homeAssignee = async (person: string) => (await listStayHomes(db, manager)).find(home => home.product_id === homes[person])?.assigned_member_id
-    const experienceAssignee = async (person: string) => db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = ? AND product_id = ?').bind(ORG, experiences[person]).first<string | null>('assigned_member_id')
+    const experienceAssignee = async (person: string) => db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = ? AND product_id = ?').bind(ORG, experiences[person]).first<{ assigned_member_id: string | null }>()
     const removals = async (person: string) => db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.removed' AND json_extract(payload_json, '$.metadata.userId') = ?").bind(ORG, person).first('n')
     const accessChanges = async () => Number(await cache.get('access-changed:count') ?? '0')
     const cleaners = async (person: string) => (await readHomeTeam(db, { ...manager, actorId: 'owner' }, homes[person]!)).cleaner_ids
     const grants = async (person: string) => db.prepare('SELECT COUNT(*) AS n FROM listing_message_members WHERE organization_id = ? AND member_id = ?').bind(ORG, `m-${person}`).first('n')
     for (const person of PEOPLE.slice(1)) {
       assert.equal(await homeAssignee(person), `m-${person}`)
-      assert.equal(await experienceAssignee(person), `m-${person}`)
+      assert.deepEqual(await experienceAssignee(person), { assigned_member_id: `m-${person}` })
       assert.deepEqual(await cleaners(person), [`m-${person}`])
     }
 
@@ -115,7 +115,7 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       assert.equal(response.status, 200, `${person}: ${await response.clone().text()}`)
       assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM member WHERE organizationId = ? AND userId = ?').bind(ORG, person).first('n'), 0)
       assert.equal(await homeAssignee(person), null, `${person}'s home is unassigned`)
-      assert.equal(await experienceAssignee(person), null, `${person}'s experience is unassigned`)
+      assert.deepEqual(await experienceAssignee(person), { assigned_member_id: null }, `${person}'s experience is kept, unassigned`)
       // The home's cleaning order, which its Cleaning screens list by name, no longer holds them.
       assert.equal(await grants(person), 0, `${person}'s home team places are removed`)
       assert.deepEqual(await cleaners(person), [], `${person} is out of the cleaning order`)

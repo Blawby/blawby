@@ -100,7 +100,7 @@ test('unread is a message from someone else after your read position, the same c
     await assert.rejects(markConversationUnread(db, { organizationId: ORG, conversationId: 'own-contact', userId: OWNER }), { status: 409, data: { code: 'NOTHING_TO_MARK', field: 'conversation_id' } })
 
     // A team conversation behaves alike: a teammate's message is unread until read, mark unread brings it back, and
-    // Blawby's automatic message (a job reminder) is unread too. Who sees it is its participants.
+    // Blawby's automatic message (a job reminder) is unread to the people it is addressed to. Who sees it is its participants.
     await db.batch([
       db.prepare(`INSERT INTO conversations (id,organization_id,kind,is_group,participants_key,created_by_user_id,last_message_at,created_at) VALUES ('team','${ORG}','team',0,'owner|cleaner','${OWNER}','${NOW}','${NOW}')`),
       db.prepare(`INSERT INTO conversation_participants (conversation_id,organization_id,user_id,role) VALUES ('team','${ORG}','${OWNER}','member'), ('team','${ORG}','${CLEANER}','member')`),
@@ -113,8 +113,8 @@ test('unread is a message from someone else after your read position, the same c
     await markConversationUnread(db, { organizationId: ORG, conversationId: 'team', userId: OWNER })
     assert.deepEqual(await surfaces(OWNER), ['team'])
     await markConversationRead(db, { organizationId: ORG, conversationId: 'team', userId: OWNER })
-    await appendMessage(db, { conversationId: 'team', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body: 'The turnover starts at 11:00' })
-    assert.deepEqual([await surfaces(OWNER), await surfaces(CLEANER)], [['team'], ['team']])
+    await appendMessage(db, { conversationId: 'team', authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body: 'The turnover starts at 11:00', payload: { key: 'reminder', to: [CLEANER] } })
+    assert.deepEqual([await surfaces(OWNER), await surfaces(CLEANER)], [[], ['team']])
     // The guest conversation is the business's, never the cleaner's.
     assert.equal((await listConversations(db, ORG, { userId: CLEANER })).some(row => row.kind !== 'team'), false)
 

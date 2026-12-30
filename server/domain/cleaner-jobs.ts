@@ -157,7 +157,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   }
   const hostUsers = members.filter(member => isOrganizationWideRole(member.role)).map(member => member.userId)
   const post = async (task: TaskRow, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[] }) => {
-    const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds, senderName: organization.name, threadId, ...delivery, guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
+    const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds, addressedUserIds: alertUserIds.filter(userId => !hostUsers.includes(userId)), senderName: organization.name, threadId, ...delivery, guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, result.messageId))
     return result
   }
@@ -306,6 +306,7 @@ export async function sendTaskSend(env: CloudflareEnv, db: DbClient, row: { id: 
   if (!conversation) throw new Error(`Job conversation ${send.conversation_id} of send ${row.id} is missing`)
   const posted = await postAutomaticTeamMessage(env, db, { organizationId: row.organization_id, subject: conversation, seatMemberIds: [], body: send.body,
     idempotencyKey: row.id, alertUserIds: reminder.kind === 'warning' ? hosts : doing,
+    addressedUserIds: reminder.kind === 'warning' ? hosts : doing.filter(userId => !hosts.includes(userId)),
     senderName: organization.name, threadId: send.conversation_id })
   await finish('sent', posted.messageId)
   return 'sent'

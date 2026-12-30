@@ -395,14 +395,17 @@ export function jobThreadParticipantsKey(subject: JobSubject, seatMemberIds: rea
  * a place's: a job, a reminder, a move, a cancellation. The conversation with exactly these seats
  * is the one a member starts for the same people (`createTeamThread`), opened
  * here when nobody has yet. The message is sent once per key (kept as its
- * payload's `key`); it alerts only the users named, and like every message
- * from someone else it is unread until read. Owners and admins read it in the
- * conversation.
+ * payload's `key`). It alerts the users named, and is unread to the ones it is
+ * addressed to (its payload's `to`): a job to its cleaners, a warning to the
+ * owners and admins. Everyone else seated reads it in the conversation, where
+ * it neither counts as unread nor moves the conversation in their inbox.
  */
 export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input: {
   organizationId: string; subject: JobSubject; seatMemberIds: readonly string[]; body: string; idempotencyKey: string
   /** Who is told, by every channel they keep for team messages; the rest of the roster reads it in the conversation. */
   alertUserIds: readonly string[]
+  /** Who it is unread to. */
+  addressedUserIds: readonly string[]
   /** How the alert names the writer: the business. */
   senderName: string
   /** An existing conversation to post into, seats as they are: what a job's former people are told goes where the job was. */
@@ -439,7 +442,7 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   const messageId = crypto.randomUUID()
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
-    payload: { key: input.idempotencyKey }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
+    payload: { key: input.idempotencyKey, to: [...new Set(input.addressedUserIds)] }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
   }, messagePhotoPlacements(input.organizationId, messageId, [...input.photoAssetIds ?? []], new Date().toISOString()))
   const created = row.id === messageId
   if (created) {

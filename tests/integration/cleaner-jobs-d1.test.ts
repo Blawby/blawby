@@ -1362,10 +1362,19 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([pending.starts_at, pending.due_at, pending.sheet.checkin?.guest], [moveAt.toISOString(), deadline.toISOString(), 'Kim · 2 guests'])
     assert.equal(pending.overdue, `Cleaning pending since ${localDay(moveAt)}`)
     assert.equal((await getTask(db, ownerViewer, moveOut.id, deadline)).overdue, `Overdue since ${localDay(moveAt)}`)
+    const pendingWarnings = async () => {
+      await queue.drain(env, 'stay.changed')
+      await queue.drain(env, 'jobs.changed')
+      const { results } = await db.prepare("SELECT due_at FROM scheduled_guest_messages WHERE task_id = ? AND status = 'pending' AND id LIKE 'warning:%'")
+        .bind(moveOut.id).all<{ due_at: string }>()
+      return results.map(row => row.due_at)
+    }
+    assert.deepEqual(await pendingWarnings(), [at(day(42), '12:00').toISOString()])
 
     await cancelStay(db, env, manager, nearer.id, { version: nearer.version, reason: 'Plans changed', financial_writes_allowed: false })
     const afterCancellation = await getTask(db, ownerViewer, moveOut.id)
     assert.deepEqual([afterCancellation.due_at, afterCancellation.sheet.checkin?.guest], [arriving.starts_at, 'Ari · 1 guest'])
+    assert.deepEqual(await pendingWarnings(), [at(day(44), '13:00').toISOString()])
   } finally {
     await runtime.dispose()
   }

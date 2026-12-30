@@ -349,9 +349,10 @@ export function turnoverDetail(window: ReturnType<typeof turnoverWindow>, home: 
 }
 
 /** A clean can wait after checkout while its next arrival is still ahead. */
-export function pendingTurnoverLabel(dueAt: string | null, now: Date, date: string, locale: string): string {
-  const key = dueAt !== null && dueAt > now.toISOString() ? 'cleaning_pending_since_date' : 'overdue_since_date'
-  return platformText(locale, `cms_metadata.today.${key}`, { date })
+export function turnoverCarryover(dueAt: string | null, now: Date, date: string, locale: string) {
+  const late = dueAt === null || dueAt <= now.toISOString()
+  const key = late ? 'overdue_since_date' : 'cleaning_pending_since_date'
+  return { late, label: platformText(locale, `cms_metadata.today.${key}`, { date }) }
 }
 
 const isMoveOutSql = (task: string) => `${task}.kind = 'turnover' AND ${task}.dedupe_key <> 'turnover:' || ${task}.subject_id`
@@ -456,6 +457,18 @@ export function turnoverTaskQueries(input: TurnoverChange & { after: StayWindow;
   const keys = [...windows.keys()].map(id => `turnover:${id}`)
   if (after.status !== 'confirmed') keys.push(`turnover:${after.id}`)
   return { queries, keys }
+}
+
+/** Redelivery reads the move-outs affected by the same change alongside the stay's ordinary turnovers. */
+export function turnoverTaskIdsQuery(organizationId: string, keys: string[], stay: Pick<StayWindow, 'id' | 'product_id'>, cancelledAt?: string | null): BatchQuery {
+  const affected = cancelledAt === undefined
+    ? { query: `t.status = 'open' AND t.product_id = ? AND ${moveOutArrivalSql('t')} = ?`, params: [stay.product_id, stay.id] }
+    : { query: 't.updated_at = ? AND (t.product_id = ? OR t.subject_id = ?)', params: [cancelledAt, stay.product_id, stay.id] }
+  return {
+    query: `SELECT t.id AS changed_task_id FROM tasks t WHERE t.organization_id = ?
+      AND (t.dedupe_key IN (SELECT value FROM json_each(?)) OR (${isMoveOutSql('t')} AND ${affected.query}))`,
+    params: [organizationId, d1JsonStringSet(keys), ...affected.params],
+  }
 }
 
 /**
@@ -1251,7 +1264,7 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
   // A person's work whose day has passed is overdue: a clean on its checkout day, anything else on its due day.
   workDay ??= (PERSON_WORK.has(row.kind) || row.kind === 'order_fulfillment') && row.due_at !== null ? localDateAt(new Date(row.due_at), zone) : null
   const overdue = row.status === 'open' && workDay !== null && workDay < today
-    ? row.kind === 'turnover' ? pendingTurnoverLabel(row.due_at, now, calendarDay(workDay), locale) : tx('overdue_since_date', { date: calendarDay(workDay) })
+    ? row.kind === 'turnover' ? turnoverCarryover(row.due_at, now, calendarDay(workDay), locale).label : tx('overdue_since_date', { date: calendarDay(workDay) })
     : null
   if (row.status !== 'open') {
     face = 'compact'

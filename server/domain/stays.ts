@@ -19,7 +19,7 @@ import { bookChannelConversationGuest, reconcileGuestListingParticipants } from 
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
-import { jobAssigneeSql, moveOutTurnoverQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
+import { jobAssigneeSql, moveOutTurnoverQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskIdsQuery, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
@@ -3941,13 +3941,6 @@ function stayCancellationQueries(organizationId: string, stay: Stay, now: string
   }
 }
 
-function turnoverTaskIdsQuery(organizationId: string, keys: string[]): BatchQuery {
-  return {
-    query: 'SELECT id AS changed_task_id FROM tasks WHERE organization_id=? AND dedupe_key IN (SELECT value FROM json_each(?))',
-    params: [organizationId, d1JsonStringSet(keys)],
-  }
-}
-
 /**
  * The host cancels a stay. One the guest paid for on the site returns the whole
  * payment, as Airbnb's host cancellation does: the refund is queued in the same
@@ -4020,7 +4013,7 @@ export async function cancelFailedCheckoutStay(db: DbClient, env: StayMutationEn
     guard: { query: `status = 'confirmed' AND product_session_id IS NULL AND version = ? AND (${input.guard.query})`,
       params: [stay.version, ...(input.guard.params ?? [])] },
   })
-  const taskIdsQuery = turnoverTaskIdsQuery(organizationId, cancellation.keys)
+  const taskIdsQuery = turnoverTaskIdsQuery(organizationId, cancellation.keys, stay, stay.status === 'cancelled' ? stay.cancelled_at : now)
   let taskIds: string[]
   if (stay.status === 'confirmed') {
     const writes = await executeBatch(db, [...cancellation.queries, input.revokeReview, taskIdsQuery], { operation: 'Cancel stay after failed payment' })
@@ -6010,7 +6003,7 @@ async function completeStayFromCheckout(db: DbClient, env: CloudflareEnv, organi
     ...queries,
     publicResourceCacheInvalidationQuery(organizationId, 'guest-thread-create'),
     // Redelivery also announces committed tasks if the previous queue send failed.
-    turnoverTaskIdsQuery(organizationId, keys),
+    turnoverTaskIdsQuery(organizationId, keys, stay),
   ], { operation: 'Complete checkout stay turnover and cache invalidation' })
   const taskIds = changedTaskIds(results)
   if (taskIds.length) {

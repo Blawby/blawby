@@ -453,7 +453,8 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     const { under: parent, ...flags } = found.entry.flags
     const under = typeof parent === 'function' ? parent(here.query) : parent
     const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
-    const over = id === CONVERSATION_LEVEL_ID && segments.length === 2 ? workspaceTodayBack(slug, here.query.back) : undefined
+    const over = id === CONVERSATION_LEVEL_ID && segments.length === 2
+      ? workspaceTodayBack(slug, here.query.back) ?? workspaceTaskBack(slug, here.query.back) : undefined
     return route && { route, flags: { ...flags, id }, ...under !== undefined && { under }, ...over !== undefined && { over } }
   }
   return table(found.entry.screen, context, slug, found.params)
@@ -616,6 +617,14 @@ export const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*
 export function workspaceTodayBack(slug: string, path: string | null | undefined) {
   const today = `/dashboard/${encodeURIComponent(slug)}`
   return path && (path === today || path.startsWith(`${today}?`)) && isDashboardPath(path) ? path : undefined
+}
+
+/** A conversation opened from a task returns to that workspace's detail, including the list filters it carries. */
+function workspaceTaskBack(slug: string, path: string | undefined) {
+  if (!path || !isDashboardPath(path)) return
+  const root = `/dashboard/${encodeURIComponent(slug)}`
+  const { pathname } = new URL(path, 'https://dashboard.local')
+  if (pathname.startsWith(root + '/') && match(organization, pathname.slice(root.length))?.entry.screen?.id === 'organization-task') return path
 }
 
 /** A screen's Back to `path`, which must be in the workspace `slug`'s own dashboard: a document never sends its reader to another workspace. */

@@ -1,5 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import { memoize } from './memoize'
+import { hasCompletedWebsiteSetup } from './onboarding-flow'
 import { organizationFontOptions, type OrganizationFontPreset } from './organization-fonts'
 import { getVerticalLabel } from '~/utils/vertical-copy'
 import type { CatalogRow } from './catalog-screen'
@@ -163,10 +164,10 @@ export const consultationChoiceDefinitions = memoize((locale: string = 'en') => 
 
 /** Labels derived from the saved settings, shared by native/API reads and the CMS. */
 export function websiteSettingsDisplay(settings: {
-  status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
+  status: string; onboarding_status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
   stay_booking_summary?: 'instant' | 'review' | 'mixed' | null; inquiry_questions: readonly unknown[];
 }, locale = 'en'): WebsiteSettingsDisplay {
-  const status_label = ({ active: platformText(locale, 'cms.published'), inactive: platformText(locale, 'cms.draft'), suspended: platformText(locale, 'cms.suspended') } as Record<string, string>)[settings.status]
+  const status_label = settings.status !== 'suspended' && !hasCompletedWebsiteSetup(settings) ? platformText(locale, 'cms.setup_not_finished') : ({ active: platformText(locale, 'cms.published'), inactive: platformText(locale, 'cms.draft'), suspended: platformText(locale, 'cms.suspended') } as Record<string, string>)[settings.status]
   const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label
   if (!status_label || !font_label) throw new Error('Website display settings are invalid')
   const consultationMode = settings.consultation_choices?.find(choice => choice.value === settings.consultation_mode)?.value

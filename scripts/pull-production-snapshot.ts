@@ -69,6 +69,12 @@ let apiRequests = 0
 let remainingQuota = 1200
 const cloudflareFetch: typeof fetch = async (input, options) => {
   apiRequests++
+  // The transform holds the event loop for minutes, and Cloudflare closes the
+  // read's idle keep-alive connection meanwhile. Until the loop reads that close,
+  // fetch reuses the socket and the binding check after the transform failed
+  // with "other side closed" (rehearsal, 2026-12-30). One turn of the loop lets
+  // the pool drop it first.
+  await new Promise(resolve => setImmediate(resolve))
   const response = await fetch(input, options)
   const quotas = [...(response.headers.get('ratelimit') ?? '').matchAll(/;\s*r=(\d+)/gu)]
     .map(match => Number(match[1]))
